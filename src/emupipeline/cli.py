@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 def _build_menu() -> str:
     from emupipeline.core.registry import autodiscover, get_all_steps
+
     autodiscover()
 
     groups: dict[str, list[Any]] = {}
@@ -26,23 +27,29 @@ def _build_menu() -> str:
         groups.setdefault(cls.meta.group, []).append(cls)
 
     w = 52
-    lines = ["╔" + "═"*w + "╗", f"║{'  EmuPipeline v5.0':^{w}}║", "╠" + "═"*w + "╣"]
+    lines = ["╔" + "═" * w + "╗", f"║{'  EmuPipeline v5.0':^{w}}║", "╠" + "═" * w + "╣"]
     for group_name, group_steps in groups.items():
-        lines.append(f"║  {group_name:<{w-2}}║")
+        lines.append(f"║  {group_name:<{w - 2}}║")
         for cls in group_steps:
             line = f"  {cls.meta.menu_number:>3}. {cls.meta.label}"
             lines.append(f"║{line:<{w}}║")
-        lines.append("╠" + "═"*w + "╣")
+        lines.append("╠" + "═" * w + "╣")
     lines += [
         f"║{'  99. PIPELINE COMPLETO (automático)':<{w}}║",
         f"║{'   0. Sair':<{w}}║",
-        "╚" + "═"*w + "╝",
+        "╚" + "═" * w + "╝",
     ]
     return "\n".join(lines)
 
 
-_STATE_ICON = {"done": "✓", "error": "✗", "skipped": "–", "cancelled": "■",
-               "pending": "○", "running": "►"}
+_STATE_ICON = {
+    "done": "✓",
+    "error": "✗",
+    "skipped": "–",
+    "cancelled": "■",
+    "pending": "○",
+    "running": "►",
+}
 
 
 def _print_result(result: PipelineResult) -> None:
@@ -51,12 +58,14 @@ def _print_result(result: PipelineResult) -> None:
     for step in result.steps:
         duration = step.to_dict()["duration_s"]
         took = f"{duration:7.1f}s" if duration is not None else "        "
-        print(f"  {_STATE_ICON.get(step.state, '?')} {step.menu_number:>3}. "
-              f"{step.label:<42} {took}")
+        print(
+            f"  {_STATE_ICON.get(step.state, '?')} {step.menu_number:>3}. {step.label:<42} {took}"
+        )
         if step.error:
             print(f"        {step.error}")
-    label = {"done": "concluída", "failed": "terminou com erro",
-             "cancelled": "cancelada"}.get(result.status, result.status)
+    label = {"done": "concluída", "failed": "terminou com erro", "cancelled": "cancelada"}.get(
+        result.status, result.status
+    )
     print(f"\n  Execução {label}.")
     if result.reports:
         print(f"  Relatórios: {', '.join(result.reports)}")
@@ -97,8 +106,12 @@ def _run_pipeline(
     autodiscover()
     steps = [c for c in get_pipeline_steps() if c.meta.menu_number not in (skip_steps or set())]
     return Pipeline(
-        steps, mode or _EM.NORMAL, audit=audit, stop_on_error=stop_on_error,
-        threads=threads, dat=dat,
+        steps,
+        mode or _EM.NORMAL,
+        audit=audit,
+        stop_on_error=stop_on_error,
+        threads=threads,
+        dat=dat,
     ).run()
 
 
@@ -125,7 +138,11 @@ def run_full_pipeline(
         return resp == "s"
 
     result = Pipeline(
-        get_pipeline_steps(), mode, audit=audit, threads=threads, decide_continue=ask,
+        get_pipeline_steps(),
+        mode,
+        audit=audit,
+        threads=threads,
+        decide_continue=ask,
     ).run()
     _print_result(result)
     if audit is not None:
@@ -138,6 +155,7 @@ def interactive_menu(
 ) -> None:
     """Menu numerado no terminal."""
     from emupipeline.core.registry import autodiscover
+
     autodiscover()
 
     while True:
@@ -177,41 +195,60 @@ def parse_args() -> argparse.Namespace:
         prog="emupipeline",
         description="EmuPipeline v5 — Gerenciador de biblioteca de emulação",
     )
-    parser.add_argument("--pipeline",    action="store_true",
-                        help="Executa pipeline completo sem menu")
-    parser.add_argument("--step",        metavar="NUM", type=int,
-                        help="Executa step pelo número do menu")
-    parser.add_argument("--dry-run",     action="store_true",
-                        help="Simula sem modificar arquivos")
-    parser.add_argument("--audit",       action="store_true",
-                        help="Gera relatório de operações sem modificar disco")
-    parser.add_argument("--config",      metavar="PATH",
-                        help="Caminho alternativo para config.yaml")
-    parser.add_argument("--web",         action="store_true",
-                        help="Abre o painel web (requer: pip install emupipeline[web])")
-    parser.add_argument("--host",        default="127.0.0.1",
-                        help="Endereço do painel web (padrão: 127.0.0.1, só este computador)")
-    parser.add_argument("--port",        type=int, default=8765,
-                        help="Porta do painel web (padrão: 8765)")
-    parser.add_argument("--no-browser",  action="store_true",
-                        help="Com --web: não abre o navegador automaticamente")
-    parser.add_argument("--tui",         action="store_true",
-                        help=argparse.SUPPRESS)  # TUI removida; opção mantida só para avisar
-    parser.add_argument("--check-env",   action="store_true",
-                        help="Verifica dependências e sai")
-    parser.add_argument("--list-steps",  action="store_true",
-                        help="Lista todos os steps registrados e sai")
-    parser.add_argument("--threads",     metavar="N", type=int,
-                        help="Sobrescreve global.threads do config em tempo de execução")
-    parser.add_argument("--skip",        metavar="NUM[,NUM...]",
-                        help="Números de menu dos steps a pular no pipeline (ex: 3,7)")
+    parser.add_argument(
+        "--pipeline", action="store_true", help="Executa pipeline completo sem menu"
+    )
+    parser.add_argument("--step", metavar="NUM", type=int, help="Executa step pelo número do menu")
+    parser.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
+    parser.add_argument(
+        "--audit", action="store_true", help="Gera relatório de operações sem modificar disco"
+    )
+    parser.add_argument("--config", metavar="PATH", help="Caminho alternativo para config.yaml")
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Abre o painel web (requer: pip install emupipeline[web])",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Endereço do painel web (padrão: 127.0.0.1, só este computador)",
+    )
+    parser.add_argument("--port", type=int, default=8765, help="Porta do painel web (padrão: 8765)")
+    parser.add_argument(
+        "--no-browser", action="store_true", help="Com --web: não abre o navegador automaticamente"
+    )
+    parser.add_argument(
+        "--tui", action="store_true", help=argparse.SUPPRESS
+    )  # TUI removida; opção mantida só para avisar
+    parser.add_argument("--check-env", action="store_true", help="Verifica dependências e sai")
+    parser.add_argument(
+        "--list-steps", action="store_true", help="Lista todos os steps registrados e sai"
+    )
+    parser.add_argument(
+        "--threads",
+        metavar="N",
+        type=int,
+        help="Sobrescreve global.threads do config em tempo de execução",
+    )
+    parser.add_argument(
+        "--skip",
+        metavar="NUM[,NUM...]",
+        help="Números de menu dos steps a pular no pipeline (ex: 3,7)",
+    )
     err_group = parser.add_mutually_exclusive_group()
-    err_group.add_argument("--stop-on-error",     action="store_true", default=True,
-                           help="Interrompe o pipeline no primeiro erro (padrão)")
-    err_group.add_argument("--continue-on-error", action="store_true",
-                           help="Continua o pipeline mesmo após erros em steps")
-    parser.add_argument("--version",     action="version",
-                        version="%(prog)s 5.0.0")
+    err_group.add_argument(
+        "--stop-on-error",
+        action="store_true",
+        default=True,
+        help="Interrompe o pipeline no primeiro erro (padrão)",
+    )
+    err_group.add_argument(
+        "--continue-on-error",
+        action="store_true",
+        help="Continua o pipeline mesmo após erros em steps",
+    )
+    parser.add_argument("--version", action="version", version="%(prog)s 5.0.0")
     return parser.parse_args()
 
 
@@ -219,10 +256,12 @@ def main() -> None:
     # `emupipeline catalog …` tem subcomandos próprios.
     if len(sys.argv) > 1 and sys.argv[1] == "catalog":
         from emupipeline.catalog.cli import main as catalog_main
+
         raise SystemExit(catalog_main(sys.argv[2:]))
     # `emupipeline tools …`: verificar e instalar ferramentas externas.
     if len(sys.argv) > 1 and sys.argv[1] == "tools":
         from emupipeline.tools.cli import main as tools_main
+
         raise SystemExit(tools_main(sys.argv[2:]))
 
     args = parse_args()
@@ -230,25 +269,29 @@ def main() -> None:
     # Config alternativo
     if args.config:
         import os
+
         os.environ["EMUPIPELINE_CONFIG"] = args.config
         from emupipeline.core.config import cfg
+
         cfg.reload()
 
     # Determina modo de execução
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+
     if args.audit:
-        mode  = ExecutionMode.AUDIT
+        mode = ExecutionMode.AUDIT
         audit = AuditReport()
     elif args.dry_run:
-        mode  = ExecutionMode.DRY_RUN
+        mode = ExecutionMode.DRY_RUN
         audit = None
     else:
-        mode  = ExecutionMode.NORMAL
+        mode = ExecutionMode.NORMAL
         audit = None
 
     if mode != ExecutionMode.NORMAL:
         label = "AUDIT" if args.audit else "DRY-RUN"
         from emupipeline.core.logger import setup_logger
+
         setup_logger("CLI").warning(f"Modo {label} ativado.")
 
     # --threads vale só para esta execução (não altera o config global).
@@ -257,6 +300,7 @@ def main() -> None:
     # --list-steps: imprime registry e sai
     if args.list_steps:
         from emupipeline.core.registry import autodiscover, get_all_steps
+
         autodiscover()
         steps = sorted(get_all_steps().values(), key=lambda c: c.meta.menu_number)
         w = 52
@@ -264,13 +308,16 @@ def main() -> None:
         print("─" * (w + 30))
         for cls in steps:
             order = str(cls.meta.pipeline_order) if cls.meta.pipeline_order < 999 else "—"
-            print(f"{cls.meta.menu_number:>4}  {cls.meta.id:<22} {cls.meta.group:<22} {order:>8}  {cls.meta.label}")
+            print(
+                f"{cls.meta.menu_number:>4}  {cls.meta.id:<22} {cls.meta.group:<22} {order:>8}  {cls.meta.label}"
+            )
         raise SystemExit(0)
 
     # Verifica ambiente e sai
     if hasattr(args, "check_env") and args.check_env:
         from emupipeline.core.config import cfg
         from emupipeline.core.env_checker import EnvironmentChecker
+
         checker = EnvironmentChecker(cfg)
         checker.check_all()
         print(checker.report())
@@ -289,8 +336,9 @@ def main() -> None:
         elif args.pipeline:
             skip = {int(n) for n in args.skip.split(",") if n.strip()} if args.skip else None
             stop = not args.continue_on_error
-            result = _run_pipeline(mode=mode, audit=audit, stop_on_error=stop,
-                                   skip_steps=skip, threads=threads)
+            result = _run_pipeline(
+                mode=mode, audit=audit, stop_on_error=stop, skip_steps=skip, threads=threads
+            )
             _print_result(result)
             raise SystemExit(0 if result.status == "done" else 1)
         elif args.step is not None:

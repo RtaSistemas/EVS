@@ -77,7 +77,7 @@ class TestStagingTransaction:
 
         with pytest.raises(ValueError, match="vazio"), StagingTransaction(dest) as txn:
             p = txn.stage_path("empty.txt")
-            p.write_bytes(b"")   # arquivo vazio
+            p.write_bytes(b"")  # arquivo vazio
             txn.commit()
 
     def test_missing_staged_file_skipped_silently(self, tmp_path):
@@ -86,7 +86,7 @@ class TestStagingTransaction:
         dest.mkdir()
 
         with StagingTransaction(dest) as txn:
-            txn.stage_path("ghost.txt")   # registra mas não cria
+            txn.stage_path("ghost.txt")  # registra mas não cria
             txn.commit()
 
         assert not (dest / "ghost.txt").exists()

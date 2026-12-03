@@ -75,16 +75,16 @@ def e2e_env(tmp_path, monkeypatch):
     Retorna dict com paths e o path do config.
     """
     dirs: dict[str, Path] = {
-        "input_roms":     tmp_path / "source" / "roms",
-        "output_roms":    tmp_path / "output" / "roms",
-        "input_imgs":     tmp_path / "source" / "images",
-        "output_imgs":    tmp_path / "output" / "images",
-        "upscale_input":  tmp_path / "source" / "upscale",
+        "input_roms": tmp_path / "source" / "roms",
+        "output_roms": tmp_path / "output" / "roms",
+        "input_imgs": tmp_path / "source" / "images",
+        "output_imgs": tmp_path / "output" / "images",
+        "upscale_input": tmp_path / "source" / "upscale",
         "upscale_output": tmp_path / "output" / "upscaled",
-        "videos_dir":     tmp_path / "source" / "videos",
+        "videos_dir": tmp_path / "source" / "videos",
         "output_reports": tmp_path / "reports",
-        "output_dats":    tmp_path / "dats",
-        "ports_dir":      tmp_path / "ports",
+        "output_dats": tmp_path / "dats",
+        "ports_dir": tmp_path / "ports",
     }
     for d in dirs.values():
         d.mkdir(parents=True, exist_ok=True)
@@ -102,6 +102,7 @@ def e2e_env(tmp_path, monkeypatch):
     # Imagens: PNGs nomeadas igual aos jogos
     try:
         from PIL import Image
+
         for name in ("sf2", "mslug", "unknown_game"):
             img = Image.new("RGB", (100, 100), color=(255, 0, 0))
             img.save(dirs["input_imgs"] / f"{name}.png", "PNG")
@@ -192,6 +193,7 @@ kpi:
 
     monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
     import emupipeline.core.config as cfg_mod
+
     cfg_mod.ConfigLoader._instance = None
     fresh = cfg_mod.ConfigLoader()
     cfg_mod.cfg = fresh
@@ -203,10 +205,12 @@ kpi:
 # Step 1 — DatSplitter
 # ---------------------------------------------------------------------------
 
+
 class TestDatSplitterE2E:
     def test_splits_dat_by_driver(self, e2e_env):
         """DatSplitter cria um .dat por driver com jogos não-clone."""
         from emupipeline.steps.step_dat_split import DatSplitter
+
         step = DatSplitter()
         step.run()
 
@@ -221,6 +225,7 @@ class TestDatSplitterE2E:
     def test_excludes_clones(self, e2e_env):
         """sf2ce (clone de sf2) não deve aparecer em nenhum DAT."""
         from emupipeline.steps.step_dat_split import DatSplitter
+
         DatSplitter().run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
@@ -231,6 +236,7 @@ class TestDatSplitterE2E:
     def test_excludes_bios(self, e2e_env):
         """neobios (isbios=yes) não deve aparecer quando generate_bios_file=false."""
         from emupipeline.steps.step_dat_split import DatSplitter
+
         DatSplitter().run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
@@ -241,6 +247,7 @@ class TestDatSplitterE2E:
     def test_dry_run_writes_nothing(self, e2e_env):
         """DRY_RUN não cria nenhum arquivo em dats/."""
         from emupipeline.steps.step_dat_split import DatSplitter
+
         step = DatSplitter(mode=ExecutionMode.DRY_RUN)
         step.run()
 
@@ -250,6 +257,7 @@ class TestDatSplitterE2E:
     def test_audit_records_operations_without_writing(self, e2e_env):
         """AUDIT registra criação de DATs mas não escreve em disco."""
         from emupipeline.steps.step_dat_split import DatSplitter
+
         report = AuditReport()
         step = DatSplitter(mode=ExecutionMode.AUDIT, audit=report)
         step.run()
@@ -262,6 +270,7 @@ class TestDatSplitterE2E:
     def test_stats_count_dats(self, e2e_env):
         """Stats devem contar os DATs criados."""
         from emupipeline.steps.step_dat_split import DatSplitter
+
         step = DatSplitter()
         step.run()
         assert step.get_stats().get("dats_created", 0) >= 2
@@ -270,6 +279,7 @@ class TestDatSplitterE2E:
 # ---------------------------------------------------------------------------
 # Step 3 — RomValidator
 # ---------------------------------------------------------------------------
+
 
 class TestRomValidatorE2E:
     def test_detects_found_and_missing(self, e2e_env):
@@ -317,10 +327,12 @@ class TestRomValidatorE2E:
 # Step 10 — KpiReporter
 # ---------------------------------------------------------------------------
 
+
 class TestKpiReporterE2E:
     def test_generates_csv_in_normal_mode(self, e2e_env):
         """KpiReporter cria kpi.csv com colunas corretas em modo NORMAL."""
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter(mode=ExecutionMode.NORMAL).run()
 
         csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
@@ -335,6 +347,7 @@ class TestKpiReporterE2E:
     def test_dry_run_does_not_write_csv(self, e2e_env):
         """DRY_RUN não cria kpi.csv."""
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter(mode=ExecutionMode.DRY_RUN).run()
 
         csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
@@ -343,6 +356,7 @@ class TestKpiReporterE2E:
     def test_audit_does_not_write_csv(self, e2e_env):
         """AUDIT não cria kpi.csv."""
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter(mode=ExecutionMode.AUDIT).run()
 
         csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
@@ -351,6 +365,7 @@ class TestKpiReporterE2E:
     def test_stats_count_directories(self, e2e_env):
         """get_stats() retorna contagem de diretórios analisados."""
         from emupipeline.steps.step_kpi import KpiReporter
+
         step = KpiReporter()
         step.run()
         assert step.get_stats().get("directories_analyzed", 0) >= 1
@@ -359,6 +374,7 @@ class TestKpiReporterE2E:
 # ---------------------------------------------------------------------------
 # Step 9 — MetadataGenerator (gamelist.xml)
 # ---------------------------------------------------------------------------
+
 
 class TestMetadataWriterE2E:
     def test_generates_gamelist_xml(self, e2e_env):
@@ -401,6 +417,7 @@ class TestMetadataWriterE2E:
 # ---------------------------------------------------------------------------
 # Step 5 — ImageOrganizer (cópia + fuzzy match)
 # ---------------------------------------------------------------------------
+
 
 class TestOrganizeImagesE2E:
     def test_copies_matching_images(self, e2e_env):
@@ -448,6 +465,7 @@ class TestOrganizeImagesE2E:
 # Step 6 — WebPConverter (PNG → WebP)
 # ---------------------------------------------------------------------------
 
+
 class TestWebPConverterE2E:
     def test_converts_png_to_webp(self, e2e_env):
         """WebPConverter converte PNGs válidos para WebP."""
@@ -487,6 +505,7 @@ class TestWebPConverterE2E:
 # Step 11 — PortsAutomator (launchers .sh)
 # ---------------------------------------------------------------------------
 
+
 class TestPortsCreatorE2E:
     def test_creates_linux_launchers(self, e2e_env):
         """PortsAutomator cria script .sh para cada jogo em source_dir."""
@@ -510,6 +529,7 @@ class TestPortsCreatorE2E:
 # ---------------------------------------------------------------------------
 # Pipeline completo — DRY_RUN end-to-end
 # ---------------------------------------------------------------------------
+
 
 class TestFullPipelineDryRun:
     """Roda cada step em sequência no modo DRY_RUN e verifica que nenhuma
@@ -543,6 +563,7 @@ class TestFullPipelineDryRun:
         before = files_in(output_dirs)
 
         from emupipeline.steps import step_convert
+
         with patch.object(step_convert.WebPConverter, "_executor_type", ExecutorType.THREAD):
             for cls in get_pipeline_steps():
                 try:
@@ -563,6 +584,7 @@ class TestFullPipelineDryRun:
 # ---------------------------------------------------------------------------
 # Pipeline completo — AUDIT end-to-end
 # ---------------------------------------------------------------------------
+
 
 class TestFullPipelineAudit:
     """Roda steps auditáveis em modo AUDIT e verifica integridade do relatório."""
@@ -597,9 +619,11 @@ class TestFullPipelineAudit:
         ImageOrganizer(mode=ExecutionMode.AUDIT, audit=report).run(dat=dat)
         RomValidator(mode=ExecutionMode.AUDIT).run(dat=dat)
 
-        for d in [e2e_env["dirs"]["output_dats"],
-                  e2e_env["dirs"]["output_imgs"],
-                  e2e_env["dirs"]["output_reports"]]:
+        for d in [
+            e2e_env["dirs"]["output_dats"],
+            e2e_env["dirs"]["output_imgs"],
+            e2e_env["dirs"]["output_reports"],
+        ]:
             items = list(d.rglob("*"))
             assert items == [], f"AUDIT criou item inesperado em {d}: {items}"
 
@@ -619,6 +643,7 @@ class TestFullPipelineAudit:
 # ---------------------------------------------------------------------------
 # EnvironmentChecker E2E
 # ---------------------------------------------------------------------------
+
 
 class TestEnvironmentCheckerE2E:
     def test_check_all_returns_results(self, e2e_env):
@@ -672,6 +697,7 @@ class TestEnvironmentCheckerE2E:
 # ---------------------------------------------------------------------------
 # AuditReport unitário
 # ---------------------------------------------------------------------------
+
 
 class TestAuditReportE2E:
     def test_total_matches_records(self):

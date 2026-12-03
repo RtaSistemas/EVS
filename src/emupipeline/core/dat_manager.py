@@ -34,6 +34,7 @@ CACHE_VERSION = "5.1"
 # Funções utilitárias de módulo (reutilizáveis em steps)
 # ---------------------------------------------------------------------------
 
+
 def normalize_string(text: str) -> str:
     """
     Normaliza título para comparação case-insensitive sem tags regionais.
@@ -64,8 +65,12 @@ def resolve_driver(sourcefile: str) -> str:
         return sf.split("/")[0]
     stem = sf.split(".")[0]
     _ALIASES = {
-        "cps1": "cps1", "cps2": "cps2", "cps3": "cps3",
-        "neogeo": "neogeo", "pgm": "pgm", "cave": "cave",
+        "cps1": "cps1",
+        "cps2": "cps2",
+        "cps3": "cps3",
+        "neogeo": "neogeo",
+        "pgm": "pgm",
+        "cave": "cave",
     }
     for key, val in _ALIASES.items():
         if key in stem:
@@ -77,13 +82,14 @@ def resolve_driver(sourcefile: str) -> str:
 # Modelo de dados
 # ---------------------------------------------------------------------------
 
+
 @dataclass(slots=True)
 class GameInfo:
-    name:        str   # ROM name lowercase
-    parent:      str   # nome do parent (ou próprio se raiz)
-    description: str   # título legível original
-    driver:      str   # grupo/driver
-    roms:        tuple[DatRom, ...] = ()  # arquivos esperados, com tamanho e hashes
+    name: str  # ROM name lowercase
+    parent: str  # nome do parent (ou próprio se raiz)
+    description: str  # título legível original
+    driver: str  # grupo/driver
+    roms: tuple[DatRom, ...] = ()  # arquivos esperados, com tamanho e hashes
     clean_title: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -93,6 +99,7 @@ class GameInfo:
 # ---------------------------------------------------------------------------
 # DatMaster
 # ---------------------------------------------------------------------------
+
 
 class DatMaster:
     """
@@ -105,13 +112,13 @@ class DatMaster:
     """
 
     def __init__(self, dat_path: str | Path) -> None:
-        self.dat_path    = Path(dat_path)
+        self.dat_path = Path(dat_path)
         self._cache_path = self.dat_path.with_suffix(".pickle")
-        self.rom_map:   dict[str, GameInfo]       = {}
-        self.title_map: dict[str, GameInfo]       = {}
-        self._bigrams:  dict[str, set[str]]       = defaultdict(set)
+        self.rom_map: dict[str, GameInfo] = {}
+        self.title_map: dict[str, GameInfo] = {}
+        self._bigrams: dict[str, set[str]] = defaultdict(set)
         self._sha1_index: dict[str, list[tuple[GameInfo, DatRom]]] | None = None
-        self._crc_index:  dict[tuple[int, str], list[tuple[GameInfo, DatRom]]] | None = None
+        self._crc_index: dict[tuple[int, str], list[tuple[GameInfo, DatRom]]] | None = None
         self._load()
 
     # ------------------------------------------------------------------
@@ -132,11 +139,11 @@ class DatMaster:
 
         with self.dat_path.open("rb") as f:
             if stat.st_size < 10 * 1024 * 1024:
-                h.update(f.read())           # < 10MB: hash completo
+                h.update(f.read())  # < 10MB: hash completo
             else:
-                h.update(f.read(512 * 1024)) # primeiros 512KB
+                h.update(f.read(512 * 1024))  # primeiros 512KB
                 f.seek(-65536, 2)
-                h.update(f.read())           # últimos 64KB
+                h.update(f.read())  # últimos 64KB
 
         return h.hexdigest()
 
@@ -145,12 +152,14 @@ class DatMaster:
             try:
                 with self._cache_path.open("rb") as f:
                     cached = pickle.load(f)
-                if (cached.get("cache_version") == CACHE_VERSION
-                        and cached.get("fingerprint") == self._fingerprint()):
+                if (
+                    cached.get("cache_version") == CACHE_VERSION
+                    and cached.get("fingerprint") == self._fingerprint()
+                ):
                     log.info("Cache válido — carregamento instantâneo.")
-                    self.rom_map   = cached["rom_map"]
+                    self.rom_map = cached["rom_map"]
                     self.title_map = cached["title_map"]
-                    self._bigrams  = cached["bigrams"]
+                    self._bigrams = cached["bigrams"]
                     return
                 log.info("Cache desatualizado — reconstruindo índices…")
             except Exception as exc:
@@ -177,9 +186,7 @@ class DatMaster:
                 self.rom_map[game.name] = game
 
                 # title_map prioriza o parent
-                if game.clean_title and (
-                    game.clean_title not in self.title_map or not clone_of
-                ):
+                if game.clean_title and (game.clean_title not in self.title_map or not clone_of):
                     self.title_map[game.clean_title] = game
         except DatParseError as exc:
             log.error(f"Erro de parse XML: {exc}")
@@ -199,18 +206,22 @@ class DatMaster:
     @staticmethod
     def _bigrams_of(s: str) -> list[str]:
         padded = f" {s} "
-        return [padded[i:i+2] for i in range(len(padded) - 1)]
+        return [padded[i : i + 2] for i in range(len(padded) - 1)]
 
     def _save_cache(self) -> None:
         try:
             with self._cache_path.open("wb") as f:
-                pickle.dump({
-                    "cache_version": CACHE_VERSION,
-                    "fingerprint":   self._fingerprint(),
-                    "rom_map":       self.rom_map,
-                    "title_map":     self.title_map,
-                    "bigrams":       self._bigrams,
-                }, f, protocol=pickle.HIGHEST_PROTOCOL)
+                pickle.dump(
+                    {
+                        "cache_version": CACHE_VERSION,
+                        "fingerprint": self._fingerprint(),
+                        "rom_map": self.rom_map,
+                        "title_map": self.title_map,
+                        "bigrams": self._bigrams,
+                    },
+                    f,
+                    protocol=pickle.HIGHEST_PROTOCOL,
+                )
         except Exception as exc:
             log.warning(f"Não foi possível salvar cache: {exc}")
 
@@ -300,10 +311,6 @@ class DatMaster:
 
         n_stem = len(stem_bgs)
         rough = [
-            t for t, cnt in scores.items()
-            if cnt / (n_stem + len(self._bigrams_of(t)) - cnt) >= 0.5
+            t for t, cnt in scores.items() if cnt / (n_stem + len(self._bigrams_of(t)) - cnt) >= 0.5
         ]
-        return [
-            t for t in rough
-            if difflib.SequenceMatcher(None, stem, t).ratio() >= threshold
-        ]
+        return [t for t in rough if difflib.SequenceMatcher(None, stem, t).ratio() >= threshold]

@@ -44,10 +44,10 @@ class JsonFormatter(logging.Formatter):
             _RUN_ID = str(uuid.uuid4())
 
         data: dict[str, Any] = {
-            "ts":     self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
-            "level":  record.levelname,
+            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
+            "level": record.levelname,
             "logger": record.name,
-            "msg":    record.getMessage(),
+            "msg": record.getMessage(),
             "thread": record.thread,
             "run_id": _RUN_ID,
         }
@@ -103,6 +103,7 @@ def setup_logger(name: str) -> logging.Logger:
     use_json = False
     try:
         from emupipeline.core.config import cfg
+
         level_str = cfg.get("global", "logging_level", "INFO")
         level = getattr(logging, level_str.upper(), logging.INFO)
         log_dir_raw = cfg.get("paths", "output_logs")

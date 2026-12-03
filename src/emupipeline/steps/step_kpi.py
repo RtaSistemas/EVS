@@ -23,7 +23,7 @@ def _dir_stats(path: Path) -> tuple[int, int]:
         for p in path.rglob("*"):
             if p.is_file() and not p.is_symlink():
                 count += 1
-                size  += p.stat().st_size
+                size += p.stat().st_size
     except PermissionError as exc:
         logging.getLogger("KpiReporter").warning(f"Sem permissão ao escanear {path}: {exc}")
     return count, size
@@ -50,11 +50,11 @@ class KpiReporter(WholeRunStep):
     def run(self, **kwargs: Any) -> None:
         self._start_step_metrics()
         targets = {
-            "ROMs (entrada)":    self.config.get("paths", "input_roms"),
-            "ROMs (saída)":      self.config.get("paths", "output_roms"),
+            "ROMs (entrada)": self.config.get("paths", "input_roms"),
+            "ROMs (saída)": self.config.get("paths", "output_roms"),
             "Imagens (entrada)": self.config.get("paths", "input_imgs"),
-            "Imagens (saída)":   self.config.get("paths", "output_imgs"),
-            "Vídeos":            self.config.get("paths", "videos_dir"),
+            "Imagens (saída)": self.config.get("paths", "output_imgs"),
+            "Vídeos": self.config.get("paths", "videos_dir"),
         }
 
         rows: list[tuple[str, int, float]] = []
@@ -70,7 +70,8 @@ class KpiReporter(WholeRunStep):
                 if path and Path(str(path)).exists():
                     count, size = _dir_stats(Path(str(path)))
                     self.audit.record(
-                        step=self.name, action="analyze_dir",
+                        step=self.name,
+                        action="analyze_dir",
                         source=str(path),
                         reason=f"{label}: {count} arqs, {size / 1024 / 1024:.1f}MB",
                     )

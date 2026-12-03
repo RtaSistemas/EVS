@@ -19,6 +19,7 @@ import pytest
 # JsonFormatter
 # ---------------------------------------------------------------------------
 
+
 class TestJsonFormatter:
     def _make_record(
         self,
@@ -28,13 +29,18 @@ class TestJsonFormatter:
         exc_info: object = None,
     ) -> logging.LogRecord:
         return logging.LogRecord(
-            name=name, level=level,
-            pathname="", lineno=0,
-            msg=msg, args=(), exc_info=exc_info,
+            name=name,
+            level=level,
+            pathname="",
+            lineno=0,
+            msg=msg,
+            args=(),
+            exc_info=exc_info,
         )
 
     def test_format_returns_valid_json(self):
         from emupipeline.core.logger import JsonFormatter
+
         fmt = JsonFormatter()
         record = self._make_record()
         result = fmt.format(record)
@@ -47,6 +53,7 @@ class TestJsonFormatter:
 
     def test_format_includes_optional_step_field(self):
         from emupipeline.core.logger import JsonFormatter
+
         fmt = JsonFormatter()
         record = self._make_record()
         record.step = "DatSplitter"
@@ -56,6 +63,7 @@ class TestJsonFormatter:
 
     def test_format_includes_optional_duration_field(self):
         from emupipeline.core.logger import JsonFormatter
+
         fmt = JsonFormatter()
         record = self._make_record()
         record.duration_s = 3.14
@@ -65,6 +73,7 @@ class TestJsonFormatter:
 
     def test_format_includes_exc_info(self):
         from emupipeline.core.logger import JsonFormatter
+
         fmt = JsonFormatter()
         try:
             raise ValueError("boom")
@@ -79,6 +88,7 @@ class TestJsonFormatter:
 
     def test_format_skips_absent_optional_fields(self):
         from emupipeline.core.logger import JsonFormatter, reset_run_id
+
         reset_run_id()
         fmt = JsonFormatter()
         record = self._make_record()
@@ -95,15 +105,18 @@ class TestJsonFormatter:
 # setup_logger
 # ---------------------------------------------------------------------------
 
+
 class TestSetupLogger:
     def _unique_name(self, suffix: str) -> str:
         """Gera nome único para evitar colisão com loggers já configurados."""
         import random
+
         return f"_test_{suffix}_{random.randint(100000, 999999)}"
 
     def test_returns_logger_instance(self, config_factory):
         config_factory()
         from emupipeline.core.logger import setup_logger
+
         name = self._unique_name("basic")
         logger = setup_logger(name)
         assert isinstance(logger, logging.Logger)
@@ -111,6 +124,7 @@ class TestSetupLogger:
     def test_idempotent_second_call_returns_same(self, config_factory):
         config_factory()
         from emupipeline.core.logger import setup_logger
+
         name = self._unique_name("idem")
         l1 = setup_logger(name)
         l2 = setup_logger(name)
@@ -119,6 +133,7 @@ class TestSetupLogger:
     def test_logger_has_console_handler(self, config_factory):
         config_factory()
         from emupipeline.core.logger import setup_logger
+
         name = self._unique_name("console")
         logger = setup_logger(name)
         assert any(isinstance(h, logging.StreamHandler) for h in logger.handlers)
@@ -126,6 +141,7 @@ class TestSetupLogger:
     def test_logger_has_file_handler_when_log_dir_set(self, config_factory):
         config_factory()
         from emupipeline.core.logger import setup_logger
+
         name = self._unique_name("file")
         logger = setup_logger(name)
         assert any(isinstance(h, RotatingFileHandler) for h in logger.handlers)
@@ -134,6 +150,7 @@ class TestSetupLogger:
         """OSError ao criar RotatingFileHandler é silenciada — logger ainda é retornado."""
         config_factory()
         from emupipeline.core.logger import _configured, setup_logger
+
         name = self._unique_name("oserr")
         _configured.discard(name)
 
@@ -148,13 +165,15 @@ class TestSetupLogger:
         """structured_logging=True deve usar JsonFormatter no handler de arquivo."""
         config_factory({"global": {"structured_logging": True}})
         from emupipeline.core.logger import JsonFormatter, _configured, setup_logger
+
         name = self._unique_name("json")
         _configured.discard(name)
 
         logger = setup_logger(name)
 
         json_handlers = [
-            h for h in logger.handlers
+            h
+            for h in logger.handlers
             if isinstance(h, RotatingFileHandler) and isinstance(h.formatter, JsonFormatter)
         ]
         assert len(json_handlers) >= 1
@@ -164,9 +183,11 @@ class TestSetupLogger:
 # Handlers globais (usados pelo painel web)
 # ---------------------------------------------------------------------------
 
+
 class TestGlobalHandlers:
     def _unique_name(self, suffix: str) -> str:
         import random
+
         return f"_test_global_{suffix}_{random.randint(100000, 999999)}"
 
     def test_handler_reaches_existing_and_new_loggers(self, config_factory):

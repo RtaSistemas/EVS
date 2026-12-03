@@ -13,12 +13,14 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 # Modo NORMAL
 # ---------------------------------------------------------------------------
 
+
 class TestNormalMode:
     def test_generates_csv_when_reports_dir_configured(self, config_factory, tmp_project):
         config_factory()
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         kpi = KpiReporter()
         kpi.run()
 
@@ -30,6 +32,7 @@ class TestNormalMode:
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter().run()
 
         text = (tmp_project / "output" / "reports" / "kpi.csv").read_text()
@@ -42,6 +45,7 @@ class TestNormalMode:
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM" * 100)
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter().run()
 
         text = (tmp_project / "output" / "reports" / "kpi.csv").read_text()
@@ -53,6 +57,7 @@ class TestNormalMode:
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         kpi = KpiReporter()
         kpi.run()
         assert kpi.get_stats().get("directories_analyzed", 0) >= 1
@@ -63,16 +68,19 @@ class TestNormalMode:
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter().run()  # não deve levantar exceção
 
     def test_nonexistent_dirs_excluded_from_csv(self, config_factory, tmp_project):
         """Diretórios inexistentes não geram linha no CSV."""
         import shutil
+
         config_factory()
         shutil.rmtree(tmp_project / "source" / "roms")
         shutil.rmtree(tmp_project / "output" / "roms")
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter().run()
 
         csv_path = tmp_project / "output" / "reports" / "kpi.csv"
@@ -87,12 +95,14 @@ class TestNormalMode:
 # Modo DRY_RUN
 # ---------------------------------------------------------------------------
 
+
 class TestDryRunMode:
     def test_dry_run_does_not_write_csv(self, config_factory, tmp_project):
         config_factory()
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter(mode=ExecutionMode.DRY_RUN).run()
 
         csv_path = tmp_project / "output" / "reports" / "kpi.csv"
@@ -103,6 +113,7 @@ class TestDryRunMode:
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
 
         from emupipeline.steps.step_kpi import KpiReporter
+
         kpi = KpiReporter(mode=ExecutionMode.DRY_RUN)
         kpi.run()
         assert "directories_analyzed" not in kpi.get_stats()
@@ -112,6 +123,7 @@ class TestDryRunMode:
 # Modo AUDIT
 # ---------------------------------------------------------------------------
 
+
 class TestAuditMode:
     def test_audit_records_existing_dirs(self, config_factory, tmp_project):
         config_factory()
@@ -119,6 +131,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter(mode=ExecutionMode.AUDIT, audit=audit).run()
 
         assert audit.total >= 1
@@ -131,6 +144,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter(mode=ExecutionMode.AUDIT, audit=audit).run()
 
         csv_path = tmp_project / "output" / "reports" / "kpi.csv"
@@ -140,6 +154,7 @@ class TestAuditMode:
         """AUDIT mode sem AuditReport injetado: não deve levantar exceção."""
         config_factory()
         from emupipeline.steps.step_kpi import KpiReporter
+
         KpiReporter(mode=ExecutionMode.AUDIT, audit=None).run()  # sem crash
 
 
@@ -147,9 +162,11 @@ class TestAuditMode:
 # _dir_stats helper
 # ---------------------------------------------------------------------------
 
+
 class TestDirStats:
     def test_counts_files_correctly(self, tmp_path):
         from emupipeline.steps.step_kpi import _dir_stats
+
         (tmp_path / "a.txt").write_bytes(b"hello")
         (tmp_path / "b.txt").write_bytes(b"world!")
         count, size = _dir_stats(tmp_path)
@@ -158,6 +175,7 @@ class TestDirStats:
 
     def test_does_not_count_symlinks(self, tmp_path):
         from emupipeline.steps.step_kpi import _dir_stats
+
         real_file = tmp_path / "real.txt"
         real_file.write_bytes(b"data")
         link = tmp_path / "link.txt"

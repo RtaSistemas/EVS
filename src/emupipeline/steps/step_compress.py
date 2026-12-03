@@ -39,21 +39,21 @@ from emupipeline.tools.locate import binary_path
 # Sistema → (formato_saída, extensões_de_entrada_aceitas)
 _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
     # CHD — imagens de CD/DVD
-    "ps1":        ("chd", [".iso", ".bin", ".cue", ".img", ".mdf", ".pbp"]),
-    "psx":        ("chd", [".iso", ".bin", ".cue"]),
-    "ps2":        ("chd", [".iso"]),
-    "dreamcast":  ("chd", [".gdi", ".cdi", ".iso"]),
-    "saturn":     ("chd", [".iso", ".bin", ".cue"]),
-    "segacd":     ("chd", [".iso", ".bin", ".cue"]),
-    "3do":        ("chd", [".iso", ".bin", ".cue"]),
-    "neogeocd":   ("chd", [".iso", ".bin", ".cue"]),
+    "ps1": ("chd", [".iso", ".bin", ".cue", ".img", ".mdf", ".pbp"]),
+    "psx": ("chd", [".iso", ".bin", ".cue"]),
+    "ps2": ("chd", [".iso"]),
+    "dreamcast": ("chd", [".gdi", ".cdi", ".iso"]),
+    "saturn": ("chd", [".iso", ".bin", ".cue"]),
+    "segacd": ("chd", [".iso", ".bin", ".cue"]),
+    "3do": ("chd", [".iso", ".bin", ".cue"]),
+    "neogeocd": ("chd", [".iso", ".bin", ".cue"]),
     "pcenginecd": ("chd", [".iso", ".bin", ".cue"]),
-    "cd32":       ("chd", [".iso", ".bin", ".cue"]),
+    "cd32": ("chd", [".iso", ".bin", ".cue"]),
     # RVZ — GameCube / Wii
-    "gamecube":   ("rvz", [".iso", ".gcm", ".gcz"]),
-    "wii":        ("rvz", [".iso", ".wbfs", ".gcz"]),
+    "gamecube": ("rvz", [".iso", ".gcm", ".gcz"]),
+    "wii": ("rvz", [".iso", ".wbfs", ".gcz"]),
     # CSO / ZSO — PSP
-    "psp":        ("cso", [".iso"]),
+    "psp": ("cso", [".iso"]),
 }
 
 
@@ -80,15 +80,15 @@ class RomCompressor(WholeRunStep):
 
     def run(self, **kwargs: Any) -> None:
         self._start_step_metrics()
-        compress_cfg    = self.config.get("compress")
-        delete_original = getattr(compress_cfg, "delete_original",  False)
-        output_dir_raw  = str(getattr(compress_cfg, "output_dir",   ""))
-        chdman_bin      = str(getattr(compress_cfg, "chdman_bin",   "chdman"))
-        dolphin_bin     = str(getattr(compress_cfg, "dolphin_bin",  "DolphinTool"))
-        maxcso_bin      = str(getattr(compress_cfg, "maxcso_bin",   "maxcso"))
+        compress_cfg = self.config.get("compress")
+        delete_original = getattr(compress_cfg, "delete_original", False)
+        output_dir_raw = str(getattr(compress_cfg, "output_dir", ""))
+        chdman_bin = str(getattr(compress_cfg, "chdman_bin", "chdman"))
+        dolphin_bin = str(getattr(compress_cfg, "dolphin_bin", "DolphinTool"))
+        maxcso_bin = str(getattr(compress_cfg, "maxcso_bin", "maxcso"))
         rvz_compression = str(getattr(compress_cfg, "rvz_compression", "zstd"))
-        rvz_level       = int(getattr(compress_cfg, "rvz_level",    5))
-        psp_format      = str(getattr(compress_cfg, "psp_format",   "cso"))
+        rvz_level = int(getattr(compress_cfg, "rvz_level", 5))
+        psp_format = str(getattr(compress_cfg, "psp_format", "cso"))
 
         input_roms = self._resolve_dir(self.config.get("paths", "input_roms"), "Diretório de ROMs")
         if input_roms is None:
@@ -119,10 +119,7 @@ class RomCompressor(WholeRunStep):
                 self.update_stat("skipped_no_bin")
                 continue
 
-            out_base: Path = (
-                Path(output_dir_raw) / sys_dir.name if output_dir_raw
-                else sys_dir
-            )
+            out_base: Path = Path(output_dir_raw) / sys_dir.name if output_dir_raw else sys_dir
 
             for rom_file in sorted(sys_dir.rglob("*")):
                 if not rom_file.is_file():
@@ -223,12 +220,18 @@ class RomCompressor(WholeRunStep):
 
         if fmt == "rvz":
             return [
-                bin_path, "convert",
-                "-f", "rvz",
-                "-c", rvz_compression,
-                "-l", str(rvz_level),
-                "-i", str(src),
-                "-o", str(dest),
+                bin_path,
+                "convert",
+                "-f",
+                "rvz",
+                "-c",
+                rvz_compression,
+                "-l",
+                str(rvz_level),
+                "-i",
+                str(src),
+                "-o",
+                str(dest),
             ]
 
         if fmt == "cso":

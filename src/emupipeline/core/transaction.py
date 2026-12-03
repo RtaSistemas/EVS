@@ -48,9 +48,7 @@ class StagingTransaction:
 
     def __enter__(self) -> StagingTransaction:
         self._dest_dir.mkdir(parents=True, exist_ok=True)
-        self._staging = Path(
-            tempfile.mkdtemp(prefix=".txn_", dir=self._dest_dir)
-        )
+        self._staging = Path(tempfile.mkdtemp(prefix=".txn_", dir=self._dest_dir))
         return self
 
     def __exit__(self, exc_type: type | None, *_: object) -> None:
@@ -76,9 +74,9 @@ class StagingTransaction:
             if self._verify and staged.stat().st_size == 0:
                 raise ValueError(f"Arquivo staged vazio, abortando commit: {staged.name}")
             try:
-                staged.replace(final)          # atômico no mesmo fs
+                staged.replace(final)  # atômico no mesmo fs
             except OSError:
-                shutil.copy2(staged, final)    # cross-device fallback
+                shutil.copy2(staged, final)  # cross-device fallback
                 staged.unlink()
 
         self._committed = True
@@ -104,6 +102,7 @@ def atomic_write(dest_path: Path) -> Generator[Path, None, None]:
         # dest_path só existe após saída sem exceção
     """
     import os
+
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_str = tempfile.mkstemp(
         dir=dest_path.parent,
@@ -114,7 +113,7 @@ def atomic_write(dest_path: Path) -> Generator[Path, None, None]:
     os.close(fd)
     try:
         yield tmp
-        tmp.replace(dest_path)     # atômico no mesmo fs
+        tmp.replace(dest_path)  # atômico no mesmo fs
     except Exception:
         tmp.unlink(missing_ok=True)
         raise

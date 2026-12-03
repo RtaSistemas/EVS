@@ -24,12 +24,14 @@ from emupipeline.core.env_checker import DepStatus, EnvironmentChecker
 def checker(config_factory):
     config_factory()
     from emupipeline.core.config import cfg
+
     return EnvironmentChecker(cfg)
 
 
 # ---------------------------------------------------------------------------
 # Comparação de versão
 # ---------------------------------------------------------------------------
+
 
 class TestVersionComparison:
     def test_equal_versions_pass(self, checker):
@@ -54,6 +56,7 @@ class TestVersionComparison:
 # Detecção de ferramentas
 # ---------------------------------------------------------------------------
 
+
 class TestToolDetection:
     """A detecção usa o localizador de ferramentas (config → gerenciada → /opt → PATH)."""
 
@@ -66,11 +69,14 @@ class TestToolDetection:
             if binary.name in found:
                 return Located(binary.name, Path(f"/usr/bin/{binary.name}"), "path")
             return Located(binary.name, None, None)
+
         return fake
 
     def test_found_tool_marks_found(self, checker):
-        with patch("emupipeline.tools.locate.locate", self._fake_locate({"ffmpeg", "ffprobe"})), \
-             patch("emupipeline.tools.locate.read_version", return_value="6.1"):
+        with (
+            patch("emupipeline.tools.locate.locate", self._fake_locate({"ffmpeg", "ffprobe"})),
+            patch("emupipeline.tools.locate.read_version", return_value="6.1"),
+        ):
             results = {r.name: r for r in checker.check_all(["optimize_videos"])}
         assert set(results) == {"ffmpeg"}
         ff = results["ffmpeg"]
@@ -84,8 +90,10 @@ class TestToolDetection:
         assert checker.has_critical_failures() is True
 
     def test_old_version_marks_version_not_ok(self, checker):
-        with patch("emupipeline.tools.locate.locate", self._fake_locate({"ffmpeg", "ffprobe"})), \
-             patch("emupipeline.tools.locate.read_version", return_value="3.4"):
+        with (
+            patch("emupipeline.tools.locate.locate", self._fake_locate({"ffmpeg", "ffprobe"})),
+            patch("emupipeline.tools.locate.read_version", return_value="3.4"),
+        ):
             ff = checker.check_all(["optimize_videos"])[0]
         assert ff.version_ok is False
 
@@ -114,24 +122,26 @@ class TestToolDetection:
 # has_critical_failures
 # ---------------------------------------------------------------------------
 
+
 class TestCriticalFailures:
     def test_required_missing_is_critical(self, checker):
-        checker._results = [
-            DepStatus(name="ffmpeg", required=True, found=False, hint="install")
-        ]
+        checker._results = [DepStatus(name="ffmpeg", required=True, found=False, hint="install")]
         assert checker.has_critical_failures() is True
 
     def test_optional_missing_is_not_critical(self, checker):
-        checker._results = [
-            DepStatus(name="waifu2x", required=False, found=False, hint="optional")
-        ]
+        checker._results = [DepStatus(name="waifu2x", required=False, found=False, hint="optional")]
         assert checker.has_critical_failures() is False
 
     def test_required_found_but_old_version_is_critical(self, checker):
         checker._results = [
             DepStatus(
-                name="ffmpeg", required=True, found=True,
-                version="3.4", min_version="4.0", version_ok=False, hint=""
+                name="ffmpeg",
+                required=True,
+                found=True,
+                version="3.4",
+                min_version="4.0",
+                version_ok=False,
+                hint="",
             )
         ]
         assert checker.has_critical_failures() is True
@@ -148,6 +158,7 @@ class TestCriticalFailures:
 # Report legível
 # ---------------------------------------------------------------------------
 
+
 class TestReport:
     def test_report_contains_tool_names(self, checker):
         checker._results = [
@@ -159,17 +170,13 @@ class TestReport:
         assert "igir" in report
 
     def test_report_marks_missing_with_icon(self, checker):
-        checker._results = [
-            DepStatus(name="ffmpeg", required=True, found=False, hint="install it")
-        ]
+        checker._results = [DepStatus(name="ffmpeg", required=True, found=False, hint="install it")]
         report = checker.report()
         assert "❌" in report
         assert "NÃO ENCONTRADO" in report
 
     def test_report_marks_found_with_check(self, checker):
-        checker._results = [
-            DepStatus(name="ffmpeg", required=True, found=True, version="6.1")
-        ]
+        checker._results = [DepStatus(name="ffmpeg", required=True, found=True, version="6.1")]
         report = checker.report()
         assert "✅" in report
 
@@ -177,6 +184,7 @@ class TestReport:
 # ---------------------------------------------------------------------------
 # fail_fast
 # ---------------------------------------------------------------------------
+
 
 class TestFailFast:
     def test_fail_fast_raises_on_critical(self, checker):

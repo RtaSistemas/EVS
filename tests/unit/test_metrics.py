@@ -61,9 +61,17 @@ class TestStepMetrics:
         m = StepMetrics(step_name="s")
         m.finish()
         d = m.to_dict()
-        for key in ("duration_s", "files_total", "files_processed",
-                    "files_skipped", "files_error", "throughput_fps",
-                    "bytes_in", "bytes_out", "compression_ratio"):
+        for key in (
+            "duration_s",
+            "files_total",
+            "files_processed",
+            "files_skipped",
+            "files_error",
+            "throughput_fps",
+            "bytes_in",
+            "bytes_out",
+            "compression_ratio",
+        ):
             assert key in d
 
     def test_to_dict_includes_extra(self):

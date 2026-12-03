@@ -55,17 +55,19 @@ class PortsAutomator(WholeRunStep):
         super().__init__("PortsAutomator", mode=mode, audit=audit)
 
     def run(self, **kwargs: Any) -> None:
-        ports_cfg   = self.config.get("ports")
-        src_dir     = self._resolve_dir(
+        ports_cfg = self.config.get("ports")
+        src_dir = self._resolve_dir(
             Path(str(getattr(ports_cfg, "source_dir", "~/Emulation/ports"))).expanduser(),
             "Diretório de ports",
         )
-        out_dir     = Path(str(getattr(ports_cfg, "output_dir",  "~/Emulation/tools/ports_launchers"))).expanduser()
-        runner      = str(getattr(ports_cfg, "windows_runner", "wine"))
-        win_exts    = set(getattr(ports_cfg, "windows_extensions", [".exe"]))
-        win_env     = getattr(ports_cfg, "windows_environment", {})
-        gamemode    = getattr(ports_cfg, "enable_gamemode",    False)
-        mangohud    = getattr(ports_cfg, "enable_mangohud",    False)
+        out_dir = Path(
+            str(getattr(ports_cfg, "output_dir", "~/Emulation/tools/ports_launchers"))
+        ).expanduser()
+        runner = str(getattr(ports_cfg, "windows_runner", "wine"))
+        win_exts = set(getattr(ports_cfg, "windows_extensions", [".exe"]))
+        win_env = getattr(ports_cfg, "windows_environment", {})
+        gamemode = getattr(ports_cfg, "enable_gamemode", False)
+        mangohud = getattr(ports_cfg, "enable_mangohud", False)
         wine_prefix = str(out_dir / ".wine_ports")
 
         extra_env_lines = "\n".join(f'export {k}="{v}"' for k, v in win_env.items())
@@ -86,15 +88,16 @@ class PortsAutomator(WholeRunStep):
                 self.update_stat("skipped_no_exec")
                 continue
 
-            is_windows   = executable.suffix.lower() in win_exts
-            port_name    = port_dir.name.replace("_", " ")
+            is_windows = executable.suffix.lower() in win_exts
+            port_name = port_dir.name.replace("_", " ")
             autorun_path = out_dir / port_dir.name / "autorun.sh"
             desktop_path = out_dir / f"{port_dir.name}.desktop"
 
             if self._mode == ExecutionMode.AUDIT:
                 self._audit_record(
                     action="create_launcher",
-                    source=str(port_dir), dest=str(desktop_path),
+                    source=str(port_dir),
+                    dest=str(desktop_path),
                     reason=f"{'Wine' if is_windows else 'Linux'} port",
                 )
                 self.update_stat("audit_recorded")
@@ -123,7 +126,8 @@ class PortsAutomator(WholeRunStep):
                     if mangohud:
                         exec_str = f"mangohud {exec_str}"
                     content = _AUTORUN_LINUX.format(
-                        game_dir=port_dir, executable=exec_str,
+                        game_dir=port_dir,
+                        executable=exec_str,
                     )
 
                 autorun_path.write_text(content, encoding="utf-8")

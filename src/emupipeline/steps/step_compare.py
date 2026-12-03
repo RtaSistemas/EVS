@@ -52,9 +52,9 @@ class FolderComparator(WholeRunStep):
         names_a = {p.name for p in pa.rglob("*") if p.is_file()}
         names_b = {p.name for p in pb.rglob("*") if p.is_file()}
 
-        only_a  = sorted(names_a - names_b)
-        only_b  = sorted(names_b - names_a)
-        common  = sorted(names_a & names_b)
+        only_a = sorted(names_a - names_b)
+        only_b = sorted(names_b - names_a)
+        common = sorted(names_a & names_b)
 
         self.logger.info(f"Exclusivos em A : {len(only_a)}")
         self.logger.info(f"Exclusivos em B : {len(only_b)}")
@@ -62,9 +62,9 @@ class FolderComparator(WholeRunStep):
 
         self._stats = {"only_a": len(only_a), "only_b": len(only_b), "common": len(common)}
 
-        cmp_cfg  = self.config.get("compare")
+        cmp_cfg = self.config.get("compare")
         copy_com = getattr(cmp_cfg, "copy_common", False)
-        out_raw  = getattr(cmp_cfg, "output_dir",  None)
+        out_raw = getattr(cmp_cfg, "output_dir", None)
 
         if copy_com and out_raw and common and self._mode == ExecutionMode.NORMAL:
             out_dir = (self.config.base_dir / out_raw).resolve()

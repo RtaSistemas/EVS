@@ -23,9 +23,15 @@ if TYPE_CHECKING:
 def tmp_project(tmp_path: Path) -> Path:
     """Cria estrutura mínima de diretórios do projeto."""
     for d in [
-        "dats", "source/roms", "source/images", "source/videos",
-        "output/roms", "output/images", "output/dats",
-        "output/reports", "output/logs",
+        "dats",
+        "source/roms",
+        "source/images",
+        "source/videos",
+        "output/roms",
+        "output/images",
+        "output/dats",
+        "output/reports",
+        "output/logs",
     ]:
         (tmp_path / d).mkdir(parents=True)
     return tmp_path
@@ -71,87 +77,88 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
             cfg = config_factory()          # config padrão
             cfg = config_factory({"videos": {"crf": 20}})  # com override
     """
+
     def _make(overrides: dict | None = None) -> object:
         base = tmp_project
 
         config: dict = {
             "global": {
-                "base_dir":           str(base),
-                "logging_level":      "DEBUG",
-                "threads":            2,
+                "base_dir": str(base),
+                "logging_level": "DEBUG",
+                "threads": 2,
                 "structured_logging": False,
             },
             "paths": {
-                "dat_file":       str(base / "dats" / "test.dat"),
-                "catver_ini":     str(base / "dats" / "catver.ini"),
-                "input_roms":     str(base / "source" / "roms"),
-                "input_imgs":     str(base / "source" / "images"),
-                "output_roms":    str(base / "output" / "roms"),
-                "output_imgs":    str(base / "output" / "images"),
-                "output_xml":     str(base / "output" / "gamelist.xml"),
-                "output_dats":    str(base / "output" / "dats"),
+                "dat_file": str(base / "dats" / "test.dat"),
+                "catver_ini": str(base / "dats" / "catver.ini"),
+                "input_roms": str(base / "source" / "roms"),
+                "input_imgs": str(base / "source" / "images"),
+                "output_roms": str(base / "output" / "roms"),
+                "output_imgs": str(base / "output" / "images"),
+                "output_xml": str(base / "output" / "gamelist.xml"),
+                "output_dats": str(base / "output" / "dats"),
                 "output_reports": str(base / "output" / "reports"),
-                "output_logs":    str(base / "output" / "logs"),
-                "videos_dir":     str(base / "source" / "videos"),
-                "upscale_input":  str(base / "source" / "images"),
+                "output_logs": str(base / "output" / "logs"),
+                "videos_dir": str(base / "source" / "videos"),
+                "upscale_input": str(base / "source" / "images"),
                 "upscale_output": str(base / "output" / "upscaled"),
-                "bin_waifu2x":    "/usr/bin/false",
+                "bin_waifu2x": "/usr/bin/false",
                 "bin_realesrgan": "/usr/bin/false",
             },
             "roms": {
-                "enable_igir":         False,
-                "split_by_driver":     True,
-                "exclude_clones":      True,
-                "generate_bios_file":  False,
-                "blacklist":           ["mahjong"],
-                "merge_mode":          "nonmerged",
-                "filter_regions":      "WORLD,USA",
-                "threads_io":          2,
+                "enable_igir": False,
+                "split_by_driver": True,
+                "exclude_clones": True,
+                "generate_bios_file": False,
+                "blacklist": ["mahjong"],
+                "merge_mode": "nonmerged",
+                "filter_regions": "WORLD,USA",
+                "threads_io": 2,
             },
             "images": {
                 "organization_mode": "subfolders",
-                "mode":              "copy",
-                "overwrite":         False,
-                "fuzzy_threshold":   0.80,
-                "valid_extensions":  [".png", ".jpg", ".jpeg", ".webp"],
+                "mode": "copy",
+                "overwrite": False,
+                "fuzzy_threshold": 0.80,
+                "valid_extensions": [".png", ".jpg", ".jpeg", ".webp"],
             },
             "webp": {
-                "quality":           85,
-                "delete_original":   False,   # seguro para testes
+                "quality": 85,
+                "delete_original": False,  # seguro para testes
                 "source_extensions": [".png", ".jpg"],
             },
             "videos": {
-                "codec":           "libx265",
-                "crf":             28,
-                "preset":          "fast",
-                "delete_original": False,   # seguro para testes
-                "smart_skip":      True,
-                "extensions":      [".mp4", ".avi"],
+                "codec": "libx265",
+                "crf": 28,
+                "preset": "fast",
+                "delete_original": False,  # seguro para testes
+                "smart_skip": True,
+                "extensions": [".mp4", ".avi"],
             },
             "upscale": {
-                "engine":        None,
-                "scale":         2,
+                "engine": None,
+                "scale": 2,
                 "output_format": "webp",
-                "workers":       1,
-                "post_process":  False,
+                "workers": 1,
+                "post_process": False,
             },
             "compare": {"output_dir": "output/common_files", "copy_common": False},
             "compress": {
                 "delete_original": False,
-                "output_dir":      "",
-                "chdman_bin":      "chdman",
-                "dolphin_bin":     "DolphinTool",
-                "maxcso_bin":      "maxcso",
+                "output_dir": "",
+                "chdman_bin": "chdman",
+                "dolphin_bin": "DolphinTool",
+                "maxcso_bin": "maxcso",
                 "rvz_compression": "zstd",
-                "rvz_level":       5,
-                "psp_format":      "cso",
+                "rvz_level": 5,
+                "psp_format": "cso",
             },
             "ports": {
-                "source_dir":         str(base / "ports"),
-                "output_dir":         str(base / "output" / "ports_launchers"),
-                "windows_runner":     "wine",
-                "enable_gamemode":    False,
-                "enable_mangohud":    False,
+                "source_dir": str(base / "ports"),
+                "output_dir": str(base / "output" / "ports_launchers"),
+                "windows_runner": "wine",
+                "enable_gamemode": False,
+                "enable_mangohud": False,
                 "windows_extensions": [".exe"],
                 "windows_environment": {},
             },
@@ -172,9 +179,10 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         # importações via `from emupipeline.core.config import cfg`
         # recebam a nova instância que lê o arquivo de config correto.
         import emupipeline.core.config as cfg_module
+
         cfg_module.ConfigLoader._instance = None
-        new_cfg = cfg_module.ConfigLoader()   # lê o novo config.yaml via EMUPIPELINE_CONFIG
-        cfg_module.cfg = new_cfg              # atualiza referência do módulo
+        new_cfg = cfg_module.ConfigLoader()  # lê o novo config.yaml via EMUPIPELINE_CONFIG
+        cfg_module.cfg = new_cfg  # atualiza referência do módulo
         return cfg_module.cfg
 
     return _make

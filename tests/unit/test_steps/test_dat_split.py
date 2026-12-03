@@ -45,8 +45,9 @@ class TestDatSplitter:
         for dat_file in out_dir.glob("*.dat"):
             root = ET.parse(dat_file).getroot()
             for machine in root:
-                assert machine.get("name") != "sf2ce", \
+                assert machine.get("name") != "sf2ce", (
                     f"Clone sf2ce não deveria estar em {dat_file.name}"
+                )
 
     def test_stats_count_dats_created(self, config_factory, sample_dat):
         config_factory()
@@ -138,6 +139,7 @@ class TestDatSplitterEdgeCases:
     def test_gen_bios_creates_bios_dat(self, config_factory, tmp_project):
         """generate_bios_file=True deve criar DAT separado com máquinas BIOS."""
         import textwrap
+
         dat_content = textwrap.dedent("""\
             <?xml version="1.0"?>
             <datafile>

@@ -18,12 +18,14 @@ if TYPE_CHECKING:
 
 class ConcreteProcessor(BaseProcessor):
     """Implementação mínima para testar a engine."""
+
     def process_file(self, file_path: Path) -> str:
         return "processed"
 
 
 class SlowProcessor(BaseProcessor):
     """Simula processamento com delay."""
+
     def process_file(self, file_path: Path) -> str:
         time.sleep(0.005)
         return "processed"
@@ -31,12 +33,14 @@ class SlowProcessor(BaseProcessor):
 
 class ErrorProcessor(BaseProcessor):
     """Sempre lança exceção."""
+
     def process_file(self, file_path: Path) -> str:
         raise ValueError("Erro proposital para teste")
 
 
 class DryRunAwareProcessor(BaseProcessor):
     """Respeita dry_run no process_file."""
+
     def process_file(self, file_path: Path) -> str:
         if self.dry_run:
             return "dry_run"
@@ -48,7 +52,8 @@ class AuditAwareProcessor(BaseProcessor):
         if self.audit_mode:
             assert self._audit is not None
             self._audit.record(
-                step=self.name, action="process",
+                step=self.name,
+                action="process",
                 source=str(file_path),
             )
             return "audit_recorded"
@@ -95,6 +100,7 @@ class TestBaseProcessorStats:
     def test_update_stat_is_atomic(self, config_factory):
         config_factory()
         import threading
+
         proc = ConcreteProcessor("test")
         results = []
 
@@ -201,10 +207,12 @@ class TestExecutorType:
 
     def test_process_executor_created(self, config_factory):
         from concurrent.futures import ProcessPoolExecutor
+
         config_factory()
 
         class ProcessProc(BaseProcessor):
             _executor_type = ExecutorType.PROCESS
+
             def process_file(self, f: Path) -> str:
                 return "processed"
 

@@ -21,30 +21,50 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 @pytest.fixture
 def dat(sample_dat):
     from emupipeline.core.dat_manager import DatMaster
+
     return DatMaster(sample_dat)
 
 
 @pytest.fixture
 def organizer(dat, config_factory):
-    config_factory({"images": {"mode": "copy", "organization_mode": "flat",
-                                "overwrite": False, "fuzzy_threshold": 0.80,
-                                "valid_extensions": [".png", ".jpg"]}})
+    config_factory(
+        {
+            "images": {
+                "mode": "copy",
+                "organization_mode": "flat",
+                "overwrite": False,
+                "fuzzy_threshold": 0.80,
+                "valid_extensions": [".png", ".jpg"],
+            }
+        }
+    )
     from emupipeline.steps.step_organize import ImageOrganizer
+
     return ImageOrganizer(dat)
 
 
 @pytest.fixture
 def organizer_symlink(dat, config_factory):
-    config_factory({"images": {"mode": "symlink", "organization_mode": "subfolders",
-                                "overwrite": False, "fuzzy_threshold": 0.80,
-                                "valid_extensions": [".png", ".jpg"]}})
+    config_factory(
+        {
+            "images": {
+                "mode": "symlink",
+                "organization_mode": "subfolders",
+                "overwrite": False,
+                "fuzzy_threshold": 0.80,
+                "valid_extensions": [".png", ".jpg"],
+            }
+        }
+    )
     from emupipeline.steps.step_organize import ImageOrganizer
+
     return ImageOrganizer(dat)
 
 
 # ---------------------------------------------------------------------------
 # Match de 3 camadas
 # ---------------------------------------------------------------------------
+
 
 class TestMatchLayers:
     def test_exact_rom_match(self, organizer, tmp_path):
@@ -101,6 +121,7 @@ class TestMatchLayers:
 # Clone → Parent
 # ---------------------------------------------------------------------------
 
+
 class TestCloneConsolidation:
     def test_clone_uses_parent_name(self, organizer, tmp_path):
         """sf2ce.png (clone de sf2) deve ser salvo como sf2.png."""
@@ -118,6 +139,7 @@ class TestCloneConsolidation:
 # ---------------------------------------------------------------------------
 # Symlink relativo
 # ---------------------------------------------------------------------------
+
 
 class TestSymlinkMode:
     def test_symlink_is_relative(self, organizer_symlink, tmp_path):
@@ -156,12 +178,22 @@ class TestSymlinkMode:
 # Dry-run e Audit
 # ---------------------------------------------------------------------------
 
+
 class TestExecutionModes:
     def test_dry_run_creates_no_files(self, dat, config_factory, tmp_path):
-        config_factory({"images": {"mode": "copy", "organization_mode": "flat",
-                                    "overwrite": False, "fuzzy_threshold": 0.80,
-                                    "valid_extensions": [".png"]}})
+        config_factory(
+            {
+                "images": {
+                    "mode": "copy",
+                    "organization_mode": "flat",
+                    "overwrite": False,
+                    "fuzzy_threshold": 0.80,
+                    "valid_extensions": [".png"],
+                }
+            }
+        )
         from emupipeline.steps.step_organize import ImageOrganizer
+
         org = ImageOrganizer(dat, mode=ExecutionMode.DRY_RUN)
 
         src = tmp_path / "sf2.png"
@@ -175,10 +207,19 @@ class TestExecutionModes:
         assert list(out_dir.iterdir()) == []
 
     def test_audit_records_planned_operation(self, dat, config_factory, tmp_path):
-        config_factory({"images": {"mode": "copy", "organization_mode": "flat",
-                                    "overwrite": False, "fuzzy_threshold": 0.80,
-                                    "valid_extensions": [".png"]}})
+        config_factory(
+            {
+                "images": {
+                    "mode": "copy",
+                    "organization_mode": "flat",
+                    "overwrite": False,
+                    "fuzzy_threshold": 0.80,
+                    "valid_extensions": [".png"],
+                }
+            }
+        )
         from emupipeline.steps.step_organize import ImageOrganizer
+
         report = AuditReport()
         org = ImageOrganizer(dat, mode=ExecutionMode.AUDIT, audit=report)
 
@@ -197,6 +238,7 @@ class TestExecutionModes:
 # Overwrite
 # ---------------------------------------------------------------------------
 
+
 class TestOverwrite:
     def test_no_overwrite_skips_existing(self, organizer, tmp_path):
         src = tmp_path / "sf2.png"
@@ -211,10 +253,19 @@ class TestOverwrite:
         assert existing.read_bytes() == b"OLD"  # não sobrescreveu
 
     def test_overwrite_replaces_existing(self, dat, config_factory, tmp_path):
-        config_factory({"images": {"mode": "copy", "organization_mode": "flat",
-                                    "overwrite": True, "fuzzy_threshold": 0.80,
-                                    "valid_extensions": [".png"]}})
+        config_factory(
+            {
+                "images": {
+                    "mode": "copy",
+                    "organization_mode": "flat",
+                    "overwrite": True,
+                    "fuzzy_threshold": 0.80,
+                    "valid_extensions": [".png"],
+                }
+            }
+        )
         from emupipeline.steps.step_organize import ImageOrganizer
+
         org = ImageOrganizer(dat)
 
         src = tmp_path / "sf2.png"
@@ -231,6 +282,7 @@ class TestOverwrite:
 # ---------------------------------------------------------------------------
 # Relatório de unmatched
 # ---------------------------------------------------------------------------
+
 
 class TestUnmatchedReport:
     def test_unmatched_written_to_report(self, organizer, tmp_path):
@@ -250,13 +302,23 @@ class TestUnmatchedReport:
 # Modo AUDIT sem AuditReport
 # ---------------------------------------------------------------------------
 
+
 class TestAuditWithoutReport:
     def test_audit_without_report_returns_error(self, dat, config_factory, tmp_path):
         """AUDIT sem AuditReport injetado retorna 'error' em _match_and_place."""
-        config_factory({"images": {"mode": "copy", "organization_mode": "flat",
-                                    "overwrite": False, "fuzzy_threshold": 0.80,
-                                    "valid_extensions": [".png"]}})
+        config_factory(
+            {
+                "images": {
+                    "mode": "copy",
+                    "organization_mode": "flat",
+                    "overwrite": False,
+                    "fuzzy_threshold": 0.80,
+                    "valid_extensions": [".png"],
+                }
+            }
+        )
         from emupipeline.steps.step_organize import ImageOrganizer
+
         org = ImageOrganizer(dat, mode=ExecutionMode.AUDIT, audit=None)
 
         src = tmp_path / "sf2.png"

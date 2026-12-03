@@ -43,10 +43,10 @@ class ImageOrganizer(BaseProcessor):
         self._dat = dat
 
         img_cfg = self.config.get("images")
-        self._mode_img         = getattr(img_cfg, "mode",              "symlink")
-        self._org_mode         = getattr(img_cfg, "organization_mode", "subfolders")
-        self._overwrite        = getattr(img_cfg, "overwrite",         False)
-        self._fuzzy_threshold  = getattr(img_cfg, "fuzzy_threshold",   0.80)
+        self._mode_img = getattr(img_cfg, "mode", "symlink")
+        self._org_mode = getattr(img_cfg, "organization_mode", "subfolders")
+        self._overwrite = getattr(img_cfg, "overwrite", False)
+        self._fuzzy_threshold = getattr(img_cfg, "fuzzy_threshold", 0.80)
         self._valid_exts: set[str] = set(
             getattr(img_cfg, "valid_extensions", [".png", ".jpg", ".jpeg", ".gif", ".webp"])
         )
@@ -58,7 +58,9 @@ class ImageOrganizer(BaseProcessor):
         if not self._resolve_dat(dat):
             return
 
-        src_dir = self._resolve_dir(self.config.get("paths", "input_imgs"), "Diretório de imagens de entrada")
+        src_dir = self._resolve_dir(
+            self.config.get("paths", "input_imgs"), "Diretório de imagens de entrada"
+        )
         if src_dir is None:
             return
         out_dir = self.config.get("paths", "output_imgs")
@@ -110,7 +112,8 @@ class ImageOrganizer(BaseProcessor):
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action=f"create_{self._mode_img}",
-                source=str(file_path), dest=str(dest),
+                source=str(file_path),
+                dest=str(dest),
                 reason=f"match={match_type} game={rom_name}",
             )
 

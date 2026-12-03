@@ -21,6 +21,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 # ExecutionMode enum
 # ---------------------------------------------------------------------------
 
+
 class TestExecutionMode:
     def test_three_modes_exist(self):
         assert ExecutionMode.NORMAL
@@ -35,6 +36,7 @@ class TestExecutionMode:
 # ---------------------------------------------------------------------------
 # AuditReport — registros
 # ---------------------------------------------------------------------------
+
 
 class TestAuditReport:
     def test_empty_on_creation(self):
@@ -73,6 +75,7 @@ class TestAuditReport:
 # Thread-safety
 # ---------------------------------------------------------------------------
 
+
 class TestAuditReportThreadSafety:
     def test_concurrent_records_are_all_captured(self):
         """100 threads registrando ao mesmo tempo → todas as 100 entradas capturadas."""
@@ -110,8 +113,7 @@ class TestAuditReportThreadSafety:
                 except Exception as e:
                     errors.append(e)
 
-        threads = [threading.Thread(target=writer if i < 5 else reader)
-                   for i in range(10)]
+        threads = [threading.Thread(target=writer if i < 5 else reader) for i in range(10)]
         for t in threads:
             t.start()
         for t in threads:
@@ -124,11 +126,17 @@ class TestAuditReportThreadSafety:
 # Exportação JSON
 # ---------------------------------------------------------------------------
 
+
 class TestAuditReportExportJson:
     def test_exports_valid_json(self, tmp_path):
         report = AuditReport()
-        report.record(step="Convert", action="to_webp", source="/a/sf2.png",
-                      dest="/b/sf2.webp", reason="PNG → WebP")
+        report.record(
+            step="Convert",
+            action="to_webp",
+            source="/a/sf2.png",
+            dest="/b/sf2.webp",
+            reason="PNG → WebP",
+        )
 
         out = tmp_path / "audit.json"
         report.export_json(out)
@@ -142,8 +150,12 @@ class TestAuditReportExportJson:
     def test_json_contains_all_fields(self, tmp_path):
         report = AuditReport()
         report.record(
-            step="Optimize", action="encode_h265", source="/videos/game.avi",
-            dest="/videos/game.mp4", reason="mpeg4 → hevc", would_delete=True
+            step="Optimize",
+            action="encode_h265",
+            source="/videos/game.avi",
+            dest="/videos/game.mp4",
+            reason="mpeg4 → hevc",
+            would_delete=True,
         )
         out = tmp_path / "audit.json"
         report.export_json(out)
@@ -173,6 +185,7 @@ class TestAuditReportExportJson:
 # ---------------------------------------------------------------------------
 # Exportação HTML
 # ---------------------------------------------------------------------------
+
 
 class TestAuditReportExportHtml:
     def test_exports_html_file(self, tmp_path):
@@ -212,6 +225,7 @@ class TestAuditReportExportHtml:
 # ---------------------------------------------------------------------------
 # print_summary
 # ---------------------------------------------------------------------------
+
 
 class TestPrintSummary:
     def test_print_summary_does_not_raise(self, capsys):

@@ -37,9 +37,7 @@ class RomManager(WholeRunStep):
         self._start_step_metrics()
         igir = binary_path("igir")
         if igir is None:
-            self.logger.error(
-                "igir não encontrado. Instale com: emupipeline tools install igir"
-            )
+            self.logger.error("igir não encontrado. Instale com: emupipeline tools install igir")
             return
 
         roms_cfg = self.config.get("roms")
@@ -48,31 +46,42 @@ class RomManager(WholeRunStep):
             return
 
         # Seleciona DATs gerados (preferido) ou DAT mestre como fallback
-        dats_dir   = Path(self.config.get("paths", "output_dats"))
-        dat_source = str(dats_dir / "*.dat") if (dats_dir.exists() and any(dats_dir.glob("*.dat"))) \
-                     else str(self.config.get("paths", "dat_file"))
+        dats_dir = Path(self.config.get("paths", "output_dats"))
+        dat_source = (
+            str(dats_dir / "*.dat")
+            if (dats_dir.exists() and any(dats_dir.glob("*.dat")))
+            else str(self.config.get("paths", "dat_file"))
+        )
 
-        input_roms  = str(self.config.get("paths", "input_roms"))
+        input_roms = str(self.config.get("paths", "input_roms"))
         output_roms = str(self.config.get("paths", "output_roms"))
-        merge_mode  = getattr(roms_cfg, "merge_mode", "nonmerged")
-        regions     = getattr(roms_cfg, "filter_regions", "WORLD,USA")
-        threads_io  = str(getattr(roms_cfg, "threads_io", 4))
+        merge_mode = getattr(roms_cfg, "merge_mode", "nonmerged")
+        regions = getattr(roms_cfg, "filter_regions", "WORLD,USA")
+        threads_io = str(getattr(roms_cfg, "threads_io", 4))
 
         cmd = [
-            igir, "copy",
-            "--dat",        dat_source,
-            "--input",      input_roms,
-            "--output",     output_roms,
-            "--merge-roms", merge_mode,
-            "--prefer-regions", *regions.split(","),
-            "--threads",    threads_io,
+            igir,
+            "copy",
+            "--dat",
+            dat_source,
+            "--input",
+            input_roms,
+            "--output",
+            output_roms,
+            "--merge-roms",
+            merge_mode,
+            "--prefer-regions",
+            *regions.split(","),
+            "--threads",
+            threads_io,
             "--verbose",
         ]
 
         if self._mode == ExecutionMode.AUDIT:
             self._audit_record(
                 action="run_igir",
-                source=dat_source, dest=output_roms,
+                source=dat_source,
+                dest=output_roms,
                 reason=f"merge={merge_mode} regions={regions}",
             )
             return

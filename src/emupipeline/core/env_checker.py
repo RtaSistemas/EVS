@@ -28,23 +28,24 @@ if TYPE_CHECKING:
 class DepStatus:
     """Situação de uma ferramenta para o relatório."""
 
-    name:        str
-    required:    bool
-    found:       bool
-    version:     str | None = None
+    name: str
+    required: bool
+    found: bool
+    version: str | None = None
     min_version: str | None = None
-    version_ok:  bool = True
-    hint:        str  = ""
-    tool_id:     str  = ""
-    path:        str | None = None
-    origin:      str | None = None   # config | managed | legacy | path
+    version_ok: bool = True
+    hint: str = ""
+    tool_id: str = ""
+    path: str | None = None
+    origin: str | None = None  # config | managed | legacy | path
     installable: bool = False
-    used_by:     tuple[str, ...] = ()
+    used_by: tuple[str, ...] = ()
 
 
 def _pipeline_step_ids() -> set[str]:
     try:
         from emupipeline.core.registry import get_pipeline_steps
+
         return {cls.meta.id for cls in get_pipeline_steps()}
     except Exception:  # noqa: BLE001 — sem registry, nada é obrigatório
         return set()
@@ -91,20 +92,22 @@ class EnvironmentChecker:
             if tool.id == "igir" and not self._igir_enabled():
                 required = False
             status = tool_status(tool.id)
-            self._results.append(DepStatus(
-                name=tool.id,
-                required=required,
-                found=status.found,
-                version=status.version,
-                min_version=tool.min_version,
-                version_ok=status.version_ok,
-                hint=_hint(tool),
-                tool_id=tool.id,
-                path=str(status.path) if status.path else None,
-                origin=status.origin,
-                installable=tool.installable,
-                used_by=tool.used_by,
-            ))
+            self._results.append(
+                DepStatus(
+                    name=tool.id,
+                    required=required,
+                    found=status.found,
+                    version=status.version,
+                    min_version=tool.min_version,
+                    version_ok=status.version_ok,
+                    hint=_hint(tool),
+                    tool_id=tool.id,
+                    path=str(status.path) if status.path else None,
+                    origin=status.origin,
+                    installable=tool.installable,
+                    used_by=tool.used_by,
+                )
+            )
         return self._results
 
     @staticmethod

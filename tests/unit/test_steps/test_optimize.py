@@ -25,6 +25,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 def optimizer(config_factory):
     config_factory()
     from emupipeline.steps.step_optimize import VideoOptimizer
+
     return VideoOptimizer()
 
 
@@ -32,6 +33,7 @@ def optimizer(config_factory):
 def optimizer_audit(config_factory):
     config_factory()
     from emupipeline.steps.step_optimize import VideoOptimizer
+
     report = AuditReport()
     return VideoOptimizer(mode=ExecutionMode.AUDIT, audit=report), report
 
@@ -39,6 +41,7 @@ def optimizer_audit(config_factory):
 # ---------------------------------------------------------------------------
 # Smart-skip via ffprobe
 # ---------------------------------------------------------------------------
+
 
 class TestSmartSkip:
     @patch("emupipeline.steps.step_optimize.subprocess.run")
@@ -73,8 +76,10 @@ class TestSmartSkip:
             mock_proc.pid = 9999
             mock_popen.return_value = mock_proc
 
-            with patch("emupipeline.steps.step_optimize.atomic_write",
-                       side_effect=lambda p: nullcontext(dummy_out)):
+            with patch(
+                "emupipeline.steps.step_optimize.atomic_write",
+                side_effect=lambda p: nullcontext(dummy_out),
+            ):
                 optimizer.process_file(video)
 
         assert mock_popen.called, "ffmpeg deve ser chamado para arquivo não-hevc"
@@ -97,8 +102,10 @@ class TestSmartSkip:
             mock_proc.pid = 9999
             mock_popen.return_value = mock_proc
 
-            with patch("emupipeline.steps.step_optimize.atomic_write",
-                       side_effect=lambda p: nullcontext(dummy_out)):
+            with patch(
+                "emupipeline.steps.step_optimize.atomic_write",
+                side_effect=lambda p: nullcontext(dummy_out),
+            ):
                 optimizer.process_file(video)
 
         assert mock_popen.called
@@ -107,6 +114,7 @@ class TestSmartSkip:
 # ---------------------------------------------------------------------------
 # Montagem do comando ffmpeg
 # ---------------------------------------------------------------------------
+
 
 class TestCommandConstruction:
     def test_codec_in_command(self, optimizer):
@@ -119,30 +127,44 @@ class TestCommandConstruction:
         assert "hevc" in optimizer._target_codec_names
 
     def test_target_codec_names_h264(self, config_factory):
-        config_factory({"videos": {"codec": "libx264", "crf": 23, "smart_skip": True,
-                                    "delete_original": False, "extensions": [".mp4"],
-                                    "preset": "fast"}})
+        config_factory(
+            {
+                "videos": {
+                    "codec": "libx264",
+                    "crf": 23,
+                    "smart_skip": True,
+                    "delete_original": False,
+                    "extensions": [".mp4"],
+                    "preset": "fast",
+                }
+            }
+        )
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         opt = VideoOptimizer()
         assert "h264" in opt._target_codec_names or "avc" in opt._target_codec_names
 
     def test_oversubscription_control(self, config_factory):
         """Workers Python deve ser threads // 2 para não disputar CPU com ffmpeg."""
-        config_factory({"global": {"base_dir": "%(base_dir)s", "threads": 8,
-                                    "logging_level": "DEBUG"}})
+        config_factory(
+            {"global": {"base_dir": "%(base_dir)s", "threads": 8, "logging_level": "DEBUG"}}
+        )
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         # Não podemos instanciar sem paths, mas validamos a fórmula
         assert VideoOptimizer._python_workers_formula(8) == 4
 
     def test_oversubscription_minimum_one(self, config_factory):
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         assert VideoOptimizer._python_workers_formula(1) == 1
 
 
 # ---------------------------------------------------------------------------
 # Atomic write — integridade
 # ---------------------------------------------------------------------------
+
 
 class TestAtomicWrite:
     @patch("emupipeline.steps.step_optimize.subprocess.run")
@@ -193,10 +215,12 @@ class TestAtomicWrite:
 # Dry-run e Audit
 # ---------------------------------------------------------------------------
 
+
 class TestExecutionModes:
     def test_dry_run_skips_io(self, config_factory, tmp_path):
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         opt = VideoOptimizer(mode=ExecutionMode.DRY_RUN)
 
         video = tmp_path / "game.mp4"
@@ -222,10 +246,20 @@ class TestExecutionModes:
         assert entry.step == "VideoOptimizer"
 
     def test_audit_marks_delete_when_configured(self, config_factory, tmp_path):
-        config_factory({"videos": {"codec": "libx265", "crf": 28, "smart_skip": True,
-                                    "delete_original": True, "extensions": [".mp4"],
-                                    "preset": "fast"}})
+        config_factory(
+            {
+                "videos": {
+                    "codec": "libx265",
+                    "crf": 28,
+                    "smart_skip": True,
+                    "delete_original": True,
+                    "extensions": [".mp4"],
+                    "preset": "fast",
+                }
+            }
+        )
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         report = AuditReport()
         opt = VideoOptimizer(mode=ExecutionMode.AUDIT, audit=report)
 
@@ -239,6 +273,7 @@ class TestExecutionModes:
         """AUDIT sem AuditReport deve retornar 'error' sem levantar exceção."""
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         opt = VideoOptimizer(mode=ExecutionMode.AUDIT, audit=None)
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
@@ -250,14 +285,17 @@ class TestExecutionModes:
 # run() — early return quando videos_dir ausente
 # ---------------------------------------------------------------------------
 
+
 class TestRunEarlyReturn:
     def test_run_missing_videos_dir_returns_early(self, config_factory, tmp_project):
         """run() não deve processar nada quando o diretório de vídeos não existe."""
         import shutil
+
         config_factory()
         shutil.rmtree(tmp_project / "source" / "videos", ignore_errors=True)
 
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         opt = VideoOptimizer()
         with patch("emupipeline.steps.step_optimize.subprocess.Popen") as mock_popen:
             opt.run()
@@ -265,10 +303,12 @@ class TestRunEarlyReturn:
 
     def test_run_missing_videos_dir_stat_empty(self, config_factory, tmp_project):
         import shutil
+
         config_factory()
         shutil.rmtree(tmp_project / "source" / "videos", ignore_errors=True)
 
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         opt = VideoOptimizer()
         opt.run()
         assert opt.get_stats() == {}
@@ -278,14 +318,27 @@ class TestRunEarlyReturn:
 # delete_original após conversão bem-sucedida
 # ---------------------------------------------------------------------------
 
+
 class TestDeleteOriginalAfterSuccess:
     @patch("emupipeline.steps.step_optimize.subprocess.run")
     @patch("emupipeline.steps.step_optimize.subprocess.Popen")
-    def test_delete_original_removes_source_on_success(self, mock_popen, mock_ffprobe, config_factory, tmp_path):
-        config_factory({"videos": {"codec": "libx265", "crf": 28, "smart_skip": True,
-                                    "delete_original": True, "extensions": [".avi"],
-                                    "preset": "fast"}})
+    def test_delete_original_removes_source_on_success(
+        self, mock_popen, mock_ffprobe, config_factory, tmp_path
+    ):
+        config_factory(
+            {
+                "videos": {
+                    "codec": "libx265",
+                    "crf": 28,
+                    "smart_skip": True,
+                    "delete_original": True,
+                    "extensions": [".avi"],
+                    "preset": "fast",
+                }
+            }
+        )
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         opt = VideoOptimizer()
 
         mock_ffprobe.return_value = MagicMock(stdout="mpeg4\n", returncode=0)
@@ -301,8 +354,11 @@ class TestDeleteOriginalAfterSuccess:
         dummy_out.write_bytes(b"X" * 200)
 
         from contextlib import nullcontext
-        with patch("emupipeline.steps.step_optimize.atomic_write",
-                   side_effect=lambda p: nullcontext(dummy_out)):
+
+        with patch(
+            "emupipeline.steps.step_optimize.atomic_write",
+            side_effect=lambda p: nullcontext(dummy_out),
+        ):
             result = opt.process_file(original)
 
         assert result == "optimized"
@@ -313,16 +369,20 @@ class TestDeleteOriginalAfterSuccess:
 # _probe_codec — exception silenciada
 # ---------------------------------------------------------------------------
 
+
 class TestProbeCodec:
     def test_probe_codec_returns_none_on_exception(self, config_factory, tmp_path):
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
+
         opt = VideoOptimizer()
 
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
 
-        with patch("emupipeline.steps.step_optimize.subprocess.run", side_effect=OSError("no ffprobe")):
+        with patch(
+            "emupipeline.steps.step_optimize.subprocess.run", side_effect=OSError("no ffprobe")
+        ):
             result = opt._probe_codec(video)
 
         assert result is None
@@ -331,6 +391,7 @@ class TestProbeCodec:
 # ---------------------------------------------------------------------------
 # _run_ffmpeg — timeout mata grupo de processos
 # ---------------------------------------------------------------------------
+
 
 class TestRunFfmpegTimeout:
     @patch("emupipeline.steps.step_optimize.subprocess.run")

@@ -54,7 +54,9 @@ class WebPConverter(BaseProcessor):
         self._source_dir: Path | None = None
 
     def run(self, **kwargs: Any) -> None:
-        source_dir = self._resolve_dir(self.config.get("paths", "output_imgs"), "Diretório de imagens")
+        source_dir = self._resolve_dir(
+            self.config.get("paths", "output_imgs"), "Diretório de imagens"
+        )
         if source_dir is None:
             return
         self._source_dir = source_dir
@@ -102,7 +104,9 @@ class WebPConverter(BaseProcessor):
             # Verificação de integridade mínima
             if dest.stat().st_size < MIN_WEBP_BYTES:
                 dest.unlink(missing_ok=True)
-                self.logger.warning(f"WebP suspeito (< {MIN_WEBP_BYTES} bytes): {file_path.name} — original preservado")
+                self.logger.warning(
+                    f"WebP suspeito (< {MIN_WEBP_BYTES} bytes): {file_path.name} — original preservado"
+                )
                 return "error"
 
             return "converted"

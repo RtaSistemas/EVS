@@ -63,7 +63,9 @@ class TestWebPConverter:
         converter = WebPConverter(mode=ExecutionMode.NORMAL)
         converter.process_file(img)
 
-        assert img.exists(), "WebPConverter deletou o original — violação de responsabilidade única!"
+        assert img.exists(), (
+            "WebPConverter deletou o original — violação de responsabilidade única!"
+        )
 
     def test_missing_pillow_returns_error(self, config_factory, tmp_project):
         config_factory()
@@ -158,8 +160,10 @@ class TestOriginalCleanerRun:
         (imgs / "sf2.webp").write_bytes(b"w" * 100)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.NORMAL)
-        with patch("sys.stdin.isatty", return_value=True), \
-             patch("builtins.input", return_value="nao"):
+        with (
+            patch("sys.stdin.isatty", return_value=True),
+            patch("builtins.input", return_value="nao"),
+        ):
             cleaner.run()
 
         assert png.exists()

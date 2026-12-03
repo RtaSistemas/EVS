@@ -60,8 +60,13 @@ class AuditReport:
         **extra: Any,
     ) -> None:
         entry = AuditEntry(
-            step=step, action=action, source=source,
-            dest=dest, reason=reason, would_delete=would_delete, extra=extra,
+            step=step,
+            action=action,
+            source=source,
+            dest=dest,
+            reason=reason,
+            would_delete=would_delete,
+            extra=extra,
         )
         with self._lock:
             self._entries.append(entry)
@@ -89,9 +94,15 @@ class AuditReport:
             "total_operations": self.total,
             "destructive_operations": self.destructive_count,
             "operations": [
-                {"step": e.step, "action": e.action, "source": e.source,
-                 "dest": e.dest, "reason": e.reason, "would_delete": e.would_delete,
-                 **e.extra}
+                {
+                    "step": e.step,
+                    "action": e.action,
+                    "source": e.source,
+                    "dest": e.dest,
+                    "reason": e.reason,
+                    "would_delete": e.would_delete,
+                    **e.extra,
+                }
                 for e in self.entries()
             ],
         }
@@ -100,9 +111,9 @@ class AuditReport:
 
     def export_html(self, path: Path) -> None:
         rows = "\n".join(
-            f"<tr class=\"{'destructive' if e.would_delete else ''}\">"
+            f'<tr class="{"destructive" if e.would_delete else ""}">'
             f"<td>{e.step}</td><td>{e.action}</td>"
-            f"<td title=\"{e.source}\">{Path(e.source).name}</td>"
+            f'<td title="{e.source}">{Path(e.source).name}</td>'
             f"<td>{Path(e.dest).name if e.dest else '—'}</td>"
             f"<td>{'🗑 ' if e.would_delete else ''}{e.reason}</td></tr>"
             for e in self.entries()
@@ -132,11 +143,11 @@ class AuditReport:
         path.write_text(html, encoding="utf-8")
 
     def print_summary(self) -> None:
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         print(f"AUDIT REPORT — {self.total} operações planejadas")
         if self.destructive_count:
             print(f"⚠️  {self.destructive_count} operações DESTRUTIVAS (deleção)")
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
         by_step: dict[str, dict[str, int]] = {}
         for e in self.entries():
             by_step.setdefault(e.step, {})

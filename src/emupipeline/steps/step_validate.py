@@ -46,15 +46,12 @@ class RomValidator(WholeRunStep):
         if roms_dir is None:
             return
 
-        local_names = {
-            p.stem.lower()
-            for p in roms_dir.rglob("*.zip")
-        }
+        local_names = {p.stem.lower() for p in roms_dir.rglob("*.zip")}
         dat_names = set(self.dat.rom_map.keys())
 
         missing = sorted(dat_names - local_names)
-        extras  = sorted(local_names - dat_names)
-        found   = len(dat_names) - len(missing)
+        extras = sorted(local_names - dat_names)
+        found = len(dat_names) - len(missing)
 
         self.logger.info("=" * 50)
         self.logger.info("VALIDAÇÃO DO ROMSET")
@@ -66,9 +63,9 @@ class RomValidator(WholeRunStep):
         self.logger.info("=" * 50)
 
         self.update_stat("dat_total", len(dat_names))
-        self.update_stat("found",     found)
-        self.update_stat("missing",   len(missing))
-        self.update_stat("extras",    len(extras))
+        self.update_stat("found", found)
+        self.update_stat("missing", len(missing))
+        self.update_stat("extras", len(extras))
 
         reports_dir = self.config.get("paths", "output_reports")
         if not reports_dir:
@@ -78,7 +75,8 @@ class RomValidator(WholeRunStep):
             if not self._require_audit():
                 return
             self.audit.record(
-                step=self.name, action="write_validation_report",
+                step=self.name,
+                action="write_validation_report",
                 source=str(roms_dir),
                 dest=str(Path(reports_dir) / "validation_report.txt"),
                 reason=f"missing={len(missing)} extras={len(extras)}",
@@ -93,8 +91,11 @@ class RomValidator(WholeRunStep):
         Path(reports_dir).mkdir(parents=True, exist_ok=True)
         report = Path(reports_dir) / "validation_report.txt"
         lines = [
-            "=== FALTANTES ===", *missing, "",
-            "=== EXTRAS ===",    *extras,
+            "=== FALTANTES ===",
+            *missing,
+            "",
+            "=== EXTRAS ===",
+            *extras,
         ]
         report.write_text("\n".join(lines), encoding="utf-8")
         self.logger.info(f"Relatório salvo em: {report}")

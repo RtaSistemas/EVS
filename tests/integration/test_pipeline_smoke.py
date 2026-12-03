@@ -27,6 +27,7 @@ pytestmark = pytest.mark.integration
 # Fixture de projeto mínimo com imagens reais (PNGs 1x1 pixel)
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def full_project(tmp_project, sample_dat, config_factory):
     """Projeto completo: DAT + 3 imagens + 1 vídeo fake."""
@@ -60,17 +61,27 @@ def full_project(tmp_project, sample_dat, config_factory):
 # Smoke test: DatSplitter
 # ---------------------------------------------------------------------------
 
+
 class TestDatSplitterIntegration:
     def test_dat_split_creates_driver_files(self, full_project, sample_dat, config_factory):
         """DatSplitter deve criar pelo menos um arquivo .dat por driver."""
-        config_factory({"roms": {
-            "split_by_driver": True, "exclude_clones": True,
-            "blacklist": ["mahjong", "hack"],
-            "generate_bios_file": False, "bios_filename": "bios.dat",
-            "combined_filename": "combined.dat", "enable_igir": False,
-            "organize_subfolders": True, "merge_mode": "nonmerged",
-            "filter_regions": "WORLD,USA", "threads_io": 1,
-        }})
+        config_factory(
+            {
+                "roms": {
+                    "split_by_driver": True,
+                    "exclude_clones": True,
+                    "blacklist": ["mahjong", "hack"],
+                    "generate_bios_file": False,
+                    "bios_filename": "bios.dat",
+                    "combined_filename": "combined.dat",
+                    "enable_igir": False,
+                    "organize_subfolders": True,
+                    "merge_mode": "nonmerged",
+                    "filter_regions": "WORLD,USA",
+                    "threads_io": 1,
+                }
+            }
+        )
 
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_dat_split import DatSplitter
@@ -85,14 +96,23 @@ class TestDatSplitterIntegration:
 
     def test_dat_split_excludes_blacklist(self, full_project, sample_dat, config_factory):
         """Jogos na blacklist não devem aparecer nos DATs gerados."""
-        config_factory({"roms": {
-            "split_by_driver": True, "exclude_clones": False,
-            "blacklist": ["mahjong", "hack"],
-            "generate_bios_file": False, "bios_filename": "bios.dat",
-            "combined_filename": "combined.dat", "enable_igir": False,
-            "organize_subfolders": True, "merge_mode": "nonmerged",
-            "filter_regions": "WORLD,USA", "threads_io": 1,
-        }})
+        config_factory(
+            {
+                "roms": {
+                    "split_by_driver": True,
+                    "exclude_clones": False,
+                    "blacklist": ["mahjong", "hack"],
+                    "generate_bios_file": False,
+                    "bios_filename": "bios.dat",
+                    "combined_filename": "combined.dat",
+                    "enable_igir": False,
+                    "organize_subfolders": True,
+                    "merge_mode": "nonmerged",
+                    "filter_regions": "WORLD,USA",
+                    "threads_io": 1,
+                }
+            }
+        )
 
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_dat_split import DatSplitter
@@ -105,15 +125,27 @@ class TestDatSplitterIntegration:
         assert "mjmahjng" not in all_content
         assert "hackgame" not in all_content
 
-    def test_dat_split_excludes_clones_when_configured(self, full_project, sample_dat, config_factory):
+    def test_dat_split_excludes_clones_when_configured(
+        self, full_project, sample_dat, config_factory
+    ):
         """Com exclude_clones=True, sf2ce e sf2hf não devem aparecer."""
-        config_factory({"roms": {
-            "split_by_driver": True, "exclude_clones": True,
-            "blacklist": [], "generate_bios_file": False, "bios_filename": "b.dat",
-            "combined_filename": "c.dat", "enable_igir": False,
-            "organize_subfolders": True, "merge_mode": "nonmerged",
-            "filter_regions": "WORLD,USA", "threads_io": 1,
-        }})
+        config_factory(
+            {
+                "roms": {
+                    "split_by_driver": True,
+                    "exclude_clones": True,
+                    "blacklist": [],
+                    "generate_bios_file": False,
+                    "bios_filename": "b.dat",
+                    "combined_filename": "c.dat",
+                    "enable_igir": False,
+                    "organize_subfolders": True,
+                    "merge_mode": "nonmerged",
+                    "filter_regions": "WORLD,USA",
+                    "threads_io": 1,
+                }
+            }
+        )
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_dat_split import DatSplitter
 
@@ -131,12 +163,21 @@ class TestDatSplitterIntegration:
 # Smoke test: ImageOrganizer
 # ---------------------------------------------------------------------------
 
+
 class TestImageOrganizerIntegration:
     def test_known_images_are_organized(self, full_project, sample_dat, config_factory):
         """sf2.png e kof97.jpg devem ser organizados na pasta de saída."""
-        config_factory({"images": {"mode": "copy", "organization_mode": "flat",
-                                    "overwrite": False, "fuzzy_threshold": 0.80,
-                                    "valid_extensions": [".png", ".jpg"]}})
+        config_factory(
+            {
+                "images": {
+                    "mode": "copy",
+                    "organization_mode": "flat",
+                    "overwrite": False,
+                    "fuzzy_threshold": 0.80,
+                    "valid_extensions": [".png", ".jpg"],
+                }
+            }
+        )
 
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_organize import ImageOrganizer
@@ -151,9 +192,17 @@ class TestImageOrganizerIntegration:
 
     def test_unknown_images_not_organized(self, full_project, sample_dat, config_factory):
         """'Unknown Game XYZ.png' não deve aparecer na saída."""
-        config_factory({"images": {"mode": "copy", "organization_mode": "flat",
-                                    "overwrite": False, "fuzzy_threshold": 0.80,
-                                    "valid_extensions": [".png", ".jpg"]}})
+        config_factory(
+            {
+                "images": {
+                    "mode": "copy",
+                    "organization_mode": "flat",
+                    "overwrite": False,
+                    "fuzzy_threshold": 0.80,
+                    "valid_extensions": [".png", ".jpg"],
+                }
+            }
+        )
 
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_organize import ImageOrganizer
@@ -170,11 +219,19 @@ class TestImageOrganizerIntegration:
 # Smoke test: WebPConverter → OriginalCleaner (responsabilidades separadas)
 # ---------------------------------------------------------------------------
 
+
 class TestConvertCleanSeparation:
     def test_converter_does_not_delete(self, full_project, config_factory):
         """WebPConverter nunca apaga o original — isso é responsabilidade do OriginalCleaner."""
-        config_factory({"webp": {"quality": 85, "delete_original": False,
-                                  "source_extensions": [".png", ".jpg"]}})
+        config_factory(
+            {
+                "webp": {
+                    "quality": 85,
+                    "delete_original": False,
+                    "source_extensions": [".png", ".jpg"],
+                }
+            }
+        )
 
         imgs_dir = full_project / "source" / "images"
 
@@ -182,6 +239,7 @@ class TestConvertCleanSeparation:
             from PIL import Image  # noqa: F401 — só verifica se o Pillow existe
 
             from emupipeline.steps.step_convert import WebPConverter
+
             conv = WebPConverter()
             conv._source_dir = imgs_dir
             conv.run()
@@ -205,10 +263,13 @@ class TestConvertCleanSeparation:
         (out_imgs / "kof97.jpg").write_bytes(b"JPG_DATA" * 20)
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         cleaner = OriginalCleaner()
 
-        with patch("builtins.input", return_value="DELETAR"), \
-             patch("sys.stdin.isatty", return_value=True):
+        with (
+            patch("builtins.input", return_value="DELETAR"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
             cleaner.run()
 
         assert not (out_imgs / "sf2.png").exists()
@@ -218,6 +279,7 @@ class TestConvertCleanSeparation:
 # ---------------------------------------------------------------------------
 # Smoke test: Pipeline completo (com mocks de subprocess)
 # ---------------------------------------------------------------------------
+
 
 class TestFullPipelineSmoke:
     @patch("emupipeline.core.processor.subprocess.run")
@@ -257,16 +319,20 @@ class TestFullPipelineSmoke:
         report = AuditReport()
 
         # Snapshot dos arquivos antes
-        before = {str(p): p.stat().st_mtime
-                  for p in full_project.rglob("*") if p.is_file()
-                  and "output" not in str(p) and "logs" not in str(p)}
+        before = {
+            str(p): p.stat().st_mtime
+            for p in full_project.rglob("*")
+            if p.is_file() and "output" not in str(p) and "logs" not in str(p)
+        }
 
         _run_pipeline(dat=dat, mode=ExecutionMode.AUDIT, audit=report, stop_on_error=False)
 
         # Snapshot depois
-        after = {str(p): p.stat().st_mtime
-                 for p in full_project.rglob("*") if p.is_file()
-                 and "output" not in str(p) and "logs" not in str(p)}
+        after = {
+            str(p): p.stat().st_mtime
+            for p in full_project.rglob("*")
+            if p.is_file() and "output" not in str(p) and "logs" not in str(p)
+        }
 
         # Nenhum arquivo de entrada foi modificado
         for path, mtime in before.items():

@@ -54,11 +54,11 @@ class VideoOptimizer(BaseProcessor):
         super().__init__("VideoOptimizer", mode=mode, audit=audit)
 
         vid = self.config.get("videos")
-        self.codec           = getattr(vid, "codec",          "libx265")
-        self.crf             = getattr(vid, "crf",            28)
-        self.preset          = getattr(vid, "preset",         "fast")
-        self.smart_skip      = getattr(vid, "smart_skip",     True)
-        self.delete_original = getattr(vid, "delete_original",True)
+        self.codec = getattr(vid, "codec", "libx265")
+        self.crf = getattr(vid, "crf", 28)
+        self.preset = getattr(vid, "preset", "fast")
+        self.smart_skip = getattr(vid, "smart_skip", True)
+        self.delete_original = getattr(vid, "delete_original", True)
         self._extensions: set[str] = set(
             getattr(vid, "extensions", [".mp4", ".avi", ".mkv", ".mov", ".webm"])
         )
@@ -79,7 +79,9 @@ class VideoOptimizer(BaseProcessor):
         return max(1, global_threads // 2)
 
     def run(self, **kwargs: Any) -> None:
-        videos_dir = self._resolve_dir(self.config.get("paths", "videos_dir"), "Diretório de vídeos")
+        videos_dir = self._resolve_dir(
+            self.config.get("paths", "videos_dir"), "Diretório de vídeos"
+        )
         if videos_dir is None:
             return
         files = self.scan(videos_dir, extensions=self._extensions)
@@ -91,7 +93,8 @@ class VideoOptimizer(BaseProcessor):
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="optimize_video",
-                source=str(file_path), dest=str(final_out),
+                source=str(file_path),
+                dest=str(final_out),
                 reason=f"→ {self.codec} crf={self.crf}",
                 would_delete=self.delete_original and file_path != final_out,
             )
@@ -134,10 +137,21 @@ class VideoOptimizer(BaseProcessor):
     def _probe_codec(self, path: Path) -> str | None:
         try:
             r = subprocess.run(
-                [binary_or_name("ffprobe"), "-v", "error", "-select_streams", "v:0",
-                 "-show_entries", "stream=codec_name",
-                 "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-                capture_output=True, text=True, timeout=30,
+                [
+                    binary_or_name("ffprobe"),
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=codec_name",
+                    "-of",
+                    "default=noprint_wrappers=1:nokey=1",
+                    str(path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
             )
             return r.stdout.strip() or None
         except Exception:
@@ -145,12 +159,20 @@ class VideoOptimizer(BaseProcessor):
 
     def _run_ffmpeg(self, src: Path, tmp: Path) -> None:
         cmd = [
-            binary_or_name("ffmpeg"), "-y", "-i", str(src),
-            "-c:v", self.codec,
-            "-crf", str(self.crf),
-            "-preset", self.preset,
-            "-threads", self._ffmpeg_threads,
-            "-c:a", "copy",
+            binary_or_name("ffmpeg"),
+            "-y",
+            "-i",
+            str(src),
+            "-c:v",
+            self.codec,
+            "-crf",
+            str(self.crf),
+            "-preset",
+            self.preset,
+            "-threads",
+            self._ffmpeg_threads,
+            "-c:a",
+            "copy",
             str(tmp),
         ]
         self.logger.debug(f"ffmpeg: {' '.join(cmd)}")
@@ -159,7 +181,7 @@ class VideoOptimizer(BaseProcessor):
             cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
-            start_new_session=True,   # grupo de processo separado
+            start_new_session=True,  # grupo de processo separado
         )
         try:
             _, stderr = proc.communicate(timeout=3600)

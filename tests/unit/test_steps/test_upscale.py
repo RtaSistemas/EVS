@@ -27,14 +27,23 @@ _FAKE_BIN = "/nonexistent/waifu2x_never_exists"
 # Binário não encontrado
 # ---------------------------------------------------------------------------
 
+
 class TestBinaryNotFound:
     def test_missing_binary_does_not_call_subprocess(self, config_factory, tmp_project):
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _FAKE_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _FAKE_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -42,12 +51,20 @@ class TestBinaryNotFound:
             mock_run.assert_not_called()
 
     def test_missing_binary_error_stat_not_set(self, config_factory, tmp_project):
-        config_factory({
-            "upscale": {"engine": "realesrgan", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_realesrgan": _FAKE_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "realesrgan",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_realesrgan": _FAKE_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
         upscaler.run()
         # binary não encontrado → retorna antes de marcar error
@@ -58,15 +75,24 @@ class TestBinaryNotFound:
 # Sem imagens no diretório
 # ---------------------------------------------------------------------------
 
+
 class TestNoImages:
     def test_empty_directory_returns_early(self, config_factory, tmp_project):
         # source/images existe mas está vazio
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -74,12 +100,20 @@ class TestNoImages:
             mock_run.assert_not_called()
 
     def test_empty_directory_leaves_stats_empty(self, config_factory, tmp_project):
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
         upscaler.run()
         assert upscaler.get_stats() == {}
@@ -89,17 +123,26 @@ class TestNoImages:
 # Dry-run
 # ---------------------------------------------------------------------------
 
+
 class TestDryRun:
     def test_dry_run_does_not_call_subprocess(self, config_factory, tmp_project):
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler(mode=ExecutionMode.DRY_RUN)
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -110,12 +153,20 @@ class TestDryRun:
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler(mode=ExecutionMode.DRY_RUN)
         upscaler.run()
         stats = upscaler.get_stats()
@@ -127,17 +178,26 @@ class TestDryRun:
 # Sucesso — subprocess chamado corretamente
 # ---------------------------------------------------------------------------
 
+
 class TestSuccessfulUpscale:
     def test_calls_subprocess_with_scale_arg(self, config_factory, tmp_project):
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 4,
-                        "output_format": "webp", "workers": 2, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 4,
+                    "output_format": "webp",
+                    "workers": 2,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -153,12 +213,20 @@ class TestSuccessfulUpscale:
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -173,12 +241,20 @@ class TestSuccessfulUpscale:
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -191,12 +267,20 @@ class TestSuccessfulUpscale:
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "realesrgan", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_realesrgan": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "realesrgan",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_realesrgan": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -212,21 +296,32 @@ class TestSuccessfulUpscale:
 # CalledProcessError
 # ---------------------------------------------------------------------------
 
+
 class TestUpscalerError:
     def test_failure_returncode_sets_error_stat(self, config_factory, tmp_project):
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run",
-                   return_value=MagicMock(returncode=1, stderr="")):
+        with patch(
+            "emupipeline.core.processor.subprocess.run",
+            return_value=MagicMock(returncode=1, stderr=""),
+        ):
             upscaler.run()
 
         assert upscaler.get_stats().get("error") == 1
@@ -235,23 +330,34 @@ class TestUpscalerError:
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
 
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         # Não deve levantar exceção com returncode != 0
-        with patch("emupipeline.core.processor.subprocess.run",
-                   return_value=MagicMock(returncode=1, stderr="")):
+        with patch(
+            "emupipeline.core.processor.subprocess.run",
+            return_value=MagicMock(returncode=1, stderr=""),
+        ):
             upscaler.run()
 
 
 # ---------------------------------------------------------------------------
 # Pós-processamento Pillow (UnsharpMask)
 # ---------------------------------------------------------------------------
+
 
 class TestPillowPostProcess:
     def _setup(self, config_factory, tmp_project, post_process: bool):
@@ -260,21 +366,30 @@ class TestPillowPostProcess:
         out_dir = tmp_project / "output" / "upscaled"
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "sf2.webp").write_bytes(b"webp_data_here")
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": post_process},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": post_process,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
 
     def test_unsharp_called_when_post_process_true(self, config_factory, tmp_project):
         self._setup(config_factory, tmp_project, post_process=True)
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with (
             patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
-            patch("emupipeline.core.processor.subprocess.run",
-                  return_value=MagicMock(returncode=0)),
+            patch(
+                "emupipeline.core.processor.subprocess.run", return_value=MagicMock(returncode=0)
+            ),
         ):
             upscaler.run()
 
@@ -283,12 +398,14 @@ class TestPillowPostProcess:
     def test_unsharp_not_called_when_post_process_false(self, config_factory, tmp_project):
         self._setup(config_factory, tmp_project, post_process=False)
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         with (
             patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
-            patch("emupipeline.core.processor.subprocess.run",
-                  return_value=MagicMock(returncode=0)),
+            patch(
+                "emupipeline.core.processor.subprocess.run", return_value=MagicMock(returncode=0)
+            ),
         ):
             upscaler.run()
 
@@ -296,38 +413,58 @@ class TestPillowPostProcess:
 
     def test_pillow_open_error_does_not_abort(self, config_factory, tmp_project):
         """_apply_unsharp_pillow trata OSError por imagem sem propagar."""
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2, "output_format": "webp",
-                        "workers": 1, "post_process": True},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": True,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         out_dir = tmp_project / "output" / "upscaled"
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "test.webp").write_bytes(b"data")
 
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         from PIL import Image as _PILImage
+
         with patch.object(_PILImage, "open", side_effect=OSError("leitura falhou")):
             upscaler._apply_unsharp_pillow(out_dir, "webp", "0x1.0+1.0+0.02")
 
     def test_pillow_absent_skips_gracefully(self, config_factory, tmp_project):
         """Quando PIL não está instalado, _apply_unsharp_pillow retorna sem crash."""
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2, "output_format": "webp",
-                        "workers": 1, "post_process": True},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": True,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
         out_dir = tmp_project / "output" / "upscaled"
         out_dir.mkdir(parents=True, exist_ok=True)
 
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
         import sys
+
         # Bloqueia PIL simulando ausência (sys.modules[key]=None → ImportError)
-        pil_backup = {k: sys.modules.pop(k) for k in list(sys.modules) if k == "PIL" or k.startswith("PIL.")}
+        pil_backup = {
+            k: sys.modules.pop(k) for k in list(sys.modules) if k == "PIL" or k.startswith("PIL.")
+        }
         sys.modules["PIL"] = None  # type: ignore[assignment]
         try:
             upscaler._apply_unsharp_pillow(out_dir, "webp", "0x1.0+1.0+0.02")
@@ -341,13 +478,16 @@ class TestPillowPostProcess:
 
         # Cria imagem WebP real para PIL conseguir abrir
         from PIL import Image as _PIL
+
         _PIL.new("RGB", (2, 2), color="red").save(out_dir / "sf2.webp", "WEBP")
 
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run",
-                   return_value=MagicMock(returncode=0)):
+        with patch(
+            "emupipeline.core.processor.subprocess.run", return_value=MagicMock(returncode=0)
+        ):
             upscaler.run()
 
         assert "post_processed" in upscaler.get_stats()
@@ -357,15 +497,18 @@ class TestPillowPostProcess:
 # get_stats
 # ---------------------------------------------------------------------------
 
+
 class TestGetStats:
     def test_initial_stats_empty(self, config_factory):
         config_factory()
         from emupipeline.steps.step_upscale import Upscaler
+
         assert Upscaler().get_stats() == {}
 
     def test_stats_returns_copy(self, config_factory):
         config_factory()
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler()
         stats = upscaler.get_stats()
         stats["injected"] = 999
@@ -376,15 +519,23 @@ class TestGetStats:
 # Modo AUDIT
 # ---------------------------------------------------------------------------
 
+
 class TestAuditMode:
     def _setup_with_image(self, config_factory, tmp_project):
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
-        config_factory({
-            "upscale": {"engine": "waifu2x", "scale": 2,
-                        "output_format": "webp", "workers": 1, "post_process": False},
-            "paths": {"bin_waifu2x": _REAL_BIN},
-        })
+        config_factory(
+            {
+                "upscale": {
+                    "engine": "waifu2x",
+                    "scale": 2,
+                    "output_format": "webp",
+                    "workers": 1,
+                    "post_process": False,
+                },
+                "paths": {"bin_waifu2x": _REAL_BIN},
+            }
+        )
 
     def test_audit_records_per_image(self, config_factory, tmp_project):
         from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -392,6 +543,7 @@ class TestAuditMode:
         self._setup_with_image(config_factory, tmp_project)
         audit = AuditReport()
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=audit)
         upscaler.run()
 
@@ -404,6 +556,7 @@ class TestAuditMode:
         self._setup_with_image(config_factory, tmp_project)
         audit = AuditReport()
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=audit)
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:
@@ -419,6 +572,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_upscale import Upscaler
+
         Upscaler(mode=ExecutionMode.AUDIT, audit=audit).run()
 
         assert not out_dir.exists()
@@ -428,6 +582,7 @@ class TestAuditMode:
 
         self._setup_with_image(config_factory, tmp_project)
         from emupipeline.steps.step_upscale import Upscaler
+
         upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=None)
 
         with patch("emupipeline.core.processor.subprocess.run") as mock_run:

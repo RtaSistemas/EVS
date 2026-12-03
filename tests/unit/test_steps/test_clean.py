@@ -27,6 +27,7 @@ def _make_webp(path: Path, size: int = 40) -> None:
 # Modo DRY_RUN
 # ---------------------------------------------------------------------------
 
+
 class TestDryRunMode:
     def test_dry_run_does_not_delete(self, config_factory, tmp_project):
         config_factory()
@@ -37,6 +38,7 @@ class TestDryRunMode:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         OriginalCleaner(mode=ExecutionMode.DRY_RUN).run()
         assert png.exists()
 
@@ -48,6 +50,7 @@ class TestDryRunMode:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         cleaner = OriginalCleaner(mode=ExecutionMode.DRY_RUN)
         cleaner.run()
         assert "deleted" not in cleaner.get_stats()
@@ -59,12 +62,14 @@ class TestDryRunMode:
         _make_png(out / "sf2.png")  # sem WebP correspondente
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         OriginalCleaner(mode=ExecutionMode.DRY_RUN).run()  # não deve levantar exceção
 
 
 # ---------------------------------------------------------------------------
 # Modo AUDIT
 # ---------------------------------------------------------------------------
+
 
 class TestAuditMode:
     def test_audit_records_delete_action(self, config_factory, tmp_project):
@@ -76,6 +81,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_clean import OriginalCleaner
+
         OriginalCleaner(mode=ExecutionMode.AUDIT, audit=audit).run()
 
         assert audit.total >= 1
@@ -91,6 +97,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_clean import OriginalCleaner
+
         OriginalCleaner(mode=ExecutionMode.AUDIT, audit=audit).run()
         assert png.exists()
 
@@ -102,12 +109,14 @@ class TestAuditMode:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         OriginalCleaner(mode=ExecutionMode.AUDIT, audit=None).run()  # não deve levantar
 
 
 # ---------------------------------------------------------------------------
 # Modo NORMAL
 # ---------------------------------------------------------------------------
+
 
 class TestNormalMode:
     def _setup(self, tmp_project):
@@ -123,8 +132,11 @@ class TestNormalMode:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
-        with patch("builtins.input", return_value="DELETAR"), \
-             patch("sys.stdin.isatty", return_value=True):
+
+        with (
+            patch("builtins.input", return_value="DELETAR"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
             OriginalCleaner().run()
 
         assert not png.exists()
@@ -136,8 +148,11 @@ class TestNormalMode:
         _make_png(png)  # sem .webp correspondente
 
         from emupipeline.steps.step_clean import OriginalCleaner
-        with patch("builtins.input", return_value="DELETAR"), \
-             patch("sys.stdin.isatty", return_value=True):
+
+        with (
+            patch("builtins.input", return_value="DELETAR"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
             OriginalCleaner().run()
 
         assert png.exists()
@@ -151,8 +166,11 @@ class TestNormalMode:
         (out / "small.webp").write_bytes(b"tiny")  # < 50 bytes
 
         from emupipeline.steps.step_clean import OriginalCleaner
-        with patch("builtins.input", return_value="DELETAR"), \
-             patch("sys.stdin.isatty", return_value=True):
+
+        with (
+            patch("builtins.input", return_value="DELETAR"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
             OriginalCleaner().run()
 
         assert png.exists()
@@ -165,8 +183,11 @@ class TestNormalMode:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
-        with patch("builtins.input", return_value="nao"), \
-             patch("sys.stdin.isatty", return_value=True):
+
+        with (
+            patch("builtins.input", return_value="nao"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
             OriginalCleaner().run()
 
         assert png.exists()
@@ -179,6 +200,7 @@ class TestNormalMode:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         with patch("sys.stdin.isatty", return_value=False):
             OriginalCleaner().run()
 
@@ -193,9 +215,12 @@ class TestNormalMode:
         _make_webp(out / "kof97.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         cleaner = OriginalCleaner()
-        with patch("builtins.input", return_value="DELETAR"), \
-             patch("sys.stdin.isatty", return_value=True):
+        with (
+            patch("builtins.input", return_value="DELETAR"),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
             cleaner.run()
 
         assert cleaner.get_stats().get("deleted", 0) == 2
@@ -207,11 +232,14 @@ class TestNormalMode:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         cleaner = OriginalCleaner()
 
-        with patch("builtins.input", return_value="DELETAR"), \
-             patch("sys.stdin.isatty", return_value=True), \
-             patch.object(Path, "unlink", side_effect=OSError("permissão negada")):
+        with (
+            patch("builtins.input", return_value="DELETAR"),
+            patch("sys.stdin.isatty", return_value=True),
+            patch.object(Path, "unlink", side_effect=OSError("permissão negada")),
+        ):
             cleaner.run()
 
         assert cleaner.get_stats().get("error", 0) >= 1
@@ -222,6 +250,7 @@ class TestNormalMode:
         _make_png(out / "lonely.png")  # sem webp
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         with patch("builtins.input", side_effect=AssertionError("input chamado inesperadamente")):
             OriginalCleaner().run()  # input NÃO deve ser chamado
 
@@ -229,6 +258,7 @@ class TestNormalMode:
 # ---------------------------------------------------------------------------
 # process_file() individual
 # ---------------------------------------------------------------------------
+
 
 class TestProcessFile:
     def _setup(self, tmp_project):
@@ -243,6 +273,7 @@ class TestProcessFile:
         txt.write_text("text")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         result = OriginalCleaner().process_file(txt)
         assert result == "skipped_ext"
 
@@ -253,6 +284,7 @@ class TestProcessFile:
         _make_png(png)
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         result = OriginalCleaner().process_file(png)
         assert result == "no_webp"
 
@@ -264,6 +296,7 @@ class TestProcessFile:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         result = OriginalCleaner(mode=ExecutionMode.DRY_RUN).process_file(png)
         assert result == "dry_run"
 
@@ -275,6 +308,7 @@ class TestProcessFile:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         result = OriginalCleaner().process_file(png)
         assert result == "deleted"
         assert not png.exists()
@@ -287,6 +321,7 @@ class TestProcessFile:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         audit = AuditReport()
         result = OriginalCleaner(mode=ExecutionMode.AUDIT, audit=audit).process_file(png)
         assert result == "audit_recorded"
@@ -295,6 +330,7 @@ class TestProcessFile:
 # ---------------------------------------------------------------------------
 # Confirmação vinda do chamador (painel web)
 # ---------------------------------------------------------------------------
+
 
 class TestConfirmedByCaller:
     def test_confirmed_deletes_without_terminal(self, config_factory, tmp_project):
@@ -306,8 +342,11 @@ class TestConfirmedByCaller:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
-        with patch("sys.stdin.isatty", return_value=False), \
-             patch("builtins.input", side_effect=AssertionError("input não deve ser chamado")):
+
+        with (
+            patch("sys.stdin.isatty", return_value=False),
+            patch("builtins.input", side_effect=AssertionError("input não deve ser chamado")),
+        ):
             OriginalCleaner(confirmed=True).run()
 
         assert not png.exists()
@@ -321,5 +360,6 @@ class TestConfirmedByCaller:
         _make_webp(out / "sf2.webp")
 
         from emupipeline.steps.step_clean import OriginalCleaner
+
         OriginalCleaner(mode=ExecutionMode.DRY_RUN, confirmed=True).run()
         assert png.exists()

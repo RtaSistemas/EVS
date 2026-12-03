@@ -21,9 +21,11 @@ from emupipeline.core.step_interface import StepMeta
 # register() decorator
 # ---------------------------------------------------------------------------
 
+
 class TestRegister:
     def test_no_meta_raises_type_error(self):
         """Classe sem atributo `meta` deve levantar TypeError."""
+
         class NoMeta:
             pass
 
@@ -32,11 +34,16 @@ class TestRegister:
 
     def test_duplicate_id_different_class_raises_value_error(self, monkeypatch):
         """Dois steps com mesmo ID mas classes diferentes devem gerar ValueError."""
+
         class StepA:
-            meta = StepMeta(id="__dup_test__", menu_number=990, label="A", group="G", description="A")
+            meta = StepMeta(
+                id="__dup_test__", menu_number=990, label="A", group="G", description="A"
+            )
 
         class StepB:
-            meta = StepMeta(id="__dup_test__", menu_number=991, label="B", group="G", description="B")
+            meta = StepMeta(
+                id="__dup_test__", menu_number=991, label="B", group="G", description="B"
+            )
 
         monkeypatch.setitem(registry_module._REGISTRY, "__dup_test__", StepA)
 
@@ -45,8 +52,11 @@ class TestRegister:
 
     def test_duplicate_same_class_is_idempotent(self, monkeypatch):
         """Registrar a mesma classe duas vezes não deve levantar exceção."""
+
         class StepSame:
-            meta = StepMeta(id="__same_test__", menu_number=992, label="S", group="G", description="S")
+            meta = StepMeta(
+                id="__same_test__", menu_number=992, label="S", group="G", description="S"
+            )
 
         monkeypatch.setitem(registry_module._REGISTRY, "__same_test__", StepSame)
         result = registry_module.register(StepSame)
@@ -54,8 +64,11 @@ class TestRegister:
 
     def test_register_returns_class_unchanged(self, monkeypatch):
         """@register deve retornar a própria classe (sem modificação)."""
+
         class StepNew:
-            meta = StepMeta(id="__new_test__", menu_number=993, label="N", group="G", description="N")
+            meta = StepMeta(
+                id="__new_test__", menu_number=993, label="N", group="G", description="N"
+            )
 
         monkeypatch.setitem(registry_module._REGISTRY, "__new_test__", StepNew)
         returned = registry_module.register(StepNew)
@@ -65,6 +78,7 @@ class TestRegister:
 # ---------------------------------------------------------------------------
 # autodiscover()
 # ---------------------------------------------------------------------------
+
 
 class TestAutodiscover:
     def test_idempotent_when_registry_populated(self, monkeypatch):
@@ -138,6 +152,7 @@ class TestAutodiscover:
 # get_step()
 # ---------------------------------------------------------------------------
 
+
 class TestGetStep:
     def test_known_step_returns_class(self):
         cls = registry_module.get_step("dat_split")
@@ -173,6 +188,7 @@ class TestGetStep:
 # get_by_menu_number()
 # ---------------------------------------------------------------------------
 
+
 class TestGetByMenuNumber:
     def test_existing_menu_number_returns_class(self):
         cls = registry_module.get_by_menu_number(6)  # WebPConverter
@@ -202,6 +218,7 @@ class TestGetByMenuNumber:
 # ---------------------------------------------------------------------------
 # get_all_steps()
 # ---------------------------------------------------------------------------
+
 
 class TestGetAllSteps:
     def test_returns_nonempty_dict(self):
@@ -234,6 +251,7 @@ class TestGetAllSteps:
 # ---------------------------------------------------------------------------
 # get_pipeline_steps()
 # ---------------------------------------------------------------------------
+
 
 class TestGetPipelineSteps:
     def test_returns_list(self):

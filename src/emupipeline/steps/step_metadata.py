@@ -42,11 +42,11 @@ class MetadataGenerator(WholeRunStep):
         if not self._resolve_dat(dat):
             return
 
-        roms_dir   = Path(str(self.config.get("paths", "output_roms")))
-        imgs_dir   = Path(str(self.config.get("paths", "output_imgs")))
-        xml_out    = Path(str(self.config.get("paths", "output_xml")))
+        roms_dir = Path(str(self.config.get("paths", "output_roms")))
+        imgs_dir = Path(str(self.config.get("paths", "output_imgs")))
+        xml_out = Path(str(self.config.get("paths", "output_xml")))
         catver_raw = self.config.get("paths", "catver_ini")
-        catver     = Path(str(catver_raw)) if catver_raw else None
+        catver = Path(str(catver_raw)) if catver_raw else None
 
         # Carrega catver.ini se disponível
         genres: dict[str, str] = {}
@@ -71,9 +71,9 @@ class MetadataGenerator(WholeRunStep):
                     break
 
             game_el = ET.SubElement(root, "game")
-            ET.SubElement(game_el, "path").text  = f"./{rom_path.relative_to(roms_dir.parent)}"
-            ET.SubElement(game_el, "n").text     = game.description
-            ET.SubElement(game_el, "desc").text  = f"Driver: {game.driver}"
+            ET.SubElement(game_el, "path").text = f"./{rom_path.relative_to(roms_dir.parent)}"
+            ET.SubElement(game_el, "n").text = game.description
+            ET.SubElement(game_el, "desc").text = f"Driver: {game.driver}"
             ET.SubElement(game_el, "genre").text = genres.get(rom_name, "")
             if img_path:
                 ET.SubElement(game_el, "image").text = f"./{img_path.relative_to(xml_out.parent)}"
@@ -83,8 +83,10 @@ class MetadataGenerator(WholeRunStep):
             if not self._require_audit():
                 return
             self.audit.record(
-                step=self.name, action="create_gamelist_xml",
-                source=str(roms_dir), dest=str(xml_out),
+                step=self.name,
+                action="create_gamelist_xml",
+                source=str(roms_dir),
+                dest=str(xml_out),
                 reason=f"{count} jogos",
             )
             return

@@ -50,7 +50,9 @@ class OriginalCleaner(BaseProcessor):
         self._confirmed = confirmed
 
     def run(self, **kwargs: Any) -> None:
-        source_dir = self._resolve_dir(self.config.get("paths", "output_imgs"), "Diretório de imagens de saída")
+        source_dir = self._resolve_dir(
+            self.config.get("paths", "output_imgs"), "Diretório de imagens de saída"
+        )
         if source_dir is None:
             return
 
@@ -73,8 +75,10 @@ class OriginalCleaner(BaseProcessor):
                 return
             for orig, webp in candidates:
                 self.audit.record(
-                    step=self.name, action="delete_original",
-                    source=str(orig), reason=f"WebP existe: {webp.name}",
+                    step=self.name,
+                    action="delete_original",
+                    source=str(orig),
+                    reason=f"WebP existe: {webp.name}",
                     would_delete=True,
                 )
             return
@@ -83,6 +87,7 @@ class OriginalCleaner(BaseProcessor):
             self.logger.info("Confirmação 'DELETAR' recebida do chamador.")
         else:
             import sys
+
             if not sys.stdin.isatty():
                 self.logger.error("Confirmação requerida mas stdin não é um terminal. Abortando.")
                 return
@@ -124,7 +129,12 @@ class OriginalCleaner(BaseProcessor):
             self.logger.debug(f"[DRY] deletaria {file_path.name}")
             return "dry_run"
         if self._mode == ExecutionMode.AUDIT:
-            return self._audit_record(action="delete_original", source=str(file_path), reason=f"WebP existe: {webp.name}", would_delete=True)
+            return self._audit_record(
+                action="delete_original",
+                source=str(file_path),
+                reason=f"WebP existe: {webp.name}",
+                would_delete=True,
+            )
         try:
             file_path.unlink()
             return "deleted"

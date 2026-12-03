@@ -66,9 +66,9 @@ class TestFolderComparatorBasic:
         comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
 
         stats = comparator.get_stats()
-        assert stats["common"] == 1   # sf2.png
-        assert stats["only_a"] == 1   # kof97.png
-        assert stats["only_b"] == 1   # tekken.png
+        assert stats["common"] == 1  # sf2.png
+        assert stats["only_a"] == 1  # kof97.png
+        assert stats["only_b"] == 1  # tekken.png
 
     def test_copy_common_creates_output_files(self, config_factory, tmp_project):
         """Com copy_common=True, arquivos comuns são copiados para output_dir."""

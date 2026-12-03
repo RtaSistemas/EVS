@@ -62,8 +62,9 @@ class TestPipeline:
     def test_runs_and_reports_steps(self, config_factory: Any) -> None:
         config_factory()
         seen: list[str] = []
-        p = Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN,
-                     on_step=lambda s: seen.append(s.state))
+        p = Pipeline(
+            [_cls("kpi_report")], ExecutionMode.DRY_RUN, on_step=lambda s: seen.append(s.state)
+        )
         result = p.run()
         assert result.status == "done"
         assert seen == ["running", "done"]
@@ -76,8 +77,7 @@ class TestPipeline:
             self.logger.error("igir não encontrado")
 
         with patch.object(_cls("dat_split"), "run", boom):
-            result = Pipeline([_cls("dat_split"), _cls("kpi_report")],
-                              ExecutionMode.DRY_RUN).run()
+            result = Pipeline([_cls("dat_split"), _cls("kpi_report")], ExecutionMode.DRY_RUN).run()
         assert [s.state for s in result.steps] == ["error", "cancelled"]
         assert result.steps[0].error == "igir não encontrado"
         assert result.status == "failed"
@@ -91,8 +91,9 @@ class TestPipeline:
             return True
 
         with patch.object(_cls("dat_split"), "run", side_effect=RuntimeError("x")):
-            result = Pipeline([_cls("dat_split"), _cls("kpi_report")], ExecutionMode.DRY_RUN,
-                              decide_continue=ask).run()
+            result = Pipeline(
+                [_cls("dat_split"), _cls("kpi_report")], ExecutionMode.DRY_RUN, decide_continue=ask
+            ).run()
         assert asked == ["dat_split"]
         assert result.steps[1].state == "done"
 
@@ -104,7 +105,9 @@ class TestPipeline:
         assert result.status == "cancelled"
         assert result.steps[0].state == "cancelled"
 
-    def test_audit_mode_creates_report_when_missing(self, config_factory: Any, tmp_project: Any) -> None:
+    def test_audit_mode_creates_report_when_missing(
+        self, config_factory: Any, tmp_project: Any
+    ) -> None:
         config_factory()
         p = Pipeline([_cls("kpi_report")], ExecutionMode.AUDIT)
         assert isinstance(p.audit, AuditReport)
@@ -115,8 +118,9 @@ class TestPipeline:
         config_factory()
         from emupipeline.core.dat_manager import DatMaster
 
-        result = Pipeline([_cls("validate_roms")], ExecutionMode.DRY_RUN,
-                          dat=DatMaster(sample_dat)).run()
+        result = Pipeline(
+            [_cls("validate_roms")], ExecutionMode.DRY_RUN, dat=DatMaster(sample_dat)
+        ).run()
         assert result.steps[0].stats.get("dat_total") == 4
 
     def test_no_reports_folder(self, config_factory: Any) -> None:
@@ -141,8 +145,9 @@ class TestCliFunctions:
         config_factory()
         from emupipeline.cli import _run_pipeline
 
-        result = _run_pipeline(mode=ExecutionMode.DRY_RUN, stop_on_error=False,
-                               skip_steps={1, 2, 5, 6, 8, 9, 12})
+        result = _run_pipeline(
+            mode=ExecutionMode.DRY_RUN, stop_on_error=False, skip_steps={1, 2, 5, 6, 8, 9, 12}
+        )
         assert [s.id for s in result.steps] == ["kpi_report"]
 
     def test_step_by_number_prints_summary(self, config_factory: Any, capsys: Any) -> None:
@@ -159,18 +164,27 @@ class TestCliFunctions:
         config_factory()
         from emupipeline.cli import run_full_pipeline
 
-        with patch("emupipeline.core.env_checker.EnvironmentChecker.has_critical_failures",
-                   return_value=True), pytest.raises(SystemExit, match="tools install"):
+        with (
+            patch(
+                "emupipeline.core.env_checker.EnvironmentChecker.has_critical_failures",
+                return_value=True,
+            ),
+            pytest.raises(SystemExit, match="tools install"),
+        ):
             run_full_pipeline(ExecutionMode.DRY_RUN)
 
     def test_full_pipeline_asks_after_error(self, config_factory: Any) -> None:
         config_factory()
         from emupipeline.cli import run_full_pipeline
 
-        with patch("emupipeline.core.env_checker.EnvironmentChecker.has_critical_failures",
-                   return_value=False), \
-             patch.object(_cls("dat_split"), "run", side_effect=RuntimeError("x")), \
-             patch("builtins.input", return_value="n") as ask:
+        with (
+            patch(
+                "emupipeline.core.env_checker.EnvironmentChecker.has_critical_failures",
+                return_value=False,
+            ),
+            patch.object(_cls("dat_split"), "run", side_effect=RuntimeError("x")),
+            patch("builtins.input", return_value="n") as ask,
+        ):
             result = run_full_pipeline(ExecutionMode.DRY_RUN, AuditReport())
         ask.assert_called_once()
         assert result is not None and result.status == "failed"

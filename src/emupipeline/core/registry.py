@@ -64,6 +64,7 @@ def autodiscover() -> None:
 
     # 1. Steps internos
     import emupipeline.steps as steps_pkg
+
     for info in pkgutil.iter_modules(steps_pkg.__path__):
         try:
             importlib.import_module(f"emupipeline.steps.{info.name}")
@@ -88,10 +89,7 @@ def get_step(step_id: str) -> type[StepProtocol]:
     if not _discovered or not _REGISTRY:
         autodiscover()
     if step_id not in _REGISTRY:
-        raise KeyError(
-            f"Step '{step_id}' não encontrado.\n"
-            f"Disponíveis: {sorted(_REGISTRY.keys())}"
-        )
+        raise KeyError(f"Step '{step_id}' não encontrado.\nDisponíveis: {sorted(_REGISTRY.keys())}")
     return _REGISTRY[step_id]
 
 

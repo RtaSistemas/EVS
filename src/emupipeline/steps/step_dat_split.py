@@ -46,19 +46,19 @@ class DatSplitter(WholeRunStep):
     def run(self, **kwargs: Any) -> None:
         self._start_step_metrics()
         dat_path = self.config.get("paths", "dat_file")
-        out_dir  = self.config.get("paths", "output_dats")
+        out_dir = self.config.get("paths", "output_dats")
         roms_cfg = self.config.get("roms")
 
         if not Path(dat_path).exists():
             self.logger.error(f"DAT não encontrado: {dat_path}")
             return
 
-        blacklist      = [b.lower() for b in getattr(roms_cfg, "blacklist", [])]
+        blacklist = [b.lower() for b in getattr(roms_cfg, "blacklist", [])]
         exclude_clones = getattr(roms_cfg, "exclude_clones", True)
-        split          = getattr(roms_cfg, "split_by_driver", True)
-        gen_bios       = getattr(roms_cfg, "generate_bios_file", False)
-        combined_name  = getattr(roms_cfg, "combined_filename", "FBNeo_Optimized.dat")
-        bios_name      = getattr(roms_cfg, "bios_filename", "00_BIOS_Global.dat")
+        split = getattr(roms_cfg, "split_by_driver", True)
+        gen_bios = getattr(roms_cfg, "generate_bios_file", False)
+        combined_name = getattr(roms_cfg, "combined_filename", "FBNeo_Optimized.dat")
+        bios_name = getattr(roms_cfg, "bios_filename", "00_BIOS_Global.dat")
 
         self.logger.info(f"Lendo DAT: {Path(dat_path).name}")
         raw = Path(dat_path).read_bytes()
@@ -71,8 +71,8 @@ class DatSplitter(WholeRunStep):
 
         header_el = root.find("header")
 
-        groups:    dict[str, list[ET.Element]] = {}
-        bios_list: list[ET.Element]            = []
+        groups: dict[str, list[ET.Element]] = {}
+        bios_list: list[ET.Element] = []
         total = kept = 0
 
         for machine in root:
@@ -82,7 +82,7 @@ class DatSplitter(WholeRunStep):
             machine.get("name", "")
             is_bios = machine.get("isbios", "no") == "yes"
             desc_el = machine.find("description")
-            desc    = (desc_el.text or "").lower() if desc_el is not None else ""
+            desc = (desc_el.text or "").lower() if desc_el is not None else ""
 
             # Filtros
             if any(b in desc for b in blacklist):
@@ -107,12 +107,18 @@ class DatSplitter(WholeRunStep):
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():
                 return
-            records = groups.items() if split else [("combined", [m for ms in groups.values() for m in ms])]
+            records = (
+                groups.items()
+                if split
+                else [("combined", [m for ms in groups.values() for m in ms])]
+            )
             for driver, machines in records:
                 fname = f"{driver}.dat" if split else combined_name
                 self.audit.record(
-                    step=self.name, action="create_dat",
-                    source=str(dat_path), dest=str(Path(out_dir) / fname),
+                    step=self.name,
+                    action="create_dat",
+                    source=str(dat_path),
+                    dest=str(Path(out_dir) / fname),
                     reason=f"{len(machines)} jogos",
                 )
             return
@@ -126,7 +132,7 @@ class DatSplitter(WholeRunStep):
             if split:
                 for driver, machines in groups.items():
                     fname = f"{driver}.dat"
-                    dest  = txn.stage_path(fname)
+                    dest = txn.stage_path(fname)
                     self._write_dat(dest, machines, header_el)
                     self.update_stat("dats_created")
             else:

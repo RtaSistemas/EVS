@@ -29,6 +29,7 @@ def _make_iso(path: Path) -> None:
 # Sistema não reconhecido
 # ---------------------------------------------------------------------------
 
+
 class TestUnknownSystem:
     def test_unknown_system_dir_is_skipped(self, config_factory, tmp_project):
         config_factory()
@@ -36,10 +37,12 @@ class TestUnknownSystem:
         (tmp_project / "source" / "roms" / "snes" / "game.sfc").write_bytes(b"ROM")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run"
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+        ):
             rc.run()
             mock_run.assert_not_called()
 
@@ -48,6 +51,7 @@ class TestUnknownSystem:
         (tmp_project / "source" / "roms" / "nes").mkdir()
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
         with patch("shutil.which", return_value=_REAL_BIN):
             rc.run()
@@ -58,6 +62,7 @@ class TestUnknownSystem:
 # Binário ausente
 # ---------------------------------------------------------------------------
 
+
 class TestBinaryNotFound:
     def test_missing_chdman_skips_ps1(self, config_factory, tmp_project):
         config_factory()
@@ -66,14 +71,16 @@ class TestBinaryNotFound:
         _make_iso(ps1_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
         def mock_which(name: str) -> str | None:
             return None if "chdman" in name else _REAL_BIN
 
-        with patch("shutil.which", side_effect=mock_which), patch(
-            "emupipeline.core.processor.subprocess.run"
-        ) as mock_run:
+        with (
+            patch("shutil.which", side_effect=mock_which),
+            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+        ):
             rc.run()
             mock_run.assert_not_called()
 
@@ -86,6 +93,7 @@ class TestBinaryNotFound:
         _make_iso(wii_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
         with patch("shutil.which", return_value=None):
@@ -98,20 +106,23 @@ class TestBinaryNotFound:
 # Arquivo já comprimido (destino existe)
 # ---------------------------------------------------------------------------
 
+
 class TestAlreadyCompressed:
     def test_existing_chd_is_skipped(self, config_factory, tmp_project):
         config_factory()
         ps1_dir = tmp_project / "source" / "roms" / "ps1"
         ps1_dir.mkdir()
         _make_iso(ps1_dir / "game.iso")
-        (ps1_dir / "game.chd").write_bytes(b"CHD")   # já existe
+        (ps1_dir / "game.chd").write_bytes(b"CHD")  # já existe
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run"
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+        ):
             rc.run()
             mock_run.assert_not_called()
 
@@ -122,6 +133,7 @@ class TestAlreadyCompressed:
 # Modo DRY_RUN
 # ---------------------------------------------------------------------------
 
+
 class TestDryRunMode:
     def test_dry_run_does_not_call_subprocess(self, config_factory, tmp_project):
         config_factory()
@@ -130,11 +142,13 @@ class TestDryRunMode:
         _make_iso(ps1_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor(mode=ExecutionMode.DRY_RUN)
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run"
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+        ):
             rc.run()
             mock_run.assert_not_called()
 
@@ -145,6 +159,7 @@ class TestDryRunMode:
         _make_iso(ps1_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor(mode=ExecutionMode.DRY_RUN)
 
         with patch("shutil.which", return_value=_REAL_BIN):
@@ -159,6 +174,7 @@ class TestDryRunMode:
         _make_iso(ps1_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         RomCompressor(mode=ExecutionMode.DRY_RUN).run()
 
         assert not (ps1_dir / "game.chd").exists()
@@ -167,6 +183,7 @@ class TestDryRunMode:
 # ---------------------------------------------------------------------------
 # Modo AUDIT
 # ---------------------------------------------------------------------------
+
 
 class TestAuditMode:
     def test_audit_records_compress_action(self, config_factory, tmp_project):
@@ -177,6 +194,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor(mode=ExecutionMode.AUDIT, audit=audit)
 
         with patch("shutil.which", return_value=_REAL_BIN):
@@ -193,11 +211,13 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor(mode=ExecutionMode.AUDIT, audit=audit)
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run"
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+        ):
             rc.run()
             mock_run.assert_not_called()
 
@@ -209,6 +229,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_compress import RomCompressor
+
         RomCompressor(mode=ExecutionMode.AUDIT, audit=audit).run()
 
         assert not (ps1_dir / "game.chd").exists()
@@ -221,6 +242,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor(mode=ExecutionMode.AUDIT, audit=audit)
 
         with patch("shutil.which", return_value=_REAL_BIN):
@@ -237,6 +259,7 @@ class TestAuditMode:
 
         audit = AuditReport()
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor(mode=ExecutionMode.AUDIT, audit=audit)
 
         with patch("shutil.which", return_value=_REAL_BIN):
@@ -252,11 +275,13 @@ class TestAuditMode:
         _make_iso(ps1_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor(mode=ExecutionMode.AUDIT, audit=None)
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run"
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+        ):
             rc.run()  # não deve levantar exceção
             mock_run.assert_not_called()
 
@@ -264,6 +289,7 @@ class TestAuditMode:
 # ---------------------------------------------------------------------------
 # Modo NORMAL — subprocess mockado
 # ---------------------------------------------------------------------------
+
 
 class TestNormalMode:
     def _setup_ps1(self, config_factory, tmp_project) -> Path:
@@ -276,11 +302,15 @@ class TestNormalMode:
     def test_success_increments_compressed_stat(self, config_factory, tmp_project):
         self._setup_ps1(config_factory, tmp_project)
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=0, stderr=""),
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=0, stderr=""),
+            ),
         ):
             rc.run()
 
@@ -289,11 +319,15 @@ class TestNormalMode:
     def test_failure_increments_error_stat(self, config_factory, tmp_project):
         self._setup_ps1(config_factory, tmp_project)
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=1, stderr="error detail"),
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=1, stderr="error detail"),
+            ),
         ):
             rc.run()
 
@@ -302,11 +336,15 @@ class TestNormalMode:
     def test_timeout_increments_error_stat(self, config_factory, tmp_project):
         self._setup_ps1(config_factory, tmp_project)
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            side_effect=subprocess.TimeoutExpired("chdman", 3600),
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                side_effect=subprocess.TimeoutExpired("chdman", 3600),
+            ),
         ):
             rc.run()
 
@@ -315,12 +353,16 @@ class TestNormalMode:
     def test_subprocess_cmd_contains_createcd_for_chd(self, config_factory, tmp_project):
         self._setup_ps1(config_factory, tmp_project)
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=0, stderr=""),
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=0, stderr=""),
+            ) as mock_run,
+        ):
             rc.run()
 
         cmd = mock_run.call_args[0][0]
@@ -334,12 +376,16 @@ class TestNormalMode:
         _make_iso(gc_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=0, stderr=""),
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=0, stderr=""),
+            ) as mock_run,
+        ):
             rc.run()
 
         cmd = mock_run.call_args[0][0]
@@ -348,10 +394,12 @@ class TestNormalMode:
 
     def test_nonexistent_roms_dir_returns_early(self, config_factory, tmp_project):
         import shutil as _shutil
+
         config_factory()
         _shutil.rmtree(tmp_project / "source" / "roms")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
         rc.run()  # não deve levantar exceção
         assert rc.get_stats() == {}
@@ -365,6 +413,7 @@ class TestNormalMode:
         (ps1_dir / "game.cue").write_text('FILE "game.bin" BINARY\n')
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
         call_count = 0
@@ -376,8 +425,9 @@ class TestNormalMode:
             assert ".cue" in cmd[cmd.index("-i") + 1]
             return MagicMock(returncode=0, stderr="")
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run", side_effect=mock_run
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run", side_effect=mock_run),
         ):
             rc.run()
 
@@ -388,6 +438,7 @@ class TestNormalMode:
 # delete_original
 # ---------------------------------------------------------------------------
 
+
 class TestDeleteOriginal:
     def test_delete_original_removes_iso_on_success(self, config_factory, tmp_project):
         config_factory({"compress": {"delete_original": True}})
@@ -397,11 +448,15 @@ class TestDeleteOriginal:
         _make_iso(iso)
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=0, stderr=""),
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=0, stderr=""),
+            ),
         ):
             rc.run()
 
@@ -415,11 +470,15 @@ class TestDeleteOriginal:
         _make_iso(iso)
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=0, stderr=""),
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=0, stderr=""),
+            ),
         ):
             rc.run()
 
@@ -433,11 +492,15 @@ class TestDeleteOriginal:
         _make_iso(iso)
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=1, stderr="fail"),
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=1, stderr="fail"),
+            ),
         ):
             rc.run()
 
@@ -448,6 +511,7 @@ class TestDeleteOriginal:
 # output_dir separado
 # ---------------------------------------------------------------------------
 
+
 class TestSeparateOutputDir:
     def test_output_dir_creates_chd_in_separate_location(self, config_factory, tmp_project):
         out_dir = tmp_project / "compressed"
@@ -457,12 +521,16 @@ class TestSeparateOutputDir:
         _make_iso(ps1_dir / "game.iso")
 
         from emupipeline.steps.step_compress import RomCompressor
+
         rc = RomCompressor()
 
-        with patch("shutil.which", return_value=_REAL_BIN), patch(
-            "emupipeline.core.processor.subprocess.run",
-            return_value=MagicMock(returncode=0, stderr=""),
-        ) as mock_run:
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run",
+                return_value=MagicMock(returncode=0, stderr=""),
+            ) as mock_run,
+        ):
             rc.run()
 
         cmd = mock_run.call_args[0][0]
@@ -475,10 +543,12 @@ class TestSeparateOutputDir:
 # _build_cmd
 # ---------------------------------------------------------------------------
 
+
 class TestBuildCmd:
     def _rc(self, config_factory):
         config_factory()
         from emupipeline.steps.step_compress import RomCompressor
+
         return RomCompressor()
 
     def test_chd_cmd_uses_createcd(self, config_factory, tmp_path):
@@ -542,10 +612,12 @@ class TestBuildCmd:
 # _delete_originals
 # ---------------------------------------------------------------------------
 
+
 class TestDeleteOriginals:
     def _rc(self, config_factory):
         config_factory()
         from emupipeline.steps.step_compress import RomCompressor
+
         return RomCompressor()
 
     def test_deletes_single_iso(self, config_factory, tmp_path):
@@ -578,11 +650,7 @@ class TestDeleteOriginals:
         track1.write_bytes(b"\x00" * 32)
         track2.write_bytes(b"\x00" * 32)
         gdi_file = tmp_path / "game.gdi"
-        gdi_file.write_text(
-            "2\n"
-            "1 0 4 2048 track01.bin 0\n"
-            "2 300 0 2048 track02.raw 0\n"
-        )
+        gdi_file.write_text("2\n1 0 4 2048 track01.bin 0\n2 300 0 2048 track02.raw 0\n")
         rc._delete_originals(gdi_file)
         assert not gdi_file.exists()
         assert not track1.exists()

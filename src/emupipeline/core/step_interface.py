@@ -15,13 +15,13 @@ from typing import Any, Protocol, runtime_checkable
 class StepMeta:
     """Metadados declarativos de um step — sem instanciação da classe."""
 
-    id:             str    # identificador único: "dat_split"
-    menu_number:    int    # número no menu interativo: 1
-    label:          str    # rótulo no menu: "Split DAT por driver"
-    group:          str    # grupo no menu: "ROMs & DATs"
-    description:    str    # exibido em --help
-    requires_dat:   bool   = False  # se True, DatMaster é passado via run(dat=...)
-    pipeline_order: int    = 999    # ordem no pipeline completo; 999 = excluído
+    id: str  # identificador único: "dat_split"
+    menu_number: int  # número no menu interativo: 1
+    label: str  # rótulo no menu: "Split DAT por driver"
+    group: str  # grupo no menu: "ROMs & DATs"
+    description: str  # exibido em --help
+    requires_dat: bool = False  # se True, DatMaster é passado via run(dat=...)
+    pipeline_order: int = 999  # ordem no pipeline completo; 999 = excluído
 
 
 @runtime_checkable

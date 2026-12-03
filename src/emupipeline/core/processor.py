@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 
 
 class ExecutorType(Enum):
-    THREAD  = auto()   # I/O-bound: subprocess, rede, disco
-    PROCESS = auto()   # CPU-bound: PIL, numpy — contorna GIL
+    THREAD = auto()  # I/O-bound: subprocess, rede, disco
+    PROCESS = auto()  # CPU-bound: PIL, numpy — contorna GIL
 
 
 class BaseProcessor(ABC):
@@ -51,10 +51,11 @@ class BaseProcessor(ABC):
         audit: AuditReport | None = None,
     ) -> None:
         from emupipeline.core.config import cfg as _cfg
-        self.name   = name
+
+        self.name = name
         self.logger = setup_logger(name)
         self.config = _cfg
-        self._mode  = mode
+        self._mode = mode
         self._audit = audit
 
         self._stats: dict[str, int] = {}
@@ -164,7 +165,7 @@ class BaseProcessor(ABC):
         self._metrics = StepMetrics(step_name=self.name, files_total=total)
 
         start = time.monotonic()
-        done  = 0
+        done = 0
 
         with self._make_executor(n_threads) as executor:
             future_map = {executor.submit(self._safe_process, f): f for f in files}
@@ -181,8 +182,8 @@ class BaseProcessor(ABC):
         if self._metrics:
             stats = self.get_stats()
             self._metrics.files_processed = stats.get("processed", 0) + stats.get("converted", 0)
-            self._metrics.files_skipped   = sum(v for k, v in stats.items() if "skip" in k)
-            self._metrics.files_error     = stats.get("error", 0)
+            self._metrics.files_skipped = sum(v for k, v in stats.items() if "skip" in k)
+            self._metrics.files_error = stats.get("error", 0)
             self._metrics.finish()
 
         self._log_summary(elapsed)
@@ -282,7 +283,11 @@ class BaseProcessor(ABC):
         for attempt in range(retries + 1):
             try:
                 result = subprocess.run(
-                    cmd, timeout=timeout, text=True, capture_output=True, check=False,
+                    cmd,
+                    timeout=timeout,
+                    text=True,
+                    capture_output=True,
+                    check=False,
                 )
                 if result.returncode == 0:
                     return True
@@ -301,7 +306,7 @@ class BaseProcessor(ABC):
                 return False  # falha permanente — sem retry
 
             if attempt < retries:
-                wait = 2 ** attempt
+                wait = 2**attempt
                 self.logger.info(
                     f"Tentativa {attempt + 1}/{retries + 1} falhou em {src_name}. "
                     f"Aguardando {wait}s…"
@@ -324,11 +329,12 @@ class BaseProcessor(ABC):
             return
         stats = self.get_stats()
         self._metrics.files_processed = sum(
-            v for k, v in stats.items()
+            v
+            for k, v in stats.items()
             if k in ("processed", "compressed", "converted", "success", "dats_created")
         )
         self._metrics.files_skipped = sum(v for k, v in stats.items() if "skip" in k)
-        self._metrics.files_error   = stats.get("error", 0)
+        self._metrics.files_error = stats.get("error", 0)
         self._metrics.finish()
 
 

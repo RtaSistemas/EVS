@@ -48,12 +48,14 @@ class TestConfigLoader:
     def test_singleton_returns_same_instance(self, config_factory):
         cfg1 = config_factory()
         import emupipeline.core.config as m
+
         cfg2 = m.cfg
         assert cfg1 is cfg2
 
     def test_reload_resets_singleton(self, config_factory, monkeypatch):
         config_factory()
         import emupipeline.core.config as m
+
         id(m.ConfigLoader._instance)
         m.ConfigLoader._instance = None
         # Re-importa
@@ -81,6 +83,7 @@ class TestConfigLoader:
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
 
         import emupipeline.core.config as m
+
         m.ConfigLoader._instance = None
         cfg = m.ConfigLoader()
         assert cfg.get("global", "threads") == 3
@@ -88,6 +91,7 @@ class TestConfigLoader:
     def test_missing_config_raises(self, monkeypatch, tmp_path):
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "nonexistent.yaml"))
         import emupipeline.core.config as m
+
         m.ConfigLoader._instance = None
         with pytest.raises(FileNotFoundError):
             m.ConfigLoader()
@@ -97,6 +101,7 @@ class TestConfigSchemaValidation:
     def test_invalid_crf_type_raises(self, config_factory, tmp_project, monkeypatch):
         """crf deve ser inteiro — string deve falhar na inicialização."""
         import emupipeline.core.config as m
+
         m.ConfigLoader._instance = None
 
         config = {
@@ -124,6 +129,7 @@ class TestConfigSchemaValidation:
 
     def test_invalid_fuzzy_threshold_raises(self, tmp_project, monkeypatch):
         import emupipeline.core.config as m
+
         m.ConfigLoader._instance = None
 
         config = {

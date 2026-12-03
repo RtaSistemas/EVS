@@ -21,6 +21,7 @@ from emupipeline.core.dat_manager import (
 # normalize_string
 # ===========================================================================
 
+
 class TestNormalizeString:
     def test_removes_region_tags(self):
         assert normalize_string("Street Fighter II (USA)") == "street fighter ii"
@@ -54,6 +55,7 @@ class TestNormalizeString:
 # resolve_driver
 # ===========================================================================
 
+
 class TestResolveDriver:
     def test_directory_prefix(self):
         assert resolve_driver("capcom/cps1.cpp") == "capcom"
@@ -80,6 +82,7 @@ class TestResolveDriver:
 # ===========================================================================
 # DatMaster — carregamento
 # ===========================================================================
+
 
 class TestDatMasterLoad:
     def test_parses_all_games(self, sample_dat):
@@ -127,6 +130,7 @@ class TestDatMasterLoad:
 # DatMaster — cache
 # ===========================================================================
 
+
 class TestDatMasterCache:
     def test_cache_created_on_first_load(self, sample_dat):
         cache = sample_dat.with_suffix(".pickle")
@@ -153,6 +157,7 @@ class TestDatMasterCache:
     def test_stale_cache_version_triggers_reload(self, sample_dat, tmp_path):
         """Cache com versão antiga deve ser descartado."""
         import pickle
+
         cache_path = sample_dat.with_suffix(".pickle")
         # Salva cache com versão antiga
         with cache_path.open("wb") as f:
@@ -165,6 +170,7 @@ class TestDatMasterCache:
 # ===========================================================================
 # DatMaster — busca
 # ===========================================================================
+
 
 class TestDatMasterSearch:
     def test_exact_rom_match(self, sample_dat):
@@ -226,6 +232,7 @@ class TestDatMasterSearch:
 # GameInfo
 # ===========================================================================
 
+
 class TestGameInfo:
     def test_clean_title_auto_generated(self):
         g = GameInfo(
@@ -245,6 +252,7 @@ class TestGameInfo:
 # ===========================================================================
 # Hashes dos arquivos (fase 1 do catálogo)
 # ===========================================================================
+
 
 class TestDatMasterHashes:
     def test_roms_are_kept_with_hashes(self, sample_dat):

@@ -32,18 +32,21 @@ def ports_dir(tmp_project: Path) -> Path:
 
 @pytest.fixture
 def automator(config_factory, ports_dir):
-    config_factory({
-        "ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          "%(base_dir)s/output/ports_launchers",
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
+    config_factory(
+        {
+            "ports": {
+                "source_dir": str(ports_dir),
+                "output_dir": "%(base_dir)s/output/ports_launchers",
+                "windows_runner": "wine",
+                "enable_gamemode": False,
+                "enable_mangohud": False,
+                "windows_extensions": [".exe"],
+                "windows_environment": {},
+            }
         }
-    })
+    )
     from emupipeline.steps.step_ports import PortsAutomator
+
     return PortsAutomator()
 
 
@@ -68,15 +71,18 @@ def _make_windows_port(ports_dir: Path, name: str = "WinGame") -> Path:
 # Atributo name
 # ---------------------------------------------------------------------------
 
+
 class TestName:
     def test_instance_attribute_name(self, config_factory):
         config_factory()
         from emupipeline.steps.step_ports import PortsAutomator
+
         inst = PortsAutomator()
         assert inst.name == "PortsAutomator"
 
     def test_meta_id(self):
         from emupipeline.steps.step_ports import PortsAutomator
+
         assert PortsAutomator.meta.id == "ports_launchers"
 
 
@@ -84,18 +90,24 @@ class TestName:
 # Diretório não encontrado
 # ---------------------------------------------------------------------------
 
+
 class TestSourceDirMissing:
     def test_missing_src_dir_returns_early(self, config_factory, tmp_project):
-        config_factory({"ports": {
-            "source_dir":          str(tmp_project / "nonexistent_ports"),
-            "output_dir":          str(tmp_project / "output" / "ports_launchers"),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(tmp_project / "nonexistent_ports"),
+                    "output_dir": str(tmp_project / "output" / "ports_launchers"),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
+
         automator = PortsAutomator()
         automator.run()
         assert automator.get_stats() == {}
@@ -105,17 +117,22 @@ class TestSourceDirMissing:
 # Dry-run
 # ---------------------------------------------------------------------------
 
+
 class TestDryRun:
     def test_dry_run_creates_no_files(self, config_factory, ports_dir, tmp_project):
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(tmp_project / "output" / "ports_launchers"),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(tmp_project / "output" / "ports_launchers"),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir)
@@ -127,15 +144,19 @@ class TestDryRun:
         assert not out_dir.exists()
 
     def test_dry_run_increments_stat(self, config_factory, ports_dir, tmp_project):
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(tmp_project / "output" / "ports_launchers"),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(tmp_project / "output" / "ports_launchers"),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "GameA")
@@ -151,17 +172,22 @@ class TestDryRun:
 # Audit mode
 # ---------------------------------------------------------------------------
 
+
 class TestAuditMode:
     def test_audit_records_launchers(self, config_factory, ports_dir, tmp_project):
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(tmp_project / "output" / "ports_launchers"),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(tmp_project / "output" / "ports_launchers"),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "GameAudit")
@@ -176,15 +202,19 @@ class TestAuditMode:
 
     def test_audit_creates_no_files(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir)
@@ -203,18 +233,23 @@ class TestAuditMode:
 # Port Linux
 # ---------------------------------------------------------------------------
 
+
 class TestLinuxPort:
     def test_creates_autorun_sh(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "CoolGame")
@@ -229,15 +264,19 @@ class TestLinuxPort:
 
     def test_creates_desktop_file(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "CoolGame")
@@ -252,15 +291,19 @@ class TestLinuxPort:
 
     def test_autorun_is_executable(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "CoolGame")
@@ -272,15 +315,19 @@ class TestLinuxPort:
 
     def test_created_stat_incremented(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "Game1")
@@ -295,18 +342,23 @@ class TestLinuxPort:
 # Port Windows (Wine)
 # ---------------------------------------------------------------------------
 
+
 class TestWindowsPort:
     def test_wine_autorun_contains_wineprefix(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_windows_port(ports_dir, "WinGame")
@@ -321,15 +373,19 @@ class TestWindowsPort:
 
     def test_wine_autorun_calls_runner(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_windows_port(ports_dir, "WinGame")
@@ -345,18 +401,23 @@ class TestWindowsPort:
 # Sem executável → skipped
 # ---------------------------------------------------------------------------
 
+
 class TestNoExecutable:
     def test_port_without_executable_skipped(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         # Cria pasta sem nenhum executável
@@ -376,18 +437,23 @@ class TestNoExecutable:
 # gamemode / mangohud
 # ---------------------------------------------------------------------------
 
+
 class TestLaunchWrappers:
     def test_gamemode_in_autorun(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     True,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": True,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "PerfGame")
@@ -399,15 +465,19 @@ class TestLaunchWrappers:
 
     def test_mangohud_in_autorun(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     True,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": True,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "HUDGame")
@@ -420,15 +490,19 @@ class TestLaunchWrappers:
     def test_gamemode_not_in_windows_autorun(self, config_factory, ports_dir, tmp_project):
         """gamemode não deve aparecer no autorun de port Windows."""
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     True,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": True,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from emupipeline.steps.step_ports import PortsAutomator
 
         _make_windows_port(ports_dir, "WinPerfGame")
@@ -443,18 +517,23 @@ class TestLaunchWrappers:
 # Erro de I/O
 # ---------------------------------------------------------------------------
 
+
 class TestIOError:
     def test_io_error_sets_error_stat(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from unittest.mock import patch
 
         from emupipeline.steps.step_ports import PortsAutomator
@@ -470,15 +549,19 @@ class TestIOError:
 
     def test_io_error_continues_to_next_port(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"
-        config_factory({"ports": {
-            "source_dir":          str(ports_dir),
-            "output_dir":          str(out_dir),
-            "windows_runner":      "wine",
-            "enable_gamemode":     False,
-            "enable_mangohud":     False,
-            "windows_extensions":  [".exe"],
-            "windows_environment": {},
-        }})
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "windows_runner": "wine",
+                    "enable_gamemode": False,
+                    "enable_mangohud": False,
+                    "windows_extensions": [".exe"],
+                    "windows_environment": {},
+                }
+            }
+        )
         from unittest.mock import patch
 
         from emupipeline.steps.step_ports import PortsAutomator
@@ -508,6 +591,7 @@ class TestIOError:
 # ---------------------------------------------------------------------------
 # _find_executable
 # ---------------------------------------------------------------------------
+
 
 class TestFindExecutable:
     def test_finds_linux_executable_no_suffix(self, tmp_path):
