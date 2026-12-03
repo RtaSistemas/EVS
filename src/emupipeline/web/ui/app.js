@@ -1,0 +1,577 @@
+/* ============================================================
+   EmuPipeline Control Center — app.js
+   Sem framework. Fala com /api/* e recebe o andamento por SSE.
+   ============================================================ */
+"use strict";
+
+const $ = (sel) => document.querySelector(sel);
+
+const state = {
+  steps: [],            // metadados vindos de /api/steps
+  confirmWord: "DELETAR",
+  job: null,            // última execução conhecida
+  running: false,
+  lastSeq: 0,
+  source: null,         // EventSource
+  logLines: 0,
+  timer: null,
+};
+
+const MAX_LOG_LINES = 3000;
+const LEVELS = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
+const STATE_ICON = { pending: "○", running: "►", done: "✓", error: "✗", skipped: "–", cancelled: "■" };
+const STATE_TEXT = { pending: "aguardando", running: "rodando", done: "concluído", error: "erro",
+                     skipped: "pulado", cancelled: "cancelado" };
+const JOB_BADGE = {
+  queued:    ["badge-run",   "NA FILA"],
+  running:   ["badge-run",   "RODANDO"],
+  done:      ["badge-ok",    "CONCLUÍDO"],
+  failed:    ["badge-error", "COM ERRO"],
+  cancelled: ["badge-warn",  "CANCELADO"],
+};
+const MODE_INFO = {
+  "dry-run": { button: "▶ Simular",  help: "Simulação: os steps só registram no log o que fariam. Nenhum arquivo muda." },
+  "audit":   { button: "▶ Auditar",  help: "Auditoria: nenhum arquivo muda. No fim, grava audit_report.html com cada ação planejada." },
+  "normal":  { button: "▶ Executar", help: "Execução real: os arquivos mudam. Simule ou audite antes." },
+};
+const STORE_KEY = "emupipeline.cc.v1";
+
+/* ── utilidades ─────────────────────────────────────────────────── */
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+async function api(path, options = {}) {
+  const opts = { headers: {}, ...options };
+  if (opts.body && typeof opts.body !== "string") {
+    opts.body = JSON.stringify(opts.body);
+    opts.headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(path, opts);
+  let data = null;
+  try { data = await res.json(); } catch { /* resposta sem JSON */ }
+  if (!res.ok) {
+    let detail = data && data.detail;
+    if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join("; ");
+    throw new Error(detail || `Erro ${res.status}`);
+  }
+  return data;
+}
+
+let toastTimer = null;
+function toast(message, isError = false) {
+  const t = $("#toast");
+  t.textContent = message;
+  t.classList.toggle("error", isError);
+  t.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), isError ? 7000 : 3500);
+}
+
+function fmtTime(ts) {
+  return new Date(ts * 1000).toLocaleTimeString("pt-BR", { hour12: false });
+}
+
+function fmtDuration(seconds) {
+  if (seconds === null || seconds === undefined) return "";
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  return m < 60 ? `${m}m${String(s).padStart(2, "0")}s` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`;
+}
+
+/** Corta o começo de um caminho longo e mantém o fim, que é a parte que importa. */
+function shortPath(path, max = 46) {
+  if (!path) return "—";
+  return path.length > max ? `…${path.slice(-(max - 1))}` : path;
+}
+
+function fmtSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+}
+
+function loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; }
+}
+
+function savePrefs() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      selected: selectedSteps(),
+      mode: currentMode(),
+      threads: $("#opt-threads").value,
+      errors: $("#opt-errors").value,
+    }));
+  } catch { /* armazenamento indisponível */ }
+}
+
+/* ── configuração e pastas ──────────────────────────────────────── */
+
+async function loadInfo() {
+  const info = await api("/api/info");
+  $("#app-version").textContent = `v${info.version}`;
+  const alert = $("#config-alert");
+  if (info.config_error) {
+    alert.textContent = `Config não carregado: ${info.config_error}`;
+    alert.classList.remove("hidden");
+  } else {
+    alert.classList.add("hidden");
+  }
+  const cfgPath = $("#config-path");
+  cfgPath.textContent = shortPath(info.config_path, 40);
+  cfgPath.title = info.config_path || "";
+  const base = $("#base-dir");
+  base.textContent = shortPath(info.base_dir, 40);
+  base.title = info.base_dir || "";
+  $("#opt-threads").placeholder = info.threads ? `config: ${info.threads}` : "config";
+
+  const list = $("#path-list");
+  list.replaceChildren();
+  if (!info.paths.length) {
+    list.append(el("li", { class: "muted", text: "Sem config." }));
+    return;
+  }
+  const statusText = { ok: "existe", missing: "não existe", pending: "será criado", unset: "não configurado" };
+  for (const p of info.paths) {
+    const row = el("li", { class: "path-row", title: `${p.path || "—"} (${statusText[p.status]})` },
+      el("span", { class: `dot dot-${p.status}`, "aria-label": statusText[p.status] }),
+      el("span", { class: "path-text" },
+        el("span", { class: "path-label", text: p.label }),
+        el("span", { class: "path-value", text: p.path ? shortPath(p.path) : "não configurado" })),
+      p.status === "ok" || p.status === "pending"
+        ? el("button", { class: "btn-chip", type: "button", title: "Abrir pasta",
+                         "aria-label": `Abrir pasta ${p.label}`, onclick: () => openFolder(p.key) }, "📂")
+        : el("span"));
+    list.append(row);
+  }
+}
+
+async function openFolder(key) {
+  try {
+    const r = await api("/api/open-folder", { method: "POST", body: { key } });
+    if (!r.opened) toast(r.detail || "Não foi possível abrir a pasta.", true);
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ── steps ──────────────────────────────────────────────────────── */
+
+async function loadSteps() {
+  const data = await api("/api/steps");
+  state.steps = data.steps;
+  state.confirmWord = data.delete_confirmation || "DELETAR";
+  const prefs = loadPrefs();
+  const selected = new Set(prefs.selected || state.steps.filter((s) => s.in_pipeline).map((s) => s.id));
+
+  // Grupos na ordem do menor número de menu de cada grupo.
+  const groups = new Map();
+  for (const s of state.steps) {
+    if (!groups.has(s.group)) groups.set(s.group, []);
+    groups.get(s.group).push(s);
+  }
+  const box = $("#step-list");
+  box.replaceChildren();
+  for (const [name, items] of groups) {
+    const g = el("div", { class: "step-group" }, el("div", { class: "step-group-title", text: name }));
+    for (const s of items) {
+      const tags = [];
+      if (!s.in_pipeline) tags.push(el("span", { class: "tag tag-manual", text: "manual" }));
+      if (s.requires_dat) tags.push(el("span", { class: "tag tag-dat", text: "precisa do DAT" }));
+      if (s.warnings.length) tags.push(el("span", { class: "tag tag-danger", title: s.warnings.join("\n"), text: "apaga arquivos" }));
+      const input = el("input", { type: "checkbox", value: s.id, checked: selected.has(s.id),
+                                  onchange: () => { savePrefs(); refreshRunButton(); } });
+      g.append(el("label", { class: "step-item", title: s.description },
+        input,
+        el("span", { class: "step-num", text: s.menu_number }),
+        el("span", { class: "step-body" },
+          el("span", { class: "step-label", text: s.label }),
+          tags.length ? el("span", { class: "step-tags" }, tags) : null)));
+    }
+    box.append(g);
+  }
+  refreshRunButton();
+}
+
+function selectedSteps() {
+  return [...document.querySelectorAll("#step-list input:checked")].map((i) => i.value);
+}
+
+function setSelection(ids) {
+  const wanted = new Set(ids);
+  for (const i of document.querySelectorAll("#step-list input")) i.checked = wanted.has(i.value);
+  savePrefs();
+  refreshRunButton();
+}
+
+function currentMode() {
+  return document.querySelector('input[name="mode"]:checked').value;
+}
+
+function refreshRunButton() {
+  const btn = $("#btn-run");
+  const mode = currentMode();
+  $("#mode-help").textContent = MODE_INFO[mode].help;
+  btn.classList.toggle("danger", mode === "normal");
+  btn.classList.toggle("running", state.running);
+  if (state.running) {
+    btn.textContent = "⏳ Rodando…";
+    btn.disabled = true;
+  } else {
+    const n = selectedSteps().length;
+    btn.textContent = n ? `${MODE_INFO[mode].button} (${n})` : MODE_INFO[mode].button;
+    btn.disabled = n === 0;
+  }
+  $("#btn-cancel").classList.toggle("hidden", !state.running);
+  for (const i of document.querySelectorAll("#step-list input, input[name=mode], #opt-threads, #opt-errors, #btn-reload, #btn-preset-pipeline, #btn-preset-none")) {
+    i.disabled = state.running;
+  }
+}
+
+/* ── execução ───────────────────────────────────────────────────── */
+
+function buildPayload(confirm = "") {
+  const threads = parseInt($("#opt-threads").value, 10);
+  return {
+    steps: selectedSteps(),
+    mode: currentMode(),
+    stop_on_error: $("#opt-errors").value === "stop",
+    threads: Number.isFinite(threads) ? threads : null,
+    confirm,
+  };
+}
+
+function onRunClick() {
+  const payload = buildPayload();
+  if (!payload.steps.length) return;
+  if (payload.mode === "normal") {
+    openConfirm(payload);
+  } else {
+    startRun(payload);
+  }
+}
+
+function openConfirm(payload) {
+  const list = $("#confirm-list");
+  list.replaceChildren();
+  const chosen = state.steps.filter((s) => payload.steps.includes(s.id));
+  const risky = chosen.filter((s) => s.warnings.length);
+  if (!risky.length) {
+    list.append(el("li", {}, "Nenhum step escolhido apaga arquivos com a config atual. Ainda assim, ROMs, imagens e vídeos podem ser criados ou alterados."));
+  }
+  for (const s of risky) {
+    for (const w of s.warnings) {
+      list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), w));
+    }
+  }
+  const needsWord = payload.steps.includes("clean_originals");
+  const input = $("#confirm-input");
+  input.value = "";
+  $("#confirm-delete").classList.toggle("hidden", !needsWord);
+  const ok = $("#btn-confirm-ok");
+  ok.disabled = needsWord;
+  input.oninput = () => { ok.disabled = needsWord && input.value.trim() !== state.confirmWord; };
+  ok.onclick = () => {
+    closeConfirm();
+    startRun({ ...payload, confirm: needsWord ? input.value.trim() : "" });
+  };
+  $("#confirm-overlay").classList.remove("hidden");
+  (needsWord ? input : $("#btn-confirm-cancel")).focus();
+}
+
+function closeConfirm() {
+  $("#confirm-overlay").classList.add("hidden");
+  $("#btn-run").focus();
+}
+
+async function startRun(payload) {
+  try {
+    clearLog();
+    const r = await api("/api/run", { method: "POST", body: payload });
+    savePrefs();
+    applyJob(r.job);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function cancelRun() {
+  try {
+    const r = await api("/api/cancel", { method: "POST" });
+    if (r.cancelled) toast("Cancelamento pedido. O step atual vai terminar antes.");
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ── andamento ──────────────────────────────────────────────────── */
+
+function applyJob(job) {
+  const wasRunning = state.running;
+  state.job = job;
+  state.running = job && (job.status === "running" || job.status === "queued");
+  renderJob();
+  refreshRunButton();
+  if (wasRunning && !state.running && job) {
+    const msg = { done: "Execução concluída.", failed: "Execução terminou com erro.", cancelled: "Execução cancelada." }[job.status];
+    if (msg) toast(msg, job.status === "failed");
+    loadReports();
+  }
+}
+
+function applyStep(step) {
+  if (!state.job) return;
+  const i = state.job.steps.findIndex((s) => s.id === step.id);
+  if (i >= 0) state.job.steps[i] = step;
+  renderJob();
+}
+
+function renderJob() {
+  const job = state.job;
+  const badge = $("#job-badge");
+  if (!job) {
+    badge.className = "badge badge-dim";
+    badge.textContent = "SEM EXECUÇÃO";
+    return;
+  }
+  $("#idle-msg").classList.add("hidden");
+  $("#job-view").classList.remove("hidden");
+  const [cls, text] = JOB_BADGE[job.status] || ["badge-dim", job.status];
+  const modeLabel = { "dry-run": "SIMULAÇÃO", audit: "AUDITORIA", normal: "REAL" }[job.mode] || job.mode;
+  badge.className = `badge ${cls}`;
+  badge.textContent = `${text} · ${modeLabel}`;
+
+  const total = job.steps.length;
+  const finished = job.steps.filter((s) => !["pending", "running"].includes(s.state)).length;
+  const current = job.steps.find((s) => s.state === "running");
+  $("#progress-fill").style.width = `${total ? Math.round((finished / total) * 100) : 0}%`;
+  $("#progress-text").textContent = current
+    ? `[${finished + 1}/${total}] ${current.label}`
+    : `${finished}/${total} steps`;
+
+  const tl = $("#timeline");
+  tl.replaceChildren();
+  for (const s of job.steps) {
+    const stats = Object.entries(s.stats || {}).map(([k, v]) =>
+      el("span", { class: `stat-chip${k === "error" && v ? " bad" : ""}` }, `${k} `, el("b", { text: v })));
+    tl.append(el("li", { class: `tl-item st-${s.state}${s.state === "running" ? " running" : ""}` },
+      el("span", { class: "tl-icon", title: STATE_TEXT[s.state], "aria-label": STATE_TEXT[s.state], text: STATE_ICON[s.state] || "?" }),
+      el("span", { class: "tl-num", text: s.menu_number }),
+      el("div", {},
+        el("div", { class: "tl-label", text: s.label }),
+        stats.length ? el("div", { class: "tl-stats" }, stats) : null,
+        s.error ? el("div", { class: "tl-error", text: s.error }) : null),
+      el("span", { class: "tl-time", text: fmtDuration(s.duration_s) })));
+  }
+  updateElapsed();
+  clearInterval(state.timer);
+  if (state.running) state.timer = setInterval(updateElapsed, 1000);
+}
+
+function updateElapsed() {
+  const job = state.job;
+  if (!job || !job.started) { $("#elapsed").textContent = ""; return; }
+  const end = job.finished || Date.now() / 1000;
+  $("#elapsed").textContent = fmtDuration(end - job.started);
+}
+
+/* ── log ────────────────────────────────────────────────────────── */
+
+function clearLog() {
+  $("#log-output").replaceChildren();
+  state.logLines = 0;
+}
+
+function appendLog(ev) {
+  const out = $("#log-output");
+  const minLevel = LEVELS[$("#log-level").value];
+  const line = el("div", { class: `log-line lv-${ev.level}`, "data-lv": LEVELS[ev.level] || 20 },
+    el("span", { class: "log-ts", text: fmtTime(ev.ts) }),
+    el("span", { class: "log-lv", text: ev.level }),
+    el("span", { class: "log-src", title: ev.logger, text: ev.logger }),
+    el("span", { class: "log-msg", text: ev.msg }));
+  if ((LEVELS[ev.level] || 20) < minLevel) line.classList.add("hidden");
+  out.append(line);
+  state.logLines += 1;
+  if (state.logLines > MAX_LOG_LINES) {
+    out.firstElementChild.remove();
+    state.logLines -= 1;
+  }
+  if ($("#log-follow").checked) {
+    const box = $("#log-container");
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+function filterLog() {
+  const minLevel = LEVELS[$("#log-level").value];
+  for (const line of $("#log-output").children) {
+    line.classList.toggle("hidden", Number(line.dataset.lv) < minLevel);
+  }
+}
+
+/* ── eventos do servidor ────────────────────────────────────────── */
+
+function setServerStatus(online) {
+  const b = $("#server-status");
+  b.className = `badge ${online ? "badge-ok" : "badge-error"}`;
+  b.textContent = online ? "● SERVIDOR ONLINE" : "● SERVIDOR OFFLINE";
+}
+
+function connectEvents() {
+  if (state.source) state.source.close();
+  const src = new EventSource(`/api/events?since=${state.lastSeq}`);
+  state.source = src;
+  src.onopen = () => setServerStatus(true);
+  src.onerror = () => setServerStatus(false);
+  const track = (handler) => (msg) => {
+    const ev = JSON.parse(msg.data);
+    state.lastSeq = Math.max(state.lastSeq, ev.seq);
+    handler(ev);
+  };
+  src.addEventListener("log", track(appendLog));
+  src.addEventListener("step", track((ev) => applyStep(ev.step)));
+  src.addEventListener("job", track((ev) => applyJob(ev.job)));
+}
+
+/* ── ferramentas e relatórios ───────────────────────────────────── */
+
+async function loadEnv() {
+  const btn = $("#btn-env");
+  const list = $("#env-list");
+  const badge = $("#env-badge");
+  btn.disabled = true;
+  list.replaceChildren(el("li", { class: "muted", text: "Verificando…" }));
+  try {
+    const data = await api("/api/env");
+    list.replaceChildren();
+    let missing = 0;
+    for (const t of data.tools) {
+      const ok = t.found && t.version_ok;
+      if (!ok) missing += 1;
+      const status = ok ? "ok" : (t.required ? "missing" : "pending");
+      const note = !t.found ? (t.required ? "obrigatório" : "opcional")
+        : (!t.version_ok ? `v${t.version} < v${t.min_version}` : (t.version ? `v${t.version}` : "ok"));
+      list.append(el("li", { class: "tool-row" },
+        el("span", { class: `dot dot-${status}` }),
+        el("div", {},
+          el("div", { class: "tool-name", text: t.name }),
+          !ok && t.hint ? el("div", { class: "tool-hint", text: t.hint }) : null),
+        el("span", { class: "tool-ver", text: note })));
+    }
+    if (data.critical) {
+      badge.className = "badge badge-error";
+      badge.textContent = "● FERRAMENTA OBRIGATÓRIA FALTANDO";
+    } else if (missing) {
+      badge.className = "badge badge-warn";
+      badge.textContent = `● ${missing} FERRAMENTA(S) OPCIONAL(IS) FALTANDO`;
+    } else {
+      badge.className = "badge badge-ok";
+      badge.textContent = "● FERRAMENTAS OK";
+    }
+  } catch (e) {
+    list.replaceChildren(el("li", { class: "muted", text: e.message }));
+    badge.className = "badge badge-dim";
+    badge.textContent = "● FERRAMENTAS ?";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadReports() {
+  const list = $("#report-list");
+  try {
+    const data = await api("/api/reports");
+    list.replaceChildren();
+    if (!data.files.length) {
+      list.append(el("li", { class: "muted", text: data.folder ? "Nenhum relatório ainda." : "Pasta de relatórios não configurada." }));
+      return;
+    }
+    const since = state.job && state.job.started ? state.job.started - 1 : Infinity;
+    for (const f of data.files) {
+      list.append(el("li", { class: `report-row${f.mtime >= since ? " fresh" : ""}` },
+        el("a", { href: `/api/reports/${encodeURIComponent(f.name)}`, target: "_blank", rel: "noopener",
+                  title: `${f.name} · ${new Date(f.mtime * 1000).toLocaleString("pt-BR")}` },
+          el("span", { class: "report-name", text: f.name }),
+          el("span", { class: "report-meta", text: fmtSize(f.size) }))));
+    }
+  } catch (e) {
+    list.replaceChildren(el("li", { class: "muted", text: e.message }));
+  }
+}
+
+async function reloadConfig() {
+  try {
+    await api("/api/config/reload", { method: "POST" });
+    await Promise.all([loadInfo(), loadSteps(), loadReports()]);
+    toast("Config recarregado.");
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ── início ─────────────────────────────────────────────────────── */
+
+function restorePrefs() {
+  const prefs = loadPrefs();
+  if (prefs.mode) {
+    const radio = document.querySelector(`input[name="mode"][value="${prefs.mode}"]`);
+    // Nunca abre já em "Executar": o modo real precisa ser escolhido a cada sessão.
+    if (radio && prefs.mode !== "normal") radio.checked = true;
+  }
+  if (prefs.threads) $("#opt-threads").value = prefs.threads;
+  if (prefs.errors) $("#opt-errors").value = prefs.errors;
+}
+
+function bindEvents() {
+  $("#btn-run").addEventListener("click", onRunClick);
+  $("#btn-cancel").addEventListener("click", cancelRun);
+  $("#btn-reload").addEventListener("click", reloadConfig);
+  $("#btn-env").addEventListener("click", loadEnv);
+  $("#btn-reports").addEventListener("click", loadReports);
+  $("#btn-open-reports").addEventListener("click", () => openFolder("output_reports"));
+  $("#btn-preset-pipeline").addEventListener("click",
+    () => setSelection(state.steps.filter((s) => s.in_pipeline).map((s) => s.id)));
+  $("#btn-preset-none").addEventListener("click", () => setSelection([]));
+  $("#btn-clear-log").addEventListener("click", clearLog);
+  $("#log-level").addEventListener("change", filterLog);
+  $("#btn-confirm-cancel").addEventListener("click", closeConfirm);
+  $("#confirm-overlay").addEventListener("click", (e) => { if (e.target.id === "confirm-overlay") closeConfirm(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
+  });
+  for (const r of document.querySelectorAll('input[name="mode"]')) {
+    r.addEventListener("change", () => { savePrefs(); refreshRunButton(); });
+  }
+  $("#opt-threads").addEventListener("change", savePrefs);
+  $("#opt-errors").addEventListener("change", savePrefs);
+}
+
+async function init() {
+  restorePrefs();
+  bindEvents();
+  try {
+    await Promise.all([loadInfo(), loadSteps()]);
+  } catch (e) {
+    toast(`Falha ao carregar: ${e.message}`, true);
+  }
+  try {
+    const snap = await api("/api/status");
+    state.lastSeq = snap.last_seq;
+    if (snap.job) applyJob(snap.job);
+  } catch { /* servidor fora do ar: o SSE mostra o estado */ }
+  connectEvents();
+  loadReports();
+  loadEnv();
+}
+
+init();

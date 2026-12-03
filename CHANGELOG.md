@@ -7,6 +7,23 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [Não lançado]
+
+### ✨ Adicionado
+
+- **Control Center (painel web)** — `emupipeline --web` abre uma interface no navegador, no estilo do box3d: escolha de steps, modo (simular, auditar, executar), andamento ao vivo por Server-Sent Events, log filtrável, verificação de ferramentas e lista de relatórios. Opções `--host`, `--port` e `--no-browser`. Extra novo: `pip install "emupipeline[web]"` (FastAPI + uvicorn).
+- Execução real pede confirmação; o step "Limpar originais" só roda depois de digitar `DELETAR` no painel.
+- Um step que grava `ERROR` no log aparece como erro no painel (antes só exceções e o contador `error` contavam).
+- `OriginalCleaner(confirmed=True)` — confirmação vinda do chamador, sem terminal.
+- `ConfigLoader.path` — caminho do config.yaml carregado.
+- `add_global_handler()` / `remove_global_handler()` em `core/logger.py` — liga um handler a todos os loggers do pipeline.
+
+### 🗑️ Removido
+
+- **TUI em Textual** (`emupipeline --tui`, `emupipeline-tui`, extra `[tui]`). A opção `--tui` agora só avisa para usar `--web`.
+
+---
+
 ## [5.0.0] — 2026-02
 
 ### ✨ Adicionado

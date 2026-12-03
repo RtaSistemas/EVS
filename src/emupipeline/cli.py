@@ -2,7 +2,7 @@
 EmuPipeline CLI — entry point formal (emupipeline = "emupipeline.cli:main").
 
 Menu gerado dinamicamente a partir do registry de steps.
-Modos: interativo | --pipeline | --step N | --audit | --dry-run
+Modos: interativo | --pipeline | --step N | --web | --audit | --dry-run
 """
 
 from __future__ import annotations
@@ -218,6 +218,17 @@ def interactive_menu(mode, audit=None) -> None:
             print(f"  Opção '{opt}' inválida.")
 
 
+def _launch_web(host: str, port: int, open_browser: bool = True) -> None:
+    """Inicia o painel web. Mostra como instalar o extra se faltar FastAPI/uvicorn."""
+    try:
+        from emupipeline.web.server import serve
+    except ImportError as exc:
+        print(f"❌  O painel web precisa de pacotes extras ({exc.name}):")
+        print('   pip install "emupipeline[web]"')
+        raise SystemExit(1) from None
+    serve(host=host, port=port, open_browser=open_browser)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="emupipeline",
@@ -233,8 +244,16 @@ def parse_args() -> argparse.Namespace:
                         help="Gera relatório de operações sem modificar disco")
     parser.add_argument("--config",      metavar="PATH",
                         help="Caminho alternativo para config.yaml")
+    parser.add_argument("--web",         action="store_true",
+                        help="Abre o painel web (requer: pip install emupipeline[web])")
+    parser.add_argument("--host",        default="127.0.0.1",
+                        help="Endereço do painel web (padrão: 127.0.0.1, só este computador)")
+    parser.add_argument("--port",        type=int, default=8765,
+                        help="Porta do painel web (padrão: 8765)")
+    parser.add_argument("--no-browser",  action="store_true",
+                        help="Com --web: não abre o navegador automaticamente")
     parser.add_argument("--tui",         action="store_true",
-                        help="Abre interface gráfica no terminal (requer: pip install emupipeline[tui])")
+                        help=argparse.SUPPRESS)  # TUI removida; opção mantida só para avisar
     parser.add_argument("--check-env",   action="store_true",
                         help="Verifica dependências e sai")
     parser.add_argument("--list-steps",  action="store_true",
@@ -310,16 +329,14 @@ def main() -> None:
         print(checker.report())
         raise SystemExit(1 if checker.has_critical_failures() else 0)
 
+    if args.tui:
+        print("A interface de terminal (--tui) foi removida.")
+        print("Use o painel web:  emupipeline --web")
+        raise SystemExit(2)
+
     try:
-        if hasattr(args, "tui") and args.tui:
-            try:
-                from emupipeline.tui import launch_tui
-            except ImportError:
-                print("❌  A TUI requer o pacote 'textual':")
-                print("   pip install emupipeline[tui]")
-                raise SystemExit(1)
-            launch_tui(mode=("dry-run" if args.dry_run else
-                             "audit"   if args.audit   else "normal"))
+        if args.web:
+            _launch_web(args.host, args.port, open_browser=not args.no_browser)
         elif args.pipeline:
             skip = {int(n) for n in args.skip.split(",") if n.strip()} if args.skip else None
             stop = not args.continue_on_error

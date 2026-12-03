@@ -182,6 +182,9 @@ jobs:
             --clean \
             --strip \
             --add-data "config.yaml.example:." \
+            --add-data "src/emupipeline/web/ui:emupipeline/web/ui" \
+            --hidden-import emupipeline.web.server \
+            --collect-submodules uvicorn \
             src/emupipeline/cli.py
 
       - name: Smoke-test the binary
@@ -271,7 +274,7 @@ jobs:
             **Via pip (recomendado):**
             ```bash
             pip install emupipeline==${{ steps.version.outputs.tag }}
-            pip install emupipeline[tui]==${{ steps.version.outputs.tag }}   # com TUI
+            pip install emupipeline[web]==${{ steps.version.outputs.tag }}   # com painel web
             pip install emupipeline[full]==${{ steps.version.outputs.tag }}  # tudo
             ```
 

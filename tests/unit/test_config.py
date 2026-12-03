@@ -23,6 +23,12 @@ class TestConfigLoader:
         assert isinstance(cfg.base_dir, Path)
         assert cfg.base_dir == tmp_project
 
+    def test_path_points_to_loaded_file(self, config_factory, tmp_project):
+        cfg = config_factory()
+        assert cfg.path.is_absolute()
+        assert cfg.path.name == "config.yaml"
+        assert cfg.path.is_file()
+
     def test_paths_are_absolute(self, config_factory):
         cfg = config_factory()
         dat = cfg.get("paths", "dat_file")

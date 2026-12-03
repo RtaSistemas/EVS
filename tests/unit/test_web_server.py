@@ -1,0 +1,225 @@
+"""
+Testes para emupipeline.web.server (API do painel web).
+
+Usam o TestClient do FastAPI. Pulados se o extra [web] não estiver instalado.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+import pytest
+
+pytest.importorskip("fastapi", reason="extra [web] não instalado")
+pytest.importorskip("httpx", reason="httpx não instalado")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from emupipeline.web.runner import DELETE_CONFIRMATION, JobManager  # noqa: E402
+from emupipeline.web.server import create_app  # noqa: E402
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.fixture
+def client(config_factory) -> Any:
+    config_factory()
+    manager = JobManager()
+    with TestClient(create_app(manager)) as c:
+        c.manager = manager  # type: ignore[attr-defined]
+        yield c
+    manager.wait(5)
+
+
+# ---------------------------------------------------------------------------
+# Informação
+# ---------------------------------------------------------------------------
+
+
+class TestInfo:
+    def test_info_reports_config_and_paths(self, client, tmp_project: Path) -> None:
+        data = client.get("/api/info").json()
+        assert data["config_error"] is None
+        assert data["config_path"].endswith("config.yaml")
+        assert data["threads"] == 2
+        paths = {p["key"]: p for p in data["paths"]}
+        assert paths["input_roms"]["status"] == "ok"
+        assert paths["dat_file"]["status"] == "missing"
+        assert paths["output_xml"]["status"] == "pending"
+
+    def test_info_without_config_reports_error(self, client) -> None:
+        with patch("emupipeline.web.server._load_cfg", return_value=(None, "sem config")):
+            data = client.get("/api/info").json()
+        assert data["config_error"] == "sem config"
+        assert data["paths"] == []
+
+    def test_steps_lists_all_registered_steps(self, client) -> None:
+        data = client.get("/api/steps").json()
+        ids = {s["id"] for s in data["steps"]}
+        assert {"dat_split", "kpi_report", "clean_originals"} <= ids
+        assert data["delete_confirmation"] == DELETE_CONFIRMATION
+
+    def test_clean_step_has_warning(self, client) -> None:
+        steps = {s["id"]: s for s in client.get("/api/steps").json()["steps"]}
+        assert steps["clean_originals"]["warnings"]
+        assert steps["clean_originals"]["in_pipeline"] is False
+        assert steps["kpi_report"]["warnings"] == []
+
+    def test_delete_original_config_adds_warning(self, config_factory) -> None:
+        config_factory({"videos": {"delete_original": True}})
+        with TestClient(create_app(JobManager())) as c:
+            steps = {s["id"]: s for s in c.get("/api/steps").json()["steps"]}
+        assert any("delete_original" in w for w in steps["optimize_videos"]["warnings"])
+
+    def test_env_lists_tools(self, client) -> None:
+        with patch("shutil.which", return_value=None):
+            data = client.get("/api/env").json()
+        names = {t["name"] for t in data["tools"]}
+        assert {"ffmpeg", "igir"} <= names
+        assert data["critical"] is True  # ffmpeg é obrigatório e não foi achado
+
+    def test_reload_config(self, client) -> None:
+        r = client.post("/api/config/reload")
+        assert r.status_code == 200
+        assert r.json()["reloaded"] is True
+
+
+# ---------------------------------------------------------------------------
+# Execução
+# ---------------------------------------------------------------------------
+
+
+class TestRun:
+    def test_run_starts_job_and_status_reports_it(self, client) -> None:
+        r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        assert r.status_code == 202
+        client.manager.wait(5)
+        status = client.get("/api/status").json()
+        assert status["job"]["status"] == "done"
+        assert status["running"] is False
+
+    def test_unknown_step_is_bad_request(self, client) -> None:
+        r = client.post("/api/run", json={"steps": ["nope"], "mode": "dry-run"})
+        assert r.status_code == 400
+        assert "desconhecido" in r.json()["detail"]
+
+    def test_invalid_mode_is_validation_error(self, client) -> None:
+        r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "turbo"})
+        assert r.status_code == 422
+
+    def test_clean_in_normal_mode_without_word_is_refused(self, client) -> None:
+        r = client.post("/api/run", json={"steps": ["clean_originals"], "mode": "normal"})
+        assert r.status_code == 400
+        assert DELETE_CONFIRMATION in r.json()["detail"]
+
+    def test_busy_returns_409(self, client) -> None:
+        with patch.object(JobManager, "running", new=True):
+            r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        assert r.status_code == 409
+
+    def test_reload_refused_while_running(self, client) -> None:
+        with patch.object(JobManager, "running", new=True):
+            assert client.post("/api/config/reload").status_code == 409
+
+    def test_run_without_config_is_bad_request(self, client) -> None:
+        with patch("emupipeline.web.server._load_cfg", return_value=(None, "sem config")):
+            r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        assert r.status_code == 400
+
+    def test_cancel_without_job(self, client) -> None:
+        assert client.post("/api/cancel").json() == {"cancelled": False}
+
+    def test_body_must_be_json(self, client) -> None:
+        r = client.post(
+            "/api/run", content='{"steps":["kpi_report"]}', headers={"Content-Type": "text/plain"}
+        )
+        assert r.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Eventos (SSE)
+# ---------------------------------------------------------------------------
+
+
+class TestEvents:
+    def test_events_stream_contains_job_events(self, client) -> None:
+        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.manager.wait(5)
+        r = client.get("/api/events", params={"follow": "false"})
+        assert r.headers["content-type"].startswith("text/event-stream")
+        assert "event: job" in r.text
+        assert "event: step" in r.text
+        assert "event: log" in r.text
+
+    def test_last_event_id_skips_old_events(self, client) -> None:
+        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.manager.wait(5)
+        last = client.manager.events.last_seq
+        r = client.get(
+            "/api/events", params={"follow": "false"}, headers={"Last-Event-ID": str(last)}
+        )
+        assert "event:" not in r.text
+
+
+# ---------------------------------------------------------------------------
+# Relatórios e pastas
+# ---------------------------------------------------------------------------
+
+
+class TestReports:
+    def test_lists_and_serves_report(self, client, tmp_project: Path) -> None:
+        report = tmp_project / "output" / "reports" / "kpi.csv"
+        report.write_text("a,b\n1,2\n", encoding="utf-8")
+        files = client.get("/api/reports").json()["files"]
+        assert [f["name"] for f in files] == ["kpi.csv"]
+        r = client.get("/api/reports/kpi.csv")
+        assert r.status_code == 200
+        assert r.text == "a,b\n1,2\n"
+
+    def test_hidden_and_missing_files_are_not_served(self, client, tmp_project: Path) -> None:
+        (tmp_project / "output" / "reports" / ".secret").write_text("x", encoding="utf-8")
+        assert client.get("/api/reports/.secret").status_code == 404
+        assert client.get("/api/reports/nada.txt").status_code == 404
+
+    def test_path_traversal_is_rejected(self, client) -> None:
+        assert client.get("/api/reports/..%2Fconfig.yaml").status_code == 404
+
+    def test_open_folder_rejects_unknown_key(self, client) -> None:
+        r = client.post("/api/open-folder", json={"key": "/etc"})
+        assert r.status_code == 400
+
+    def test_open_folder_opens_known_folder(self, client, tmp_project: Path) -> None:
+        with (
+            patch("emupipeline.web.server.subprocess.Popen") as popen,
+            patch("emupipeline.web.server.platform.system", return_value="Linux"),
+        ):
+            r = client.post("/api/open-folder", json={"key": "output_reports"})
+        assert r.json()["opened"] is True
+        popen.assert_called_once_with(["xdg-open", str(tmp_project / "output" / "reports")])
+
+    def test_open_folder_for_file_opens_its_parent(self, client, tmp_project: Path) -> None:
+        with (
+            patch("emupipeline.web.server.subprocess.Popen") as popen,
+            patch("emupipeline.web.server.platform.system", return_value="Linux"),
+        ):
+            r = client.post("/api/open-folder", json={"key": "output_xml"})
+        assert r.json()["opened"] is True
+        popen.assert_called_once_with(["xdg-open", str(tmp_project / "output")])
+
+
+# ---------------------------------------------------------------------------
+# Segurança e interface
+# ---------------------------------------------------------------------------
+
+
+class TestSecurityAndUi:
+    def test_foreign_host_header_is_rejected(self, client) -> None:
+        r = client.get("/api/info", headers={"Host": "evil.example"})
+        assert r.status_code == 400
+
+    def test_ui_index_is_served(self, client) -> None:
+        r = client.get("/")
+        assert r.status_code == 200
+        assert "EmuPipeline Control Center" in r.text

@@ -60,6 +60,7 @@ class ConfigLoader:
 
     def _load(self) -> None:
         path = self._find_config()
+        self._path: Path = path.resolve()
         with open(path, encoding="utf-8") as fh:
             raw: dict = yaml.safe_load(fh) or {}
 
@@ -112,6 +113,11 @@ class ConfigLoader:
         # Seção global é mapeada como global_ no schema
         attr = "base_dir" if (section == "global" and key == "base_dir") else key
         return getattr(obj, attr, default)
+
+    @property
+    def path(self) -> Path:
+        """Caminho absoluto do config.yaml carregado."""
+        return self._path
 
     @property
     def base_dir(self) -> Path:

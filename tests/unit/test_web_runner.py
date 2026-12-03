@@ -1,0 +1,314 @@
+"""
+Testes para emupipeline.web.runner (executor de jobs do painel web).
+
+Não depende de FastAPI.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+import pytest
+
+from emupipeline.web.runner import (
+    DELETE_CONFIRMATION,
+    EventLog,
+    JobBusyError,
+    JobManager,
+    JobRequestError,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _types(manager: JobManager) -> list[str]:
+    return [e["type"] for e in manager.events.since(0)]
+
+
+# ---------------------------------------------------------------------------
+# EventLog
+# ---------------------------------------------------------------------------
+
+
+class TestEventLog:
+    def test_publish_assigns_increasing_seq(self) -> None:
+        log = EventLog()
+        a = log.publish("log", msg="a")
+        b = log.publish("log", msg="b")
+        assert (a["seq"], b["seq"]) == (1, 2)
+        assert log.last_seq == 2
+
+    def test_since_returns_only_newer_events(self) -> None:
+        log = EventLog()
+        for i in range(5):
+            log.publish("log", msg=str(i))
+        assert [e["msg"] for e in log.since(3)] == ["3", "4"]
+
+    def test_maxlen_drops_oldest_but_keeps_seq(self) -> None:
+        log = EventLog(maxlen=3)
+        for i in range(10):
+            log.publish("log", msg=str(i))
+        events = log.since(0)
+        assert len(events) == 3
+        assert events[0]["seq"] == 8
+        assert log.last_seq == 10
+
+
+# ---------------------------------------------------------------------------
+# Validação do pedido
+# ---------------------------------------------------------------------------
+
+
+class TestStartValidation:
+    def test_unknown_mode_rejected(self, config_factory) -> None:
+        config_factory()
+        with pytest.raises(JobRequestError, match="Modo"):
+            JobManager().start(["kpi_report"], "fast")
+
+    def test_empty_step_list_rejected(self, config_factory) -> None:
+        config_factory()
+        with pytest.raises(JobRequestError, match="pelo menos"):
+            JobManager().start([], "dry-run")
+
+    def test_unknown_step_rejected(self, config_factory) -> None:
+        config_factory()
+        with pytest.raises(JobRequestError, match="desconhecido"):
+            JobManager().start(["nope"], "dry-run")
+
+    def test_threads_out_of_range_rejected(self, config_factory) -> None:
+        config_factory()
+        with pytest.raises(JobRequestError, match="threads"):
+            JobManager().start(["kpi_report"], "dry-run", threads=0)
+
+    def test_clean_in_normal_mode_requires_confirmation(self, config_factory) -> None:
+        config_factory()
+        with pytest.raises(JobRequestError, match=DELETE_CONFIRMATION):
+            JobManager().start(["clean_originals"], "normal", confirm="sim")
+
+    def test_clean_in_dry_run_needs_no_confirmation(self, config_factory) -> None:
+        config_factory()
+        mgr = JobManager()
+        job = mgr.start(["clean_originals"], "dry-run", wait=True)
+        assert job.status == "done"
+
+
+# ---------------------------------------------------------------------------
+# Execução
+# ---------------------------------------------------------------------------
+
+
+class TestRun:
+    def test_dry_run_job_completes_and_publishes_events(self, config_factory) -> None:
+        config_factory()
+        mgr = JobManager()
+        job = mgr.start(["kpi_report"], "dry-run", wait=True)
+
+        assert job.status == "done"
+        assert job.steps[0].state == "done"
+        types = _types(mgr)
+        assert types[0] == "job" and types[-1] == "job"
+        assert "step" in types and "log" in types
+
+    def test_steps_run_in_pipeline_order(self, config_factory) -> None:
+        config_factory()
+        mgr = JobManager()
+        job = mgr.start(["kpi_report", "clean_originals", "dat_split"], "dry-run", wait=True)
+        assert [s.id for s in job.steps] == ["dat_split", "kpi_report", "clean_originals"]
+
+    def test_metrics_json_written_to_reports(self, config_factory, tmp_project: Path) -> None:
+        config_factory()
+        job = JobManager().start(["kpi_report"], "dry-run", wait=True)
+        assert "metrics.json" in job.reports
+        assert (tmp_project / "output" / "reports" / "metrics.json").exists()
+
+    def test_audit_mode_writes_audit_reports(self, config_factory, tmp_project: Path) -> None:
+        config_factory()
+        job = JobManager().start(["kpi_report"], "audit", wait=True)
+        reports = tmp_project / "output" / "reports"
+        assert "audit_report.html" in job.reports
+        assert (reports / "audit_report.json").exists()
+        assert (reports / "audit_report.html").exists()
+
+    def test_step_needing_dat_is_skipped_when_dat_missing(self, config_factory) -> None:
+        config_factory()  # paths.dat_file aponta para um arquivo que não existe
+        job = JobManager().start(["validate_roms"], "dry-run", wait=True)
+        assert job.steps[0].state == "skipped"
+        assert "DAT" in (job.steps[0].error or "")
+        assert job.status == "done"
+
+    def test_step_needing_dat_receives_it(self, config_factory, sample_dat: Path) -> None:
+        config_factory()
+        job = JobManager().start(["validate_roms"], "dry-run", wait=True)
+        assert job.steps[0].state == "done"
+        assert job.steps[0].stats.get("dat_total") == 4
+
+    def test_logs_reach_event_log(self, config_factory) -> None:
+        config_factory()
+        mgr = JobManager()
+        mgr.start(["kpi_report"], "dry-run", wait=True)
+        loggers = {e["logger"] for e in mgr.events.since(0) if e["type"] == "log"}
+        assert "KpiReporter" in loggers
+
+    def test_handler_is_removed_after_job(self, config_factory) -> None:
+        from emupipeline.core import logger as logger_mod
+
+        config_factory()
+        before = list(logger_mod._global_handlers)
+        JobManager().start(["kpi_report"], "dry-run", wait=True)
+        assert logger_mod._global_handlers == before
+
+    def test_threads_override_is_restored(self, config_factory) -> None:
+        config_factory()
+        from emupipeline.core.config import cfg
+
+        seen: list[Any] = []
+        cls = _step_class("kpi_report")
+        original = cls.run
+
+        def spy(self: Any, **kwargs: Any) -> None:
+            seen.append(cfg.get("global", "threads"))
+            original(self, **kwargs)
+
+        with patch.object(cls, "run", spy):
+            JobManager().start(["kpi_report"], "dry-run", threads=7, wait=True)
+        assert seen == [7]
+        assert cfg.get("global", "threads") == 2
+
+    def test_clean_with_confirmation_deletes_without_terminal(
+        self,
+        config_factory,
+        tmp_project: Path,
+    ) -> None:
+        config_factory()
+        out = tmp_project / "output" / "images"
+        (out / "sf2.png").write_bytes(b"PNG" * 30)
+        (out / "sf2.webp").write_bytes(b"WEBP" * 30)
+
+        with patch("sys.stdin.isatty", return_value=False):
+            job = JobManager().start(
+                ["clean_originals"], "normal", confirm=DELETE_CONFIRMATION, wait=True
+            )
+
+        assert job.steps[0].stats.get("deleted") == 1
+        assert not (out / "sf2.png").exists()
+
+
+def _step_class(step_id: str) -> Any:
+    from emupipeline.core.registry import get_step
+
+    return get_step(step_id)
+
+
+# ---------------------------------------------------------------------------
+# Erros, cancelamento e concorrência
+# ---------------------------------------------------------------------------
+
+
+class TestErrorsAndCancel:
+    def test_stop_on_error_cancels_remaining_steps(self, config_factory) -> None:
+        config_factory()
+        with patch.object(_step_class("dat_split"), "run", side_effect=RuntimeError("boom")):
+            job = JobManager().start(["dat_split", "kpi_report"], "dry-run", wait=True)
+
+        assert job.steps[0].state == "error"
+        assert "boom" in (job.steps[0].error or "")
+        assert job.steps[1].state == "cancelled"
+        assert job.status == "failed"
+
+    def test_logged_error_marks_step_as_error(self, config_factory) -> None:
+        config_factory()
+
+        def logs_error(self: Any, **kwargs: Any) -> None:
+            self.logger.error("igir não encontrado no PATH.")
+
+        with patch.object(_step_class("dat_split"), "run", logs_error):
+            job = JobManager().start(["dat_split", "kpi_report"], "dry-run", wait=True)
+
+        assert job.steps[0].state == "error"
+        assert job.steps[0].error == "igir não encontrado no PATH."
+        assert job.steps[1].state == "cancelled"
+        assert job.status == "failed"
+
+    def test_continue_on_error_runs_next_step(self, config_factory) -> None:
+        config_factory()
+        with patch.object(_step_class("dat_split"), "run", side_effect=RuntimeError("boom")):
+            job = JobManager().start(
+                ["dat_split", "kpi_report"], "dry-run", stop_on_error=False, wait=True
+            )
+
+        assert job.steps[0].state == "error"
+        assert job.steps[1].state == "done"
+        assert job.status == "failed"
+
+    def test_second_start_while_running_is_busy(self, config_factory) -> None:
+        config_factory()
+        release = threading.Event()
+        started = threading.Event()
+
+        def blocking_run(self: Any, **kwargs: Any) -> None:
+            started.set()
+            release.wait(5)
+
+        mgr = JobManager()
+        with patch.object(_step_class("kpi_report"), "run", blocking_run):
+            mgr.start(["kpi_report"], "dry-run")
+            assert started.wait(5)
+            assert mgr.running
+            with pytest.raises(JobBusyError):
+                mgr.start(["kpi_report"], "dry-run")
+            release.set()
+            mgr.wait(5)
+        assert not mgr.running
+
+    def test_cancel_stops_before_next_step(self, config_factory) -> None:
+        config_factory()
+        release = threading.Event()
+        started = threading.Event()
+
+        def blocking_run(self: Any, **kwargs: Any) -> None:
+            started.set()
+            release.wait(5)
+
+        mgr = JobManager()
+        with patch.object(_step_class("dat_split"), "run", blocking_run):
+            job = mgr.start(["dat_split", "kpi_report"], "dry-run")
+            assert started.wait(5)
+            assert mgr.cancel() is True
+            release.set()
+            mgr.wait(5)
+
+        assert job.steps[0].state == "done"
+        assert job.steps[1].state == "cancelled"
+        assert job.status == "cancelled"
+
+    def test_cancel_without_job_returns_false(self) -> None:
+        assert JobManager().cancel() is False
+
+    def test_snapshot_reports_job(self, config_factory) -> None:
+        config_factory()
+        mgr = JobManager()
+        assert mgr.snapshot()["job"] is None
+        mgr.start(["kpi_report"], "dry-run", wait=True)
+        snap = mgr.snapshot()
+        assert snap["running"] is False
+        assert snap["job"]["status"] == "done"
+        assert snap["last_seq"] == mgr.events.last_seq
+
+
+class TestLogHandlerRobustness:
+    def test_broken_event_log_does_not_raise(self) -> None:
+        from emupipeline.web.runner import _EventLogHandler
+
+        class Broken(EventLog):
+            def publish(self, event_type: str, **data: Any) -> dict[str, Any]:
+                raise RuntimeError("full")
+
+        handler = _EventLogHandler(Broken(), "job")
+        record = logging.LogRecord("x", logging.INFO, "", 0, "msg", (), None)
+        with patch.object(handler, "handleError") as handle_error:
+            handler.emit(record)
+        handle_error.assert_called_once()

@@ -36,8 +36,12 @@ src/emupipeline/
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write
 │   └── env_checker.py      Verificação de dependências externas
-└── steps/
-    └── step_*.py           Cada step herda BaseProcessor + usa @register
+├── steps/
+│   └── step_*.py           Cada step herda BaseProcessor + usa @register
+└── web/            painel web (emupipeline --web), extra [web]
+    ├── runner.py           JobManager: roda steps em thread, publica eventos (sem FastAPI)
+    ├── server.py           FastAPI: /api/* + SSE em /api/events + arquivos de ui/
+    └── ui/                 index.html, app.js, style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
@@ -221,6 +225,13 @@ out_imgs.mkdir(parents=True, exist_ok=True)
 (out_imgs / "sf2.png").write_bytes(b"PNG" * 30)
 (out_imgs / "sf2.webp").write_bytes(b"WEBP" * 30)  # > 50 bytes (threshold de validade)
 ```
+
+### Painel web: steps não podem pedir input()
+
+O painel roda os steps numa thread, sem terminal. Um step que precisa de confirmação
+deve aceitá-la pelo construtor (ver `OriginalCleaner(confirmed=...)`); o `JobManager`
+passa `confirmed=True` só quando o usuário digitou `DELETAR`. Os loggers usam
+`propagate=False`; para capturar o log, use `add_global_handler()` de `core/logger.py`.
 
 ### mkdir deve vir DEPOIS dos guards de ExecutionMode
 

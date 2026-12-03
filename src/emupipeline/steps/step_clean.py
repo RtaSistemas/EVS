@@ -36,9 +36,16 @@ class OriginalCleaner(BaseProcessor):
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
         audit: Optional[AuditReport] = None,
+        confirmed: bool = False,
     ) -> None:
+        """
+        Args:
+            confirmed: True quando o chamador já obteve a confirmação "DELETAR"
+                (ex.: painel web). Sem isso, o step pede a confirmação no terminal.
+        """
         super().__init__("OriginalCleaner", mode=mode, audit=audit)
         self._src_exts: set[str] = {".png", ".jpg", ".jpeg", ".bmp"}
+        self._confirmed = confirmed
 
     def run(self, **kwargs: Any) -> None:
         source_dir = self._resolve_dir(self.config.get("paths", "output_imgs"), "Diretório de imagens de saída")
@@ -70,14 +77,17 @@ class OriginalCleaner(BaseProcessor):
                 )
             return
 
-        import sys
-        if not sys.stdin.isatty():
-            self.logger.error("Confirmação requerida mas stdin não é um terminal. Abortando.")
-            return
-        confirm = input("\n  Digite 'DELETAR' para confirmar: ").strip()
-        if confirm != "DELETAR":
-            self.logger.warning("Operação cancelada.")
-            return
+        if self._confirmed:
+            self.logger.info("Confirmação 'DELETAR' recebida do chamador.")
+        else:
+            import sys
+            if not sys.stdin.isatty():
+                self.logger.error("Confirmação requerida mas stdin não é um terminal. Abortando.")
+                return
+            confirm = input("\n  Digite 'DELETAR' para confirmar: ").strip()
+            if confirm != "DELETAR":
+                self.logger.warning("Operação cancelada.")
+                return
 
         for orig, _ in candidates:
             try:

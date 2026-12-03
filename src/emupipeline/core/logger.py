@@ -65,12 +65,36 @@ _TEXT_FMT = logging.Formatter(
 
 _configured: set[str] = set()
 
+# Handlers extras ligados a todos os loggers do pipeline (ex.: painel web).
+# Os loggers usam propagate=False, então um handler no root não recebe nada.
+_global_handlers: list[logging.Handler] = []
+
+
+def add_global_handler(handler: logging.Handler) -> None:
+    """Liga `handler` a todos os loggers já criados e aos que forem criados depois."""
+    if handler in _global_handlers:
+        return
+    _global_handlers.append(handler)
+    for name in _configured:
+        logging.getLogger(name).addHandler(handler)
+
+
+def remove_global_handler(handler: logging.Handler) -> None:
+    """Desliga `handler` de todos os loggers do pipeline. Ignora se não estiver ligado."""
+    if handler not in _global_handlers:
+        return
+    _global_handlers.remove(handler)
+    for name in _configured:
+        logging.getLogger(name).removeHandler(handler)
+
 
 def setup_logger(name: str) -> logging.Logger:
     logger = logging.getLogger(name)
     if name in _configured:
         return logger
     _configured.add(name)
+    for handler in _global_handlers:
+        logger.addHandler(handler)
 
     # Lê config de forma lazy para evitar import circular
     level = logging.INFO

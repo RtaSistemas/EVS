@@ -159,3 +159,45 @@ class TestSetupLogger:
             if isinstance(h, RotatingFileHandler) and isinstance(h.formatter, JsonFormatter)
         ]
         assert len(json_handlers) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Handlers globais (usados pelo painel web)
+# ---------------------------------------------------------------------------
+
+class TestGlobalHandlers:
+    def _unique_name(self, suffix: str) -> str:
+        import random
+        return f"_test_global_{suffix}_{random.randint(100000, 999999)}"
+
+    def test_handler_reaches_existing_and_new_loggers(self, config_factory):
+        config_factory()
+        from emupipeline.core.logger import (
+            add_global_handler,
+            remove_global_handler,
+            setup_logger,
+        )
+
+        existing = setup_logger(self._unique_name("old"))
+        handler = logging.NullHandler()
+        add_global_handler(handler)
+        try:
+            created_later = setup_logger(self._unique_name("new"))
+            assert handler in existing.handlers
+            assert handler in created_later.handlers
+        finally:
+            remove_global_handler(handler)
+        assert handler not in existing.handlers
+        assert handler not in created_later.handlers
+
+    def test_add_twice_and_remove_unknown_are_noops(self, config_factory):
+        config_factory()
+        from emupipeline.core import logger as logger_mod
+
+        handler = logging.NullHandler()
+        logger_mod.add_global_handler(handler)
+        logger_mod.add_global_handler(handler)
+        assert logger_mod._global_handlers.count(handler) == 1
+        logger_mod.remove_global_handler(handler)
+        logger_mod.remove_global_handler(handler)  # não levanta
+        assert handler not in logger_mod._global_handlers

@@ -292,3 +292,36 @@ class TestProcessFile:
         audit = AuditReport()
         result = OriginalCleaner(mode=ExecutionMode.AUDIT, audit=audit).process_file(png)
         assert result == "audit_recorded"
+
+
+# ---------------------------------------------------------------------------
+# Confirmação vinda do chamador (painel web)
+# ---------------------------------------------------------------------------
+
+class TestConfirmedByCaller:
+    def test_confirmed_deletes_without_terminal(self, config_factory, tmp_project):
+        config_factory()
+        out = tmp_project / "output" / "images"
+        out.mkdir(parents=True, exist_ok=True)
+        png = out / "sf2.png"
+        _make_png(png)
+        _make_webp(out / "sf2.webp")
+
+        from emupipeline.steps.step_clean import OriginalCleaner
+        with patch("sys.stdin.isatty", return_value=False), \
+             patch("builtins.input", side_effect=AssertionError("input não deve ser chamado")):
+            OriginalCleaner(confirmed=True).run()
+
+        assert not png.exists()
+
+    def test_confirmed_is_ignored_in_dry_run(self, config_factory, tmp_project):
+        config_factory()
+        out = tmp_project / "output" / "images"
+        out.mkdir(parents=True, exist_ok=True)
+        png = out / "sf2.png"
+        _make_png(png)
+        _make_webp(out / "sf2.webp")
+
+        from emupipeline.steps.step_clean import OriginalCleaner
+        OriginalCleaner(mode=ExecutionMode.DRY_RUN, confirmed=True).run()
+        assert png.exists()

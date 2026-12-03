@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EmuPipeline Control Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ── Cabeçalho ───────────────────────────────────────────────── -->
+  <header id="header">
+    <span class="logo">EMU<span>PIPELINE</span></span>
+    <span id="app-version" class="version">v…</span>
+    <span class="sep"></span>
+    <span id="env-badge" class="badge badge-dim" title="Ferramentas externas">● FERRAMENTAS …</span>
+    <span id="server-status" class="badge badge-dim" role="status">● CONECTANDO</span>
+  </header>
+
+  <div id="config-alert" class="alert hidden" role="alert"></div>
+
+  <div id="main">
+
+    <!-- ── Esquerda: configuração e escolha de steps ─────────────── -->
+    <aside id="config-panel" aria-label="Configuração da execução">
+
+      <section class="card">
+        <div class="card-title">▸ Configuração</div>
+        <div class="kv">
+          <span class="kv-label">Arquivo</span>
+          <span id="config-path" class="kv-value mono" title="">—</span>
+        </div>
+        <div class="kv">
+          <span class="kv-label">Base</span>
+          <span id="base-dir" class="kv-value mono" title="">—</span>
+        </div>
+        <div class="card-actions">
+          <button id="btn-reload" class="btn-ghost" type="button">↻ Recarregar config</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">▸ Pastas</div>
+        <ul id="path-list" class="path-list"><li class="muted">Carregando…</li></ul>
+        <p class="hint">Para mudar uma pasta, edite o config.yaml e clique em Recarregar.</p>
+      </section>
+
+      <section class="card">
+        <div class="card-title">▸ Modo</div>
+        <div class="segmented" role="radiogroup" aria-label="Modo de execução">
+          <label class="seg"><input type="radio" name="mode" value="dry-run" checked><span>Simular</span></label>
+          <label class="seg"><input type="radio" name="mode" value="audit"><span>Auditar</span></label>
+          <label class="seg seg-danger"><input type="radio" name="mode" value="normal"><span>Executar</span></label>
+        </div>
+        <p id="mode-help" class="hint"></p>
+        <div class="field-row">
+          <div class="field">
+            <label for="opt-threads">Threads</label>
+            <input id="opt-threads" type="number" min="1" max="64" placeholder="config">
+          </div>
+          <div class="field">
+            <label for="opt-errors">Se um step falhar</label>
+            <select id="opt-errors">
+              <option value="stop">Parar</option>
+              <option value="continue">Continuar</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="card card-grow">
+        <div class="card-title card-title-row">
+          <span>▸ Steps</span>
+          <span class="title-actions">
+            <button id="btn-preset-pipeline" class="btn-chip" type="button">Pipeline</button>
+            <button id="btn-preset-none" class="btn-chip" type="button">Nenhum</button>
+          </span>
+        </div>
+        <div id="step-list" class="step-list"><p class="muted">Carregando…</p></div>
+      </section>
+
+      <div class="run-bar">
+        <button id="btn-run" class="btn-primary" type="button" disabled>▶ Simular</button>
+        <button id="btn-cancel" class="btn-danger hidden" type="button">✕ Cancelar</button>
+      </div>
+    </aside>
+
+    <!-- ── Centro: andamento e log ───────────────────────────────── -->
+    <main id="progress-panel" aria-label="Andamento">
+
+      <section class="card">
+        <div class="card-title card-title-row">
+          <span>▸ Andamento</span>
+          <span id="job-badge" class="badge badge-dim">SEM EXECUÇÃO</span>
+        </div>
+        <div id="idle-msg" class="idle-msg">
+          Escolha os steps à esquerda e clique em <strong>Simular</strong>.<br>
+          Na simulação nenhum arquivo muda. Use <strong>Executar</strong> só depois de conferir.
+        </div>
+        <div id="job-view" class="hidden">
+          <div class="progress-meta"><span id="progress-text">—</span><span id="elapsed" class="mono"></span></div>
+          <div class="progress-track" aria-hidden="true"><div id="progress-fill" class="progress-fill" style="width:0%"></div></div>
+          <ol id="timeline" class="timeline"></ol>
+        </div>
+      </section>
+
+      <section class="card card-grow log-card">
+        <div class="card-title card-title-row">
+          <span>▸ Log</span>
+          <span class="title-actions">
+            <select id="log-level" aria-label="Filtrar log">
+              <option value="INFO">Tudo</option>
+              <option value="WARNING">Avisos e erros</option>
+              <option value="ERROR">Só erros</option>
+            </select>
+            <label class="checkbox-label"><input id="log-follow" type="checkbox" checked> Seguir</label>
+            <button id="btn-clear-log" class="btn-chip" type="button">Limpar</button>
+          </span>
+        </div>
+        <div id="log-container" tabindex="0" aria-label="Log da execução">
+          <div id="log-output" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ── Direita: ferramentas e relatórios ─────────────────────── -->
+    <aside id="side-panel" aria-label="Ferramentas e relatórios">
+
+      <section class="card">
+        <div class="card-title card-title-row">
+          <span>▸ Ferramentas</span>
+          <button id="btn-env" class="btn-chip" type="button">Verificar</button>
+        </div>
+        <ul id="env-list" class="tool-list"><li class="muted">Clique em Verificar.</li></ul>
+      </section>
+
+      <section class="card card-grow">
+        <div class="card-title card-title-row">
+          <span>▸ Relatórios</span>
+          <span class="title-actions">
+            <button id="btn-reports" class="btn-chip" type="button">↻</button>
+            <button id="btn-open-reports" class="btn-chip" type="button" title="Abrir pasta">📂</button>
+          </span>
+        </div>
+        <ul id="report-list" class="report-list"><li class="muted">Nenhum relatório.</li></ul>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<!-- ── Confirmação de execução real ───────────────────────────────── -->
+<div id="confirm-overlay" class="overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div id="confirm-title" class="modal-title danger">Executar de verdade?</div>
+    <p class="modal-text">Neste modo os arquivos mudam. Confira os avisos:</p>
+    <ul id="confirm-list" class="warn-list"></ul>
+    <div id="confirm-delete" class="field hidden">
+      <label for="confirm-input">Digite <strong>DELETAR</strong> para liberar a limpeza</label>
+      <input id="confirm-input" type="text" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="modal-actions">
+      <button id="btn-confirm-cancel" class="btn-secondary" type="button">Voltar</button>
+      <button id="btn-confirm-ok" class="btn-danger" type="button">Executar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

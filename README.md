@@ -21,7 +21,7 @@ Version 5.0 · Linux (made for Bazzite, EmuDeck, and Steam Deck) · FBNeo and MA
 7. [The steps in detail](#7-the-steps-in-detail)
 8. [Safe modes: dry run and audit](#8-safe-modes-dry-run-and-audit)
 9. [Command line](#9-command-line)
-10. [Text interface (TUI)](#10-text-interface-tui)
+10. [Control Center (web interface)](#10-control-center-web-interface)
 11. [Configuration reference](#11-configuration-reference)
 12. [Output files and logs](#12-output-files-and-logs)
 13. [Troubleshooting](#13-troubleshooting)
@@ -113,6 +113,8 @@ emupipeline --pipeline --dry-run
 emupipeline --pipeline
 ```
 
+If you prefer a visual interface, run `emupipeline --web`. See [section 10](#10-control-center-web-interface).
+
 If you are not sure, run `emupipeline` with no options. A menu opens. Choose one step at a time.
 
 ---
@@ -128,7 +130,7 @@ EmuPipeline needs only `pyyaml`. Other packages are optional. Use extras to add 
 | `pip install emupipeline` | `pyyaml` only | Basic use |
 | `pip install "emupipeline[images]"` | Pillow | Convert pictures to WebP |
 | `pip install "emupipeline[validation]"` | Pydantic 2 | Full check of `config.yaml` |
-| `pip install "emupipeline[tui]"` | Textual | The text interface |
+| `pip install "emupipeline[web]"` | FastAPI, uvicorn | The Control Center (web interface) |
 | `pip install "emupipeline[full]"` | All of the above | Recommended |
 | `pip install -e ".[dev]"` | Test and lint tools | For developers |
 
@@ -496,7 +498,7 @@ emupipeline [options]
 | `--config PATH` | Use this config file. |
 | `--threads N` | Replace `global.threads` for this run. |
 | `--check-env` | Check the external programs, then exit. |
-| `--tui` | Open the text interface. |
+| `--web` | Open the Control Center in the browser. See [section 10](#10-control-center-web-interface). |
 | `--version` | Show the version. |
 
 ### Examples
@@ -548,43 +550,71 @@ If a value is wrong, the program shows the field name, the value, and the reason
 
 ---
 
-## 10. Text interface (TUI)
+## 10. Control Center (web interface)
 
-The TUI shows the pipeline in your terminal. You see the steps, a live log, a progress bar, and statistics.
+The Control Center is a web page that runs on your own computer. Use it to choose steps, start a run, and watch the progress and the log.
+
+![EmuPipeline Control Center after a simulated run](docs/images/control-center.webp)
+
+### Start it
 
 ```bash
-pip install "emupipeline[tui]"
-emupipeline --tui              # normal mode
-emupipeline --tui --dry-run    # start in dry-run mode
+pip install "emupipeline[web]"
+emupipeline --web
 ```
 
-```text
-┌ EmuPipeline v5.0 ────────────────────────────────────────┐
-│ Mode: DRY-RUN                                            │
-├───────────────┬──────────────────────────────────────────┤
-│ STEPS         │ [2/8] Organize ROMs  ████░░░░░░░░         │
-│  ✓ Split DAT  │ LOG                                      │
-│  ► Organize.. │ 12:34:06 INFO RomManager Start...        │
-│  ○ Convert .. │                                          │
-│               │ STATISTICS                               │
-│               │ dats_created   4                         │
-├───────────────┴──────────────────────────────────────────┤
-│ p Pipeline  d Dry-run  a Audit  c Clear log  q Quit      │
-└──────────────────────────────────────────────────────────┘
-```
+The command starts a small server and opens your browser at `http://127.0.0.1:8765/`. Stop the server with `Ctrl+C`.
 
-| Key | Action |
+| Option | Meaning |
 |---|---|
-| `p` | Start the pipeline |
-| `d` | Switch dry-run mode on or off |
-| `a` | Switch audit mode on or off |
-| `c` | Clear the log |
-| `Esc` | Cancel the run |
-| `q` | Quit |
+| `--port N` | Use a different port. The default is `8765`. |
+| `--no-browser` | Do not open the browser. Open the address yourself. |
+| `--host ADDRESS` | Listen on a different address. The default is `127.0.0.1` (this computer only). |
+| `--config PATH` | Use this config file, as with all other commands. |
 
-Symbols in the step list: `○` waiting, `►` running, `✓` done, `✗` error, `–` skipped.
+> **Warning:** The Control Center has no login. Do not use `--host 0.0.0.0` on a network that you do not trust. With that option, all people on the network can start runs and delete files.
 
-To change the colors, edit the `CSS` text at the top of `src/emupipeline/tui.py`. You can also set a Textual theme in the app class, for example `THEME = "nord"`.
+### The screen
+
+| Area | What it shows | What you can do |
+|---|---|---|
+| Header | Version, external tools status, server status | — |
+| **Configuration** (left) | The `config.yaml` in use and its base folder | Reload the file after you edit it |
+| **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
+| **Mode** (left) | Simulate, Audit, or Execute | Set threads, and stop or continue after an error |
+| **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 8 automatic steps |
+| **Progress** (center) | Each step with its state, time, and counts | Cancel the run |
+| **Log** (center) | Live log lines | Filter by level, follow, clear |
+| **Tools** (right) | Result of the external tools check | Check again |
+| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab |
+
+Step states: `○` waiting, `►` running, `✓` done, `✗` error, `–` skipped, `■` cancelled.
+
+A step is marked as an error when it raises an error, counts an error, or writes an `ERROR` line to the log. For example, "Organize ROMs" is an error when `igir` is not installed.
+
+### Safety rules
+
+- The page always opens in **Simulate** mode. You must choose **Execute** yourself each time.
+- Before a real run, a window lists every step that can delete files with the current config.
+- The "Clean originals" step (14) runs only after you type `DELETAR` in that window.
+- **Cancel** stops the run after the current step. A step that is running is not stopped in the middle.
+- Only one run can be active at a time.
+
+### Change the look
+
+The page files are in `src/emupipeline/web/ui/`:
+
+| File | Content |
+|---|---|
+| `style.css` | Colors and layout. All colors are variables at the top, in `:root`. |
+| `index.html` | The structure of the page |
+| `app.js` | The behavior. It reads `/api/*` and receives live events from `/api/events`. |
+
+The colors and fonts come from the box3d Control Center.
+
+### API
+
+The server has a small JSON API. Open `http://127.0.0.1:8765/api/docs` to see all endpoints.
 
 ---
 
@@ -708,7 +738,9 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |
 | Compress step skips a system | The tool for that format is missing, or the folder name is not in the list. | Install `chdman`, `DolphinTool`, or `maxcso`. Rename the folder. |
 | Clean step does nothing | No terminal, or no valid WebP. | Run it in a terminal. Run the WebP step first. |
-| `--tui` shows a Textual error | Textual is not installed. | `pip install "emupipeline[tui]"`. |
+| `--web` says that packages are missing | The `[web]` extra is not installed. | `pip install "emupipeline[web]"`. |
+| `--tui` says that it was removed | The text interface was removed. | Use `emupipeline --web`. |
+| The Control Center does not open | The port is in use, or the browser did not start. | Use `--port 8800`, or open the address shown in the terminal. |
 
 For more detail, set `global.logging_level: DEBUG` and read `pipeline.log`.
 
@@ -722,7 +754,7 @@ For more detail, set `global.logging_level: DEBUG` and read `pipeline.log`.
 graph TB
     subgraph UI["User interface"]
         CLI["cli.py<br/>menu and options"]
-        TUI["tui.py<br/>Textual interface"]
+        WEB["web/server.py + web/ui<br/>Control Center"]
     end
 
     subgraph REG["Registry (registry.py)"]
@@ -745,7 +777,7 @@ graph TB
     end
 
     CLI --> REG
-    TUI --> REG
+    WEB --> REG
     REG --> STEPS
     STEPS --> CORE
 ```
