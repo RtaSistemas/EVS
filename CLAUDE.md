@@ -36,6 +36,7 @@ src/emupipeline/
 │   ├── processor.py        BaseProcessor — herdar para novos steps
 │   ├── pipeline.py         Pipeline — executor ÚNICO de steps (CLI, menu e painel web)
 │   ├── context.py          run_overrides(threads=…) — valores só desta execução
+│   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write
 │   └── env_checker.py      Verificação de dependências externas
@@ -171,18 +172,36 @@ stats = self.get_stats()             # retorna cópia do dict
 self._stats["processed"] = 1        # pode causar race condition
 ```
 
-### MetricsCollector — integração no cli.py
+### Métricas e relatórios — feitos pelo Pipeline
+
+Não registre métricas à mão no cli.py nem no painel. `core.pipeline.Pipeline` coleta
+`step.last_metrics`, grava `metrics.json` (e o relatório de auditoria) e junta os
+CSVs por arquivo em `PipelineResult.reports`. O step só precisa usar
+`run_parallel()` ou `begin_files()/record_file()/end_files()`.
+
+### Andamento, tamanhos e relatório por arquivo
+
+`run_parallel()` já publica o andamento (painel + linha no log a cada 10%), soma
+tamanhos e grava `<step_id>-<data>.csv` em `paths.output_reports` (só modo NORMAL).
 
 ```python
-from emupipeline.core.metrics import MetricsCollector
+def process_file(self, file_path: Path) -> str:
+    ...
+    self.note(before=antes, after=depois, detail="h264 → H.265")  # tamanhos em bytes
+    return "optimized"
 
-collector = MetricsCollector()
-# após cada step.run():
-if hasattr(step, "last_metrics") and step.last_metrics is not None:
-    collector.register(step.last_metrics)
-# ao final do pipeline:
-collector.export_json(Path(reports_dir) / "metrics.json")
+# Step com laço próprio (ex.: step_compress): mesmo resultado
+tracker = self.begin_files(len(work))
+for item in work:
+    tracker.start(str(item))                        # opcional: "agora: …" no painel
+    self.record_file(item, "compressed", seconds=s, before=a, after=d)
+self.end_files()                                    # resumo + métricas + CSV
 ```
+
+- Nomes legíveis: chaves gerais em `core/progress.STAT_LABELS`; próprias do step em
+  `default_stat_labels` (classe) ou `self.stat_labels.update(...)` no `__init__`.
+- Ação real = uma linha INFO por arquivo; pulados não ganham linha (vão no resumo).
+- `bytes_before`/`bytes_after` nas stats são bytes, não contagem.
 
 ### Escrita atômica
 

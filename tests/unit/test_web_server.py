@@ -252,3 +252,18 @@ class TestSecurityAndUi:
         r = client.get("/")
         assert r.status_code == 200
         assert "EmuPipeline Control Center" in r.text
+
+
+class TestUiSyntax:
+    def test_app_js_parses(self) -> None:
+        """Um erro de sintaxe no app.js deixa o painel vazio sem nenhum outro aviso."""
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node não instalado")
+        app_js = Path(__file__).parents[2] / "src" / "emupipeline" / "web" / "ui" / "app.js"
+        r = subprocess.run([node, "--check", str(app_js)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr

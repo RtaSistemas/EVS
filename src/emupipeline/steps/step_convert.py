@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor, ExecutorType
+from emupipeline.core.progress import size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
@@ -67,6 +68,7 @@ class WebPConverter(BaseProcessor):
         dest = file_path.with_suffix(".webp")
 
         if dest.exists():
+            self.note(detail=f"já existe {dest.name}")
             return "skipped_exists"
 
         if self._mode == ExecutionMode.AUDIT:
@@ -109,9 +111,13 @@ class WebPConverter(BaseProcessor):
                 )
                 return "error"
 
+            before, after = file_path.stat().st_size, dest.stat().st_size
+            self.note(before=before, after=after, detail=f"→ {dest.name}")
+            self.logger.debug(f"{file_path.name}: {size_change(before, after)}")
             return "converted"
 
         except Exception as exc:
             self.logger.error(f"Erro ao converter {file_path.name}: {exc}")
+            self.note(detail=f"{type(exc).__name__}: {exc}")
             dest.unlink(missing_ok=True)
             return "error"

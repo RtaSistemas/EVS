@@ -220,3 +220,100 @@ class TestExecutorType:
         executor = proc._make_executor(2)
         assert isinstance(executor, ProcessPoolExecutor)
         executor.shutdown(wait=False)
+
+
+class SizedProcessor(BaseProcessor):
+    """Informa tamanhos via note(); 'bad' falha com detalhe."""
+
+    def process_file(self, file_path: Path) -> str:
+        if file_path.stem.startswith("bad"):
+            raise ValueError("arquivo quebrado")
+        if file_path.stem.startswith("skip"):
+            self.note(detail="já feito")
+            return "skipped_exists"
+        self.note(before=1000, after=250, detail="ok")
+        return "converted"
+
+
+def _files(tmp_project: Path, names: list[str]) -> list[Path]:
+    out = []
+    for n in names:
+        f = tmp_project / n
+        f.write_text("x")
+        out.append(f)
+    return out
+
+
+class TestProgressAndFileReport:
+    def test_sizes_are_summed_and_logged(self, config_factory, tmp_project):
+        config_factory()
+        proc = SizedProcessor("Sized")
+        proc.run_parallel(_files(tmp_project, ["a.png", "b.png", "skip.png"]), threads=2)
+        stats = proc.get_stats()
+        assert stats["converted"] == 2
+        assert stats["skipped_exists"] == 1
+        assert (stats["bytes_before"], stats["bytes_after"]) == (2000, 500)
+        assert proc.last_metrics is not None
+        assert proc.last_metrics.files_processed == 2
+        assert proc.last_metrics.files_skipped == 1
+        assert proc.last_metrics.bytes_out == 500
+
+    def test_csv_written_in_normal_mode(self, config_factory, tmp_project):
+        import csv
+
+        config_factory()
+        proc = SizedProcessor("Sized")
+        proc.run_parallel(_files(tmp_project, ["a.png", "bad.png"]), threads=1)
+        report = proc.last_file_report
+        assert report is not None
+        assert report.parent == tmp_project / "output" / "reports"
+        assert report.name.startswith("sized-")
+        rows = {r["arquivo"]: r for r in csv.DictReader(report.open(encoding="utf-8"))}
+        bad = rows[str(tmp_project / "bad.png")]
+        assert bad["resultado"] == "error"
+        assert "arquivo quebrado" in bad["detalhe"]
+        assert rows[str(tmp_project / "a.png")]["tamanho_depois"] == "250"
+
+    def test_no_csv_in_dry_run_or_audit(self, config_factory, tmp_project):
+        config_factory()
+        for mode, audit in ((ExecutionMode.DRY_RUN, None), (ExecutionMode.AUDIT, AuditReport())):
+            proc = SizedProcessor("Sized", mode=mode, audit=audit)
+            proc.run_parallel(_files(tmp_project, ["a.png"]), threads=1)
+            assert proc.last_file_report is None
+        assert not list((tmp_project / "output" / "reports").glob("*.csv"))
+
+    def test_progress_reaches_sink(self, config_factory, tmp_project):
+        from emupipeline.core.progress import progress_sink
+
+        config_factory()
+        snaps: list[dict] = []
+        proc = SizedProcessor("Sized")
+        with progress_sink(snaps.append):
+            proc.run_parallel(_files(tmp_project, ["a.png", "b.png", "c.png"]), threads=2)
+        assert snaps[-1]["done"] == 3
+        assert snaps[-1]["counts"] == {"converted": 3}
+        assert snaps[-1]["labels"] == {"converted": "convertidos"}
+
+    def test_record_file_for_custom_loops(self, config_factory, tmp_project):
+        config_factory()
+        proc = SizedProcessor("Sized")
+        proc.begin_files(2)
+        proc.record_file(tmp_project / "x.iso", "compressed", before=10, after=4)
+        proc.record_file(tmp_project / "y.iso", "skipped_exists")
+        proc.end_files()
+        assert proc.get_stats() == {
+            "compressed": 1,
+            "skipped_exists": 1,
+            "bytes_before": 10,
+            "bytes_after": 4,
+        }
+        assert proc.last_file_report is not None
+
+    def test_stat_label_uses_step_overrides(self, config_factory):
+        config_factory()
+
+        class Labeled(SizedProcessor):
+            default_stat_labels = {"converted": "viraram WebP"}  # noqa: RUF012
+
+        assert Labeled("L").stat_label("converted") == "viraram WebP"
+        assert Labeled("L").stat_label("error") == "erros"

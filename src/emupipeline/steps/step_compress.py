@@ -27,11 +27,13 @@ compress:
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
+from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.tools.locate import binary_path
@@ -100,7 +102,10 @@ class RomCompressor(WholeRunStep):
             "rvz": binary_path("dolphin-tool"),
             "cso": binary_path("maxcso"),
         }
+        bin_names = {"chd": chdman_bin, "rvz": dolphin_bin, "cso": maxcso_bin}
 
+        # 1) Lista de trabalho (para saber o total e mostrar o andamento)
+        work: list[tuple[Path, Path, str, str]] = []  # rom, destino, formato, sistema
         for sys_dir in sorted(input_roms.iterdir()):
             if not sys_dir.is_dir():
                 continue
@@ -113,7 +118,7 @@ class RomCompressor(WholeRunStep):
 
             if not available[fmt]:
                 self.logger.warning(
-                    f"Binário para {fmt.upper()} não encontrado ({chdman_bin if fmt == 'chd' else dolphin_bin if fmt == 'rvz' else maxcso_bin}). "
+                    f"Binário para {fmt.upper()} não encontrado ({bin_names[fmt]}). "
                     f"Pulando sistema: {system_name}"
                 )
                 self.update_stat("skipped_no_bin")
@@ -131,50 +136,73 @@ class RomCompressor(WholeRunStep):
                     continue
 
                 dest = (out_base / rom_file.relative_to(sys_dir)).with_suffix(f".{fmt}")
+                work.append((rom_file, dest, fmt, system_name))
 
-                if dest.exists():
-                    self.update_stat("skipped_exists")
-                    continue
+        if not work:
+            self.logger.info("Nenhuma ROM para comprimir.")
+            self._finish_step_metrics()
+            return
 
-                if self._mode == ExecutionMode.AUDIT:
-                    self._audit_record(
-                        action=f"compress_{fmt}",
-                        source=str(rom_file),
-                        dest=str(dest),
-                        reason=f"sistema={system_name}",
-                    )
-                    self.update_stat("audit_recorded")
-                    continue
+        # 2) Processa uma ROM por vez (cada ferramenta já usa vários núcleos)
+        if self._metrics is not None:
+            self._metrics.files_total = len(work)
+        tracker = self.begin_files(len(work))
+        for rom_file, dest, fmt, system_name in work:
+            if dest.exists():
+                self.record_file(rom_file, "skipped_exists", detail=str(dest))
+                continue
 
-                if self._mode == ExecutionMode.DRY_RUN:
-                    self.logger.info(f"[DRY] {fmt.upper()}: {rom_file.name} → {dest.name}")
-                    self.update_stat("dry_run")
-                    continue
-
-                # NORMAL — cria diretório de saída somente quando necessário
-                if output_dir_raw:
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-
-                success = self._compress(
-                    fmt=fmt,
-                    src=rom_file,
-                    dest=dest,
-                    bin_path=available[fmt],  # type: ignore[arg-type]
-                    rvz_compression=rvz_compression,
-                    rvz_level=rvz_level,
-                    psp_format=psp_format,
+            if self._mode == ExecutionMode.AUDIT:
+                self._audit_record(
+                    action=f"compress_{fmt}",
+                    source=str(rom_file),
+                    dest=str(dest),
+                    reason=f"sistema={system_name}",
                 )
+                self.record_file(rom_file, "audit_recorded")
+                continue
 
-                if success:
-                    self.update_stat("compressed")
-                    if delete_original:
-                        self._delete_originals(rom_file)
-                else:
-                    self.update_stat("error")
+            if self._mode == ExecutionMode.DRY_RUN:
+                self.logger.info(f"[DRY] {fmt.upper()}: {rom_file.name} → {dest.name}")
+                self.record_file(rom_file, "dry_run", detail=f"→ {dest.name}")
+                continue
 
-        compressed = self.get_stats().get("compressed", 0)
-        self.logger.info(f"ROMs comprimidas: {compressed}")
-        self._finish_step_metrics()
+            # NORMAL — cria diretório de saída somente quando necessário
+            if output_dir_raw:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+
+            tracker.start(str(rom_file))
+            before = sum(f.stat().st_size for f in self._companions(rom_file))
+            start = time.monotonic()
+            success = self._compress(
+                fmt=fmt,
+                src=rom_file,
+                dest=dest,
+                bin_path=available[fmt],  # type: ignore[arg-type]
+                rvz_compression=rvz_compression,
+                rvz_level=rvz_level,
+                psp_format=psp_format,
+            )
+            seconds = time.monotonic() - start
+
+            if success:
+                after = dest.stat().st_size if dest.exists() else None
+                change = size_change(before, after) if after is not None else f"→ {dest.name}"
+                self.logger.info(f"{rom_file.name}: {change} em {human_duration(seconds)}")
+                self.record_file(
+                    rom_file,
+                    "compressed",
+                    seconds=seconds,
+                    before=before,
+                    after=after,
+                    detail=f"→ {dest.name}",
+                )
+                if delete_original:
+                    self._delete_originals(rom_file)
+            else:
+                self.record_file(rom_file, "error", seconds=seconds, detail=f"falhou → {fmt}")
+
+        self.end_files()
 
     # ------------------------------------------------------------------
     # Helpers
@@ -242,10 +270,8 @@ class RomCompressor(WholeRunStep):
         self.logger.error(f"Formato de compressão desconhecido: {fmt}")
         return None
 
-    def _delete_originals(self, src: Path) -> None:
-        """
-        Apaga o arquivo original e companions (BINs de um CUE, tracks de um GDI).
-        """
+    def _companions(self, src: Path) -> list[Path]:
+        """O arquivo e os que ele referencia (BINs de um CUE, faixas de um GDI)."""
         companions: list[Path] = [src]
 
         if src.suffix.lower() == ".cue":
@@ -267,8 +293,13 @@ class RomCompressor(WholeRunStep):
                     track = src.parent / parts[4]
                     if track.exists() and track not in companions:
                         companions.append(track)
+        return companions
 
-        for f in companions:
+    def _delete_originals(self, src: Path) -> None:
+        """
+        Apaga o arquivo original e companions (BINs de um CUE, tracks de um GDI).
+        """
+        for f in self._companions(src):
             try:
                 f.unlink()
                 self.logger.debug(f"Removido original: {f.name}")

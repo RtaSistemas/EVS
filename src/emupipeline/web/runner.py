@@ -291,6 +291,9 @@ class JobManager:
     def _publish_step(self, job: Job, step: StepRun) -> None:
         self.events.publish("step", job=job.id, step=step.to_dict())
 
+    def _publish_progress(self, job: Job, step: StepRun) -> None:
+        self.events.publish("progress", job=job.id, step=step.id, progress=step.progress)
+
     def _publish_job(self, job: Job) -> None:
         self.events.publish("job", job=job.to_dict())
 
@@ -309,6 +312,7 @@ class JobManager:
             confirmed=confirmed,
             cancel=self._cancel,
             on_step=lambda step: self._publish_step(job, step),
+            on_progress=lambda step: self._publish_progress(job, step),
         )
         job.steps = pipeline.steps
         job.status = "running"

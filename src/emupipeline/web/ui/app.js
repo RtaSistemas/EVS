@@ -103,7 +103,30 @@ function shortPath(path, max = 46) {
 function fmtSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** "faltam cerca de 4 min" a partir de segundos (null = ainda sem estimativa). */
+function fmtEta(seconds) {
+  if (seconds === null || seconds === undefined) return "";
+  if (seconds < 60) return "faltam menos de 1 min";
+  const m = Math.round(seconds / 60);
+  return m < 60 ? `faltam cerca de ${m} min` : `faltam cerca de ${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+// Estatísticas que guardam bytes (aparecem na linha de economia, não como contagem).
+const SIZE_KEYS = new Set(["bytes_before", "bytes_after"]);
+
+/** Chips "otimizados 110 · pulados — já estão em H.265 1951". */
+function statChips(counts, labels) {
+  return Object.entries(counts || {})
+    .filter(([k]) => !SIZE_KEYS.has(k))
+    .sort(([a], [b]) => (a === "error") - (b === "error") || a.localeCompare(b))
+    .map(([k, v]) => {
+      const kind = k === "error" && v ? " bad" : (k === "skipped" || k.startsWith("skipped_")) ? " dim" : "";
+      return el("span", { class: `stat-chip${kind}`, title: k }, `${(labels && labels[k]) || k} `, el("b", { text: v }));
+    });
 }
 
 function loadPrefs() {
@@ -372,28 +395,68 @@ function renderJob() {
   const total = job.steps.length;
   const finished = job.steps.filter((s) => !["pending", "running"].includes(s.state)).length;
   const current = job.steps.find((s) => s.state === "running");
-  $("#progress-fill").style.width = `${total ? Math.round((finished / total) * 100) : 0}%`;
-  $("#progress-text").textContent = current
-    ? `[${finished + 1}/${total}] ${current.label}`
-    : `${finished}/${total} steps`;
+  const cp = current && current.progress;
+  // Dentro do step atual, a barra avança por arquivo.
+  const frac = cp && cp.total ? cp.done / cp.total : 0;
+  $("#progress-fill").style.width = `${total ? Math.round(((finished + frac) / total) * 100) : 0}%`;
+  let ptext = `${finished}/${total} steps`;
+  if (current) {
+    ptext = `[${finished + 1}/${total}] ${current.label}`;
+    if (cp && cp.total) ptext += ` · ${cp.done}/${cp.total} arquivos (${Math.floor(frac * 100)}%)`;
+  }
+  $("#progress-text").textContent = ptext;
 
   const tl = $("#timeline");
   tl.replaceChildren();
   for (const s of job.steps) {
-    const stats = Object.entries(s.stats || {}).map(([k, v]) =>
-      el("span", { class: `stat-chip${k === "error" && v ? " bad" : ""}` }, `${k} `, el("b", { text: v })));
     tl.append(el("li", { class: `tl-item st-${s.state}${s.state === "running" ? " running" : ""}` },
       el("span", { class: "tl-icon", title: STATE_TEXT[s.state], "aria-label": STATE_TEXT[s.state], text: STATE_ICON[s.state] || "?" }),
       el("span", { class: "tl-num", text: s.menu_number }),
-      el("div", {},
+      el("div", { class: "tl-body" },
         el("div", { class: "tl-label", text: s.label }),
-        stats.length ? el("div", { class: "tl-stats" }, stats) : null,
+        stepDetails(s),
         s.error ? el("div", { class: "tl-error", text: s.error }) : null),
-      el("span", { class: "tl-time", text: fmtDuration(s.duration_s) })));
+      el("span", { class: "tl-time", text: fmtDuration(s.state === "running" && s.progress ? s.progress.elapsed_s : s.duration_s) })));
   }
   updateElapsed();
   clearInterval(state.timer);
   if (state.running) state.timer = setInterval(updateElapsed, 1000);
+}
+
+/** Andamento (step rodando) ou resultado (step terminado) de um step. */
+function stepDetails(s) {
+  const p = s.progress;
+  if (s.state === "running" && p && p.total) {
+    const pct = Math.floor((p.done / p.total) * 100);
+    const chips = statChips(p.counts, p.labels);
+    return el("div", { class: "tl-progress" },
+      el("div", { class: "tl-meta" },
+        el("span", { text: `${p.done}/${p.total} arquivos · ${pct}%` }),
+        el("span", { text: fmtEta(p.eta_s) })),
+      el("div", { class: "progress-track tl-track", "aria-hidden": "true" },
+        el("div", { class: "progress-fill", style: `width:${pct}%` })),
+      chips.length ? el("div", { class: "tl-stats" }, chips) : null,
+      p.current && p.current.length
+        ? el("div", { class: "tl-current", title: p.current.join("\n") }, `agora: ${p.current.join(", ")}`)
+        : null);
+  }
+  const chips = statChips(s.stats, s.labels);
+  if (!chips.length && !s.savings && !s.file_report) return null;
+  return el("div", {},
+    chips.length ? el("div", { class: "tl-stats" }, chips) : null,
+    s.savings ? el("div", { class: "tl-savings", text: s.savings }) : null,
+    s.file_report
+      ? el("a", { class: "tl-report", href: `/api/reports/${encodeURIComponent(s.file_report)}`, target: "_blank", rel: "noopener" },
+          `📄 relatório por arquivo (${s.file_report})`)
+      : null);
+}
+
+function applyProgress(ev) {
+  if (!state.job || state.job.id !== ev.job) return;
+  const step = state.job.steps.find((s) => s.id === ev.step);
+  if (!step) return;
+  step.progress = ev.progress;
+  renderJob();
 }
 
 function updateElapsed() {
@@ -461,6 +524,7 @@ function connectEvents() {
   src.addEventListener("hello", (msg) => onHello(JSON.parse(msg.data)));
   src.addEventListener("log", track(appendLog));
   src.addEventListener("step", track((ev) => applyStep(ev.step)));
+  src.addEventListener("progress", track(applyProgress));
   src.addEventListener("job", track((ev) => applyJob(ev.job)));
   src.addEventListener("tool", track((ev) => applyToolEvent(ev.event)));
   src.addEventListener("toolsjob", track((ev) => applyToolsJob(ev.job)));

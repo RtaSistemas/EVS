@@ -13,6 +13,8 @@ Regras, iguais em todo lugar:
   - Cancelamento (`cancel.set()`) para antes do próximo step; o atual termina.
   - Steps que precisam do DAT recebem o mesmo DatMaster (carregado uma vez).
   - No fim, grava metrics.json (e o relatório de auditoria) em paths.output_reports.
+  - Andamento por arquivo: `on_progress(step)` recebe o step com `progress`
+    preenchido (no máximo ~1 vez por segundo).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.context import run_overrides
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.progress import progress_sink, savings_line, stat_label
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -44,6 +47,14 @@ class StepRun:
     started: float | None = None
     finished: float | None = None
     error: str | None = None
+    # Último andamento por arquivo (ver core.progress.ProgressTracker.snapshot).
+    progress: dict[str, Any] | None = None
+    # Nome legível de cada chave de `stats`.
+    labels: dict[str, str] = field(default_factory=dict)
+    # Linha de economia de espaço ("Economia: 3.2 GB — …"), se o step mediu.
+    savings: str | None = None
+    # CSV com uma linha por arquivo, se o step gravou.
+    file_report: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Representação para JSON (painel web)."""
@@ -58,6 +69,10 @@ class StepRun:
             "stats": dict(self.stats),
             "duration_s": duration,
             "error": self.error,
+            "progress": self.progress,
+            "labels": dict(self.labels),
+            "savings": self.savings,
+            "file_report": self.file_report,
         }
 
 
@@ -133,6 +148,7 @@ class Pipeline:
         dat: Any = None,
         cancel: threading.Event | None = None,
         on_step: Callable[[StepRun], None] | None = None,
+        on_progress: Callable[[StepRun], None] | None = None,
         decide_continue: Callable[[StepRun], bool] | None = None,
         export_reports: bool = True,
         logger: logging.Logger | None = None,
@@ -146,6 +162,8 @@ class Pipeline:
         self.dat = dat
         self.cancel = cancel or threading.Event()
         self.on_step = on_step
+        self.on_progress = on_progress
+        self._file_reports: list[str] = []
         self.decide_continue = decide_continue
         self.export_reports = export_reports
         if logger is None:
@@ -185,6 +203,7 @@ class Pipeline:
             remove_global_handler(counter)
 
         reports = self._export(collector) if self.export_reports else []
+        reports += self._file_reports
         has_error = any(s.state == "error" for s in self.steps)
         if has_error:
             status = "failed"
@@ -213,10 +232,13 @@ class Pipeline:
                     step.state = "skipped"
                     step.error = "DAT não encontrado (paths.dat_file)."
                     return
-                instance.run(dat=self.dat)
+                with progress_sink(lambda snap: self._progress(step, snap)):
+                    instance.run(dat=self.dat)
             else:
-                instance.run()
+                with progress_sink(lambda snap: self._progress(step, snap)):
+                    instance.run()
             step.stats = instance.get_stats() if hasattr(instance, "get_stats") else {}
+            self._describe(instance, step)
             logged_error = counter.count > errors_before
             if step.stats.get("error") or logged_error:
                 step.state = "error"
@@ -234,6 +256,21 @@ class Pipeline:
         finally:
             step.finished = time.time()
             self._emit(step)
+
+    def _progress(self, step: StepRun, snap: dict[str, Any]) -> None:
+        step.progress = snap
+        if self.on_progress is not None:
+            self.on_progress(step)
+
+    def _describe(self, instance: Any, step: StepRun) -> None:
+        """Nomes legíveis, economia de espaço e relatório por arquivo do step."""
+        label = getattr(instance, "stat_label", None)
+        step.labels = {k: (label(k) if callable(label) else stat_label(k)) for k in step.stats}
+        step.savings = savings_line(step.stats)
+        report = getattr(instance, "last_file_report", None)
+        if isinstance(report, Path):
+            step.file_report = report.name
+            self._file_reports.append(report.name)
 
     def _export(self, collector: Any) -> list[str]:
         """Grava metrics.json (e o relatório de auditoria) em paths.output_reports."""

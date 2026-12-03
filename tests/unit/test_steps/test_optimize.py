@@ -421,3 +421,83 @@ class TestRunFfmpegTimeout:
 
         assert result == "error"
         mock_killpg.assert_called_once_with(12345, signal.SIGKILL)
+
+
+# ---------------------------------------------------------------------------
+# Detalhes por arquivo: log, tamanhos, nomes legíveis e relatório
+# ---------------------------------------------------------------------------
+
+
+def _probe_by_name(cmd, **kw):
+    return MagicMock(stdout="hevc\n" if "intro" in cmd[-1] else "h264\n", returncode=0)
+
+
+class TestFileDetails:
+    def _run(self, config_factory, tmp_path, out_size: int):
+        videos = tmp_path / "videos"
+        videos.mkdir()
+        (videos / "game.mkv").write_bytes(b"A" * 1000)
+        (videos / "intro.mkv").write_bytes(b"B" * 500)
+        config_factory(
+            {
+                "paths": {"videos_dir": str(videos)},
+                "videos": {"extensions": [".mkv"], "delete_original": False},
+            }
+        )
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        opt = VideoOptimizer()
+
+        def fake_write(path):
+            path.write_bytes(b"X" * out_size)
+            return nullcontext(path)
+
+        proc = MagicMock(returncode=0, pid=1)
+        proc.communicate.return_value = (b"", b"")
+        with (
+            patch("emupipeline.steps.step_optimize.subprocess.run", side_effect=_probe_by_name),
+            patch("emupipeline.steps.step_optimize.subprocess.Popen", return_value=proc),
+            patch("emupipeline.steps.step_optimize.atomic_write", side_effect=fake_write),
+            patch.object(opt.logger, "info") as info,
+            patch.object(opt.logger, "warning") as warning,
+        ):
+            opt.run()
+        return (
+            opt,
+            [c.args[0] for c in info.call_args_list],
+            [c.args[0] for c in warning.call_args_list],
+        )
+
+    def test_logs_each_optimized_file_and_summary(self, config_factory, tmp_path):
+        opt, infos, warnings = self._run(config_factory, tmp_path, out_size=400)
+        stats = opt.get_stats()
+        assert stats["optimized"] == 1
+        assert stats["skipped_codec"] == 1
+        assert (stats["bytes_before"], stats["bytes_after"]) == (1000, 400)
+        assert any(m.startswith("game.mkv: 1000 B → 400 B (−60%) em") for m in infos)
+        assert not any("intro.mkv" in m for m in infos)  # pulados não ganham linha
+        assert any("pulados — já estão em H.265" in m for m in infos)
+        assert any(m.strip().startswith("Economia: 600 B") for m in infos)
+        assert warnings == []
+
+    def test_csv_has_skip_reason(self, config_factory, tmp_path):
+        import csv
+
+        opt, _, _ = self._run(config_factory, tmp_path, out_size=400)
+        assert opt.last_file_report is not None
+        rows = {
+            r["arquivo"].rsplit("/", 1)[-1]: r
+            for r in csv.DictReader(opt.last_file_report.open(encoding="utf-8"))
+        }
+        assert rows["intro.mkv"]["detalhe"] == "codec atual: hevc"
+        assert rows["game.mkv"]["detalhe"] == "h264 → H.265"
+
+    def test_bigger_output_is_a_warning(self, config_factory, tmp_path):
+        _, _, warnings = self._run(config_factory, tmp_path, out_size=2000)
+        assert any("ficou maior que o original" in m for m in warnings)
+
+    def test_labels_follow_configured_codec(self, config_factory):
+        config_factory({"videos": {"codec": "libx264"}})
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        assert VideoOptimizer().stat_label("skipped_codec") == "pulados — já estão em H.264"

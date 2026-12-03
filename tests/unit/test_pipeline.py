@@ -188,3 +188,36 @@ class TestCliFunctions:
             result = run_full_pipeline(ExecutionMode.DRY_RUN, AuditReport())
         ask.assert_called_once()
         assert result is not None and result.status == "failed"
+
+
+def _fake_file_run(self: Any, **kw: Any) -> None:
+    """run() de mentira que usa o contador de arquivos do BaseProcessor."""
+    from pathlib import Path
+
+    self.begin_files(2)
+    self.record_file(Path("/x/a.mkv"), "optimized", before=100, after=40)
+    self.record_file(Path("/x/b.mkv"), "skipped_codec")
+    self.end_files()
+
+
+class TestProgress:
+    def test_progress_labels_savings_and_report(self, config_factory: Any) -> None:
+        config_factory()
+        progress: list[dict[str, Any]] = []
+        with patch.object(_cls("kpi_report"), "run", _fake_file_run):
+            p = Pipeline(
+                [_cls("kpi_report")],
+                ExecutionMode.NORMAL,
+                on_progress=lambda s: progress.append(dict(s.progress or {})),
+            )
+            result = p.run()
+        assert progress[-1]["done"] == 2
+        step = result.steps[0]
+        assert step.labels["skipped_codec"] == "pulados — já estão no codec alvo"
+        assert step.savings is not None
+        assert step.savings.startswith("Economia: 60 B")
+        assert step.file_report is not None
+        assert step.file_report in result.reports
+        d = step.to_dict()
+        assert d["progress"]["total"] == 2
+        assert d["file_report"] == step.file_report

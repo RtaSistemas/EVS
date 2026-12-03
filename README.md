@@ -427,7 +427,9 @@ flowchart TD
     B --> C{"smart_skip is true and<br/>codec is already correct?"}
     C -- Yes --> SK["Skip the video"]
     C -- No --> D["ffmpeg writes a<br/>temporary file"]
-    D --> E["Replace the original<br/>with the temporary file"]
+    D --> X{"Temporary file<br/>is empty?"}
+    X -- Yes --> ER["Error. Keep the original."]
+    X -- No --> E["Replace the original<br/>with the temporary file"]
     E --> F{"videos.delete_original<br/>is true?"}
     F -- Yes --> G["Delete the original"]
     F -- No --> H["Keep the original"]
@@ -436,6 +438,9 @@ flowchart TD
 - `videos.crf` sets quality. Lower is better and larger. `28` is good for retro videos.
 - The program writes the new file first and replaces the old file only at the end. A crash cannot leave a broken video.
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
+- Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is larger than the old file, the line is a warning.
+- Skipped videos do not get a log line. The summary at the end counts them and gives the reason, for example `pulados — já estão em H.265`.
+- The summary also shows the space that you saved, and the name of the per-file report (see [section 13](#13-output-files-and-logs)).
 
 ### 7.9 Make gamelist.xml (`generate_metadata`)
 
@@ -626,7 +631,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
 | **Mode** (left) | Simulate, Audit, or Execute | Set threads, and stop or continue after an error |
 | **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 8 automatic steps |
-| **Progress** (center) | Each step with its state, time, and counts | Cancel the run |
+| **Progress** (center) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run |
 | **Log** (center) | Live log lines | Filter by level, follow, clear |
 | **Tools** (right) | Result of the external tools check | Check again, or click **Manage** |
 | **Tools window** (badge at the top, or **Manage**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
@@ -859,6 +864,7 @@ mindmap
 | `unmatched_images.txt` | Organize pictures | `paths.output_reports` | Pictures with no game. |
 | `kpi.csv` | KPI report | `paths.output_reports` | File counts and disk use. |
 | `metrics.json` | `--pipeline` | `paths.output_reports` | Time and counts for each step. |
+| `<step>-<date>.csv` | Steps that handle files one by one (videos, WebP, ROM compression, organize pictures), only in Execute mode | `paths.output_reports` | One line for each file: result, reason, size before and after, change in %, seconds, details. Open it in a spreadsheet program. |
 | `audit_report.json`, `audit_report.html` | `--audit` with `--pipeline` | `paths.output_reports` | List of planned actions. |
 | `catalog.db` | `emupipeline catalog` | `paths.catalog_db` | The ROM catalog (SQLite). You can copy it to other computers. |
 
@@ -959,6 +965,9 @@ Every step class has a `meta` object (`StepMeta`) and a `run()` method.
 - `scan()` to list files;
 - `run_parallel()` to use threads;
 - `update_stat()` to count results (use it; it is thread-safe);
+- `note(before=, after=, detail=)` inside `process_file()` to give file sizes and a short detail. The sizes go into the "space saved" line and the per-file report;
+- `begin_files()`, `record_file()` and `end_files()` for a step that has its own loop. They give the same progress, summary and report as `run_parallel()`;
+- `stat_labels` to give clear names to your result keys (general names are in `core/progress.py`);
 - `run_subprocess()` to call a program, with a time limit and optional retries;
 - the current mode and the audit report.
 
@@ -977,6 +986,8 @@ classDiagram
         run_parallel()
         scan()
         update_stat()
+        note()
+        record_file()
         run_subprocess()
         process_file()*
     }

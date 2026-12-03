@@ -329,3 +329,28 @@ class TestLogHandlerRobustness:
         with patch.object(handler, "handleError") as handle_error:
             handler.emit(record)
         handle_error.assert_called_once()
+
+
+class TestProgressEvents:
+    def test_progress_events_published(self, config_factory) -> None:
+        from unittest.mock import patch
+
+        from emupipeline.core.registry import get_step
+
+        def fake_run(self, **kw) -> None:
+            from pathlib import Path
+
+            self.begin_files(1)
+            self.record_file(Path("/x/a.mkv"), "optimized", before=10, after=5)
+            self.end_files()
+
+        config_factory()
+        mgr = JobManager()
+        with patch.object(get_step("kpi_report"), "run", fake_run):
+            mgr.start(["kpi_report"], "normal", wait=True)
+        events = [e for e in mgr.events.since(0) if e["type"] == "progress"]
+        assert events
+        assert events[-1]["step"] == "kpi_report"
+        assert events[-1]["progress"]["done"] == 1
+        last_step = [e for e in mgr.events.since(0) if e["type"] == "step"][-1]["step"]
+        assert last_step["savings"].startswith("Economia")

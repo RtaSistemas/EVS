@@ -16,10 +16,12 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import time
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
+from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
@@ -33,6 +35,9 @@ _CODEC_NAMES: dict[str, set[str]] = {
     "libx265": {"hevc", "h265"},
     "libx264": {"h264", "avc"},
 }
+
+# Nome mostrado ao usuário
+_CODEC_PRETTY: dict[str, str] = {"libx265": "H.265", "libx264": "H.264"}
 
 
 @register
@@ -63,6 +68,13 @@ class VideoOptimizer(BaseProcessor):
             getattr(vid, "extensions", [".mp4", ".avi", ".mkv", ".mov", ".webm"])
         )
         self._target_codecs = _CODEC_NAMES.get(self.codec, set())
+        pretty = _CODEC_PRETTY.get(self.codec, self.codec)
+        self.stat_labels.update(
+            {
+                "skipped_codec": f"pulados — já estão em {pretty}",
+                "optimized": f"reencodados para {pretty}",
+            }
+        )
 
         global_threads = self.threads
         self._python_workers = self._python_workers_formula(global_threads)
@@ -104,18 +116,24 @@ class VideoOptimizer(BaseProcessor):
             return "dry_run"
 
         # Smart-skip: verifica codec atual via ffprobe (apenas em modo NORMAL)
+        current: str | None = None
         if self.smart_skip:
             current = self._probe_codec(file_path)
             if current and current.lower() in self._target_codecs:
+                self.note(detail=f"codec atual: {current}")
                 return "skipped_codec"
 
         try:
+            before = file_path.stat().st_size
+            start = time.monotonic()
             with atomic_write(final_out) as tmp:
                 self._run_ffmpeg(file_path, tmp)
                 # ffmpeg pode sair com 0 e gerar arquivo vazio. Sem esta checagem,
                 # um .mp4 seria trocado por 0 bytes.
                 if tmp.stat().st_size == 0:
                     raise RuntimeError("ffmpeg terminou sem erro, mas gerou um arquivo vazio")
+            after = final_out.stat().st_size
+            self._report_done(file_path, before, after, current, time.monotonic() - start)
 
             # Deleção SEPARADA e APÓS commit bem-sucedido
             if (
@@ -130,13 +148,28 @@ class VideoOptimizer(BaseProcessor):
 
         except subprocess.TimeoutExpired:
             self.logger.error(f"Timeout ao processar: {file_path.name}")
+            self.note(detail="timeout do ffmpeg")
             return "error"
         except RuntimeError as exc:
-            self.logger.error(str(exc))
+            self.logger.error(f"{file_path.name}: {exc}")
+            self.note(detail=str(exc)[-200:])
             return "error"
         except Exception as exc:
             self.logger.error(f"Erro inesperado em {file_path.name}: {exc}", exc_info=True)
+            self.note(detail=f"{type(exc).__name__}: {exc}")
             return "error"
+
+    def _report_done(
+        self, src: Path, before: int, after: int, codec_in: str | None, seconds: float
+    ) -> None:
+        """Uma linha no log e os tamanhos para o resumo e o relatório."""
+        pretty = _CODEC_PRETTY.get(self.codec, self.codec)
+        self.note(before=before, after=after, detail=f"{codec_in or '?'} → {pretty}")
+        line = f"{src.name}: {size_change(before, after)} em {human_duration(seconds)}"
+        if after > before:
+            self.logger.warning(f"{line} — ficou maior que o original")
+        else:
+            self.logger.info(line)
 
     def _probe_codec(self, path: Path) -> str | None:
         try:

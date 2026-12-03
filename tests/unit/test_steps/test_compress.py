@@ -663,3 +663,55 @@ class TestDeleteOriginals:
 
         with patch.object(iso.__class__, "unlink", side_effect=OSError("locked")):
             rc._delete_originals(iso)  # não deve levantar exceção
+
+
+class TestFileDetails:
+    def test_sizes_include_cue_companions(self, config_factory, tmp_project):
+        config_factory()
+        ps1 = tmp_project / "source" / "roms" / "ps1"
+        ps1.mkdir()
+        (ps1 / "game.bin").write_bytes(b"B" * 3000)
+        (ps1 / "game.cue").write_text('FILE "game.bin" BINARY\n', encoding="utf-8")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+
+        def fake_compress(fmt, src, dest, **kw):
+            dest.write_bytes(b"C" * 1000)
+            return True
+
+        with (
+            patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN),
+            patch.object(rc, "_compress", side_effect=fake_compress),
+        ):
+            rc.run()
+
+        stats = rc.get_stats()
+        assert stats["compressed"] == 1
+        cue_size = (ps1 / "game.cue").stat().st_size
+        assert stats["bytes_before"] == 3000 + cue_size
+        assert stats["bytes_after"] == 1000
+        assert rc.last_file_report is not None
+        assert rc.last_metrics is not None
+        assert rc.last_metrics.files_total == 1
+
+    def test_progress_counts_skips(self, config_factory, tmp_project):
+        from emupipeline.core.progress import progress_sink
+
+        config_factory()
+        ps1 = tmp_project / "source" / "roms" / "ps1"
+        ps1.mkdir()
+        _make_iso(ps1 / "a.iso")
+        _make_iso(ps1 / "b.iso")
+        (ps1 / "b.chd").write_bytes(b"x")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        snaps: list[dict] = []
+        rc = RomCompressor(mode=ExecutionMode.DRY_RUN)
+        with (
+            patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN),
+            progress_sink(snaps.append),
+        ):
+            rc.run()
+        assert snaps[-1]["counts"] == {"dry_run": 1, "skipped_exists": 1}
+        assert rc.last_file_report is None

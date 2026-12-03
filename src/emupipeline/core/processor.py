@@ -16,17 +16,45 @@ import subprocess
 import threading
 import time
 from abc import ABC, abstractmethod
-from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    Executor,
+    Future,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+    wait,
+)
 from enum import Enum, auto
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
 from emupipeline.core.metrics import StepMetrics
+from emupipeline.core.progress import (
+    SIZE_AFTER,
+    SIZE_BEFORE,
+    SIZE_KEYS,
+    FileRecord,
+    ProgressTracker,
+    human_duration,
+    is_skip,
+    savings_line,
+    stat_label,
+    write_file_report,
+)
 
 if TYPE_CHECKING:
     from emupipeline.core.dat_manager import DatMaster
+
+
+# Detalhes do arquivo em processamento nesta thread (ou processo). `note()` grava
+# aqui; `_safe_process()` devolve junto com o resultado. Funciona também com
+# ProcessPoolExecutor, porque cada worker tem a sua cópia.
+_file_note = threading.local()
+
+# Resultados que não contam como arquivo processado nas métricas.
+_NOT_PROCESSED = frozenset({"error", "dry_run", "audit_recorded", "not_applicable"})
 
 
 class ExecutorType(Enum):
@@ -43,6 +71,10 @@ class BaseProcessor(ABC):
     """
 
     _executor_type: ExecutorType = ExecutorType.THREAD
+    # Nomes legíveis próprios do step (ex.: {"skipped_codec": "pulados — já em H.265"}).
+    # Os gerais ficam em core.progress.STAT_LABELS. Cada instância copia para
+    # `self.stat_labels`, que o step pode completar no __init__.
+    default_stat_labels: ClassVar[dict[str, str]] = {}
 
     def __init__(
         self,
@@ -62,6 +94,13 @@ class BaseProcessor(ABC):
         self._stats_lock = threading.Lock()
         self._metrics: StepMetrics | None = None
         self._dat: DatMaster | None = None
+        self.stat_labels: dict[str, str] = dict(type(self).default_stat_labels)
+        self._tracker: ProgressTracker | None = None
+        self._records: list[FileRecord] = []
+        self._records_lock = threading.Lock()
+        self._files_started = 0.0
+        # CSV com uma linha por arquivo da última execução (None se não houve).
+        self.last_file_report: Path | None = None
 
     # ------------------------------------------------------------------
     # Atalhos de modo
@@ -106,6 +145,10 @@ class BaseProcessor(ABC):
     def get_stats(self) -> dict[str, int]:
         with self._stats_lock:
             return dict(self._stats)
+
+    def stat_label(self, key: str) -> str:
+        """Nome legível de uma estatística deste step."""
+        return stat_label(key, self.stat_labels)
 
     @property
     def last_metrics(self) -> StepMetrics | None:
@@ -153,6 +196,12 @@ class BaseProcessor(ABC):
         return ThreadPoolExecutor(max_workers=n)
 
     def run_parallel(self, files: list[Path], threads: int | None = None) -> None:
+        """
+        Processa `files` com `process_file()` em paralelo.
+
+        Publica o andamento (painel e log), conta os resultados, soma tamanhos
+        informados por `note()` e grava o relatório por arquivo.
+        """
         if not files:
             self.logger.warning("Nenhum arquivo para processar.")
             return
@@ -160,46 +209,161 @@ class BaseProcessor(ABC):
         n_threads = threads or self.threads
         total = len(files)
         self.logger.info(f"Processando {total} arquivo(s) com {n_threads} worker(s).")
-
-        # Inicia métricas
         self._metrics = StepMetrics(step_name=self.name, files_total=total)
-
-        start = time.monotonic()
-        done = 0
+        tracker = self.begin_files(total)
 
         with self._make_executor(n_threads) as executor:
-            future_map = {executor.submit(self._safe_process, f): f for f in files}
-            for future in as_completed(future_map):
-                status = future.result()
-                self.update_stat(status)
-                done += 1
-                if done % max(1, total // 20) == 0:
-                    pct = done / total * 100
-                    self.logger.debug(f"{self.name}: {done}/{total} ({pct:.0f}%)")
-        elapsed = time.monotonic() - start
+            future_map: dict[Future[tuple[str, float, dict[str, Any]]], Path] = {
+                executor.submit(self._safe_process, f): f for f in files
+            }
+            pending = set(future_map)
+            while pending:
+                done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+                for fut in pending:
+                    if fut.running():
+                        tracker.start(str(future_map[fut]))
+                for fut in done:
+                    status, seconds, info = fut.result()
+                    self._finish_file(future_map[fut], status, seconds, info)
+                tracker.tick()
 
-        # Finaliza métricas
-        if self._metrics:
-            stats = self.get_stats()
-            self._metrics.files_processed = stats.get("processed", 0) + stats.get("converted", 0)
-            self._metrics.files_skipped = sum(v for k, v in stats.items() if "skip" in k)
-            self._metrics.files_error = stats.get("error", 0)
-            self._metrics.finish()
+        self.end_files()
 
-        self._log_summary(elapsed)
-
-    def _safe_process(self, file_path: Path) -> str:
+    def _safe_process(self, file_path: Path) -> tuple[str, float, dict[str, Any]]:
+        """Roda `process_file` e devolve (resultado, segundos, detalhes de `note()`)."""
+        _file_note.info = {}
+        start = time.monotonic()
         try:
-            return self.process_file(file_path)
+            status = self.process_file(file_path)
         except Exception as exc:
             self.logger.error(f"Erro em {file_path.name}: {exc}", exc_info=True)
-            return "error"
+            _file_note.info.setdefault("detail", f"{type(exc).__name__}: {exc}")
+            status = "error"
+        info: dict[str, Any] = _file_note.info
+        _file_note.info = None
+        return status, time.monotonic() - start, info
+
+    # ------------------------------------------------------------------
+    # Andamento e relatório por arquivo
+    # ------------------------------------------------------------------
+
+    def note(
+        self, *, before: int | None = None, after: int | None = None, detail: str | None = None
+    ) -> None:
+        """
+        Detalhes do arquivo em processamento (chamar dentro de `process_file`).
+
+        `before`/`after` são tamanhos em bytes: entram na economia de espaço e no
+        relatório. `detail` é um texto curto para o relatório (ex.: codec).
+        """
+        info = getattr(_file_note, "info", None)
+        if info is None:
+            return
+        if before is not None:
+            info["before"] = before
+        if after is not None:
+            info["after"] = after
+        if detail is not None:
+            info["detail"] = detail
+
+    def begin_files(self, total: int) -> ProgressTracker:
+        """Começa a contar arquivos (steps com laço próprio chamam isto e `record_file`)."""
+        with self._records_lock:
+            self._records = []
+        self.last_file_report = None
+        self._files_started = time.monotonic()
+        self._tracker = ProgressTracker(
+            self.name, total, logger=self.logger, labels=self.stat_labels
+        )
+        return self._tracker
+
+    def record_file(
+        self,
+        path: Path,
+        status: str,
+        *,
+        seconds: float = 0.0,
+        before: int | None = None,
+        after: int | None = None,
+        detail: str = "",
+    ) -> None:
+        """Registra o resultado de um arquivo (para steps com laço próprio)."""
+        info: dict[str, Any] = {"detail": detail}
+        if before is not None:
+            info["before"] = before
+        if after is not None:
+            info["after"] = after
+        self._finish_file(path, status, seconds, info)
+
+    def _finish_file(self, path: Path, status: str, seconds: float, info: dict[str, Any]) -> None:
+        self.update_stat(status)
+        before, after = info.get("before"), info.get("after")
+        if before is not None and after is not None:
+            self.update_stat(SIZE_BEFORE, int(before))
+            self.update_stat(SIZE_AFTER, int(after))
+        record = FileRecord(
+            path=str(path),
+            status=status,
+            seconds=seconds,
+            before=before,
+            after=after,
+            detail=str(info.get("detail") or ""),
+        )
+        with self._records_lock:
+            self._records.append(record)
+        if self._tracker is not None:
+            self._tracker.finish(str(path), status)
+
+    def end_files(self) -> None:
+        """Fecha a contagem: métricas, resumo no log e relatório por arquivo."""
+        elapsed = time.monotonic() - self._files_started
+        stats = self.get_stats()
+        if self._metrics:
+            self._metrics.files_processed = sum(
+                v
+                for k, v in stats.items()
+                if k not in _NOT_PROCESSED and k not in SIZE_KEYS and not is_skip(k)
+            )
+            self._metrics.files_skipped = sum(v for k, v in stats.items() if is_skip(k))
+            self._metrics.files_error = stats.get("error", 0)
+            self._metrics.bytes_in = stats.get(SIZE_BEFORE, 0)
+            self._metrics.bytes_out = stats.get(SIZE_AFTER, 0)
+            self._metrics.finish()
+        self._write_file_report()
+        self._log_summary(elapsed)
+        self._tracker = None
+
+    def _write_file_report(self) -> None:
+        """Grava <step>-<data>.csv em paths.output_reports (só no modo NORMAL)."""
+        with self._records_lock:
+            records = list(self._records)
+        # Simular e auditar não gravam nada além dos relatórios próprios deles.
+        if not records or self._mode != ExecutionMode.NORMAL:
+            return
+        reports_raw = self.config.get("paths", "output_reports")
+        if not reports_raw:
+            return
+        meta = getattr(type(self), "meta", None)
+        step_id = getattr(meta, "id", None) or self.name.lower()
+        path = Path(str(reports_raw)) / f"{step_id}-{time.strftime('%Y%m%d-%H%M%S')}.csv"
+        try:
+            write_file_report(path, records, self.stat_labels)
+            self.last_file_report = path
+        except OSError as exc:
+            self.logger.warning(f"Não foi possível gravar o relatório {path}: {exc}")
 
     def _log_summary(self, elapsed: float) -> None:
         stats = self.get_stats()
-        self.logger.info(f"--- {self.name} concluído em {elapsed:.2f}s ---")
-        for k, v in sorted(stats.items()):
-            self.logger.info(f"  {k:<22}: {v}")
+        self.logger.info(f"--- {self.name} concluído em {human_duration(elapsed)} ---")
+        rows = [(self.stat_label(k), v) for k, v in sorted(stats.items()) if k not in SIZE_KEYS]
+        width = max((len(label) for label, _ in rows), default=0)
+        for label, v in rows:
+            self.logger.info(f"  {label:<{width}} : {v}")
+        saved = savings_line(stats)
+        if saved:
+            self.logger.info(f"  {saved}")
+        if self.last_file_report is not None:
+            self.logger.info(f"  Relatório por arquivo: {self.last_file_report}")
 
     # ------------------------------------------------------------------
     # Helpers de ExecutionMode — eliminam boilerplate nos steps
