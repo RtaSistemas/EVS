@@ -12,6 +12,7 @@ const state = {
   job: null,            // última execução conhecida
   running: false,
   lastSeq: 0,
+  instance: "",          // id do processo do servidor (muda quando ele reinicia)
   source: null,         // EventSource
   logLines: 0,
   timer: null,
@@ -314,7 +315,9 @@ async function startRun(payload) {
     clearLog();
     const r = await api("/api/run", { method: "POST", body: payload });
     savePrefs();
-    applyJob(r.job);
+    // Um job curto pode terminar antes desta resposta chegar. Se o SSE já
+    // mostrou este job, o estado dele é mais novo que o da resposta.
+    if (!state.job || state.job.id !== r.job.id) applyJob(r.job);
   } catch (e) {
     toast(e.message, true);
   }
@@ -355,6 +358,8 @@ function renderJob() {
   if (!job) {
     badge.className = "badge badge-dim";
     badge.textContent = "SEM EXECUÇÃO";
+    $("#idle-msg").classList.remove("hidden");
+    $("#job-view").classList.add("hidden");
     return;
   }
   $("#idle-msg").classList.add("hidden");
@@ -443,7 +448,8 @@ function setServerStatus(online) {
 
 function connectEvents() {
   if (state.source) state.source.close();
-  const src = new EventSource(`/api/events?since=${state.lastSeq}`);
+  const src = new EventSource(
+    `/api/events?since=${state.lastSeq}&instance=${encodeURIComponent(state.instance)}`);
   state.source = src;
   src.onopen = () => setServerStatus(true);
   src.onerror = () => setServerStatus(false);
@@ -452,11 +458,34 @@ function connectEvents() {
     state.lastSeq = Math.max(state.lastSeq, ev.seq);
     handler(ev);
   };
+  src.addEventListener("hello", (msg) => onHello(JSON.parse(msg.data)));
   src.addEventListener("log", track(appendLog));
   src.addEventListener("step", track((ev) => applyStep(ev.step)));
   src.addEventListener("job", track((ev) => applyJob(ev.job)));
   src.addEventListener("tool", track((ev) => applyToolEvent(ev.event)));
   src.addEventListener("toolsjob", track((ev) => applyToolsJob(ev.job)));
+}
+
+// O servidor manda "hello" a cada conexão. Se o id mudou, ele reiniciou:
+// a numeração dos eventos recomeçou e o estado da tela ficou velho.
+async function onHello(hello) {
+  const restarted = state.instance && hello.instance !== state.instance;
+  state.instance = hello.instance;
+  if (!restarted) return;
+  state.lastSeq = hello.from;
+  state.running = false;
+  state.job = null;
+  clearLog();
+  renderJob();
+  refreshRunButton();
+  toast("O servidor reiniciou. A tela foi atualizada.");
+  try {
+    await Promise.all([loadInfo(), loadSteps()]);
+    const snap = await api("/api/status");
+    if (snap.job && (!state.job || state.job.id !== snap.job.id)) applyJob(snap.job);
+  } catch { /* o SSE tenta de novo */ }
+  loadReports();
+  loadEnv();
 }
 
 /* ── ferramentas e relatórios ───────────────────────────────────── */
@@ -880,6 +909,7 @@ async function init() {
   try {
     const snap = await api("/api/status");
     state.lastSeq = snap.last_seq;
+    state.instance = snap.instance || "";
     if (snap.job) applyJob(snap.job);
   } catch { /* servidor fora do ar: o SSE mostra o estado */ }
   connectEvents();

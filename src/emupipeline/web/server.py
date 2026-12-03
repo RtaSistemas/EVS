@@ -23,6 +23,7 @@ import json
 import os
 import platform
 import subprocess
+import threading
 import time
 import webbrowser
 from importlib.metadata import PackageNotFoundError
@@ -170,6 +171,10 @@ def create_app(
     )
     jobs = manager or JobManager()
     app.state.jobs = jobs
+    # Ligado quando o servidor vai parar: fecha os fluxos SSE, que senão
+    # prenderiam o uvicorn esperando conexões que nunca terminam.
+    stopping = threading.Event()
+    app.state.stopping = stopping
     tool_jobs = ToolJobs(jobs.events)
     app.state.tool_jobs = tool_jobs
 
@@ -386,26 +391,34 @@ def create_app(
         return jobs.snapshot()
 
     @app.get("/api/events")
-    async def events(request: Request, since: int = 0, follow: bool = True) -> StreamingResponse:
+    async def events(
+        request: Request, since: int = 0, follow: bool = True, instance: str = ""
+    ) -> StreamingResponse:
         """
         Server-Sent Events com log e andamento.
 
         `since` (ou o cabeçalho Last-Event-ID) evita repetir eventos já recebidos.
+        O primeiro evento (`hello`) traz o `instance` do servidor: se ele mudou,
+        o servidor reiniciou e o cliente deve recarregar o estado.
         `follow=false` devolve os eventos atuais e fecha (útil em testes).
         """
-        last_id = request.headers.get("last-event-id")
-        start = int(last_id) if last_id and last_id.isdigit() else since
+        log = jobs.events
+        start = log.resume_point(request.headers.get("last-event-id"), since, instance or None)
 
         async def _stream() -> AsyncIterator[str]:
             cursor = start
             last_beat = time.monotonic()
-            yield "retry: 2000\n\n"
+            hello = {"instance": log.instance, "last_seq": log.last_seq, "from": start}
+            yield f"retry: 2000\nevent: hello\ndata: {json.dumps(hello)}\n\n"
             while True:
-                batch = jobs.events.since(cursor)
+                batch = log.since(cursor)
                 for event in batch:
                     cursor = event["seq"]
-                    yield f"id: {cursor}\nevent: {event['type']}\ndata: {json.dumps(event)}\n\n"
-                if not follow:
+                    yield (
+                        f"id: {log.instance}:{cursor}\nevent: {event['type']}\n"
+                        f"data: {json.dumps(event)}\n\n"
+                    )
+                if not follow or stopping.is_set():
                     return
                 if await request.is_disconnected():
                     return
@@ -507,4 +520,19 @@ def serve(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) 
         import threading
 
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    config = uvicorn.Config(
+        app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3
+    )
+    _make_server(config, app.state.stopping).run()
+
+
+def _make_server(config: Any, stopping: threading.Event) -> Any:
+    """uvicorn.Server que avisa os fluxos SSE quando recebe Ctrl+C ou SIGTERM."""
+    import uvicorn
+
+    class _Server(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            stopping.set()
+            super().handle_exit(sig, frame)
+
+    return _Server(config)

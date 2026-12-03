@@ -51,12 +51,19 @@ class JobRequestError(ValueError):
 
 
 class EventLog:
-    """Log de eventos thread-safe com número de sequência crescente."""
+    """
+    Log de eventos thread-safe com número de sequência crescente.
+
+    `instance` identifica este processo. A sequência recomeça em 1 a cada
+    início do servidor; com `instance` o navegador percebe que o servidor
+    reiniciou e não pula os eventos novos.
+    """
 
     def __init__(self, maxlen: int = MAX_EVENTS) -> None:
         self._events: deque[dict[str, Any]] = deque(maxlen=maxlen)
         self._lock = threading.Lock()
         self._seq = 0
+        self.instance = uuid.uuid4().hex[:8]
 
     def publish(self, event_type: str, **data: Any) -> dict[str, Any]:
         """Adiciona um evento e devolve-o com `seq`, `type` e `ts` preenchidos."""
@@ -70,6 +77,27 @@ class EventLog:
         """Eventos com número de sequência maior que `seq`, em ordem."""
         with self._lock:
             return [e for e in self._events if e["seq"] > seq]
+
+    def resume_point(self, last_event_id: str | None, since: int, instance: str | None) -> int:
+        """
+        Sequência a partir da qual um cliente deve receber eventos.
+
+        Um cursor de outra instância (servidor reiniciado) ou maior que o último
+        evento vale 0: o cliente recebe tudo o que esta instância já publicou.
+
+        Args:
+            last_event_id: cabeçalho Last-Event-ID (formato ``<instance>:<seq>``).
+            since: parâmetro ``since`` da URL.
+            instance: parâmetro ``instance`` da URL (opcional).
+        """
+        if last_event_id:
+            inst, _, seq = last_event_id.partition(":")
+            cursor = int(seq) if inst == self.instance and seq.isdigit() else 0
+        elif instance and instance != self.instance:
+            cursor = 0
+        else:
+            cursor = max(since, 0)
+        return cursor if cursor <= self.last_seq else 0
 
     @property
     def last_seq(self) -> int:
@@ -160,7 +188,12 @@ class JobManager:
         """Estado atual para /api/status (e para clientes que reconectam)."""
         with self._lock:
             job = self._job.to_dict() if self._job else None
-        return {"running": self.running, "job": job, "last_seq": self.events.last_seq}
+        return {
+            "running": self.running,
+            "job": job,
+            "last_seq": self.events.last_seq,
+            "instance": self.events.instance,
+        }
 
     # ── controle ───────────────────────────────────────────────────────────
 

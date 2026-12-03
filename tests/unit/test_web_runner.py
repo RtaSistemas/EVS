@@ -57,6 +57,24 @@ class TestEventLog:
         assert events[0]["seq"] == 8
         assert log.last_seq == 10
 
+    def test_resume_point(self) -> None:
+        log = EventLog()
+        for _ in range(5):
+            log.publish("x")
+        inst = log.instance
+        assert log.resume_point(f"{inst}:3", 0, None) == 3
+        assert log.resume_point("outra:3", 0, None) == 0
+        assert log.resume_point(f"{inst}:lixo", 0, None) == 0
+        assert log.resume_point(None, 2, None) == 2
+        assert log.resume_point(None, 2, inst) == 2
+        assert log.resume_point(None, 2, "outra") == 0
+        # cursor maior que o último evento: veio de outro processo
+        assert log.resume_point(None, 50, None) == 0
+        assert log.resume_point(f"{inst}:50", 0, None) == 0
+
+    def test_instances_differ(self) -> None:
+        assert EventLog().instance != EventLog().instance
+
 
 # ---------------------------------------------------------------------------
 # Validação do pedido

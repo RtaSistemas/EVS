@@ -156,11 +156,40 @@ class TestEvents:
     def test_last_event_id_skips_old_events(self, client) -> None:
         client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
         client.manager.wait(5)
-        last = client.manager.events.last_seq
+        log = client.manager.events
         r = client.get(
-            "/api/events", params={"follow": "false"}, headers={"Last-Event-ID": str(last)}
+            "/api/events",
+            params={"follow": "false"},
+            headers={"Last-Event-ID": f"{log.instance}:{log.last_seq}"},
         )
-        assert "event:" not in r.text
+        assert "event: hello" in r.text
+        assert "event: job" not in r.text
+
+    def test_event_ids_carry_instance(self, client) -> None:
+        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.manager.wait(5)
+        r = client.get("/api/events", params={"follow": "false"})
+        assert f"id: {client.manager.events.instance}:1\n" in r.text
+
+    def test_cursor_from_previous_server_replays_everything(self, client) -> None:
+        """Aba aberta antes de o servidor reiniciar: não pode perder eventos."""
+        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.manager.wait(5)
+        r = client.get(
+            "/api/events", params={"follow": "false"}, headers={"Last-Event-ID": "velho:999"}
+        )
+        assert '"from": 0' in r.text
+        assert "event: job" in r.text
+
+    def test_since_from_previous_instance_replays_everything(self, client) -> None:
+        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.manager.wait(5)
+        r = client.get("/api/events", params={"follow": "false", "since": 3, "instance": "velho"})
+        assert "event: job" in r.text
+        assert f"id: {client.manager.events.instance}:1\n" in r.text
+
+    def test_status_reports_instance(self, client) -> None:
+        assert client.get("/api/status").json()["instance"] == client.manager.events.instance
 
 
 # ---------------------------------------------------------------------------
