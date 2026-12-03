@@ -42,6 +42,7 @@ from emupipeline.web.runner import (
     JobManager,
     JobRequestError,
 )
+from emupipeline.web.tools_jobs import ToolJobError, ToolJobs
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -83,6 +84,19 @@ def _load_cfg() -> tuple[Any, str | None]:
         return None, str(exc).strip()
 
 
+def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[str, str]]:
+    """Ferramentas sem as quais o step não funciona e que não foram achadas."""
+    from emupipeline.tools.manifest import TOOLS
+
+    needed = [t for t in TOOLS if step_id in t.needed_by]
+    if step_id == "upscale_images" and cfg is not None:
+        engine = cfg.get("upscale", "engine")
+        needed += [t for t in TOOLS if t.id == engine]
+    if step_id == "rom_manager" and cfg is not None and not cfg.get("roms", "enable_igir", True):
+        needed = [t for t in needed if t.id != "igir"]
+    return [{"id": t.id, "label": t.label} for t in needed if not found.get(t.id, False)]
+
+
 def _step_warnings(step_id: str, cfg: Any) -> list[str]:
     """Avisos de risco de um step, de acordo com a configuração atual."""
     warnings: list[str] = []
@@ -112,6 +126,15 @@ class RunRequest(BaseModel):
     stop_on_error: bool = True
     threads: int | None = Field(None, ge=1, le=64)
     confirm: str = Field("", max_length=32, description=f"'{DELETE_CONFIRMATION}' para limpar")
+
+
+class ToolsRequest(BaseModel):
+    """Pedido de plano ou de instalação de ferramentas."""
+
+    action: Literal["install", "update", "remove"] = "install"
+    tools: list[str] = Field(default_factory=list, max_length=20)
+    prefix: Literal["auto", "user", "system"] = "auto"
+    force: bool = False
 
 
 class OpenFolderRequest(BaseModel):
@@ -147,6 +170,8 @@ def create_app(
     )
     jobs = manager or JobManager()
     app.state.jobs = jobs
+    tool_jobs = ToolJobs(jobs.events)
+    app.state.tool_jobs = tool_jobs
 
     # ── informação ─────────────────────────────────────────────────────────
 
@@ -209,9 +234,11 @@ def create_app(
     def steps() -> dict[str, Any]:
         """Todos os steps registrados, com grupo, ordem e avisos de risco."""
         from emupipeline.core.registry import autodiscover, get_all_steps
+        from emupipeline.tools.locate import all_status
 
         autodiscover()
         cfg, _ = _load_cfg()
+        found = {st.tool.id: st.found for st in all_status(with_version=False)}
         items = []
         for cls in sorted(get_all_steps().values(), key=lambda c: c.meta.menu_number):
             meta = cls.meta
@@ -226,6 +253,7 @@ def create_app(
                     "pipeline_order": meta.pipeline_order,
                     "in_pipeline": meta.pipeline_order < 999,
                     "warnings": _step_warnings(meta.id, cfg),
+                    "missing_tools": _missing_tools(meta.id, cfg, found),
                 }
             )
         return {"steps": items, "delete_confirmation": DELETE_CONFIRMATION}
@@ -266,6 +294,10 @@ def create_app(
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": f"Config não carregado: {error}"}, status_code=400)
+        if tool_jobs.running:
+            return JSONResponse(
+                {"detail": "Espere a instalação de ferramentas terminar."}, status_code=409
+            )
         try:
             job = jobs.start(
                 payload.steps,
@@ -279,6 +311,69 @@ def create_app(
         except JobRequestError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=400)
         return JSONResponse({"started": True, "job": job.to_dict()}, status_code=202)
+
+    # ── ferramentas ────────────────────────────────────────────────────────
+
+    @app.get("/api/tools")
+    def tools() -> dict[str, Any]:
+        """Situação de cada ferramenta, destinos possíveis e se a senha pode ser pedida."""
+        from emupipeline.tools.cli import status_dict
+        from emupipeline.tools.locate import all_status
+        from emupipeline.tools.prefix import default_kind, os_info, privilege_helper, resolve_prefix
+
+        info = os_info()
+        return {
+            "tools": [status_dict(st) for st in all_status()],
+            "os": {"name": info.name, "id": info.id, "family": info.family, "atomic": info.atomic},
+            "prefix": {
+                "default": default_kind(info),
+                "options": {k: resolve_prefix(k, info).to_dict() for k in ("user", "system")},
+                "pkexec": privilege_helper() is not None,
+                "is_root": os.geteuid() == 0,
+            },
+            "running": tool_jobs.running,
+            "last_job": tool_jobs.last,
+        }
+
+    @app.post("/api/tools/plan")
+    def tools_plan(payload: ToolsRequest) -> JSONResponse:
+        """Versão, URL, tamanho e destino de cada ferramenta pedida, sem baixar nada."""
+        from emupipeline.tools.installer import Installer
+        from emupipeline.tools.manifest import get_tool
+        from emupipeline.tools.prefix import resolve_prefix
+        from emupipeline.tools.sources import SourceError
+
+        prefix = resolve_prefix(payload.prefix)
+        installer = Installer(prefix)
+        plans, errors = [], []
+        for tool_id in payload.tools:
+            try:
+                if not get_tool(tool_id).installable:
+                    raise SourceError("sem download automático; instale pelo sistema.")
+                plans.append(installer.plan(tool_id).to_dict())
+            except (KeyError, SourceError) as exc:
+                errors.append({"tool": tool_id, "msg": str(exc.args[0] if exc.args else exc)})
+        return JSONResponse({"prefix": prefix.to_dict(), "plans": plans, "errors": errors})
+
+    @app.post("/api/tools/run")
+    def tools_run(payload: ToolsRequest) -> JSONResponse:
+        """Instala, atualiza ou remove ferramentas (em segundo plano)."""
+        if jobs.running:
+            return JSONResponse({"detail": "Espere a execução de steps terminar."}, status_code=409)
+        try:
+            job = tool_jobs.start(payload.action, payload.tools, payload.prefix, payload.force)
+        except ToolJobError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+        except RuntimeError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=409)
+        return JSONResponse({"started": True, "job": job}, status_code=202)
+
+    @app.get("/api/tools/doctor")
+    def tools_doctor() -> dict[str, Any]:
+        """FUSE, Vulkan, PATH, permissões e espaço livre."""
+        from emupipeline.tools.cli import doctor_report
+
+        return {"items": [{"item": i, "state": s, "detail": d} for i, s, d in doctor_report()]}
 
     @app.post("/api/cancel")
     def cancel() -> dict[str, Any]:

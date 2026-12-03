@@ -1,0 +1,305 @@
+"""Testes para emupipeline.tools.installer (downloads simulados com arquivos locais)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import tarfile
+import zipfile
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+import pytest
+
+from emupipeline.tools import installer as inst_mod
+from emupipeline.tools.installer import Installer, InstallError, _safe
+from emupipeline.tools.prefix import Prefix
+from emupipeline.tools.sources import Release
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+EXE = b"#!/bin/sh\necho 'chdman - MAME Compressed Hunks of Data (CHD) manager 0.289'\n"
+
+
+class _Resp(io.BytesIO):
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self.headers = {"Content-Length": str(len(data))}
+
+    def __enter__(self) -> _Resp:
+        return self
+
+    def __exit__(self, *a: object) -> None:
+        self.close()
+
+
+def _tar(members: dict[str, bytes], mode: int = 0o755, gz: bool = True) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz" if gz else "w") as tar:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = mode
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _zip(members: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in members.items():
+            info = zipfile.ZipInfo(name)
+            info.external_attr = (0o755 & 0xFFFF) << 16
+            zf.writestr(info, data)
+    return buf.getvalue()
+
+
+@pytest.fixture
+def prefix(tmp_path: Path) -> Prefix:
+    return Prefix("custom", tmp_path / "opt" / "tools", tmp_path / "bin")
+
+
+@pytest.fixture
+def make(tmp_path: Path, prefix: Prefix) -> Any:
+    """Instalador cujo download devolve `payload` e cuja fonte é `release`."""
+
+    def _make(release: Release, payload: bytes, events: list[Any] | None = None) -> Installer:
+        installer = Installer(
+            prefix,
+            downloads=tmp_path / "cache",
+            on_event=(events.append if events is not None else None),
+        )
+        patcher_open = patch.object(
+            inst_mod.urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+        )
+        patcher_rel = patch.object(inst_mod, "latest_release", return_value=release)
+        patcher_open.start()
+        patcher_rel.start()
+        _make.patchers += [patcher_open, patcher_rel]  # type: ignore[attr-defined]
+        return installer
+
+    _make.patchers = []  # type: ignore[attr-defined]
+    yield _make
+    for p in _make.patchers:  # type: ignore[attr-defined]
+        p.stop()
+
+
+def _rel(
+    tool: str,
+    fmt: str,
+    filename: str,
+    payload: bytes,
+    *,
+    algo: str | None = "sha256",
+    version: str = "1.0",
+) -> Release:
+    checksum = (algo, hashlib.new(algo, payload).hexdigest()) if algo else None
+    return Release(
+        tool,
+        version,
+        f"https://example.org/{filename}",
+        filename,
+        fmt,
+        size=len(payload),
+        checksum=checksum,
+    )
+
+
+class TestInstall:
+    def test_npm_style_tarball(self, make: Any, prefix: Prefix) -> None:
+        payload = _tar({"package/dist/chdman": EXE, "package/README.md": b"x"})
+        events: list[Any] = []
+        inst = make(_rel("chdman", "npm", "chdman.tgz", payload, algo="sha512"), payload, events)
+        result = inst.install("chdman")
+
+        link = prefix.bin_dir / "chdman"
+        assert link.is_symlink() and os.access(link, os.X_OK)
+        assert (prefix.root / "chdman" / "current").resolve() == result.path
+        assert result.detected_version == "0.289"
+        data = json.loads((prefix.root / "installed.json").read_text())
+        entry = data["tools"]["chdman"]
+        assert entry["binaries"] == {"chdman": "package/dist/chdman"}
+        assert entry["checksum"].startswith("sha512:")
+        types = [e["type"] for e in events]
+        assert types[0] == "start" and types[-1] == "done" and "progress" in types
+
+    def test_second_install_is_up_to_date(self, make: Any) -> None:
+        payload = _tar({"package/dist/chdman": EXE})
+        inst = make(_rel("chdman", "npm", "c.tgz", payload), payload)
+        inst.install("chdman")
+        assert inst.install("chdman").status == "up_to_date"
+        assert inst.install("chdman", force=True).status == "installed"
+
+    def test_slim_keeps_only_binaries_and_license(self, make: Any, prefix: Prefix) -> None:
+        payload = _tar(
+            {
+                "ffmpeg-x/bin/ffmpeg": b"#!/bin/sh\necho 'ffmpeg version n8.1'\n",
+                "ffmpeg-x/bin/ffprobe": b"#!/bin/sh\n",
+                "ffmpeg-x/bin/ffplay": b"big",
+                "ffmpeg-x/doc/manual.html": b"doc",
+                "ffmpeg-x/LICENSE.txt": b"GPL",
+            },
+            gz=False,
+        )
+        inst = make(_rel("ffmpeg", "tar", "ff.tar.xz", payload), payload)
+        result = inst.install("ffmpeg")
+        current = prefix.root / "ffmpeg" / "current"
+        assert sorted(p.name for p in (current / "bin").iterdir()) == ["ffmpeg", "ffprobe"]
+        assert (current / "LICENSE.txt").exists()
+        assert not any(current.rglob("ffplay"))
+        assert result.detected_version == "8.1"
+        assert (prefix.bin_dir / "ffprobe").is_symlink()
+
+    def test_zip_keeps_exec_bits(self, make: Any, prefix: Prefix) -> None:
+        payload = _zip(
+            {
+                "waifu2x-20250915-ubuntu/waifu2x-ncnn-vulkan": b"#!/bin/sh\n",
+                "waifu2x-20250915-ubuntu/models-cunet/m.bin": b"m",
+            }
+        )
+        inst = make(_rel("waifu2x", "zip", "w.zip", payload, algo=None), payload)
+        inst.install("waifu2x")
+        exe = prefix.bin_dir / "waifu2x-ncnn-vulkan"
+        assert os.access(exe.resolve(), os.X_OK)
+        assert any((prefix.root / "waifu2x" / "current").rglob("m.bin"))  # modelos ficam
+
+    def test_appimage_is_extracted(self, make: Any, prefix: Prefix) -> None:
+        script = (
+            b'#!/bin/sh\nif [ "$1" = --appimage-extract ]; then mkdir -p squashfs-root;'
+            b" printf '#!/bin/sh\\necho ImageMagick 7.1.2-35\\n' > squashfs-root/AppRun;"
+            b" chmod +x squashfs-root/AppRun; fi\n"
+        )
+        inst = make(_rel("imagemagick", "appimage", "IM-7.AppImage", script, algo=None), script)
+        result = inst.install("imagemagick")
+        target = (prefix.bin_dir / "magick").resolve()
+        assert target.name == "AppRun"
+        assert result.detected_version == "7.1.2-35"
+
+    def test_appimage_extraction_failure_keeps_file(self, make: Any, prefix: Prefix) -> None:
+        script = b"#!/bin/sh\nexit 1\n"
+        inst = make(_rel("imagemagick", "appimage", "IM-7.AppImage", script, algo=None), script)
+        inst.install("imagemagick")
+        assert (prefix.bin_dir / "magick").resolve().name == "IM-7.AppImage"
+
+    def test_existing_foreign_file_is_not_replaced(self, make: Any, prefix: Prefix) -> None:
+        prefix.bin_dir.mkdir(parents=True)
+        foreign = prefix.bin_dir / "chdman"
+        foreign.write_text("do sistema", encoding="utf-8")
+        payload = _tar({"package/dist/chdman": EXE})
+        inst = make(_rel("chdman", "npm", "c.tgz", payload), payload)
+        assert inst.plan("chdman").conflicts
+        result = inst.install("chdman")
+        assert result.skipped_links == [str(foreign)]
+        assert foreign.read_text(encoding="utf-8") == "do sistema"
+
+    def test_old_versions_are_pruned(self, make: Any, prefix: Prefix) -> None:
+        payload = _tar({"package/dist/chdman": EXE})
+        for v in ("1.0", "2.0", "3.0"):
+            inst = make(_rel("chdman", "npm", f"c{v}.tgz", payload, version=v), payload)
+            inst.install("chdman")
+        versions = sorted(p.name for p in (prefix.root / "chdman").iterdir() if not p.is_symlink())
+        assert versions == ["2.0", "3.0"]
+
+    def test_remove(self, make: Any, prefix: Prefix) -> None:
+        payload = _tar({"package/dist/chdman": EXE})
+        inst = make(_rel("chdman", "npm", "c.tgz", payload), payload)
+        inst.install("chdman")
+        assert inst.remove("chdman") is True
+        assert not (prefix.bin_dir / "chdman").exists()
+        assert not (prefix.root / "chdman").exists()
+        assert "chdman" not in inst.installed()["tools"]
+        assert inst.remove("chdman") is False
+
+
+class TestFailures:
+    def test_bad_checksum(self, make: Any, prefix: Prefix) -> None:
+        payload = _tar({"package/dist/chdman": EXE})
+        rel = Release(
+            "chdman",
+            "1.0",
+            "https://example.org/c.tgz",
+            "c.tgz",
+            "npm",
+            checksum=("sha256", "0" * 64),
+        )
+        inst = make(rel, payload)
+        with pytest.raises(InstallError, match="Checksum não confere"):
+            inst.install("chdman")
+        assert not (prefix.root / "chdman" / "current").exists()
+
+    def test_checksum_list(self, make: Any) -> None:
+        payload = _tar({"package/dist/chdman": EXE})
+        rel = Release(
+            "chdman",
+            "1.0",
+            "https://e.org/c.tgz",
+            "c.tgz",
+            "npm",
+            checksum_url="https://e.org/checksums.sha256",
+        )
+        inst = make(rel, payload)
+        good = f"{hashlib.sha256(payload).hexdigest()}  c.tgz\n"
+        with patch.object(inst_mod, "fetch_text", return_value=good):
+            inst.install("chdman")
+        with (
+            patch.object(inst_mod, "fetch_text", return_value="abc  other\n"),
+            pytest.raises(InstallError, match="não está na lista"),
+        ):
+            inst.install("chdman", force=True)
+
+    def test_missing_binary_in_archive(self, make: Any) -> None:
+        payload = _tar({"package/README.md": b"x"})
+        inst = make(_rel("chdman", "npm", "c.tgz", payload), payload)
+        with pytest.raises(InstallError, match="não contém o executável"):
+            inst.install("chdman")
+
+    def test_path_traversal_is_refused(self, make: Any) -> None:
+        payload = _tar({"../evil": b"x", "package/dist/chdman": EXE})
+        inst = make(_rel("chdman", "npm", "c.tgz", payload), payload)
+        with pytest.raises(InstallError, match="fora da pasta"):
+            inst.install("chdman")
+
+    def test_zip_traversal_is_refused(self, make: Any) -> None:
+        payload = _zip({"../evil": b"x"})
+        inst = make(_rel("waifu2x", "zip", "w.zip", payload, algo=None), payload)
+        with pytest.raises(InstallError, match="fora da pasta"):
+            inst.install("waifu2x")
+
+    def test_download_error(self, tmp_path: Path, prefix: Prefix) -> None:
+        inst = Installer(prefix, downloads=tmp_path / "cache")
+        rel = Release("chdman", "1.0", "https://e.org/c.tgz", "c.tgz", "npm")
+        with (
+            patch.object(inst_mod.urllib.request, "urlopen", side_effect=OSError("rede caiu")),
+            pytest.raises(InstallError, match="Falha no download"),
+        ):
+            inst.install("chdman", release=rel)
+
+    def test_source_error_becomes_install_error(self, prefix: Prefix) -> None:
+        from emupipeline.tools.sources import SourceError
+
+        with (
+            patch.object(inst_mod, "latest_release", side_effect=SourceError("API fora")),
+            pytest.raises(InstallError, match="API fora"),
+        ):
+            Installer(prefix).install("chdman")
+
+    def test_no_permission(self, prefix: Prefix) -> None:
+        rel = Release("chdman", "1.0", "https://e.org/c.tgz", "c.tgz", "npm")
+        with (
+            patch.object(Prefix, "needs_root", new=True),
+            pytest.raises(InstallError, match="Sem permissão"),
+        ):
+            Installer(prefix).install("chdman", release=rel)
+
+    def test_bad_archives(self, make: Any) -> None:
+        inst = make(_rel("chdman", "npm", "c.tgz", b"not a tar"), b"not a tar")
+        with pytest.raises(InstallError, match=r"\.tar inválido"):
+            inst.install("chdman")
+
+    def test_safe_version_names(self) -> None:
+        assert _safe("1.2.3") == "1.2.3"
+        assert _safe("../x y") == "x_y"
+        assert _safe("..") == "latest"

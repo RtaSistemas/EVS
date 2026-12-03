@@ -18,7 +18,7 @@
     <span class="logo">EMU<span>PIPELINE</span></span>
     <span id="app-version" class="version">v…</span>
     <span class="sep"></span>
-    <span id="env-badge" class="badge badge-dim" title="Ferramentas externas">● FERRAMENTAS …</span>
+    <button id="env-badge" class="badge badge-dim badge-btn" type="button" title="Abrir ferramentas">● FERRAMENTAS …</button>
     <span id="server-status" class="badge badge-dim" role="status">● CONECTANDO</span>
   </header>
 
@@ -134,7 +134,10 @@
       <section class="card">
         <div class="card-title card-title-row">
           <span>▸ Ferramentas</span>
-          <button id="btn-env" class="btn-chip" type="button">Verificar</button>
+          <span class="title-actions">
+            <button id="btn-env" class="btn-chip" type="button">Verificar</button>
+            <button id="btn-tools-open" class="btn-chip" type="button">Gerenciar</button>
+          </span>
         </div>
         <ul id="env-list" class="tool-list"><li class="muted">Clique em Verificar.</li></ul>
       </section>
@@ -166,6 +169,66 @@
     <div class="modal-actions">
       <button id="btn-confirm-cancel" class="btn-secondary" type="button">Voltar</button>
       <button id="btn-confirm-ok" class="btn-danger" type="button">Executar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Ferramentas ──────────────────────────────────────────────────── -->
+<div id="tools-overlay" class="overlay hidden">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="tools-title">
+    <div class="modal-head">
+      <div id="tools-title" class="modal-title">Ferramentas</div>
+      <button id="btn-tools-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <p id="tools-os" class="modal-text muted"></p>
+
+    <fieldset class="prefix-box">
+      <legend>Instalar em</legend>
+      <label class="prefix-opt"><input type="radio" name="tools-prefix" value="user">
+        <span><b>Este usuário</b> <span id="prefix-user-path" class="mono muted"></span><br>
+        <small>Não pede senha. Sobrevive às atualizações do SteamOS.</small></span></label>
+      <label class="prefix-opt"><input type="radio" name="tools-prefix" value="system">
+        <span><b>Todo o sistema</b> <span id="prefix-system-path" class="mono muted"></span><br>
+        <small id="prefix-system-note">Pede a senha de administrador.</small></span></label>
+    </fieldset>
+
+    <div class="tools-table-wrap">
+      <table class="tools-table">
+        <thead><tr><th></th><th>Ferramenta</th><th>Versão</th><th>Onde está</th><th>Usada por</th><th></th></tr></thead>
+        <tbody id="tools-rows"><tr><td colspan="6" class="muted">Carregando…</td></tr></tbody>
+      </table>
+    </div>
+
+    <div id="tools-plan" class="tools-plan hidden"></div>
+
+    <div id="tools-progress" class="tools-progress hidden">
+      <div class="card-title">▸ Instalação</div>
+      <div id="tools-bars"></div>
+      <div id="tools-log" class="tools-log mono"></div>
+    </div>
+
+    <details id="tools-doctor-box" class="doctor">
+      <summary>Diagnóstico do sistema (FUSE, Vulkan, PATH, espaço)</summary>
+      <ul id="tools-doctor" class="doctor-list"><li class="muted">Carregando…</li></ul>
+    </details>
+
+    <div class="modal-actions">
+      <button id="btn-tools-missing" class="btn-secondary" type="button">Selecionar o que falta</button>
+      <button id="btn-tools-install" class="btn-primary btn-inline" type="button" disabled>Ver plano de instalação</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Faltam ferramentas antes de executar ─────────────────────────── -->
+<div id="missing-overlay" class="overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="missing-title">
+    <div id="missing-title" class="modal-title danger">Faltam ferramentas</div>
+    <p class="modal-text">Estes steps não funcionam sem as ferramentas abaixo:</p>
+    <ul id="missing-list" class="warn-list"></ul>
+    <div class="modal-actions">
+      <button id="btn-missing-back" class="btn-secondary" type="button">Voltar</button>
+      <button id="btn-missing-run" class="btn-secondary" type="button">Executar assim mesmo</button>
+      <button id="btn-missing-install" class="btn-primary btn-inline" type="button">Instalar agora</button>
     </div>
   </div>
 </div>

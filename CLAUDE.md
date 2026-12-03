@@ -41,7 +41,11 @@ src/emupipeline/
 │   └── env_checker.py      Verificação de dependências externas
 ├── tools/          ferramentas externas (emupipeline tools)
 │   ├── manifest.py         ToolSpec de cada ferramenta: binários, versão, fonte, pacotes
-│   └── locate.py           binary_path(): config → gerenciada → /opt/<x> → PATH
+│   ├── locate.py           binary_path(): config → gerenciada → /opt/<x> → PATH
+│   ├── sources.py          versão mais nova: GitHub releases, npm, página HTML (só HTTPS)
+│   ├── installer.py        baixa, confere checksum, extrai, troca `current`, cria links
+│   ├── prefix.py           destino system (/opt) ou user (~/.local); auto = user no SteamOS
+│   └── cli.py              emupipeline tools …  (--json: um evento por linha, usado pelo painel)
 ├── catalog/        catálogo de ROMs entre dispositivos (emupipeline catalog)
 │   ├── db.py               schema SQLite + connect() (PRAGMA user_version)
 │   ├── dats.py             import_dat(): DAT → tabelas dat/dat_game/dat_rom
@@ -55,6 +59,7 @@ src/emupipeline/
 └── web/            painel web (emupipeline --web), extra [web]
     ├── runner.py           JobManager: roda steps em thread, publica eventos (sem FastAPI)
     ├── server.py           FastAPI: /api/* + SSE em /api/events + arquivos de ui/
+    ├── tools_jobs.py       roda `python -m emupipeline tools … --json` (com pkexec p/ /opt)
     └── ui/                 index.html, app.js, style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess

@@ -192,6 +192,9 @@ async function loadSteps() {
       if (!s.in_pipeline) tags.push(el("span", { class: "tag tag-manual", text: "manual" }));
       if (s.requires_dat) tags.push(el("span", { class: "tag tag-dat", text: "precisa do DAT" }));
       if (s.warnings.length) tags.push(el("span", { class: "tag tag-danger", title: s.warnings.join("\n"), text: "apaga arquivos" }));
+      for (const t of s.missing_tools || []) {
+        tags.push(el("span", { class: "tag tag-missing", title: `${t.label} não foi encontrado`, text: `falta ${t.id}` }));
+      }
       const input = el("input", { type: "checkbox", value: s.id, checked: selected.has(s.id),
                                   onchange: () => { savePrefs(); refreshRunButton(); } });
       g.append(el("label", { class: "step-item", title: s.description },
@@ -257,6 +260,15 @@ function buildPayload(confirm = "") {
 function onRunClick() {
   const payload = buildPayload();
   if (!payload.steps.length) return;
+  const missing = state.steps.filter((s) => payload.steps.includes(s.id) && (s.missing_tools || []).length);
+  if (missing.length) {
+    openMissing(payload, missing);
+    return;
+  }
+  proceedRun(payload);
+}
+
+function proceedRun(payload) {
   if (payload.mode === "normal") {
     openConfirm(payload);
   } else {
@@ -443,6 +455,8 @@ function connectEvents() {
   src.addEventListener("log", track(appendLog));
   src.addEventListener("step", track((ev) => applyStep(ev.step)));
   src.addEventListener("job", track((ev) => applyJob(ev.job)));
+  src.addEventListener("tool", track((ev) => applyToolEvent(ev.event)));
+  src.addEventListener("toolsjob", track((ev) => applyToolsJob(ev.job)));
 }
 
 /* ── ferramentas e relatórios ───────────────────────────────────── */
@@ -519,6 +533,294 @@ async function reloadConfig() {
   } catch (e) { toast(e.message, true); }
 }
 
+
+/* ── faltam ferramentas antes de executar ───────────────────────── */
+
+function openMissing(payload, steps) {
+  const list = $("#missing-list");
+  list.replaceChildren();
+  const ids = new Set();
+  for (const s of steps) {
+    for (const t of s.missing_tools) {
+      ids.add(t.id);
+      list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), `falta ${t.label}`));
+    }
+  }
+  $("#btn-missing-run").onclick = () => { closeMissing(); proceedRun(payload); };
+  $("#btn-missing-install").onclick = () => { closeMissing(); openTools([...ids]); };
+  $("#missing-overlay").classList.remove("hidden");
+  $("#btn-missing-install").focus();
+}
+
+function closeMissing() {
+  $("#missing-overlay").classList.add("hidden");
+}
+
+/* ── tela de ferramentas ────────────────────────────────────────── */
+
+const toolsState = {
+  data: null,        // resposta de /api/tools
+  selected: new Set(),
+  plan: null,        // resposta de /api/tools/plan aguardando confirmação
+  busy: false,
+  bars: new Map(),   // tool → elemento da barra
+};
+
+const ORIGIN = { config: "config.yaml", managed: "EmuPipeline", legacy: "/opt (manual)", path: "sistema" };
+
+function currentPrefix() {
+  const r = document.querySelector('input[name="tools-prefix"]:checked');
+  return r ? r.value : "auto";
+}
+
+async function openTools(preselect = []) {
+  $("#tools-overlay").classList.remove("hidden");
+  toolsState.selected = new Set(preselect);
+  resetPlan();
+  await loadTools();
+  loadDoctor();
+  $("#btn-tools-close").focus();
+}
+
+function closeTools() {
+  $("#tools-overlay").classList.add("hidden");
+  resetPlan();
+}
+
+async function loadTools() {
+  try {
+    const data = await api("/api/tools");
+    toolsState.data = data;
+    toolsState.busy = data.running;
+    $("#tools-os").textContent = `${data.os.name}${data.os.atomic ? " (sistema imutável)" : ""}`;
+    const opts = data.prefix.options;
+    $("#prefix-user-path").textContent = shortPath(opts.user.root, 40);
+    $("#prefix-system-path").textContent = shortPath(opts.system.root, 40);
+    const sysRadio = document.querySelector('input[name="tools-prefix"][value="system"]');
+    const sysLabel = sysRadio.closest(".prefix-opt");
+    const sysNeedsPwd = opts.system.needs_root && !data.prefix.is_root;
+    const sysBlocked = sysNeedsPwd && !data.prefix.pkexec;
+    sysRadio.disabled = sysBlocked;
+    sysLabel.classList.toggle("disabled", sysBlocked);
+    $("#prefix-system-note").textContent = sysBlocked
+      ? "Precisa de senha, mas o pkexec não está disponível. Use o terminal com sudo."
+      : sysNeedsPwd ? "Pede a senha de administrador." : "Sem senha (você já tem permissão).";
+    if (!document.querySelector('input[name="tools-prefix"]:checked')) {
+      const preferred = data.prefix.default === "system" && !sysBlocked ? "system" : "user";
+      document.querySelector(`input[name="tools-prefix"][value="${preferred}"]`).checked = true;
+    }
+    renderTools();
+  } catch (e) {
+    $("#tools-rows").replaceChildren(el("tr", {}, el("td", { colspan: "6", class: "muted", text: e.message })));
+  }
+}
+
+function stepLabel(id) {
+  const s = state.steps.find((x) => x.id === id);
+  return s ? `${s.menu_number}. ${s.label}` : (id === "catalog" ? "Catálogo" : id);
+}
+
+function renderTools() {
+  const rows = $("#tools-rows");
+  rows.replaceChildren();
+  for (const t of toolsState.data.tools) {
+    const ok = t.found && t.version_ok;
+    const status = ok ? "ok" : (t.found ? "pending" : "missing");
+    const check = el("input", {
+      type: "checkbox", value: t.id, checked: toolsState.selected.has(t.id),
+      disabled: !t.installable || toolsState.busy, "aria-label": `Selecionar ${t.label}`,
+      onchange: (e) => { e.target.checked ? toolsState.selected.add(t.id) : toolsState.selected.delete(t.id); resetPlan(); },
+    });
+    const where = t.path
+      ? el("div", { class: "tool-where", title: t.path },
+          el("span", { class: `tool-origin ${t.origin}`, text: ORIGIN[t.origin] || t.origin }), shortPath(t.path, 44))
+      : el("div", { class: "tool-where", text: "não encontrado" });
+    const version = t.version || (t.found ? "—" : "");
+    const verText = !t.version_ok && t.min_version ? `${version} (mín. ${t.min_version})` : version;
+    const actions = el("div", { class: "tool-actions" });
+    if (t.installable && !toolsState.busy) {
+      actions.append(el("button", { class: "btn-chip", type: "button", text: t.origin === "managed" ? "Atualizar" : "Instalar",
+        onclick: () => { toolsState.selected = new Set([t.id]); renderTools(); requestPlan(t.origin === "managed" ? "update" : "install"); } }));
+    }
+    if (t.origin === "managed" && !toolsState.busy) {
+      actions.append(el("button", { class: "btn-chip", type: "button", text: "Remover", onclick: () => removeTool(t) }));
+    }
+    rows.append(el("tr", {},
+      el("td", {}, check),
+      el("td", {}, el("div", { class: "tool-cell-name" },
+        el("span", { class: `dot dot-${status}` }),
+        el("div", {},
+          el("div", { class: "tool-name", text: t.label }),
+          el("div", { class: "tool-desc", text: t.description }),
+          !t.installable && !t.found && t.package_hint ? el("div", { class: "tool-hint-inline", text: t.package_hint }) : null))),
+      el("td", { class: "mono", text: verText }),
+      el("td", {}, where),
+      el("td", { class: "tool-desc", text: t.used_by.map(stepLabel).join(", ") }),
+      el("td", {}, actions)));
+  }
+  $("#btn-tools-missing").disabled = toolsState.busy;
+  updateToolsPrimary();
+}
+
+function selectMissingTools() {
+  for (const t of toolsState.data.tools) {
+    if (t.installable && !(t.found && t.version_ok)) toolsState.selected.add(t.id);
+  }
+  resetPlan();
+  renderTools();
+}
+
+function updateToolsPrimary() {
+  const btn = $("#btn-tools-install");
+  if (toolsState.busy) {
+    btn.textContent = "⏳ Instalando…";
+    btn.disabled = true;
+  } else if (toolsState.plan) {
+    btn.textContent = toolsState.plan.needsPassword ? "🔒 Instalar (pede senha)" : "▶ Instalar";
+    btn.disabled = !toolsState.plan.plans.some((p) => !p.up_to_date);
+  } else {
+    const n = toolsState.selected.size;
+    btn.textContent = n ? `Ver plano de instalação (${n})` : "Ver plano de instalação";
+    btn.disabled = n === 0;
+  }
+}
+
+function resetPlan() {
+  toolsState.plan = null;
+  $("#tools-plan").classList.add("hidden");
+  $("#tools-plan").replaceChildren();
+  if (toolsState.data) updateToolsPrimary();
+}
+
+function onToolsPrimary() {
+  if (toolsState.plan) runTools(toolsState.plan.action, toolsState.plan.plans.filter((p) => !p.up_to_date).map((p) => p.tool));
+  else requestPlan("install");
+}
+
+async function requestPlan(action) {
+  const tools = [...toolsState.selected];
+  if (!tools.length) return;
+  const box = $("#tools-plan");
+  box.classList.remove("hidden");
+  box.replaceChildren(el("div", { class: "muted", text: "Consultando a versão mais nova…" }));
+  try {
+    const data = await api("/api/tools/plan", { method: "POST", body: { action, tools, prefix: currentPrefix() } });
+    const needsPassword = data.prefix.needs_root && !toolsState.data.prefix.is_root;
+    toolsState.plan = { action, plans: data.plans, needsPassword };
+    box.replaceChildren(el("div", { class: "card-title", text: "▸ Plano — confira antes de instalar" }));
+    for (const p of data.plans) {
+      const state = p.up_to_date ? "já está na versão mais nova" : (p.installed_version ? `atualiza de ${p.installed_version}` : "nova instalação");
+      box.append(el("div", { class: "plan-item" },
+        el("b", { text: `${p.label} ${p.version}` }), ` — ${state}`, el("br"),
+        el("span", { class: "mono", text: `origem: ${p.url}` }), el("br"),
+        el("span", { class: "mono", text: `tamanho: ${p.size ? fmtSize(p.size) : "?"} · checksum: ${p.checksum || p.checksum_url ? "conferido" : "não publicado"}` }), el("br"),
+        el("span", { class: "mono", text: `destino: ${p.dest}` }), el("br"),
+        el("span", { class: "mono", text: `links: ${p.links.join(", ")}` }),
+        ...p.conflicts.map((c) => el("div", { class: "plan-warn", text: `⚠ ${c}` })),
+        p.note ? el("div", { class: "plan-warn", text: p.note }) : null));
+    }
+    for (const e of data.errors) {
+      box.append(el("div", { class: "plan-item err", text: `${e.tool}: ${e.msg}` }));
+    }
+    if (needsPassword) box.append(el("div", { class: "plan-warn", text: "🔒 O sistema vai pedir a senha de administrador." }));
+  } catch (e) {
+    toolsState.plan = null;
+    box.replaceChildren(el("div", { class: "plan-item err", text: e.message }));
+  }
+  updateToolsPrimary();
+}
+
+async function removeTool(t) {
+  if (!window.confirm(`Remover ${t.label} instalado pelo EmuPipeline?`)) return;
+  await runTools("remove", [t.id]);
+}
+
+async function runTools(action, tools) {
+  if (!tools.length) return;
+  try {
+    $("#tools-bars").replaceChildren();
+    $("#tools-log").replaceChildren();
+    toolsState.bars.clear();
+    await api("/api/tools/run", { method: "POST", body: { action, tools, prefix: currentPrefix() } });
+    $("#tools-progress").classList.remove("hidden");
+    toolsState.busy = true;
+    resetPlan();
+    renderTools();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function toolBar(tool) {
+  if (!toolsState.bars.has(tool)) {
+    const fill = el("div", { class: "progress-fill", style: "width:0%" });
+    const pct = el("span", { text: "" });
+    const row = el("div", { class: "tool-bar" }, el("span", { text: tool }),
+      el("div", { class: "progress-track" }, fill), pct);
+    $("#tools-bars").append(row);
+    toolsState.bars.set(tool, { row, fill, pct });
+  }
+  return toolsState.bars.get(tool);
+}
+
+function toolsLog(text, cls = "") {
+  const box = $("#tools-log");
+  box.append(el("div", { class: cls, text }));
+  box.scrollTop = box.scrollHeight;
+}
+
+function applyToolEvent(ev) {
+  $("#tools-progress").classList.remove("hidden");
+  const tool = ev.tool || "";
+  if (ev.type === "progress" && tool) {
+    const bar = toolBar(tool);
+    const pct = ev.total ? Math.round((100 * ev.done) / ev.total) : 0;
+    bar.fill.style.width = `${pct}%`;
+    bar.pct.textContent = ev.total ? `${pct}%` : fmtSize(ev.done);
+  } else if (ev.type === "start" && tool) {
+    toolBar(tool);
+    toolsLog(`${tool}: versão ${ev.version}`);
+  } else if (ev.type === "done" && tool) {
+    const bar = toolBar(tool);
+    bar.row.classList.add("done");
+    bar.fill.style.width = "100%";
+    bar.pct.textContent = "✓";
+    toolsLog(`✓ ${tool} ${ev.version} instalado.`);
+  } else if (ev.type === "removed") {
+    toolsLog(`✓ ${tool} removido.`);
+  } else if (ev.type === "error") {
+    if (tool) { const bar = toolBar(tool); bar.row.classList.add("failed"); bar.pct.textContent = "✗"; }
+    toolsLog(`✗ ${tool ? tool + ": " : ""}${ev.msg}`, "err");
+  } else if (ev.type === "log") {
+    toolsLog(`${tool ? tool + ": " : ""}${ev.msg}`, ev.level === "WARNING" ? "warn" : "");
+  } else if (ev.type === "plan" || ev.type === "summary") {
+    // o plano já foi mostrado; o resumo vem pelo evento toolsjob
+  }
+}
+
+async function applyToolsJob(job) {
+  toolsState.busy = job.status === "running";
+  if (job.status === "running") return;
+  if (job.status === "done") toolsState.selected.clear();
+  toast(job.status === "done" ? "Ferramentas atualizadas." : "A instalação terminou com erro. Veja o log.", job.status !== "done");
+  if (!$("#tools-overlay").classList.contains("hidden")) await loadTools();
+  loadEnv();
+  loadSteps();
+}
+
+async function loadDoctor() {
+  const list = $("#tools-doctor");
+  try {
+    const data = await api("/api/tools/doctor");
+    const icon = { ok: "✓", info: "·", aviso: "⚠", falta: "✗", root: "🔒" };
+    list.replaceChildren(...data.items.map((d) => el("li", {},
+      el("span", { text: icon[d.state] || "?" }), el("span", { text: d.item }),
+      el("span", { class: "d-detail", text: d.detail }))));
+  } catch (e) {
+    list.replaceChildren(el("li", { class: "muted", text: e.message }));
+  }
+}
+
 /* ── início ─────────────────────────────────────────────────────── */
 
 function restorePrefs() {
@@ -537,6 +839,14 @@ function bindEvents() {
   $("#btn-cancel").addEventListener("click", cancelRun);
   $("#btn-reload").addEventListener("click", reloadConfig);
   $("#btn-env").addEventListener("click", loadEnv);
+  $("#env-badge").addEventListener("click", () => openTools());
+  $("#btn-tools-open").addEventListener("click", () => openTools());
+  $("#btn-tools-close").addEventListener("click", closeTools);
+  $("#btn-tools-missing").addEventListener("click", selectMissingTools);
+  $("#btn-tools-install").addEventListener("click", onToolsPrimary);
+  $("#tools-overlay").addEventListener("click", (e) => { if (e.target.id === "tools-overlay") closeTools(); });
+  $("#btn-missing-back").addEventListener("click", closeMissing);
+  $("#missing-overlay").addEventListener("click", (e) => { if (e.target.id === "missing-overlay") closeMissing(); });
   $("#btn-reports").addEventListener("click", loadReports);
   $("#btn-open-reports").addEventListener("click", () => openFolder("output_reports"));
   $("#btn-preset-pipeline").addEventListener("click",
@@ -547,7 +857,10 @@ function bindEvents() {
   $("#btn-confirm-cancel").addEventListener("click", closeConfirm);
   $("#confirm-overlay").addEventListener("click", (e) => { if (e.target.id === "confirm-overlay") closeConfirm(); });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
+    if (e.key !== "Escape") return;
+    if (!$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
+    else if (!$("#missing-overlay").classList.contains("hidden")) closeMissing();
+    else if (!$("#tools-overlay").classList.contains("hidden")) closeTools();
   });
   for (const r of document.querySelectorAll('input[name="mode"]')) {
     r.addEventListener("change", () => { savePrefs(); refreshRunButton(); });

@@ -104,8 +104,9 @@ pip install -e ".[full]"
 cp config.yaml.example config.yaml
 $EDITOR config.yaml
 
-# 4. Check that all tools are installed
-emupipeline --check-env
+# 4. Check the external programs, and install the missing ones
+emupipeline tools check
+emupipeline tools install --missing
 
 # 5. Do a test run. This does not change any file.
 emupipeline --pipeline --dry-run
@@ -137,20 +138,61 @@ EmuPipeline needs only `pyyaml`. Other packages are optional. Use extras to add 
 
 ### 4.2 External programs
 
-Some steps call other programs. Install only the programs for the steps that you use.
+Some steps call other programs. EmuPipeline can find them, check their version, and install them for you.
 
-| Program | Used by step | Needed? | Install note |
+```bash
+emupipeline tools check              # what is installed, the version, and where
+emupipeline tools install --missing  # install all missing programs that have a download
+emupipeline tools install ffmpeg chdman
+emupipeline tools update             # update the programs that EmuPipeline installed
+emupipeline tools remove ffmpeg
+emupipeline tools doctor             # FUSE, Vulkan, PATH, permissions, free space
+```
+
+You can do the same in the Control Center: click the **tools** badge at the top, or **Manage** in the Tools card.
+
+| Program | Used by step | Where EmuPipeline downloads it |
+|---|---|---|
+| `ffmpeg`, `ffprobe` | Optimize videos | BtbN FFmpeg-Builds (static build, SHA-256 checked) |
+| `igir` | Organize ROMs | igir releases on GitHub |
+| `chdman` | Compress ROMs (CHD) | npm package `@emmercm/chdman-linux-*` (static binary, SHA-512 checked) |
+| `dolphin-tool` | Compress ROMs (RVZ) | npm package `@emmercm/dolphin-tool-linux-*` (SHA-512 checked) |
+| `maxcso` | Compress ROMs (CSO) | npm package `@emmercm/maxcso-linux-*` (SHA-512 checked) |
+| `7zz` (7-Zip) | ROM catalog (`.7z` files) | 7-Zip releases on GitHub |
+| `magick` (ImageMagick 7) | Upscale sharpening | AppImage from imagemagick.org (extracted, so FUSE is not necessary) |
+| `waifu2x-ncnn-vulkan`, `realesrgan-ncnn-vulkan` | Upscale pictures | Releases on GitHub (Ubuntu build). They need a GPU with Vulkan. |
+| `wine`, `findmnt` | Port launchers, ROM catalog | Not downloaded. Install them with your package manager. |
+
+#### Where the programs go
+
+| Destination | Programs | Links | Password |
 |---|---|---|---|
-| `igir` 1.8 or newer | Organize ROMs | If you use that step | `npm install -g igir` (needs Node.js 18+) |
-| `ffmpeg` and `ffprobe` | Optimize videos | If you use that step | `sudo dnf install ffmpeg` |
-| `chdman` | Compress ROMs (CHD) | If you use that step | Part of the MAME tools |
-| `DolphinTool` | Compress ROMs (RVZ) | If you use that step | Part of Dolphin |
-| `maxcso` | Compress ROMs (CSO) | If you use that step | Package `maxcso` |
-| `waifu2x-ncnn-vulkan` or `realesrgan-ncnn-vulkan` | Upscale pictures | If you use that step | Download from GitHub |
-| ImageMagick 7 (`magick`) | Upscale sharpening | Optional | `sudo dnf install ImageMagick` |
-| `wine`, `gamemoderun`, `mangohud` | Port launchers | Optional | Use your package manager |
+| `system` | `/opt/emupipeline/tools/<program>/<version>/` | `/usr/local/bin/` | Yes (root) |
+| `user` | `~/.local/opt/emupipeline/tools/<program>/<version>/` | `~/.local/bin/` | No |
 
-Run `emupipeline --check-env` to see which programs your computer has. The command shows a table and a hint for each missing program.
+The default (`--prefix auto`) is `system` on Bazzite, Fedora, Arch, Debian, and Ubuntu. On SteamOS, the default is `user`, because a SteamOS update can delete files outside your home folder. On Bazzite, `/opt` and `/usr/local` are kept after updates.
+
+How the installation works:
+
+1. EmuPipeline finds the newest version and shows you the plan: version, address, size, destination, and links.
+2. It downloads the file to `~/.cache/emupipeline/downloads`.
+3. It checks the checksum when the source publishes one. If the checksum is wrong, it deletes the file and stops.
+4. It extracts the file into a new version folder. Then it points the `current` link to that folder. The previous version stays, so you can go back.
+5. It creates the links in the `bin` folder. **It never replaces a file that it did not create.** If `/usr/local/bin/ffmpeg` already exists, EmuPipeline tells you and leaves it.
+6. It runs the program once to read its version.
+
+For the `system` destination, run the command with `sudo`, or use the Control Center. The Control Center asks for the administrator password with the system window (`pkexec`).
+
+#### How the steps find the programs
+
+The steps look for each program in this order:
+
+1. the path in `config.yaml` (for example `paths.bin_waifu2x` or `compress.chdman_bin`);
+2. the programs that EmuPipeline installed (`user` first, then `system`);
+3. older manual installations in `/opt` (for example `/opt/ffmpeg/ffmpeg` or `/opt/igir/igir`);
+4. the `PATH`.
+
+Thus a step finds a program that EmuPipeline installed, also when the link folder is not in your `PATH`.
 
 ---
 
@@ -586,8 +628,11 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 8 automatic steps |
 | **Progress** (center) | Each step with its state, time, and counts | Cancel the run |
 | **Log** (center) | Live log lines | Filter by level, follow, clear |
-| **Tools** (right) | Result of the external tools check | Check again |
+| **Tools** (right) | Result of the external tools check | Check again, or click **Manage** |
+| **Tools window** (badge at the top, or **Manage**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
 | **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab |
+
+A step that needs a missing program shows the tag `falta <program>`. If you start it, the Control Center offers **Install now** first.
 
 Step states: `○` waiting, `►` running, `✓` done, `✗` error, `–` skipped, `■` cancelled.
 
@@ -848,6 +893,9 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | `catalog status` shows 0% identified | No DAT is imported, or the DAT is for a different system or version. | Run `catalog import-dat` with the correct DAT. |
 | `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan with `--rescan`. |
 | The same SD card appears as a new volume after each scan | `findmnt` is missing, or the disk has no UUID (network folders). The catalog then uses the folder path. | Install `util-linux`, or mount the card at the same folder each time. |
+| `tools install` says "precisa de root" | The `system` destination needs administrator rights. | Run the command with `sudo`, or add `--prefix user`. |
+| `tools install` fails with "HTTP Error 403" from api.github.com | The GitHub API allows 60 requests per hour without a token. | Wait one hour, or set `GITHUB_TOKEN` in your environment. For FFmpeg, EmuPipeline then uses a fixed download address. |
+| A step says "falta chdman" (or another program) | The program is not installed, or it is not where EmuPipeline looks. | Run `emupipeline tools install chdman`, or open **Tools** in the Control Center. |
 | `--tui` says that it was removed | The text interface was removed. | Use `emupipeline --web`. |
 | The Control Center does not open | The port is in use, or the browser did not start. | Use `--port 8800`, or open the address shown in the terminal. |
 

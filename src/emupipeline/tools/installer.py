@@ -1,0 +1,553 @@
+"""
+Instala, atualiza e remove ferramentas externas.
+
+Passos de uma instalação:
+
+  1. descobrir a versão mais nova e o arquivo (sources.latest_release);
+  2. baixar para o cache do usuário (~/.cache/emupipeline/downloads);
+  3. conferir o checksum quando a fonte publica um (SHA-256 ou SHA-512);
+  4. extrair numa pasta temporária dentro do destino (tar, zip, .tgz do npm,
+     AppImage extraído com --appimage-extract, então não precisa de FUSE);
+  5. mover para <destino>/<ferramenta>/<versão>/ e trocar o link `current`
+     de uma vez (a versão anterior fica, para voltar atrás);
+  6. criar os links em bin/ (/usr/local/bin ou ~/.local/bin). Um arquivo que
+     não foi criado pelo EmuPipeline nunca é substituído;
+  7. rodar o programa (--version) para conferir que funciona;
+  8. registrar em installed.json.
+
+Extração segura: caminhos absolutos, "..", e links para fora da pasta são recusados.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from emupipeline.tools.locate import INSTALLED_FILE, read_installed, read_version
+from emupipeline.tools.manifest import ToolSpec, get_tool
+from emupipeline.tools.sources import (
+    TIMEOUT,
+    Release,
+    SourceError,
+    _request,
+    checksum_from_list,
+    fetch_text,
+    latest_release,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from emupipeline.tools.prefix import Prefix
+
+CHUNK = 256 * 1024
+KEEP_VERSIONS = 2  # a atual e a anterior
+
+
+class InstallError(RuntimeError):
+    """A instalação falhou. A mensagem explica o motivo e o que fazer."""
+
+
+def cache_dir() -> Path:
+    """Pasta de downloads (~/.cache/emupipeline/downloads ou $XDG_CACHE_HOME/…)."""
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "emupipeline" / "downloads"
+
+
+@dataclass
+class Plan:
+    """O que uma instalação vai fazer (mostrado antes de confirmar)."""
+
+    tool: ToolSpec
+    release: Release
+    dest: Path
+    links: list[tuple[Path, str]] = field(default_factory=list)  # (link, binário)
+    conflicts: list[str] = field(default_factory=list)
+    installed_version: str | None = None
+
+    @property
+    def up_to_date(self) -> bool:
+        """A versão instalada pelo EmuPipeline já é a mais nova."""
+        return self.installed_version == self.release.version
+
+    def to_dict(self) -> dict[str, Any]:
+        """Representação para JSON (painel e --json)."""
+        return {
+            "tool": self.tool.id,
+            "label": self.tool.label,
+            **self.release.to_dict(),
+            "dest": str(self.dest),
+            "links": [str(link) for link, _ in self.links],
+            "conflicts": self.conflicts,
+            "installed_version": self.installed_version,
+            "up_to_date": self.up_to_date,
+        }
+
+
+@dataclass
+class InstallResult:
+    """Resultado de uma instalação."""
+
+    tool_id: str
+    version: str
+    path: Path
+    links: list[str]
+    skipped_links: list[str]
+    detected_version: str | None
+    status: str = "installed"  # installed | up_to_date
+
+
+Event = dict[str, Any]
+
+
+class Installer:
+    """Instala ferramentas num destino (system ou user)."""
+
+    def __init__(
+        self,
+        prefix: Prefix,
+        *,
+        on_event: Callable[[Event], None] | None = None,
+        downloads: Path | None = None,
+    ) -> None:
+        self.prefix = prefix
+        self.on_event = on_event
+        self.downloads = downloads or cache_dir()
+
+    # ── eventos ───────────────────────────────────────────────────────────
+
+    def _emit(self, event_type: str, **data: Any) -> None:
+        if self.on_event is not None:
+            self.on_event({"type": event_type, **data})
+
+    def _log(self, tool_id: str, msg: str, level: str = "INFO") -> None:
+        self._emit("log", tool=tool_id, level=level, msg=msg)
+
+    # ── registro ──────────────────────────────────────────────────────────
+
+    def installed(self) -> dict[str, Any]:
+        """installed.json deste destino."""
+        return read_installed(self.prefix.root)
+
+    def _save_installed(self, data: dict[str, Any]) -> None:
+        path = self.prefix.root / INSTALLED_FILE
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    # ── plano ─────────────────────────────────────────────────────────────
+
+    def plan(self, tool_id: str, release: Release | None = None) -> Plan:
+        """
+        Descobre a versão e o que será criado, sem baixar nada.
+
+        Raises:
+            SourceError: sem fonte ou fonte fora do ar.
+        """
+        tool = get_tool(tool_id)
+        release = release or latest_release(tool)
+        entry = self.installed()["tools"].get(tool.id)
+        plan = Plan(
+            tool=tool,
+            release=release,
+            dest=self.prefix.root / tool.id / _safe(release.version),
+            installed_version=(entry or {}).get("version") if isinstance(entry, dict) else None,
+        )
+        for binary in tool.binaries:
+            link = self.prefix.bin_dir / binary.name
+            plan.links.append((link, binary.name))
+            if (link.exists() or link.is_symlink()) and not self._owns(link):
+                plan.conflicts.append(
+                    f"{link} já existe e não foi criado pelo EmuPipeline; não será substituído."
+                )
+        return plan
+
+    def _owns(self, link: Path) -> bool:
+        """O link aponta para dentro da pasta gerenciada?"""
+        if not link.is_symlink():
+            return False
+        target = link.readlink()
+        if not target.is_absolute():
+            target = link.parent / target
+        try:
+            target.resolve(strict=False).relative_to(self.prefix.root.resolve(strict=False))
+        except ValueError:
+            return False
+        return True
+
+    # ── instalação ────────────────────────────────────────────────────────
+
+    def install(
+        self, tool_id: str, *, force: bool = False, release: Release | None = None
+    ) -> InstallResult:
+        """
+        Instala (ou atualiza) uma ferramenta.
+
+        Raises:
+            InstallError: falha com explicação (rede, checksum, permissão, arquivo inesperado).
+        """
+        try:
+            plan = self.plan(tool_id, release)
+        except SourceError as exc:
+            raise InstallError(str(exc)) from exc
+        tool, rel = plan.tool, plan.release
+        current = self.prefix.root / tool.id / "current"
+        if plan.up_to_date and current.exists() and not force:
+            self._log(tool.id, f"{tool.label} {rel.version} já está instalado.")
+            entry = self.installed()["tools"][tool.id]
+            return InstallResult(
+                tool.id,
+                rel.version,
+                current,
+                entry.get("links", []),
+                [],
+                entry.get("detected_version"),
+                status="up_to_date",
+            )
+        if self.prefix.needs_root:
+            raise InstallError(
+                f"Sem permissão para gravar em {self.prefix.root} ou {self.prefix.bin_dir}. "
+                "Use o destino do usuário (--prefix user) ou rode como root."
+            )
+
+        self._emit("start", tool=tool.id, version=rel.version, url=rel.url)
+        archive = self._download(rel)
+        self._verify(rel, archive)
+
+        tool_dir = self.prefix.root / tool.id
+        tool_dir.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=tool_dir))
+        try:
+            self._log(tool.id, "Extraindo…")
+            self._emit("phase", tool=tool.id, phase="extract")
+            self._extract(rel, archive, staging)
+            binaries = self._find_binaries(tool, staging)
+            if tool.slim:
+                staging, binaries = _slim(staging, binaries, tool_dir)
+            final = tool_dir / _safe(rel.version)
+            self._replace_dir(staging, final)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+
+        _switch_symlink(current, final.name)
+        links, skipped = self._link_binaries(tool, binaries)
+        detected = self._smoke_test(tool, current / binaries[tool.primary.name])
+        self._prune(tool_dir, keep=final.name)
+
+        data = self.installed()
+        data["tools"][tool.id] = {
+            "version": rel.version,
+            "dir": final.name,
+            "binaries": binaries,
+            "links": links,
+            "source_url": rel.url,
+            "checksum": f"{rel.checksum[0]}:{rel.checksum[1]}" if rel.checksum else None,
+            "detected_version": detected,
+            "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        }
+        self._save_installed(data)
+        self._emit(
+            "done",
+            tool=tool.id,
+            version=rel.version,
+            detected_version=detected,
+            links=links,
+            skipped_links=skipped,
+        )
+        return InstallResult(tool.id, rel.version, final, links, skipped, detected)
+
+    def remove(self, tool_id: str) -> bool:
+        """Remove uma ferramenta instalada pelo EmuPipeline neste destino. False se não havia."""
+        tool = get_tool(tool_id)
+        data = self.installed()
+        entry = data["tools"].pop(tool.id, None)
+        tool_dir = self.prefix.root / tool.id
+        if entry is None and not tool_dir.exists():
+            return False
+        if self.prefix.needs_root:
+            raise InstallError(f"Sem permissão para remover de {self.prefix.root}.")
+        for binary in tool.binaries:
+            link = self.prefix.bin_dir / binary.name
+            if self._owns(link):
+                link.unlink()
+        shutil.rmtree(tool_dir, ignore_errors=True)
+        self._save_installed(data)
+        self._emit("removed", tool=tool.id)
+        return True
+
+    # ── etapas ────────────────────────────────────────────────────────────
+
+    def _download(self, rel: Release) -> Path:
+        dest = self.downloads / rel.tool_id / rel.filename
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".part")
+        self._log(rel.tool_id, f"Baixando {rel.url}")
+        try:
+            with urllib.request.urlopen(_request(rel.url), timeout=TIMEOUT) as resp:  # noqa: S310
+                total = int(resp.headers.get("Content-Length") or 0) or rel.size or 0
+                done = 0
+                last = 0.0
+                with tmp.open("wb") as fh:
+                    while chunk := resp.read(CHUNK):
+                        fh.write(chunk)
+                        done += len(chunk)
+                        now = time.monotonic()
+                        if now - last > 0.25:
+                            last = now
+                            self._emit(
+                                "progress",
+                                tool=rel.tool_id,
+                                phase="download",
+                                done=done,
+                                total=total,
+                            )
+        except (urllib.error.URLError, OSError) as exc:
+            tmp.unlink(missing_ok=True)
+            raise InstallError(f"Falha no download de {rel.url}: {exc}") from exc
+        tmp.replace(dest)
+        self._emit("progress", tool=rel.tool_id, phase="download", done=done, total=done)
+        return dest
+
+    def _verify(self, rel: Release, archive: Path) -> None:
+        checksum = rel.checksum
+        if checksum is None and rel.checksum_url:
+            try:
+                expected = checksum_from_list(fetch_text(rel.checksum_url), rel.filename)
+            except SourceError as exc:
+                raise InstallError(f"Não consegui baixar a lista de checksums: {exc}") from exc
+            if expected is None:
+                raise InstallError(f"{rel.filename} não está na lista de checksums publicada.")
+            checksum = ("sha256", expected)
+        if checksum is None:
+            self._log(
+                rel.tool_id, "A fonte não publica checksum; conferido só pelo HTTPS.", "WARNING"
+            )
+            return
+        algo, expected = checksum
+        h = hashlib.new(algo)
+        with archive.open("rb") as fh:
+            while chunk := fh.read(1024 * 1024):
+                h.update(chunk)
+        if h.hexdigest() != expected:
+            archive.unlink(missing_ok=True)
+            raise InstallError(
+                f"Checksum não confere para {rel.filename} ({algo}). O arquivo foi apagado. "
+                "Tente de novo; se repetir, a fonte pode estar com problema."
+            )
+        self._log(rel.tool_id, f"Checksum {algo.upper()} conferido.")
+
+    def _extract(self, rel: Release, archive: Path, dest: Path) -> None:
+        if rel.format in ("tar", "npm"):
+            _safe_untar(archive, dest)
+        elif rel.format == "zip":
+            _safe_unzip(archive, dest)
+        elif rel.format == "appimage":
+            self._extract_appimage(rel, archive, dest)
+        else:
+            raise InstallError(f"Formato de arquivo desconhecido: {rel.format}")
+
+    def _extract_appimage(self, rel: Release, archive: Path, dest: Path) -> None:
+        target = dest / rel.filename
+        shutil.copy2(archive, target)
+        target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        try:
+            result = subprocess.run(  # noqa: S603
+                [str(target), "--appimage-extract"],
+                cwd=dest,
+                capture_output=True,
+                timeout=600,
+                check=False,
+            )
+            extracted = dest / "squashfs-root" / "AppRun"
+            if result.returncode == 0 and extracted.exists():
+                target.unlink()
+                self._log(rel.tool_id, "AppImage extraído (não precisa de FUSE).")
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        self._log(
+            rel.tool_id,
+            "Não foi possível extrair o AppImage; ele será usado como está (precisa de FUSE).",
+            "WARNING",
+        )
+
+    def _find_binaries(self, tool: ToolSpec, root: Path) -> dict[str, str]:
+        """Caminho (relativo a `root`) de cada executável da ferramenta."""
+        found: dict[str, str] = {}
+        files = [p for p in root.rglob("*") if p.is_file() and not p.is_symlink()]
+        apprun = root / "squashfs-root" / "AppRun"
+        appimages = [p for p in files if p.suffix.lower() == ".appimage"]
+        for binary in tool.binaries:
+            names = {binary.name, *binary.aliases}
+            candidates = sorted(
+                (p for p in files if p.name in names), key=lambda p: len(p.relative_to(root).parts)
+            )
+            if not candidates and len(tool.binaries) == 1:
+                if apprun.exists():
+                    candidates = [apprun]
+                elif appimages:
+                    candidates = appimages
+            if not candidates:
+                raise InstallError(
+                    f"O arquivo baixado não contém o executável '{binary.name}'. "
+                    "O formato da release pode ter mudado; avise o projeto."
+                )
+            path = candidates[0]
+            path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            found[binary.name] = path.relative_to(root).as_posix()
+        return found
+
+    def _replace_dir(self, staging: Path, final: Path) -> None:
+        if final.exists():
+            old = final.with_name(f".old-{final.name}-{int(time.time())}")
+            final.replace(old)
+            staging.replace(final)
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            staging.replace(final)
+        final.chmod(0o755)
+
+    def _link_binaries(
+        self, tool: ToolSpec, binaries: dict[str, str]
+    ) -> tuple[list[str], list[str]]:
+        self.prefix.bin_dir.mkdir(parents=True, exist_ok=True)
+        links: list[str] = []
+        skipped: list[str] = []
+        current = self.prefix.root / tool.id / "current"
+        for name, rel in binaries.items():
+            link = self.prefix.bin_dir / name
+            if (link.exists() or link.is_symlink()) and not self._owns(link):
+                skipped.append(str(link))
+                self._log(
+                    tool.id, f"Não substituí {link}: não foi criado pelo EmuPipeline.", "WARNING"
+                )
+                continue
+            _switch_symlink(link, str(current / rel))
+            links.append(str(link))
+        return links, skipped
+
+    def _smoke_test(self, tool: ToolSpec, path: Path) -> str | None:
+        version = read_version(tool, path)
+        if version:
+            self._log(tool.id, f"{tool.label} respondeu: versão {version}.")
+        elif tool.version_args:
+            self._log(tool.id, f"{tool.label} instalado, mas não informou a versão.", "WARNING")
+        return version
+
+    def _prune(self, tool_dir: Path, keep: str) -> None:
+        """Apaga versões antigas, mantendo a atual e a anterior."""
+        versions = sorted(
+            (
+                p
+                for p in tool_dir.iterdir()
+                if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")
+            ),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        kept = [p for p in versions if p.name == keep]
+        others = [p for p in versions if p.name != keep]
+        for old in others[KEEP_VERSIONS - len(kept) :]:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Utilidades de arquivo
+# ---------------------------------------------------------------------------
+
+
+def _safe(version: str) -> str:
+    """Nome de pasta seguro para uma versão."""
+    cleaned = "".join(c if c.isalnum() or c in "._-" else "_" for c in version).strip("._")
+    return cleaned or "latest"
+
+
+def _slim(staging: Path, binaries: dict[str, str], tool_dir: Path) -> tuple[Path, dict[str, str]]:
+    """Nova pasta só com os executáveis (em bin/) e os arquivos de licença."""
+    slim = Path(tempfile.mkdtemp(prefix=".slim-", dir=tool_dir))
+    try:
+        (slim / "bin").mkdir()
+        kept: dict[str, str] = {}
+        for name, rel in binaries.items():
+            shutil.copy2(staging / rel, slim / "bin" / name)
+            kept[name] = f"bin/{name}"
+        for lic in staging.rglob("*"):
+            if lic.is_file() and lic.name.upper().startswith(("LICENSE", "COPYING")):
+                shutil.copy2(lic, slim / lic.name)
+                break
+    except BaseException:
+        shutil.rmtree(slim, ignore_errors=True)
+        raise
+    shutil.rmtree(staging, ignore_errors=True)
+    return slim, kept
+
+
+def _switch_symlink(link: Path, target: str) -> None:
+    """Cria ou troca um link simbólico de uma vez (sem janela sem link)."""
+    tmp = link.with_name(f".{link.name}.tmp-{os.getpid()}")
+    with contextlib.suppress(FileNotFoundError):
+        tmp.unlink()
+    tmp.symlink_to(target)
+    tmp.replace(link)
+
+
+def _inside(base: Path, target: Path) -> bool:
+    try:
+        target.resolve(strict=False).relative_to(base.resolve(strict=False))
+    except ValueError:
+        return False
+    return True
+
+
+def _safe_untar(archive: Path, dest: Path) -> None:
+    try:
+        with tarfile.open(archive) as tar:
+            members = []
+            for m in tar.getmembers():
+                target = dest / m.name
+                if m.name.startswith("/") or not _inside(dest, target):
+                    raise InstallError(f"Arquivo recusado: caminho fora da pasta ({m.name}).")
+                if (m.issym() or m.islnk()) and not _inside(dest, target.parent / m.linkname):
+                    raise InstallError(f"Arquivo recusado: link para fora da pasta ({m.name}).")
+                if m.isdev():
+                    continue
+                members.append(m)
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(dest, members=members, filter="data")  # noqa: S202
+            else:  # pragma: no cover — Python < 3.12 sem filtros
+                tar.extractall(dest, members=members)  # noqa: S202
+    except tarfile.TarError as exc:
+        raise InstallError(f"Arquivo .tar inválido: {exc}") from exc
+
+
+def _safe_unzip(archive: Path, dest: Path) -> None:
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            for info in zf.infolist():
+                target = dest / info.filename
+                if info.filename.startswith("/") or not _inside(dest, target):
+                    raise InstallError(
+                        f"Arquivo recusado: caminho fora da pasta ({info.filename})."
+                    )
+                zf.extract(info, dest)
+                mode = (info.external_attr >> 16) & 0o777
+                if mode and not info.is_dir():
+                    # zipfile não guarda as permissões; aplica as do arquivo original.
+                    target.chmod(mode | stat.S_IRUSR | stat.S_IWUSR)
+    except zipfile.BadZipFile as exc:
+        raise InstallError(f"Arquivo .zip inválido: {exc}") from exc

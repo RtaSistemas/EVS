@@ -11,6 +11,10 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### ✨ Adicionado
 
+- **Instalador de ferramentas** (`emupipeline tools check | install | update | remove | doctor`): baixa a versão mais nova de ffmpeg/ffprobe, igir, chdman, dolphin-tool, maxcso, 7-Zip, ImageMagick 7 (AppImage extraído, sem FUSE), waifu2x e Real-ESRGAN; confere checksum (SHA-256/SHA-512) quando a fonte publica; instala em `/opt/emupipeline/tools/<ferramenta>/<versão>` com link `current` e links em `/usr/local/bin` (ou `~/.local` no SteamOS); nunca substitui arquivo que não criou; mantém a versão anterior; reconhece instalações manuais em `/opt/<ferramenta>`.
+- **Tela de Ferramentas no painel**: situação de cada ferramenta, escolha do destino, plano de instalação para conferir, progresso ao vivo, remoção; senha de administrador pelo `pkexec`. Steps com ferramenta faltando ganham a etiqueta "falta X", e o painel oferece "Instalar agora" antes de executar.
+- `python -m emupipeline` funciona como o comando `emupipeline`.
+
 - **Executor único** (`core/pipeline.py`): terminal, menu e painel web rodam steps pelo mesmo código. `--pipeline` e `--step` agora saem com código 1 quando algum step falha.
 - **Registro de ferramentas** (`tools/manifest.py`, `tools/locate.py`): um lugar só diz onde está cada programa externo (config → instalação gerenciada → `/opt/<ferramenta>` → PATH). O verificador de ambiente passa a conhecer 11 ferramentas (antes 3) e reconhece instalações feitas por scripts em `/opt`.
 - **Contexto de execução** (`core/context.py`): `--threads` vale só para a execução, sem alterar o config global.

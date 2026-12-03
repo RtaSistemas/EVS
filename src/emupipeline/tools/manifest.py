@@ -65,6 +65,7 @@ class ToolSpec:
     packages: dict[str, str] = field(default_factory=dict)  # família → comando
     legacy_paths: tuple[str, ...] = ()  # instalações manuais conhecidas
     config_override: tuple[str, str] | None = None  # (seção, chave) com caminho ou nome
+    slim: bool = False  # instala só os executáveis (e a licença), não o pacote inteiro
     notes: str = ""
 
     @property
@@ -103,7 +104,8 @@ def _tools() -> tuple[ToolSpec, ...]:
             used_by=("optimize_videos",),
             needed_by=("optimize_videos",),
             version_args=("-version",),
-            version_regex=r"version (?:n)?(\d+(?:\.\d+)*)",
+            # Release: "version n8.1"; build master: "version N-129473-g979c397ce7".
+            version_regex=r"version (?:n)?(\d+(?:\.\d+)+|N-\d+-g[0-9a-f]+)",
             min_version="4.0",
             source=Source(
                 kind="github",
@@ -123,6 +125,7 @@ def _tools() -> tuple[ToolSpec, ...]:
                 "arch": "sudo pacman -S ffmpeg",
             },
             legacy_paths=("/opt/ffmpeg/ffmpeg", "/opt/ffmpeg/ffprobe"),
+            slim=True,  # o pacote traz ffplay, docs e manpages (~500 MB); só usamos 2 programas
         ),
         ToolSpec(
             id="igir",
