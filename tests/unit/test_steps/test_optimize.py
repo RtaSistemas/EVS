@@ -169,28 +169,29 @@ class TestCommandConstruction:
 class TestAtomicWrite:
     @patch("emupipeline.steps.step_optimize.subprocess.run")
     @patch("emupipeline.steps.step_optimize.subprocess.Popen")
-    def test_zero_byte_output_not_committed(self, mock_popen, mock_ffprobe, optimizer, tmp_path):
-        """Se ffmpeg gerar arquivo vazio, o original deve ser preservado."""
+    @pytest.mark.parametrize("name", ["game.avi", "game.mp4"])
+    def test_zero_byte_output_not_committed(
+        self, mock_popen, mock_ffprobe, optimizer, tmp_path, name
+    ):
+        """ffmpeg sai com 0 mas não escreve nada: o original fica intacto."""
         mock_ffprobe.return_value = MagicMock(stdout="mpeg4\n", returncode=0)
 
         mock_proc = MagicMock()
         mock_proc.communicate.return_value = (b"", b"")
         mock_proc.returncode = 0
         mock_proc.pid = 9999
-        mock_popen.return_value = mock_proc
+        mock_popen.return_value = mock_proc  # não escreve no arquivo temporário
 
-        original = tmp_path / "game.avi"
+        folder = tmp_path / "videos"
+        folder.mkdir()
+        original = folder / name
         original.write_bytes(b"original_content")
 
-        # stat() retorna 0 bytes para o arquivo temporário
-        with patch("pathlib.Path.stat") as mock_stat:
-            mock_stat.return_value = MagicMock(st_size=0)
-            result = optimizer.process_file(original)
+        result = optimizer.process_file(original)
 
         assert result == "error"
-        # Original intacto
-        assert original.exists()
         assert original.read_bytes() == b"original_content"
+        assert [p.name for p in folder.iterdir()] == [name]  # sem .mp4 vazio nem .tmp
 
     @patch("emupipeline.steps.step_optimize.subprocess.run")
     @patch("emupipeline.steps.step_optimize.subprocess.Popen")

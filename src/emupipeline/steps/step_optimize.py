@@ -112,6 +112,10 @@ class VideoOptimizer(BaseProcessor):
         try:
             with atomic_write(final_out) as tmp:
                 self._run_ffmpeg(file_path, tmp)
+                # ffmpeg pode sair com 0 e gerar arquivo vazio. Sem esta checagem,
+                # um .mp4 seria trocado por 0 bytes.
+                if tmp.stat().st_size == 0:
+                    raise RuntimeError("ffmpeg terminou sem erro, mas gerou um arquivo vazio")
 
             # Deleção SEPARADA e APÓS commit bem-sucedido
             if (
