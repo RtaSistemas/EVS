@@ -25,16 +25,17 @@ config.yaml   → configuração apontando para os dirs sintéticos
 from __future__ import annotations
 
 import csv
-import os
 import xml.etree.ElementTree as ET
 import zipfile
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Fixtures compartilhadas
@@ -453,6 +454,7 @@ class TestWebPConverterE2E:
         pytest.importorskip("PIL", reason="Pillow não instalado")
 
         from PIL import Image
+
         from emupipeline.core.processor import ExecutorType
         from emupipeline.steps.step_convert import WebPConverter
 
@@ -628,33 +630,32 @@ class TestEnvironmentCheckerE2E:
         results = checker.check_all()
 
         names = {r.name for r in results}
-        assert "ffmpeg" in names
-        assert "ffprobe" in names
-        assert "igir" in names
+        # ffprobe faz parte da ferramenta "ffmpeg" no manifesto
+        assert {"ffmpeg", "igir", "chdman", "7zip"} <= names
 
-    def test_check_path_binary_found(self, e2e_env, tmp_path):
-        """_check_path_binary detecta binário existente."""
+    def test_configured_binary_path_is_found(self, e2e_env, tmp_path, monkeypatch):
+        """Um caminho de binário no config (paths.bin_waifu2x) é achado primeiro."""
         from emupipeline.core.config import cfg
         from emupipeline.core.env_checker import EnvironmentChecker
 
-        binary = tmp_path / "my_tool"
-        binary.write_bytes(b"ELF")
+        binary = tmp_path / "waifu2x-ncnn-vulkan"
+        binary.write_text("#!/bin/sh\n", encoding="utf-8")
+        binary.chmod(0o755)
+        monkeypatch.setattr(cfg.schema.paths, "bin_waifu2x", binary)
+        results = {r.name: r for r in EnvironmentChecker(cfg.schema).check_all(["upscale_images"])}
+        waifu = results["waifu2x"]
+        assert waifu.found is True
+        assert waifu.origin == "config"
 
-        checker = EnvironmentChecker(cfg.schema)
-        checker._check_path_binary("my_tool", binary)
-        result = checker._results[-1]
-        assert result.found is True
-        assert result.name == "my_tool"
-
-    def test_check_path_binary_missing(self, e2e_env, tmp_path):
-        """_check_path_binary detecta binário ausente."""
+    def test_missing_binary_is_reported(self, e2e_env, monkeypatch):
+        """Binário ausente aparece como não encontrado, com instrução de instalação."""
         from emupipeline.core.config import cfg
         from emupipeline.core.env_checker import EnvironmentChecker
 
-        checker = EnvironmentChecker(cfg.schema)
-        checker._check_path_binary("waifu2x", tmp_path / "nonexistent")
-        result = checker._results[-1]
-        assert result.found is False
+        monkeypatch.setattr("shutil.which", lambda name: None)
+        results = {r.name: r for r in EnvironmentChecker(cfg.schema).check_all(["compress_roms"])}
+        assert results["chdman"].found is False
+        assert "emupipeline tools install chdman" in results["chdman"].hint
 
     def test_report_is_readable_string(self, e2e_env):
         """report() retorna string legível sem exceções."""

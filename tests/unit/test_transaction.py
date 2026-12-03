@@ -7,8 +7,6 @@ e que falhas não corrompem o destino.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from emupipeline.core.transaction import StagingTransaction, atomic_write
@@ -31,11 +29,10 @@ class TestStagingTransaction:
         dest = tmp_path / "dest"
         dest.mkdir()
 
-        with pytest.raises(ValueError):
-            with StagingTransaction(dest) as txn:
-                p = txn.stage_path("output.txt")
-                p.write_text("partial")
-                raise ValueError("Erro simulado")
+        with pytest.raises(ValueError), StagingTransaction(dest) as txn:
+            p = txn.stage_path("output.txt")
+            p.write_text("partial")
+            raise ValueError("Erro simulado")
 
         # Destino não deve conter o arquivo parcial
         assert not (dest / "output.txt").exists()
@@ -56,11 +53,10 @@ class TestStagingTransaction:
         dest = tmp_path / "dest"
         dest.mkdir()
 
-        with pytest.raises(RuntimeError):
-            with StagingTransaction(dest) as txn:
-                staging_dir = txn._staging
-                txn.stage_path("f.txt").write_text("x")
-                raise RuntimeError("forçado")
+        with pytest.raises(RuntimeError), StagingTransaction(dest) as txn:
+            staging_dir = txn._staging
+            txn.stage_path("f.txt").write_text("x")
+            raise RuntimeError("forçado")
 
         assert staging_dir is None or not staging_dir.exists()
 
@@ -79,11 +75,10 @@ class TestStagingTransaction:
         dest = tmp_path / "dest"
         dest.mkdir()
 
-        with pytest.raises(ValueError, match="vazio"):
-            with StagingTransaction(dest) as txn:
-                p = txn.stage_path("empty.txt")
-                p.write_bytes(b"")   # arquivo vazio
-                txn.commit()
+        with pytest.raises(ValueError, match="vazio"), StagingTransaction(dest) as txn:
+            p = txn.stage_path("empty.txt")
+            p.write_bytes(b"")   # arquivo vazio
+            txn.commit()
 
     def test_missing_staged_file_skipped_silently(self, tmp_path):
         """Se o arquivo staged não existir, commit pula sem erro."""
@@ -120,10 +115,9 @@ class TestAtomicWrite:
     def test_dest_not_created_on_exception(self, tmp_path):
         dest = tmp_path / "result.txt"
 
-        with pytest.raises(RuntimeError):
-            with atomic_write(dest) as tmp:
-                tmp.write_text("partial")
-                raise RuntimeError("Erro no meio")
+        with pytest.raises(RuntimeError), atomic_write(dest) as tmp:
+            tmp.write_text("partial")
+            raise RuntimeError("Erro no meio")
 
         assert not dest.exists()
 
@@ -131,10 +125,9 @@ class TestAtomicWrite:
         dest = tmp_path / "result.txt"
         captured_tmp = []
 
-        with pytest.raises(RuntimeError):
-            with atomic_write(dest) as tmp:
-                captured_tmp.append(tmp)
-                raise RuntimeError("falha")
+        with pytest.raises(RuntimeError), atomic_write(dest) as tmp:
+            captured_tmp.append(tmp)
+            raise RuntimeError("falha")
 
         assert not captured_tmp[0].exists()
 

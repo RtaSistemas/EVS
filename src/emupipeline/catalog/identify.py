@@ -21,7 +21,6 @@ para achar o mesmo arquivo em dois lugares, mas não casa com um DAT.
 from __future__ import annotations
 
 import hashlib
-import shutil
 import struct
 import subprocess
 import zipfile
@@ -293,12 +292,10 @@ def _read_zip(path: Path) -> FileReport:
 
 
 def seven_zip_binary() -> str | None:
-    """Caminho do 7-Zip, se instalado."""
-    for name in ("7z", "7zz", "7za"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
+    """Caminho do 7-Zip (7zz, 7z ou 7za), se instalado."""
+    from emupipeline.tools.locate import binary_path
+
+    return binary_path("7zz")
 
 
 def _read_7z(path: Path) -> FileReport:

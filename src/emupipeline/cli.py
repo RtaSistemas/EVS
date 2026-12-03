@@ -10,14 +10,18 @@ from __future__ import annotations
 import argparse
 import sys
 import traceback
-from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+    from emupipeline.core.pipeline import PipelineResult
 
 
 def _build_menu() -> str:
     from emupipeline.core.registry import autodiscover, get_all_steps
     autodiscover()
 
-    groups: dict[str, list] = {}
+    groups: dict[str, list[Any]] = {}
     for cls in sorted(get_all_steps().values(), key=lambda c: (c.meta.group, c.meta.menu_number)):
         groups.setdefault(cls.meta.group, []).append(cls)
 
@@ -37,161 +41,102 @@ def _build_menu() -> str:
     return "\n".join(lines)
 
 
-def _make_step(cls: type, mode, audit=None) -> object:
-    """Instancia step injetando mode e audit quando suportado."""
-    import inspect
-    sig = inspect.signature(cls.__init__)
-    kwargs: dict = {}
-    if "mode" in sig.parameters:
-        kwargs["mode"] = mode
-    if "audit" in sig.parameters:
-        kwargs["audit"] = audit
-    return cls(**kwargs)
+_STATE_ICON = {"done": "✓", "error": "✗", "skipped": "–", "cancelled": "■",
+               "pending": "○", "running": "►"}
 
 
-def _load_dat():
-    from emupipeline.core.config import cfg
-    from emupipeline.core.dat_manager import DatMaster
-    dat_path = cfg.get("paths", "dat_file")
-    if not dat_path or not Path(str(dat_path)).exists():
-        print(f"\n⚠  DAT não encontrado: {dat_path}")
-        print("   Configure 'paths.dat_file' no config.yaml\n")
-        return None
-    return DatMaster(dat_path)
+def _print_result(result: PipelineResult) -> None:
+    """Resumo da execução no terminal."""
+    print("\n" + "─" * 60)
+    for step in result.steps:
+        duration = step.to_dict()["duration_s"]
+        took = f"{duration:7.1f}s" if duration is not None else "        "
+        print(f"  {_STATE_ICON.get(step.state, '?')} {step.menu_number:>3}. "
+              f"{step.label:<42} {took}")
+        if step.error:
+            print(f"        {step.error}")
+    label = {"done": "concluída", "failed": "terminou com erro",
+             "cancelled": "cancelada"}.get(result.status, result.status)
+    print(f"\n  Execução {label}.")
+    if result.reports:
+        print(f"  Relatórios: {', '.join(result.reports)}")
 
 
-def _run_step_by_number(number: int, mode, audit=None) -> None:
+def _run_step_by_number(
+    number: int,
+    mode: ExecutionMode,
+    audit: AuditReport | None = None,
+    threads: int | None = None,
+) -> PipelineResult | None:
+    """Roda um step pelo número do menu."""
+    from emupipeline.core.pipeline import Pipeline
     from emupipeline.core.registry import get_by_menu_number
+
     cls = get_by_menu_number(number)
     if cls is None:
         print(f"  Step '{number}' não encontrado.")
-        return
-    step = _make_step(cls, mode, audit)
-    if cls.meta.requires_dat:
-        dat = _load_dat()
-        if dat is None:
-            return
-        step.run(dat=dat)
-    else:
-        step.run()
+        return None
+    result = Pipeline([cls], mode, audit=audit, threads=threads).run()
+    _print_result(result)
+    return result
 
 
 def _run_pipeline(
-    dat=None,
-    mode=None,
-    audit=None,
+    dat: Any = None,
+    mode: ExecutionMode | None = None,
+    audit: AuditReport | None = None,
     stop_on_error: bool = True,
     skip_steps: set[int] | None = None,
-) -> None:
-    """Pipeline programático sem prompts interativos (para uso em testes e scripts)."""
+    threads: int | None = None,
+) -> PipelineResult:
+    """Pipeline automático sem perguntas (para --pipeline, scripts e testes)."""
     from emupipeline.core.execution_mode import ExecutionMode as _EM
-    from emupipeline.core.logger import setup_logger
-    from emupipeline.core.metrics import MetricsCollector
+    from emupipeline.core.pipeline import Pipeline
     from emupipeline.core.registry import autodiscover, get_pipeline_steps
 
-    if mode is None:
-        mode = _EM.NORMAL
-
     autodiscover()
-    log = setup_logger("Pipeline")
-    pipeline_steps = get_pipeline_steps()
-    if skip_steps:
-        pipeline_steps = [c for c in pipeline_steps if c.meta.menu_number not in skip_steps]
-    collector = MetricsCollector()
-
-    for cls in pipeline_steps:
-        try:
-            step = _make_step(cls, mode, audit)
-            if cls.meta.requires_dat:
-                _dat = dat
-                if _dat is None:
-                    _dat = _load_dat()
-                if _dat is None:
-                    log.warning(f"DAT não disponível, pulando {cls.meta.id}")
-                    continue
-                step.run(dat=_dat)
-            else:
-                step.run()
-            if hasattr(step, "last_metrics") and step.last_metrics is not None:
-                collector.register(step.last_metrics)
-        except Exception as exc:
-            log.error(f"Erro em '{cls.meta.label}': {exc}")
-            if stop_on_error:
-                raise
-
-    from emupipeline.core.config import cfg
-    reports = cfg.get("paths", "output_reports")
-    if reports:
-        collector.export_json(Path(str(reports)) / "metrics.json")
-
-    if audit is not None:
-        if reports:
-            audit.export_json(Path(str(reports)) / "audit_report.json")
-            audit.export_html(Path(str(reports)) / "audit_report.html")
+    steps = [c for c in get_pipeline_steps() if c.meta.menu_number not in (skip_steps or set())]
+    return Pipeline(
+        steps, mode or _EM.NORMAL, audit=audit, stop_on_error=stop_on_error,
+        threads=threads, dat=dat,
+    ).run()
 
 
-def run_full_pipeline(mode, audit=None) -> None:
-    from emupipeline.core.logger import setup_logger
-    from emupipeline.core.metrics import MetricsCollector
-    from emupipeline.core.registry import get_pipeline_steps
-
-    log = setup_logger("Pipeline")
-    log.info("=" * 60)
-    log.info("  PIPELINE COMPLETO")
-    log.info("=" * 60)
-
-    # Verifica ambiente antes de começar
+def run_full_pipeline(
+    mode: ExecutionMode, audit: AuditReport | None = None, threads: int | None = None
+) -> PipelineResult | None:
+    """Opção 99 do menu: verifica as ferramentas, roda o pipeline e pergunta se segue após erro."""
     from emupipeline.core.config import cfg
     from emupipeline.core.env_checker import EnvironmentChecker
-    checker = EnvironmentChecker(cfg.schema)
+    from emupipeline.core.pipeline import Pipeline, StepRun
+    from emupipeline.core.registry import get_pipeline_steps
+
+    checker = EnvironmentChecker(cfg)
     checker.check_all()
     print(checker.report())
     if checker.has_critical_failures():
-        raise SystemExit("\n❌ Corrija as dependências antes de continuar.")
+        raise SystemExit(
+            "\n❌ Corrija as dependências antes de continuar."
+            "\n   Para instalar o que falta: emupipeline tools install --missing"
+        )
 
-    pipeline_steps = get_pipeline_steps()
-    collector = MetricsCollector()
-    dat = None
+    def ask(step: StepRun) -> bool:
+        resp = input(f"\nErro em '{step.label}'. Continuar? (s/N): ").strip().lower()
+        return resp == "s"
 
-    for cls in pipeline_steps:
-        log.info(f"\n>>> [{cls.meta.label}]")
-        try:
-            step = _make_step(cls, mode, audit)
-            if cls.meta.requires_dat:
-                if dat is None:
-                    dat = _load_dat()
-                if dat is None:
-                    log.warning(f"DAT não disponível, pulando {cls.meta.id}")
-                    continue
-                step.run(dat=dat)
-            else:
-                step.run()
-            if hasattr(step, "last_metrics") and step.last_metrics is not None:
-                collector.register(step.last_metrics)
-        except Exception as exc:
-            log.error(f"Erro em '{cls.meta.label}': {exc}")
-            traceback.print_exc()
-            resp = input(f"\nErro em '{cls.meta.label}'. Continuar? (s/N): ").strip().lower()
-            if resp != "s":
-                log.warning("Pipeline interrompido.")
-                return
-
-    log.info("\n>>> Pipeline completo finalizado.")
-    collector.print_summary()
-
-    reports = cfg.get("paths", "output_reports")
-    if reports:
-        collector.export_json(Path(str(reports)) / "metrics.json")
-
-    # Exporta relatório de auditoria
+    result = Pipeline(
+        get_pipeline_steps(), mode, audit=audit, threads=threads, decide_continue=ask,
+    ).run()
+    _print_result(result)
     if audit is not None:
-        if reports:
-            audit.export_json(Path(str(reports)) / "audit_report.json")
-            audit.export_html(Path(str(reports)) / "audit_report.html")
-            audit.print_summary()
+        audit.print_summary()
+    return result
 
 
-def interactive_menu(mode, audit=None) -> None:
+def interactive_menu(
+    mode: ExecutionMode, audit: AuditReport | None = None, threads: int | None = None
+) -> None:
+    """Menu numerado no terminal."""
     from emupipeline.core.registry import autodiscover
     autodiscover()
 
@@ -206,14 +151,12 @@ def interactive_menu(mode, audit=None) -> None:
             print("Saindo.")
             break
         if opt == "99":
-            run_full_pipeline(mode, audit)
+            run_full_pipeline(mode, audit, threads)
         elif opt.isdigit():
             try:
-                _run_step_by_number(int(opt), mode, audit)
+                _run_step_by_number(int(opt), mode, audit, threads)
             except KeyboardInterrupt:
                 print("\n  Interrompido.")
-            except Exception as exc:
-                print(f"  Erro: {exc}")
         else:
             print(f"  Opção '{opt}' inválida.")
 
@@ -277,6 +220,10 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "catalog":
         from emupipeline.catalog.cli import main as catalog_main
         raise SystemExit(catalog_main(sys.argv[2:]))
+    # `emupipeline tools …`: verificar e instalar ferramentas externas.
+    if len(sys.argv) > 1 and sys.argv[1] == "tools":
+        from emupipeline.tools.cli import main as tools_main
+        raise SystemExit(tools_main(sys.argv[2:]))
 
     args = parse_args()
 
@@ -304,13 +251,8 @@ def main() -> None:
         from emupipeline.core.logger import setup_logger
         setup_logger("CLI").warning(f"Modo {label} ativado.")
 
-    # --threads: sobrescreve global.threads após carregamento do config
-    if args.threads:
-        from emupipeline.core.config import cfg
-        try:
-            cfg.get("global").threads = args.threads
-        except (AttributeError, TypeError):
-            pass  # Pydantic frozen ou _NS sem setter — ignora silenciosamente
+    # --threads vale só para esta execução (não altera o config global).
+    threads: int | None = args.threads
 
     # --list-steps: imprime registry e sai
     if args.list_steps:
@@ -329,9 +271,11 @@ def main() -> None:
     if hasattr(args, "check_env") and args.check_env:
         from emupipeline.core.config import cfg
         from emupipeline.core.env_checker import EnvironmentChecker
-        checker = EnvironmentChecker(cfg.schema)
+        checker = EnvironmentChecker(cfg)
         checker.check_all()
         print(checker.report())
+        if checker.has_critical_failures():
+            print("\nPara instalar o que falta: emupipeline tools install --missing")
         raise SystemExit(1 if checker.has_critical_failures() else 0)
 
     if args.tui:
@@ -345,11 +289,15 @@ def main() -> None:
         elif args.pipeline:
             skip = {int(n) for n in args.skip.split(",") if n.strip()} if args.skip else None
             stop = not args.continue_on_error
-            _run_pipeline(mode=mode, audit=audit, stop_on_error=stop, skip_steps=skip)
+            result = _run_pipeline(mode=mode, audit=audit, stop_on_error=stop,
+                                   skip_steps=skip, threads=threads)
+            _print_result(result)
+            raise SystemExit(0 if result.status == "done" else 1)
         elif args.step is not None:
-            _run_step_by_number(args.step, mode, audit)
+            step_result = _run_step_by_number(args.step, mode, audit, threads)
+            raise SystemExit(0 if step_result is not None and step_result.status == "done" else 1)
         else:
-            interactive_menu(mode, audit)
+            interactive_menu(mode, audit, threads)
     except KeyboardInterrupt:
         print("\nSaindo.")
     except SystemExit:

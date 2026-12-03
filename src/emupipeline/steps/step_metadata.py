@@ -6,13 +6,15 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any
 
-from emupipeline.core.dat_manager import DatMaster
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.processor import BaseProcessor, WholeRunStep
+from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+
+if TYPE_CHECKING:
+    from emupipeline.core.dat_manager import DatMaster
 
 
 @register
@@ -29,14 +31,14 @@ class MetadataGenerator(WholeRunStep):
 
     def __init__(
         self,
-        dat: Optional[DatMaster] = None,
+        dat: DatMaster | None = None,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("MetadataGenerator", mode=mode, audit=audit)
         self._dat = dat
 
-    def run(self, dat: Optional[DatMaster] = None, **kwargs: Any) -> None:
+    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
         if not self._resolve_dat(dat):
             return
 
@@ -56,12 +58,12 @@ class MetadataGenerator(WholeRunStep):
 
         for rom_path in sorted(roms_dir.rglob("*.zip")):
             rom_name = rom_path.stem.lower()
-            game = self._dat.get_game(rom_name)
+            game = self.dat.get_game(rom_name)
             if game is None:
                 continue
 
             # Procura imagem correspondente
-            img_path: Optional[Path] = None
+            img_path: Path | None = None
             for ext in (".webp", ".png", ".jpg"):
                 candidate = imgs_dir / game.driver / f"{rom_name}{ext}"
                 if candidate.exists():
@@ -80,7 +82,7 @@ class MetadataGenerator(WholeRunStep):
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():
                 return
-            self._audit.record(
+            self.audit.record(
                 step=self.name, action="create_gamelist_xml",
                 source=str(roms_dir), dest=str(xml_out),
                 reason=f"{count} jogos",

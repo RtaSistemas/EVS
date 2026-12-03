@@ -70,9 +70,21 @@ class TestAutodiscover:
     def test_idempotent_when_registry_populated(self, monkeypatch):
         """autodiscover() retorna imediatamente quando _REGISTRY já está populado."""
         monkeypatch.setitem(registry_module._REGISTRY, "__dummy_step__", object)
+        monkeypatch.setattr(registry_module, "_discovered", True)
         with patch.object(pkgutil, "iter_modules") as mock_iter:
             registry_module.autodiscover()
         mock_iter.assert_not_called()
+
+    def test_partial_registry_still_discovers_all_steps(self, monkeypatch):
+        """Um step importado direto não pode impedir a descoberta dos outros."""
+        from emupipeline.steps.step_clean import OriginalCleaner
+
+        monkeypatch.setattr(registry_module, "_REGISTRY", {"clean_originals": OriginalCleaner})
+        monkeypatch.setattr(registry_module, "_discovered", False)
+        with patch.object(importlib, "import_module") as mock_import:
+            registry_module.autodiscover()
+        assert mock_import.call_count > 1
+        assert registry_module._discovered is True
 
     def test_failing_import_logs_warning_not_raises(self, monkeypatch, caplog):
         """Falha de import de um step deve gerar WARNING, não exception."""

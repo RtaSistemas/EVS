@@ -10,13 +10,15 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any
 
-from emupipeline.core.dat_manager import DatMaster
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+
+if TYPE_CHECKING:
+    from emupipeline.core.dat_manager import DatMaster
 
 
 @register
@@ -33,9 +35,9 @@ class ImageOrganizer(BaseProcessor):
 
     def __init__(
         self,
-        dat: Optional[DatMaster] = None,
+        dat: DatMaster | None = None,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("ImageOrganizer", mode=mode, audit=audit)
         self._dat = dat
@@ -50,9 +52,9 @@ class ImageOrganizer(BaseProcessor):
         )
 
         self._unmatched: list[str] = []
-        self._out_dir: Path = Path(".")
+        self._out_dir: Path = Path()
 
-    def run(self, dat: Optional[DatMaster] = None, **kwargs: Any) -> None:
+    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
         if not self._resolve_dat(dat):
             return
 
@@ -89,7 +91,7 @@ class ImageOrganizer(BaseProcessor):
         if self._dat is None:
             self.logger.error("DatMaster não disponível em _match_and_place.")
             return "error"
-        game, match_type = self._dat.search(file_path.name, self._fuzzy_threshold)
+        game, match_type = self.dat.search(file_path.name, self._fuzzy_threshold)
 
         if game is None:
             self._unmatched.append(file_path.name)
@@ -98,10 +100,7 @@ class ImageOrganizer(BaseProcessor):
         # Clones usam o nome do parent para consolidar imagens
         rom_name = game.parent if game.parent else game.name
 
-        if self._org_mode == "subfolders":
-            dest_dir = out_dir / game.driver
-        else:
-            dest_dir = out_dir
+        dest_dir = out_dir / game.driver if self._org_mode == "subfolders" else out_dir
 
         dest = dest_dir / f"{rom_name}{file_path.suffix.lower()}"
 

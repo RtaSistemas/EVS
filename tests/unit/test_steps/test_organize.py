@@ -13,8 +13,6 @@ Foco em:
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -136,8 +134,8 @@ class TestSymlinkMode:
         links = [f for f in out_dir.rglob("*") if f.is_symlink()]
         if links:
             link = links[0]
-            target = os.readlink(link)
-            assert not os.path.isabs(target), f"Symlink deve ser relativo, mas é: {target}"
+            target = link.readlink()
+            assert not target.is_absolute(), f"Symlink deve ser relativo, mas é: {target}"
 
     def test_symlink_resolves_correctly(self, organizer_symlink, tmp_path):
         """Symlink criado deve apontar para o arquivo correto."""

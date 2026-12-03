@@ -7,8 +7,6 @@ Meta de cobertura: 90%
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from emupipeline.core.dat_manager import (
@@ -18,7 +16,6 @@ from emupipeline.core.dat_manager import (
     normalize_string,
     resolve_driver,
 )
-
 
 # ===========================================================================
 # normalize_string
@@ -158,7 +155,7 @@ class TestDatMasterCache:
         import pickle
         cache_path = sample_dat.with_suffix(".pickle")
         # Salva cache com versão antiga
-        with open(cache_path, "wb") as f:
+        with cache_path.open("wb") as f:
             pickle.dump({"cache_version": "0.0", "fingerprint": "old"}, f)
         # Deve reprocessar o XML
         dat = DatMaster(sample_dat)

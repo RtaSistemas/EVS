@@ -455,8 +455,9 @@ class TestIOError:
             "windows_extensions":  [".exe"],
             "windows_environment": {},
         }})
-        from emupipeline.steps.step_ports import PortsAutomator
         from unittest.mock import patch
+
+        from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "FailGame")
         automator = PortsAutomator()
@@ -478,8 +479,9 @@ class TestIOError:
             "windows_extensions":  [".exe"],
             "windows_environment": {},
         }})
-        from emupipeline.steps.step_ports import PortsAutomator
         from unittest.mock import patch
+
+        from emupipeline.steps.step_ports import PortsAutomator
 
         _make_linux_port(ports_dir, "AAA_FailGame")
         _make_linux_port(ports_dir, "ZZZ_OkGame")

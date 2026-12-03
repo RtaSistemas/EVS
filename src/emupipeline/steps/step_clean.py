@@ -11,14 +11,16 @@ Requer confirmação explícita do usuário mesmo quando chamado via CLI.
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.utils import is_valid_webp
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @register
@@ -35,7 +37,7 @@ class OriginalCleaner(BaseProcessor):
     def __init__(
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
         confirmed: bool = False,
     ) -> None:
         """
@@ -70,7 +72,7 @@ class OriginalCleaner(BaseProcessor):
             if not self._require_audit():
                 return
             for orig, webp in candidates:
-                self._audit.record(
+                self.audit.record(
                     step=self.name, action="delete_original",
                     source=str(orig), reason=f"WebP existe: {webp.name}",
                     would_delete=True,

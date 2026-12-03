@@ -1,0 +1,239 @@
+"""
+Onde está cada ferramenta externa.
+
+Ordem de busca de um executável:
+  1. config.yaml — caminho explícito (ex.: paths.bin_waifu2x, compress.chdman_bin);
+  2. instalação gerenciada pelo EmuPipeline (~/.local/opt/emupipeline/tools e
+     /opt/emupipeline/tools), lida de installed.json;
+  3. instalações manuais conhecidas (ex.: /opt/ffmpeg/ffmpeg, feitas por scripts);
+  4. PATH, com o nome e os apelidos do executável.
+
+Os steps chamam `binary_path("ffmpeg")` em vez de `shutil.which("ffmpeg")`.
+Assim uma ferramenta instalada pelo EmuPipeline funciona mesmo sem o link no PATH.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from emupipeline.tools.manifest import TOOLS, Binary, ToolSpec, get_tool, tool_for_binary
+
+SYSTEM_ROOT = Path("/opt/emupipeline/tools")
+SYSTEM_BIN = Path("/usr/local/bin")
+INSTALLED_FILE = "installed.json"
+ROOTS_ENV = "EMUPIPELINE_TOOLS_ROOTS"  # lista separada por ":" (testes e casos especiais)
+
+
+def user_root() -> Path:
+    """Pasta gerenciada do usuário (~/.local/opt/emupipeline/tools)."""
+    return Path.home() / ".local" / "opt" / "emupipeline" / "tools"
+
+
+def user_bin() -> Path:
+    """Pasta de links do usuário (~/.local/bin)."""
+    return Path.home() / ".local" / "bin"
+
+
+def managed_roots() -> list[Path]:
+    """Pastas gerenciadas, da mais específica (usuário) para a do sistema."""
+    env = os.environ.get(ROOTS_ENV)
+    if env:
+        return [Path(p) for p in env.split(os.pathsep) if p]
+    return [user_root(), SYSTEM_ROOT]
+
+
+def read_installed(root: Path) -> dict[str, Any]:
+    """Conteúdo de <root>/installed.json ({"tools": {...}}). Vazio se não existir ou estiver ruim."""
+    try:
+        data = json.loads((root / INSTALLED_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"tools": {}}
+    if not isinstance(data, dict) or not isinstance(data.get("tools"), dict):
+        return {"tools": {}}
+    return data
+
+
+@dataclass(frozen=True, slots=True)
+class Located:
+    """Resultado da busca por um executável."""
+
+    binary: str
+    path: Path | None
+    origin: str | None  # config | managed | legacy | path | None
+    root: Path | None = None  # pasta gerenciada, quando origin == "managed"
+    note: str = ""
+
+
+@dataclass(slots=True)
+class ToolStatus:
+    """Situação de uma ferramenta."""
+
+    tool: ToolSpec
+    binaries: dict[str, Located] = field(default_factory=dict)
+    version: str | None = None
+    version_ok: bool = True
+    managed_version: str | None = None  # versão registrada em installed.json
+
+    @property
+    def found(self) -> bool:
+        """True se todos os executáveis da ferramenta foram achados."""
+        return all(b.path is not None for b in self.binaries.values())
+
+    @property
+    def origin(self) -> str | None:
+        """Origem do executável principal."""
+        return self.binaries[self.tool.primary.name].origin
+
+    @property
+    def path(self) -> Path | None:
+        """Caminho do executável principal."""
+        return self.binaries[self.tool.primary.name].path
+
+
+def _is_exec(path: Path) -> bool:
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def _config_value(tool: ToolSpec) -> str | None:
+    if tool.config_override is None:
+        return None
+    try:
+        from emupipeline.core.config import cfg
+    except (FileNotFoundError, SystemExit, OSError, ValueError):
+        return None
+    section, key = tool.config_override
+    value = cfg.get(section, key)
+    return str(value) if value else None
+
+
+def locate(binary: Binary, tool: ToolSpec | None) -> Located:
+    """Procura um executável na ordem config → gerenciada → manual → PATH."""
+    names = [binary.name, *binary.aliases]
+    note = ""
+
+    if tool is not None:
+        configured = _config_value(tool)
+        if configured:
+            if "/" in configured or configured.startswith("~"):
+                path = Path(configured).expanduser()
+                if _is_exec(path):
+                    return Located(binary.name, path, "config")
+                note = f"Caminho do config não existe: {path}"
+            elif configured not in names:
+                names.insert(0, configured)  # nome alternativo vindo do config
+
+        for root in managed_roots():
+            entry = read_installed(root)["tools"].get(tool.id)
+            if not isinstance(entry, dict):
+                continue
+            rel = (entry.get("binaries") or {}).get(binary.name)
+            if rel:
+                path = root / tool.id / "current" / rel
+                if _is_exec(path):
+                    return Located(binary.name, path, "managed", root=root)
+
+        for legacy in tool.legacy_paths:
+            path = Path(legacy)
+            if path.name in names and _is_exec(path):
+                return Located(binary.name, path, "legacy")
+
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return Located(binary.name, Path(found), "path")
+    return Located(binary.name, None, None, note=note)
+
+
+def binary_path(name: str) -> str | None:
+    """
+    Caminho de um executável conhecido (ffmpeg, igir, chdman, 7zz…), ou None.
+
+    Para nomes fora do manifesto, usa só o PATH.
+    """
+    tool = tool_for_binary(name)
+    if tool is None:
+        return shutil.which(name)
+    binary = next(b for b in tool.binaries if name in (b.name, *b.aliases))
+    found = locate(binary, tool).path
+    return str(found) if found else None
+
+
+def binary_or_name(name: str) -> str:
+    """Caminho do executável, ou o próprio nome se não for achado (o erro aparece ao rodar)."""
+    return binary_path(name) or name
+
+
+# ---------------------------------------------------------------------------
+# Versão
+# ---------------------------------------------------------------------------
+
+_version_cache: dict[tuple[str, int], str | None] = {}
+_version_lock = threading.Lock()
+
+
+def read_version(tool: ToolSpec, path: Path) -> str | None:
+    """Versão lida do próprio executável (com cache por caminho e data). Nunca levanta."""
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    with _version_lock:
+        if key in _version_cache:
+            return _version_cache[key]
+    version: str | None = None
+    try:
+        result = subprocess.run(  # noqa: S603
+            [str(path), *tool.version_args],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        match = re.search(tool.version_regex, (result.stdout or "") + (result.stderr or ""))
+        version = match.group(1) if match else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        version = None
+    with _version_lock:
+        _version_cache[key] = version
+    return version
+
+
+def version_ge(version: str, minimum: str) -> bool:
+    """'7.1.2-35' >= '7.0'? Versões que não dá para ler contam como compatíveis."""
+
+    def parse(s: str) -> tuple[int, ...]:
+        return tuple(int(x) for x in re.findall(r"\d+", s)[:3])
+
+    got, need = parse(version), parse(minimum)
+    return True if not got else got >= need
+
+
+def tool_status(tool_id: str, *, with_version: bool = True) -> ToolStatus:
+    """Situação de uma ferramenta: onde estão os executáveis e qual a versão."""
+    tool = get_tool(tool_id)
+    status = ToolStatus(tool=tool)
+    for binary in tool.binaries:
+        status.binaries[binary.name] = locate(binary, tool)
+    for root in managed_roots():
+        entry = read_installed(root)["tools"].get(tool.id)
+        if isinstance(entry, dict):
+            status.managed_version = str(entry.get("version") or "") or None
+            break
+    if with_version and status.path is not None:
+        status.version = read_version(tool, status.path)
+        if status.version and tool.min_version:
+            status.version_ok = version_ge(status.version, tool.min_version)
+    return status
+
+
+def all_status(*, with_version: bool = True) -> list[ToolStatus]:
+    """Situação de todas as ferramentas do manifesto."""
+    return [tool_status(t.id, with_version=with_version) for t in TOOLS]

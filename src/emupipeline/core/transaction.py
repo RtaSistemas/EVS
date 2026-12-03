@@ -21,7 +21,10 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Generator
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 
 class StagingTransaction:
@@ -43,17 +46,17 @@ class StagingTransaction:
         self._staged: list[tuple[Path, Path]] = []  # (staged, final)
         self._committed = False
 
-    def __enter__(self) -> "StagingTransaction":
+    def __enter__(self) -> StagingTransaction:
         self._dest_dir.mkdir(parents=True, exist_ok=True)
         self._staging = Path(
             tempfile.mkdtemp(prefix=".txn_", dir=self._dest_dir)
         )
         return self
 
-    def __exit__(self, exc_type: type | None, *_: object) -> bool:
+    def __exit__(self, exc_type: type | None, *_: object) -> None:
         if not self._committed:
             self.rollback()
-        return False  # não suprime exceções
+        # Retorna None: não suprime exceções.
 
     def stage_path(self, filename: str) -> Path:
         """Retorna caminho dentro do staging para escrita."""

@@ -1,0 +1,303 @@
+"""
+Manifesto das ferramentas externas do EmuPipeline.
+
+Cada ferramenta diz:
+  - quais executáveis fornece e com que nomes pode estar no PATH;
+  - como ler a versão;
+  - quais steps a usam (e se o step não roda sem ela);
+  - de onde baixar a versão mais nova (se houver binário portátil);
+  - o nome do pacote em cada família de distro, para quem prefere o sistema;
+  - pastas de instalações manuais conhecidas (ex.: scripts que instalam em /opt/<ferramenta>).
+
+Só HTTPS e fontes declaradas aqui. Nada vem de entrada do usuário.
+"""
+
+from __future__ import annotations
+
+import platform
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True, slots=True)
+class Binary:
+    """Um executável fornecido por uma ferramenta."""
+
+    name: str  # nome do link em bin/ e nome procurado no PATH
+    aliases: tuple[str, ...] = ()  # outros nomes aceitos no PATH (ex.: DolphinTool)
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    """
+    De onde baixar a ferramenta.
+
+    kind:
+      github     — releases de um repositório; `asset` é regex do nome do arquivo
+      npm        — pacote do registro npm (binário pronto dentro do .tgz)
+      html_index — página com lista de arquivos; `asset` é regex do nome
+    format:
+      tar | zip | appimage | npm
+    """
+
+    kind: str
+    location: str  # "dono/repo", nome do pacote npm, ou URL da página
+    asset: str = ""  # regex; o grupo nomeado "version" (se houver) dá a versão
+    format: str = "tar"
+    checksums_asset: str | None = None  # arquivo "sha256  nome" publicado na release
+    fallback_url: str | None = None  # URL fixa usada se a API não responder
+    fallback_version: str = "latest"
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    """Uma ferramenta externa."""
+
+    id: str
+    label: str
+    description: str
+    binaries: tuple[Binary, ...]
+    used_by: tuple[str, ...] = ()  # IDs de steps (ou "catalog")
+    needed_by: tuple[str, ...] = ()  # steps que não funcionam sem ela
+    version_args: tuple[str, ...] = ("--version",)
+    version_regex: str = r"(\d+(?:\.\d+)+)"
+    min_version: str | None = None
+    source: Source | None = None
+    packages: dict[str, str] = field(default_factory=dict)  # família → comando
+    legacy_paths: tuple[str, ...] = ()  # instalações manuais conhecidas
+    config_override: tuple[str, str] | None = None  # (seção, chave) com caminho ou nome
+    notes: str = ""
+
+    @property
+    def installable(self) -> bool:
+        """True se o EmuPipeline sabe baixar esta ferramenta."""
+        return self.source is not None
+
+    @property
+    def primary(self) -> Binary:
+        """Executável principal (usado para ler a versão)."""
+        return self.binaries[0]
+
+
+def machine_arch() -> str:
+    """'x86_64' ou 'aarch64' (outros valores voltam como o sistema informa)."""
+    m = platform.machine().lower()
+    return {"amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
+
+
+def _arch_words() -> tuple[str, str, str]:
+    """(btbn, npm, 7zip) — como cada projeto chama a arquitetura."""
+    if machine_arch() == "aarch64":
+        return "linuxarm64", "arm64", "arm64"
+    return "linux64", "x64", "x64"
+
+
+def _tools() -> tuple[ToolSpec, ...]:
+    btbn, npm_arch, sz_arch = _arch_words()
+    im_arch = machine_arch()
+    return (
+        ToolSpec(
+            id="ffmpeg",
+            label="FFmpeg",
+            description="Converte e otimiza vídeos (ffmpeg) e lê o codec atual (ffprobe).",
+            binaries=(Binary("ffmpeg"), Binary("ffprobe")),
+            used_by=("optimize_videos",),
+            needed_by=("optimize_videos",),
+            version_args=("-version",),
+            version_regex=r"version (?:n)?(\d+(?:\.\d+)*)",
+            min_version="4.0",
+            source=Source(
+                kind="github",
+                location="BtbN/FFmpeg-Builds",
+                asset=rf"^ffmpeg-n(?P<version>\d+\.\d+)-latest-{btbn}-gpl-\d+\.\d+\.tar\.xz$",
+                format="tar",
+                checksums_asset="checksums.sha256",
+                fallback_url=(
+                    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
+                    f"ffmpeg-master-latest-{btbn}-gpl.tar.xz"
+                ),
+                fallback_version="master",
+            ),
+            packages={
+                "fedora": "sudo dnf install ffmpeg",
+                "debian": "sudo apt install ffmpeg",
+                "arch": "sudo pacman -S ffmpeg",
+            },
+            legacy_paths=("/opt/ffmpeg/ffmpeg", "/opt/ffmpeg/ffprobe"),
+        ),
+        ToolSpec(
+            id="igir",
+            label="igir",
+            description="Organiza, verifica e renomeia ROMs a partir dos DATs.",
+            binaries=(Binary("igir"),),
+            used_by=("rom_manager",),
+            needed_by=("rom_manager",),
+            min_version="1.8",
+            source=Source(
+                kind="github",
+                location="emmercm/igir",
+                # Nomes de arquivo mudam entre versões; aceita qualquer asset Linux da arquitetura.
+                asset=r"(?i)linux.*("
+                + ("arm64|aarch64" if npm_arch == "arm64" else "x64|amd64|x86_64")
+                + r").*\.(tar\.gz|zip)$",
+                format="tar",
+            ),
+            packages={"any": "npm install -g igir   (precisa do Node.js 18+)"},
+            legacy_paths=("/opt/igir/igir",),
+        ),
+        ToolSpec(
+            id="chdman",
+            label="chdman",
+            description="Comprime imagens de CD/DVD em CHD (PS1, PS2, Dreamcast, Saturn…).",
+            binaries=(Binary("chdman"),),
+            used_by=("compress_roms",),
+            version_args=(),
+            version_regex=r"manager (\d+\.\d+)",
+            source=Source(kind="npm", location=f"@emmercm/chdman-linux-{npm_arch}", format="npm"),
+            packages={
+                "fedora": "sudo dnf install mame-tools",
+                "debian": "sudo apt install mame-tools",
+                "arch": "sudo pacman -S mame-tools",
+            },
+            config_override=("compress", "chdman_bin"),
+            notes="Binário estático do projeto chdman-js (mesmo autor do igir).",
+        ),
+        ToolSpec(
+            id="dolphin-tool",
+            label="dolphin-tool",
+            description="Converte imagens de GameCube e Wii para RVZ.",
+            binaries=(Binary("dolphin-tool", aliases=("DolphinTool",)),),
+            used_by=("compress_roms",),
+            version_args=(),
+            source=Source(
+                kind="npm", location=f"@emmercm/dolphin-tool-linux-{npm_arch}", format="npm"
+            ),
+            packages={"fedora": "sudo dnf install dolphin-emu-tool"},
+            config_override=("compress", "dolphin_bin"),
+        ),
+        ToolSpec(
+            id="maxcso",
+            label="maxcso",
+            description="Comprime imagens de PSP em CSO/ZSO.",
+            binaries=(Binary("maxcso"),),
+            used_by=("compress_roms",),
+            source=Source(kind="npm", location=f"@emmercm/maxcso-linux-{npm_arch}", format="npm"),
+            packages={"arch": "sudo pacman -S maxcso"},
+            config_override=("compress", "maxcso_bin"),
+        ),
+        ToolSpec(
+            id="7zip",
+            label="7-Zip",
+            description="Lê o índice de arquivos .7z no catálogo.",
+            binaries=(Binary("7zz", aliases=("7z", "7za")),),
+            used_by=("catalog",),
+            version_args=(),
+            version_regex=r"7-Zip (?:\(z\) )?(\d+\.\d+)",
+            source=Source(
+                kind="github",
+                location="ip7z/7zip",
+                asset=rf"^7z(?P<version>\d+)-linux-{sz_arch}\.tar\.xz$",
+                format="tar",
+            ),
+            packages={
+                "fedora": "sudo dnf install 7zip",
+                "debian": "sudo apt install 7zip",
+                "arch": "sudo pacman -S 7zip",
+            },
+        ),
+        ToolSpec(
+            id="imagemagick",
+            label="ImageMagick 7",
+            description="Nitidez depois do upscale (comando magick).",
+            binaries=(Binary("magick"),),
+            used_by=("upscale_images",),
+            version_args=("-version",),
+            version_regex=r"ImageMagick (\d+\.\d+\.\d+(?:-\d+)?)",
+            min_version="7.0",
+            source=Source(
+                kind="html_index",
+                location="https://imagemagick.org/download/linux/",
+                asset=rf"ImageMagick-(?P<version>7\.[0-9.\-]+)-{im_arch}\.AppImage",
+                format="appimage",
+            ),
+            packages={
+                "fedora": "sudo dnf install ImageMagick",
+                "arch": "sudo pacman -S imagemagick",
+            },
+            legacy_paths=("/opt/imagemagick/magick",),
+            notes="O AppImage é extraído na instalação, então não precisa de FUSE.",
+        ),
+        ToolSpec(
+            id="waifu2x",
+            label="waifu2x-ncnn-vulkan",
+            description="Upscale de arte 2D e pixel art (precisa de GPU com Vulkan).",
+            binaries=(Binary("waifu2x-ncnn-vulkan"),),
+            used_by=("upscale_images",),
+            version_args=(),
+            source=Source(
+                kind="github",
+                location="nihui/waifu2x-ncnn-vulkan",
+                asset=r"(?i)ubuntu.*\.zip$",
+                format="zip",
+            ),
+            legacy_paths=("/opt/waifu2x/waifu2x-ncnn-vulkan",),
+            config_override=("paths", "bin_waifu2x"),
+        ),
+        ToolSpec(
+            id="realesrgan",
+            label="realesrgan-ncnn-vulkan",
+            description="Upscale de fotos e renders 3D (precisa de GPU com Vulkan).",
+            binaries=(Binary("realesrgan-ncnn-vulkan"),),
+            used_by=("upscale_images",),
+            version_args=(),
+            source=Source(
+                kind="github",
+                location="xinntao/Real-ESRGAN",
+                asset=r"(?i)^realesrgan-ncnn-vulkan-(?P<version>\d+)-ubuntu\.zip$",
+                format="zip",
+            ),
+            legacy_paths=("/opt/realesrgan/realesrgan-ncnn-vulkan",),
+            config_override=("paths", "bin_realesrgan"),
+        ),
+        ToolSpec(
+            id="wine",
+            label="Wine",
+            description="Roda ports de Windows. Instale pelo sistema.",
+            binaries=(Binary("wine"),),
+            used_by=("ports_launchers",),
+            packages={
+                "fedora": "sudo dnf install wine",
+                "debian": "sudo apt install wine",
+                "arch": "sudo pacman -S wine",
+            },
+            config_override=("ports", "windows_runner"),
+        ),
+        ToolSpec(
+            id="findmnt",
+            label="findmnt (util-linux)",
+            description="Reconhece cartões e HDs pelo UUID no catálogo. Já vem na maioria das distros.",
+            binaries=(Binary("findmnt"),),
+            used_by=("catalog",),
+            packages={"any": "pacote util-linux"},
+        ),
+    )
+
+
+TOOLS: tuple[ToolSpec, ...] = _tools()
+_BY_ID: dict[str, ToolSpec] = {t.id: t for t in TOOLS}
+
+
+def get_tool(tool_id: str) -> ToolSpec:
+    """Ferramenta pelo ID. Levanta KeyError com a lista de IDs válidos."""
+    try:
+        return _BY_ID[tool_id]
+    except KeyError:
+        raise KeyError(f"Ferramenta desconhecida: {tool_id!r}. Use: {', '.join(_BY_ID)}") from None
+
+
+def tool_for_binary(binary: str) -> ToolSpec | None:
+    """Ferramenta que fornece um executável (pelo nome ou apelido)."""
+    for tool in TOOLS:
+        for b in tool.binaries:
+            if binary == b.name or binary in b.aliases:
+                return tool
+    return None

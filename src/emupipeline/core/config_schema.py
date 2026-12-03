@@ -13,19 +13,20 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 try:
+    from typing import Annotated
+
     from pydantic import BaseModel, Field, field_validator
     from pydantic.functional_validators import AfterValidator
-    from typing import Annotated
     _PYDANTIC = True
 except ImportError:  # pragma: no cover
     _PYDANTIC = False
 
 
 def _expand_path(v: Any) -> Path:
-    return Path(os.path.expandvars(os.path.expanduser(str(v)))).resolve()
+    return Path(os.path.expandvars(str(v))).expanduser().resolve()
 
 
 # ===========================================================================
@@ -48,7 +49,7 @@ if _PYDANTIC:
 
     class PathsConfig(BaseModel):
         dat_file:       ExpandedPath
-        catver_ini:     Optional[ExpandedPath] = None
+        catver_ini:     ExpandedPath | None = None
         input_roms:     ExpandedPath
         input_imgs:     ExpandedPath
         output_roms:    ExpandedPath
@@ -57,12 +58,12 @@ if _PYDANTIC:
         output_dats:    ExpandedPath
         output_reports: ExpandedPath
         output_logs:    ExpandedPath
-        videos_dir:     Optional[ExpandedPath] = None
-        upscale_input:  Optional[ExpandedPath] = None
-        upscale_output: Optional[ExpandedPath] = None
-        bin_waifu2x:    Optional[ExpandedPath] = None
-        bin_realesrgan: Optional[ExpandedPath] = None
-        catalog_db:     Optional[ExpandedPath] = None
+        videos_dir:     ExpandedPath | None = None
+        upscale_input:  ExpandedPath | None = None
+        upscale_output: ExpandedPath | None = None
+        bin_waifu2x:    ExpandedPath | None = None
+        bin_realesrgan: ExpandedPath | None = None
+        catalog_db:     ExpandedPath | None = None
 
     class RomsConfig(BaseModel):
         enable_igir:        bool       = True
@@ -108,7 +109,7 @@ if _PYDANTIC:
         extensions:      list[str] = Field(default=[".mp4",".avi",".mkv",".mov",".webm"])
 
     class UpscaleConfig(BaseModel):
-        engine:        Optional[str] = None
+        engine:        str | None = None
         scale:         int           = 2
         output_format: str           = Field(default="webp", pattern="^(png|jpg|webp)$")
         workers:       int           = Field(default=2, ge=1, le=8)
@@ -126,7 +127,7 @@ if _PYDANTIC:
 
         @field_validator("engine")
         @classmethod
-        def valid_engine(cls, v: Optional[str]) -> Optional[str]:
+        def valid_engine(cls, v: str | None) -> str | None:
             if v is not None and v not in ("waifu2x", "realesrgan"):
                 raise ValueError("engine deve ser 'waifu2x' ou 'realesrgan'")
             return v
@@ -185,7 +186,7 @@ if _PYDANTIC:
         catalog:   CatalogConfig  = Field(default_factory=CatalogConfig)
         model_config = {"populate_by_name": True}
 
-    def load_and_validate(path: Path, raw: dict) -> ConfigSchema:
+    def load_and_validate(path: Path, raw: dict[str, Any]) -> ConfigSchema:
         from pydantic import ValidationError
         try:
             return ConfigSchema.model_validate(raw)
@@ -213,7 +214,7 @@ else:  # pragma: no cover
 
     class _NS:
         """Namespace simples que expõe atributos de um dict."""
-        def __init__(self, d: dict, base: Path | None = None) -> None:
+        def __init__(self, d: dict[str, Any], base: Path | None = None) -> None:
             for k, v in d.items():
                 if isinstance(v, str) and base:
                     if not v.startswith("/") and not v.startswith("~"):
@@ -225,7 +226,7 @@ else:  # pragma: no cover
             raise AttributeError(name)
 
     class ConfigSchema:  # type: ignore[no-redef]
-        def __init__(self, raw: dict) -> None:
+        def __init__(self, raw: dict[str, Any]) -> None:
             g = raw.get("global", {})
             base = _expand_path(g.get("base_dir", "~/emupipeline"))
 
@@ -253,5 +254,5 @@ else:  # pragma: no cover
             self.compress = _NS(raw.get("compress", {}))
             self.catalog  = _NS(raw.get("catalog",  {}))
 
-    def load_and_validate(path: Path, raw: dict) -> ConfigSchema:  # type: ignore[misc]
-        return ConfigSchema(raw)
+    def load_and_validate(path: Path, raw: dict[str, Any]) -> ConfigSchema:
+        return ConfigSchema(raw)  # type: ignore[call-arg, arg-type]

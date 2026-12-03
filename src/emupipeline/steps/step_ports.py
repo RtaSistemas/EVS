@@ -5,10 +5,10 @@ Herda BaseProcessor (arquitetura consistente).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.processor import BaseProcessor, WholeRunStep
+from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 
@@ -50,7 +50,7 @@ class PortsAutomator(WholeRunStep):
     def __init__(
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("PortsAutomator", mode=mode, audit=audit)
 
@@ -142,7 +142,7 @@ class PortsAutomator(WholeRunStep):
         self.logger.info(f"Launchers criados: {total}")
 
     @staticmethod
-    def _find_executable(port_dir: Path, win_exts: set[str]) -> Optional[Path]:
+    def _find_executable(port_dir: Path, win_exts: set[str]) -> Path | None:
         for p in port_dir.iterdir():
             if p.is_file() and not p.suffix and p.stat().st_mode & 0o111:
                 return p

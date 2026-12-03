@@ -14,12 +14,8 @@ from __future__ import annotations
 
 import json
 import threading
-from pathlib import Path
 
-import pytest
-
-from emupipeline.core.execution_mode import AuditEntry, AuditReport, ExecutionMode
-
+from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
 # ---------------------------------------------------------------------------
 # ExecutionMode enum

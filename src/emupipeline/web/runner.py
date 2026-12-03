@@ -12,18 +12,16 @@ Modelo de operação: um operador, um job por vez.
 
 from __future__ import annotations
 
-import contextlib
-import inspect
 import logging
 import threading
 import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
-from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.execution_mode import ExecutionMode
+from emupipeline.core.pipeline import StepRun, sort_steps
 
 # Quantos eventos ficam em memória. Um cliente que reconecta depois disso
 # recebe o estado atual por /api/status, não o histórico completo.
@@ -87,16 +85,9 @@ class _EventLogHandler(logging.Handler):
         super().__init__(level=logging.INFO)
         self._events = events
         self._job_id = job_id
-        # Alguns steps registram ERROR e retornam sem levantar exceção
-        # (ex.: igir ausente). O runner usa este contador para marcar o step.
-        self.error_count = 0
-        self.last_error: str | None = None
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            if record.levelno >= logging.ERROR:
-                self.error_count += 1
-                self.last_error = record.getMessage().strip().splitlines()[0][:300]
             self._events.publish(
                 "log",
                 job=self._job_id,
@@ -111,34 +102,6 @@ class _EventLogHandler(logging.Handler):
 # ---------------------------------------------------------------------------
 # Estado do job
 # ---------------------------------------------------------------------------
-
-
-@dataclass
-class StepRun:
-    """Estado de um step dentro de um job."""
-
-    id: str
-    label: str
-    menu_number: int
-    state: str = "pending"  # pending | running | done | error | skipped | cancelled
-    stats: dict[str, int] = field(default_factory=dict)
-    started: float | None = None
-    finished: float | None = None
-    error: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        duration = None
-        if self.started is not None:
-            duration = round((self.finished or time.time()) - self.started, 2)
-        return {
-            "id": self.id,
-            "label": self.label,
-            "menu_number": self.menu_number,
-            "state": self.state,
-            "stats": dict(self.stats),
-            "duration_s": duration,
-            "error": self.error,
-        }
 
 
 @dataclass
@@ -242,16 +205,16 @@ class JobManager:
                 f"Digite {DELETE_CONFIRMATION} para confirmar."
             )
 
-        classes = sorted(
-            (registry[s] for s in dict.fromkeys(step_ids)),
-            key=lambda c: (c.meta.pipeline_order, c.meta.menu_number),
-        )
+        classes = sort_steps([registry[s] for s in step_ids])
         job = Job(
             id=uuid.uuid4().hex[:12],
             mode=mode,
             stop_on_error=stop_on_error,
             threads=threads,
-            steps=[StepRun(c.meta.id, c.meta.label, c.meta.menu_number) for c in classes],
+            steps=[
+                StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]
+                for c in classes
+            ],
         )
 
         with self._lock:
@@ -299,157 +262,36 @@ class JobManager:
         self.events.publish("job", job=job.to_dict())
 
     def _run(self, job: Job, classes: list[Any], confirmed: bool) -> None:
-        from emupipeline.core.logger import add_global_handler, new_run_id, remove_global_handler
-        from emupipeline.core.metrics import MetricsCollector
+        from emupipeline.core.logger import add_global_handler, remove_global_handler, setup_logger
+        from emupipeline.core.pipeline import Pipeline
 
         handler = _EventLogHandler(self.events, job.id)
         add_global_handler(handler)
-        log = logging.getLogger("Web")
-        if handler not in log.handlers:
-            log.addHandler(handler)
-        log.setLevel(logging.INFO)
-        log.propagate = False
-
-        exec_mode = MODES[job.mode]
-        audit = AuditReport() if exec_mode == ExecutionMode.AUDIT else None
-        collector = MetricsCollector(run_id=new_run_id())
-        restore_threads = self._override_threads(job.threads)
-        dat: Any = None
-
+        log = setup_logger("Web")
+        pipeline = Pipeline(
+            classes,
+            MODES[job.mode],
+            stop_on_error=job.stop_on_error,
+            threads=job.threads,
+            confirmed=confirmed,
+            cancel=self._cancel,
+            on_step=lambda step: self._publish_step(job, step),
+        )
+        job.steps = pipeline.steps
         job.status = "running"
         job.started = time.time()
         self._publish_job(job)
         log.info(f"Execução {job.id} iniciada no modo {job.mode} com {len(classes)} step(s).")
-
         try:
-            for cls, step in zip(classes, job.steps, strict=True):
-                if self._cancel.is_set():
-                    step.state = "cancelled"
-                    self._publish_step(job, step)
-                    continue
-
-                step.state = "running"
-                step.started = time.time()
-                self._publish_step(job, step)
-                errors_before = handler.error_count
-                try:
-                    instance = self._make_step(cls, exec_mode, audit, confirmed)
-                    if cls.meta.requires_dat:
-                        if dat is None:
-                            dat = self._load_dat(log)
-                        if dat is None:
-                            step.state = "skipped"
-                            step.error = "DAT não encontrado (paths.dat_file)."
-                            continue
-                        instance.run(dat=dat)
-                    else:
-                        instance.run()
-                    step.stats = instance.get_stats() if hasattr(instance, "get_stats") else {}
-                    if step.stats.get("error") or handler.error_count > errors_before:
-                        step.state = "error"
-                        if handler.error_count > errors_before:
-                            step.error = handler.last_error
-                        if job.stop_on_error:
-                            self._cancel.set()
-                    else:
-                        step.state = "done"
-                    metrics = getattr(instance, "last_metrics", None)
-                    if metrics is not None:
-                        collector.register(metrics)
-                except Exception as exc:  # noqa: BLE001 — o erro vai para a interface
-                    step.state = "error"
-                    step.error = f"{type(exc).__name__}: {exc}"
-                    log.error(f"Erro em '{step.label}': {step.error}")
-                    if job.stop_on_error:
-                        self._cancel.set()
-                finally:
-                    step.finished = time.time()
-                    self._publish_step(job, step)
-
-            job.reports = self._export_reports(collector, audit, log)
-            if self._cancel.is_set():
-                job.status = (
-                    "cancelled" if not any(s.state == "error" for s in job.steps) else "failed"
-                )
-            else:
-                job.status = "failed" if any(s.state == "error" for s in job.steps) else "done"
+            result = pipeline.run()
+            job.status = result.status
+            job.reports = result.reports
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"
             job.error = f"{type(exc).__name__}: {exc}"
             log.error(f"Falha geral na execução: {job.error}")
         finally:
-            restore_threads()
             job.finished = time.time()
             log.info(f"Execução {job.id} terminou: {job.status}.")
             self._publish_job(job)
             remove_global_handler(handler)
-            log.removeHandler(handler)
-
-    @staticmethod
-    def _make_step(
-        cls: Any, mode: ExecutionMode, audit: AuditReport | None, confirmed: bool
-    ) -> Any:
-        """Instancia o step passando só os argumentos que o construtor aceita."""
-        params = inspect.signature(cls.__init__).parameters
-        kwargs: dict[str, Any] = {}
-        if "mode" in params:
-            kwargs["mode"] = mode
-        if "audit" in params:
-            kwargs["audit"] = audit
-        if "confirmed" in params:
-            kwargs["confirmed"] = confirmed
-        return cls(**kwargs)
-
-    @staticmethod
-    def _load_dat(log: logging.Logger) -> Any:
-        from emupipeline.core.config import cfg
-        from emupipeline.core.dat_manager import DatMaster
-
-        dat_path = cfg.get("paths", "dat_file")
-        if not dat_path or not Path(str(dat_path)).exists():
-            log.warning(f"DAT não encontrado: {dat_path}. Steps que precisam dele serão pulados.")
-            return None
-        return DatMaster(dat_path)
-
-    @staticmethod
-    def _override_threads(threads: int | None) -> Any:
-        """Troca global.threads durante o job. Devolve uma função que restaura o valor."""
-        if threads is None:
-            return lambda: None
-        from emupipeline.core.config import cfg
-
-        section = cfg.get("global")
-        old = getattr(section, "threads", None)
-        try:
-            section.threads = threads
-        except (AttributeError, TypeError, ValueError):
-            return lambda: None
-
-        def _restore() -> None:
-            with contextlib.suppress(AttributeError, TypeError, ValueError):
-                section.threads = old
-
-        return _restore
-
-    @staticmethod
-    def _export_reports(
-        collector: Any, audit: AuditReport | None, log: logging.Logger
-    ) -> list[str]:
-        """Grava metrics.json (e o relatório de auditoria) em paths.output_reports."""
-        from emupipeline.core.config import cfg
-
-        reports_raw = cfg.get("paths", "output_reports")
-        if not reports_raw:
-            return []
-        reports = Path(str(reports_raw))
-        written: list[str] = []
-        try:
-            collector.export_json(reports / "metrics.json")
-            written.append("metrics.json")
-            if audit is not None:
-                audit.export_json(reports / "audit_report.json")
-                audit.export_html(reports / "audit_report.html")
-                written += ["audit_report.json", "audit_report.html"]
-        except OSError as exc:
-            log.warning(f"Não foi possível gravar relatórios em {reports}: {exc}")
-        return written

@@ -8,7 +8,6 @@ steps externos podem satisfazer a interface sem herdar de BaseProcessor.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 

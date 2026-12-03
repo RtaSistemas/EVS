@@ -27,7 +27,6 @@ compress:
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +34,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.tools.locate import binary_path
 
 # Sistema → (formato_saída, extensões_de_entrada_aceitas)
 _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
@@ -96,9 +96,9 @@ class RomCompressor(WholeRunStep):
 
         # Verifica quais binários estão disponíveis
         available: dict[str, str | None] = {
-            "chd": shutil.which(chdman_bin),
-            "rvz": shutil.which(dolphin_bin),
-            "cso": shutil.which(maxcso_bin),
+            "chd": binary_path("chdman"),
+            "rvz": binary_path("dolphin-tool"),
+            "cso": binary_path("maxcso"),
         }
 
         for sys_dir in sorted(input_roms.iterdir()):

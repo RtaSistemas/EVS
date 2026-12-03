@@ -16,6 +16,7 @@ import sys
 import uuid
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
 # Correlation ID gerado lazily na primeira emissão de log estruturado
 _RUN_ID: str = ""
@@ -42,7 +43,7 @@ class JsonFormatter(logging.Formatter):
         if not _RUN_ID:
             _RUN_ID = str(uuid.uuid4())
 
-        data: dict = {
+        data: dict[str, Any] = {
             "ts":     self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
             "level":  record.levelname,
             "logger": record.name,

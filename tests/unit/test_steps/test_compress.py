@@ -580,8 +580,8 @@ class TestDeleteOriginals:
         gdi_file = tmp_path / "game.gdi"
         gdi_file.write_text(
             "2\n"
-            f"1 0 4 2048 track01.bin 0\n"
-            f"2 300 0 2048 track02.raw 0\n"
+            "1 0 4 2048 track01.bin 0\n"
+            "2 300 0 2048 track02.raw 0\n"
         )
         rc._delete_originals(gdi_file)
         assert not gdi_file.exists()

@@ -11,6 +11,10 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### ✨ Adicionado
 
+- **Executor único** (`core/pipeline.py`): terminal, menu e painel web rodam steps pelo mesmo código. `--pipeline` e `--step` agora saem com código 1 quando algum step falha.
+- **Registro de ferramentas** (`tools/manifest.py`, `tools/locate.py`): um lugar só diz onde está cada programa externo (config → instalação gerenciada → `/opt/<ferramenta>` → PATH). O verificador de ambiente passa a conhecer 11 ferramentas (antes 3) e reconhece instalações feitas por scripts em `/opt`.
+- **Contexto de execução** (`core/context.py`): `--threads` vale só para a execução, sem alterar o config global.
+
 - **Control Center (painel web)** — `emupipeline --web` abre uma interface no navegador, no estilo do box3d: escolha de steps, modo (simular, auditar, executar), andamento ao vivo por Server-Sent Events, log filtrável, verificação de ferramentas e lista de relatórios. Opções `--host`, `--port` e `--no-browser`. Extra novo: `pip install "emupipeline[web]"` (FastAPI + uvicorn).
 - Execução real pede confirmação; o step "Limpar originais" só roda depois de digitar `DELETAR` no painel.
 - Um step que grava `ERROR` no log aparece como erro no painel (antes só exceções e o contador `error` contavam).
@@ -25,6 +29,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
   - Config: `paths.catalog_db` e seção `catalog` (`full_hash_max_mb`, `system_aliases`, `ignore_dirs`, `ignore_extensions`).
 - **`core/dat_parser.py`** — leitor de DAT em streaming, com tamanho, CRC32, SHA1 e MD5 de cada `<rom>` e `<disk>`.
 - **`DatMaster`** usa o novo leitor (menos memória em DATs grandes), guarda os arquivos de cada jogo em `GameInfo.roms` e ganha `find_by_hash()`. `CACHE_VERSION` passou para 5.1 (o cache é refeito uma vez).
+
+### 🐛 Corrigido
+
+- Registro de steps: importar um step direto (ex.: em testes) impedia a descoberta dos outros; o pipeline podia sair incompleto.
+- Menu (opção 99) e `--pipeline` agora tratam como erro um step que grava ERROR no log (ex.: igir ausente), como o painel já fazia.
+- CI: lint (ruff), formatação e tipos (mypy estrito) passam; antes estavam reprovados.
 
 ### 🗑️ Removido
 

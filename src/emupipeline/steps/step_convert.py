@@ -14,8 +14,7 @@ Mudanças v5:
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor, ExecutorType
@@ -23,6 +22,9 @@ from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
 from emupipeline.core.utils import MIN_WEBP_BYTES
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @register
@@ -42,14 +44,14 @@ class WebPConverter(BaseProcessor):
     def __init__(
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("WebPConverter", mode=mode, audit=audit)
         self.quality = self.config.get("webp", "quality") or 85
         self._src_exts: set[str] = set(
             self.config.get("webp", "source_extensions") or [".png", ".jpg", ".jpeg", ".bmp"]
         )
-        self._source_dir: Optional[Path] = None
+        self._source_dir: Path | None = None
 
     def run(self, **kwargs: Any) -> None:
         source_dir = self._resolve_dir(self.config.get("paths", "output_imgs"), "Diretório de imagens")
@@ -84,19 +86,18 @@ class WebPConverter(BaseProcessor):
             return "error"
 
         try:
-            with atomic_write(dest) as tmp:
-                with Image.open(file_path) as img:
-                    # Converte RGBA→RGB se necessário (WebP suporta, mas evita problemas)
-                    if img.mode in ("RGBA", "LA"):
-                        bg = Image.new("RGB", img.size, (255, 255, 255))
-                        if img.mode == "RGBA":
-                            bg.paste(img, mask=img.split()[3])
-                        else:
-                            bg.paste(img)
-                        img = bg
-                    elif img.mode not in ("RGB", "L"):
-                        img = img.convert("RGB")
-                    img.save(tmp, "WEBP", quality=self.quality, method=4)
+            with atomic_write(dest) as tmp, Image.open(file_path) as img:
+                # Converte RGBA→RGB se necessário (WebP suporta, mas evita problemas)
+                if img.mode in ("RGBA", "LA"):
+                    bg = Image.new("RGB", img.size, (255, 255, 255))
+                    if img.mode == "RGBA":
+                        bg.paste(img, mask=img.split()[3])
+                    else:
+                        bg.paste(img)
+                    img = bg
+                elif img.mode not in ("RGB", "L"):
+                    img = img.convert("RGB")
+                img.save(tmp, "WEBP", quality=self.quality, method=4)
 
             # Verificação de integridade mínima
             if dest.stat().st_size < MIN_WEBP_BYTES:

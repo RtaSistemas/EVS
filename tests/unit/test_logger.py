@@ -78,7 +78,6 @@ class TestJsonFormatter:
         assert "boom" in data["exc"]
 
     def test_format_skips_absent_optional_fields(self):
-        from emupipeline.core import logger as logger_mod
         from emupipeline.core.logger import JsonFormatter, reset_run_id
         reset_run_id()
         fmt = JsonFormatter()

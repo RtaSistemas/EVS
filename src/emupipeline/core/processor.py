@@ -19,11 +19,14 @@ from abc import ABC, abstractmethod
 from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from enum import Enum, auto
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
 from emupipeline.core.metrics import StepMetrics
+
+if TYPE_CHECKING:
+    from emupipeline.core.dat_manager import DatMaster
 
 
 class ExecutorType(Enum):
@@ -57,6 +60,7 @@ class BaseProcessor(ABC):
         self._stats: dict[str, int] = {}
         self._stats_lock = threading.Lock()
         self._metrics: StepMetrics | None = None
+        self._dat: DatMaster | None = None
 
     # ------------------------------------------------------------------
     # Atalhos de modo
@@ -86,7 +90,7 @@ class BaseProcessor(ABC):
         """
         ...
 
-    def run(self, **kwargs: object) -> None:
+    def run(self, **kwargs: Any) -> None:
         """Entry point do step — subclasses podem sobrescrever."""
         raise NotImplementedError(f"{self.__class__.__name__} deve implementar run()")
 
@@ -152,7 +156,7 @@ class BaseProcessor(ABC):
             self.logger.warning("Nenhum arquivo para processar.")
             return
 
-        n_threads = threads or self.config.get("global", "threads", 4)
+        n_threads = threads or self.threads
         total = len(files)
         self.logger.info(f"Processando {total} arquivo(s) com {n_threads} worker(s).")
 
@@ -200,6 +204,26 @@ class BaseProcessor(ABC):
     # Helpers de ExecutionMode — eliminam boilerplate nos steps
     # ------------------------------------------------------------------
 
+    @property
+    def threads(self) -> int:
+        """Workers desta execução: `--threads` (contexto) ou global.threads do config."""
+        from emupipeline.core.context import threads_override
+
+        override = threads_override()
+        return int(override or self.config.get("global", "threads", 4))
+
+    @property
+    def audit(self) -> AuditReport:
+        """AuditReport injetado. Use só depois de `_require_audit()` devolver True."""
+        assert self._audit is not None, "AUDIT mode requer AuditReport injetado"
+        return self._audit
+
+    @property
+    def dat(self) -> DatMaster:
+        """DatMaster em uso. Use só depois de `_resolve_dat()` devolver True."""
+        assert self._dat is not None, "DatMaster não fornecido"
+        return self._dat
+
     def _require_audit(self) -> bool:
         """Retorna False (com log de erro) se _audit não foi injetado."""
         if self._audit is None:
@@ -207,12 +231,12 @@ class BaseProcessor(ABC):
             return False
         return True
 
-    def _audit_record(self, action: str, source: str, **kwargs: object) -> str:
+    def _audit_record(self, action: str, source: str, **kwargs: Any) -> str:
         """Guard + record + retorno de status em uma chamada.
         Retorna 'audit_recorded' ou 'error'."""
         if not self._require_audit():
             return "error"
-        self._audit.record(step=self.name, action=action, source=source, **kwargs)  # type: ignore[union-attr]
+        self.audit.record(step=self.name, action=action, source=source, **kwargs)
         return "audit_recorded"
 
     # ------------------------------------------------------------------
@@ -230,9 +254,9 @@ class BaseProcessor(ABC):
             return None
         return p
 
-    def _resolve_dat(self, dat: object | None) -> bool:
+    def _resolve_dat(self, dat: DatMaster | None) -> bool:
         """Mescla 'dat' com self._dat; retorna True se disponível, False caso contrário."""
-        self._dat = dat or getattr(self, "_dat", None)  # type: ignore[assignment]
+        self._dat = dat or self._dat
         if self._dat is None:
             self.logger.error("DatMaster não fornecido.")
             return False

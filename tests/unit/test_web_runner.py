@@ -161,7 +161,7 @@ class TestRun:
         JobManager().start(["kpi_report"], "dry-run", wait=True)
         assert logger_mod._global_handlers == before
 
-    def test_threads_override_is_restored(self, config_factory) -> None:
+    def test_threads_override_reaches_step_without_touching_config(self, config_factory) -> None:
         config_factory()
         from emupipeline.core.config import cfg
 
@@ -170,13 +170,12 @@ class TestRun:
         original = cls.run
 
         def spy(self: Any, **kwargs: Any) -> None:
-            seen.append(cfg.get("global", "threads"))
+            seen.append((self.threads, cfg.get("global", "threads")))
             original(self, **kwargs)
 
         with patch.object(cls, "run", spy):
             JobManager().start(["kpi_report"], "dry-run", threads=7, wait=True)
-        assert seen == [7]
-        assert cfg.get("global", "threads") == 2
+        assert seen == [(7, 2)]  # o step vê 7; o config global continua 2
 
     def test_clean_with_confirmation_deletes_without_terminal(
         self,

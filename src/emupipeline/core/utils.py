@@ -7,7 +7,10 @@ para garantir fonte única de verdade.
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # Tamanho mínimo em bytes para considerar um WebP como válido.
 # Usado por WebPConverter (integridade pós-conversão) e

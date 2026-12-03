@@ -34,9 +34,14 @@ src/emupipeline/
 │   ├── dat_parser.py       Leitor de DAT em streaming (rom/disk com size/crc/sha1/md5)
 │   ├── execution_mode.py   ExecutionMode enum + AuditReport thread-safe
 │   ├── processor.py        BaseProcessor — herdar para novos steps
+│   ├── pipeline.py         Pipeline — executor ÚNICO de steps (CLI, menu e painel web)
+│   ├── context.py          run_overrides(threads=…) — valores só desta execução
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write
 │   └── env_checker.py      Verificação de dependências externas
+├── tools/          ferramentas externas (emupipeline tools)
+│   ├── manifest.py         ToolSpec de cada ferramenta: binários, versão, fonte, pacotes
+│   └── locate.py           binary_path(): config → gerenciada → /opt/<x> → PATH
 ├── catalog/        catálogo de ROMs entre dispositivos (emupipeline catalog)
 │   ├── db.py               schema SQLite + connect() (PRAGMA user_version)
 │   ├── dats.py             import_dat(): DAT → tabelas dat/dat_game/dat_rom
@@ -56,6 +61,17 @@ tests/
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
 └── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
 ```
+
+## Regras de arquitetura (fase A)
+
+- **Programas externos:** nunca `shutil.which("x")` nem `"ffmpeg"` fixo num step.
+  Use `from emupipeline.tools.locate import binary_path, binary_or_name`.
+  Ferramenta nova: declare em `tools/manifest.py` (binários, versão, fonte, pacotes).
+- **Executar steps:** sempre por `core.pipeline.Pipeline`. Não escreva outro laço
+  de execução. Um step termina com erro se levantar exceção, contar `error` nas
+  stats ou gravar uma linha ERROR no log.
+- **Threads:** leia `self.threads` (respeita `--threads` via `core.context`). Nunca
+  altere `cfg` durante uma execução.
 
 ## Regras de código
 

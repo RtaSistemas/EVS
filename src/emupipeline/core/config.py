@@ -23,12 +23,14 @@ from emupipeline.core.config_schema import ConfigSchema, load_and_validate
 class ConfigLoader:
     """Singleton. Importe como: `from emupipeline.core.config import cfg`"""
 
-    _instance: "ConfigLoader | None" = None
+    _instance: ConfigLoader | None = None
+    _schema: ConfigSchema | None
+    _path: Path
 
-    def __new__(cls) -> "ConfigLoader":
+    def __new__(cls) -> ConfigLoader:
         if cls._instance is None:
             inst = object.__new__(cls)
-            inst._schema: ConfigSchema | None = None
+            inst._schema = None
             inst._load()
             cls._instance = inst
         return cls._instance
@@ -60,13 +62,13 @@ class ConfigLoader:
 
     def _load(self) -> None:
         path = self._find_config()
-        self._path: Path = path.resolve()
-        with open(path, encoding="utf-8") as fh:
-            raw: dict = yaml.safe_load(fh) or {}
+        self._path = path.resolve()
+        with path.open(encoding="utf-8") as fh:
+            raw: dict[str, Any] = yaml.safe_load(fh) or {}
 
         # Resolve caminhos relativos em `paths` contra base_dir
         base_dir_raw = raw.get("global", {}).get("base_dir", "~/emupipeline")
-        base = Path(os.path.expanduser(base_dir_raw)).resolve()
+        base = Path(base_dir_raw).expanduser().resolve()
         paths_raw = raw.get("paths", {})
         for key, val in paths_raw.items():
             if isinstance(val, str) and not val.startswith("/") and not val.startswith("~"):
@@ -92,23 +94,23 @@ class ConfigLoader:
         cfg.get("paths", "dat_file")  → Path
         cfg.get("images")             → sub-objeto com atributos
         """
-        section_map = {
-            "global":    lambda: self._schema.global_,   # type: ignore[union-attr]
-            "paths":     lambda: self._schema.paths,     # type: ignore[union-attr]
-            "roms":      lambda: self._schema.roms,      # type: ignore[union-attr]
-            "images":    lambda: self._schema.images,    # type: ignore[union-attr]
-            "webp":      lambda: self._schema.webp,      # type: ignore[union-attr]
-            "videos":    lambda: self._schema.videos,    # type: ignore[union-attr]
-            "upscale":   lambda: self._schema.upscale,   # type: ignore[union-attr]
-            "compare":   lambda: self._schema.compare,   # type: ignore[union-attr]
-            "ports":     lambda: self._schema.ports,     # type: ignore[union-attr]
-            "compress":  lambda: self._schema.compress,  # type: ignore[union-attr]
-            "catalog":   lambda: self._schema.catalog,   # type: ignore[union-attr]
+        schema = self.schema
+        section_map: dict[str, Any] = {
+            "global": schema.global_,
+            "paths": schema.paths,
+            "roms": schema.roms,
+            "images": schema.images,
+            "webp": schema.webp,
+            "videos": schema.videos,
+            "upscale": schema.upscale,
+            "compare": schema.compare,
+            "ports": schema.ports,
+            "compress": schema.compress,
+            "catalog": schema.catalog,
         }
-        getter = section_map.get(section)
-        if getter is None:
+        if section not in section_map:
             return default
-        obj = getter()
+        obj = section_map[section]
         if key is None:
             return obj
         # Seção global é mapeada como global_ no schema
@@ -122,7 +124,8 @@ class ConfigLoader:
 
     @property
     def base_dir(self) -> Path:
-        return self._schema.global_.base_dir  # type: ignore[union-attr]
+        base: Path = self.schema.global_.base_dir
+        return base
 
     def reload(self) -> None:
         """Força recarga (útil em testes)."""

@@ -19,7 +19,6 @@ import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 from emupipeline.core.dat_parser import DatParseError, DatRom, iter_dat
 from emupipeline.core.logger import setup_logger
@@ -131,7 +130,7 @@ class DatMaster:
         h = hashlib.sha256()
         h.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode())
 
-        with open(self.dat_path, "rb") as f:
+        with self.dat_path.open("rb") as f:
             if stat.st_size < 10 * 1024 * 1024:
                 h.update(f.read())           # < 10MB: hash completo
             else:
@@ -144,7 +143,7 @@ class DatMaster:
     def _load(self) -> None:
         if self._cache_path.exists():
             try:
-                with open(self._cache_path, "rb") as f:
+                with self._cache_path.open("rb") as f:
                     cached = pickle.load(f)
                 if (cached.get("cache_version") == CACHE_VERSION
                         and cached.get("fingerprint") == self._fingerprint()):
@@ -204,7 +203,7 @@ class DatMaster:
 
     def _save_cache(self) -> None:
         try:
-            with open(self._cache_path, "wb") as f:
+            with self._cache_path.open("wb") as f:
                 pickle.dump({
                     "cache_version": CACHE_VERSION,
                     "fingerprint":   self._fingerprint(),
@@ -219,7 +218,7 @@ class DatMaster:
     # Consultas
     # ------------------------------------------------------------------
 
-    def get_game(self, name: str) -> Optional[GameInfo]:
+    def get_game(self, name: str) -> GameInfo | None:
         return self.rom_map.get(name.lower())
 
     def find_by_hash(
@@ -260,7 +259,7 @@ class DatMaster:
         self,
         filename: str,
         fuzzy_threshold: float = 0.80,
-    ) -> tuple[Optional[GameInfo], Optional[str]]:
+    ) -> tuple[GameInfo | None, str | None]:
         """
         Busca em 3 camadas: exata ROM → exata título → fuzzy.
         Retorna (GameInfo, match_type) ou (None, None).

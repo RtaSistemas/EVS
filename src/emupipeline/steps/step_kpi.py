@@ -8,10 +8,10 @@ import csv
 import io
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.processor import BaseProcessor, WholeRunStep
+from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 
@@ -43,7 +43,7 @@ class KpiReporter(WholeRunStep):
     def __init__(
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("KpiReporter", mode=mode, audit=audit)
 
@@ -69,7 +69,7 @@ class KpiReporter(WholeRunStep):
             for label, path in targets.items():
                 if path and Path(str(path)).exists():
                     count, size = _dir_stats(Path(str(path)))
-                    self._audit.record(
+                    self.audit.record(
                         step=self.name, action="analyze_dir",
                         source=str(path),
                         reason=f"{label}: {count} arqs, {size / 1024 / 1024:.1f}MB",

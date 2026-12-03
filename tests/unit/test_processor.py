@@ -7,12 +7,13 @@ Prioridade P1.
 from __future__ import annotations
 
 import time
-from pathlib import Path
-
-import pytest
+from typing import TYPE_CHECKING
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor, ExecutorType
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class ConcreteProcessor(BaseProcessor):

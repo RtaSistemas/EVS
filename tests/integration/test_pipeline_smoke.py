@@ -15,8 +15,7 @@ Marcador: @pytest.mark.integration
 
 from __future__ import annotations
 
-import shutil
-from pathlib import Path
+import contextlib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -180,7 +179,8 @@ class TestConvertCleanSeparation:
         imgs_dir = full_project / "source" / "images"
 
         try:
-            from PIL import Image
+            from PIL import Image  # noqa: F401 — só verifica se o Pillow existe
+
             from emupipeline.steps.step_convert import WebPConverter
             conv = WebPConverter()
             conv._source_dir = imgs_dir
@@ -235,24 +235,23 @@ class TestFullPipelineSmoke:
         # ffprobe: todos os vídeos já estão em hevc → smart-skip
         mock_opt_run.return_value = MagicMock(stdout="hevc\n", returncode=0)
 
-        from emupipeline.core.dat_manager import DatMaster
         from emupipeline.cli import _run_pipeline
+        from emupipeline.core.dat_manager import DatMaster
 
         dat = DatMaster(sample_dat)
 
         # Não deve levantar exceção
-        try:
+        # SystemExit de fail_fast é OK em ambiente sem ffmpeg
+        with contextlib.suppress(SystemExit):
             _run_pipeline(dat=dat, stop_on_error=False)
-        except SystemExit:
-            pass  # SystemExit de fail_fast é OK em ambiente sem ffmpeg
 
     def test_pipeline_audit_mode_zero_disk_writes(self, full_project, sample_dat, config_factory):
         """No modo AUDIT, nenhum arquivo deve ser criado/modificado."""
         config_factory()
 
+        from emupipeline.cli import _run_pipeline
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-        from emupipeline.cli import _run_pipeline
 
         dat = DatMaster(sample_dat)
         report = AuditReport()

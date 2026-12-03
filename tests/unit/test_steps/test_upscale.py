@@ -13,10 +13,7 @@ Foco em:
 
 from __future__ import annotations
 
-from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from emupipeline.core.execution_mode import ExecutionMode
 
@@ -274,10 +271,12 @@ class TestPillowPostProcess:
         from emupipeline.steps.step_upscale import Upscaler
         upscaler = Upscaler()
 
-        with patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply:
-            with patch("emupipeline.core.processor.subprocess.run",
-                       return_value=MagicMock(returncode=0)):
-                upscaler.run()
+        with (
+            patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
+            patch("emupipeline.core.processor.subprocess.run",
+                  return_value=MagicMock(returncode=0)),
+        ):
+            upscaler.run()
 
         mock_apply.assert_called_once()
 
@@ -286,10 +285,12 @@ class TestPillowPostProcess:
         from emupipeline.steps.step_upscale import Upscaler
         upscaler = Upscaler()
 
-        with patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply:
-            with patch("emupipeline.core.processor.subprocess.run",
-                       return_value=MagicMock(returncode=0)):
-                upscaler.run()
+        with (
+            patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
+            patch("emupipeline.core.processor.subprocess.run",
+                  return_value=MagicMock(returncode=0)),
+        ):
+            upscaler.run()
 
         mock_apply.assert_not_called()
 

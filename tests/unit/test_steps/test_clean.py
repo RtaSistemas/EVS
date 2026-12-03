@@ -9,9 +9,7 @@ process_file() individual, _find_candidates().
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-import pytest
+from unittest.mock import patch
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 

@@ -13,14 +13,17 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
-import pkgutil
 import logging
+import pkgutil
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from emupipeline.core.step_interface import StepMeta, StepProtocol
+    from emupipeline.core.step_interface import StepProtocol
 
-_REGISTRY: dict[str, type["StepProtocol"]] = {}
+_REGISTRY: dict[str, type[StepProtocol]] = {}
+# True depois que autodiscover() importou todos os módulos. Não basta o registro
+# ter itens: importar um step direto (ex.: em testes) registra só aquele step.
+_discovered = False
 _log = logging.getLogger("Registry")
 
 
@@ -55,7 +58,8 @@ def autodiscover() -> None:
     Importa todos os módulos em emupipeline.steps e plugins externos.
     Idempotente — pode ser chamado múltiplas vezes com segurança.
     """
-    if _REGISTRY:
+    global _discovered
+    if _discovered and _REGISTRY:
         return  # já descoberto
 
     # 1. Steps internos
@@ -65,6 +69,8 @@ def autodiscover() -> None:
             importlib.import_module(f"emupipeline.steps.{info.name}")
         except Exception as exc:
             _log.warning(f"Falha ao carregar step '{info.name}': {exc}")
+
+    _discovered = True
 
     # 2. Plugins externos via entry_points
     try:
@@ -78,8 +84,8 @@ def autodiscover() -> None:
         pass  # entry_points indisponível — ignora silenciosamente
 
 
-def get_step(step_id: str) -> type["StepProtocol"]:
-    if not _REGISTRY:
+def get_step(step_id: str) -> type[StepProtocol]:
+    if not _discovered or not _REGISTRY:
         autodiscover()
     if step_id not in _REGISTRY:
         raise KeyError(
@@ -89,8 +95,8 @@ def get_step(step_id: str) -> type["StepProtocol"]:
     return _REGISTRY[step_id]
 
 
-def get_by_menu_number(number: int) -> type["StepProtocol"] | None:
-    if not _REGISTRY:
+def get_by_menu_number(number: int) -> type[StepProtocol] | None:
+    if not _discovered or not _REGISTRY:
         autodiscover()
     for cls in _REGISTRY.values():
         if cls.meta.menu_number == number:
@@ -98,13 +104,13 @@ def get_by_menu_number(number: int) -> type["StepProtocol"] | None:
     return None
 
 
-def get_all_steps() -> dict[str, type["StepProtocol"]]:
-    if not _REGISTRY:
+def get_all_steps() -> dict[str, type[StepProtocol]]:
+    if not _discovered or not _REGISTRY:
         autodiscover()
     return dict(_REGISTRY)
 
 
-def get_pipeline_steps() -> list[type["StepProtocol"]]:
+def get_pipeline_steps() -> list[type[StepProtocol]]:
     """Retorna steps na ordem do pipeline automático (pipeline_order < 999)."""
     steps = [cls for cls in get_all_steps().values() if cls.meta.pipeline_order < 999]
     return sorted(steps, key=lambda c: c.meta.pipeline_order)

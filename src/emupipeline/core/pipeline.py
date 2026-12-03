@@ -1,0 +1,256 @@
+"""
+Executor único de steps.
+
+O terminal (`--pipeline`, `--step N`, menu) e o painel web usam esta classe.
+Antes havia três cópias deste laço, e elas já se comportavam diferente.
+
+Regras, iguais em todo lugar:
+  - Steps rodam na ordem (pipeline_order, menu_number).
+  - Um step termina com "error" se levantar exceção, se contar `error` nas
+    estatísticas, ou se gravar uma linha ERROR no log.
+  - Depois de um erro, `decide_continue(step)` decide se segue (o menu pergunta
+    ao usuário). Sem essa função, vale `stop_on_error`.
+  - Cancelamento (`cancel.set()`) para antes do próximo step; o atual termina.
+  - Steps que precisam do DAT recebem o mesmo DatMaster (carregado uma vez).
+  - No fim, grava metrics.json (e o relatório de auditoria) em paths.output_reports.
+"""
+
+from __future__ import annotations
+
+import inspect
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from emupipeline.core.context import run_overrides
+from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+
+@dataclass
+class StepRun:
+    """Estado de um step dentro de uma execução."""
+
+    id: str
+    label: str
+    menu_number: int
+    state: str = "pending"  # pending | running | done | error | skipped | cancelled
+    stats: dict[str, int] = field(default_factory=dict)
+    started: float | None = None
+    finished: float | None = None
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Representação para JSON (painel web)."""
+        duration = None
+        if self.started is not None:
+            duration = round((self.finished or time.time()) - self.started, 2)
+        return {
+            "id": self.id,
+            "label": self.label,
+            "menu_number": self.menu_number,
+            "state": self.state,
+            "stats": dict(self.stats),
+            "duration_s": duration,
+            "error": self.error,
+        }
+
+
+@dataclass
+class PipelineResult:
+    """Resultado de uma execução."""
+
+    status: str  # done | failed | cancelled
+    steps: list[StepRun]
+    reports: list[str] = field(default_factory=list)
+
+
+class _ErrorCounter(logging.Handler):
+    """Conta linhas ERROR do log; guarda a última mensagem."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.ERROR)
+        self.count = 0
+        self.last: str | None = None
+        self._lock_count = threading.Lock()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        with self._lock_count:
+            self.count += 1
+            self.last = record.getMessage().strip().splitlines()[0][:300] if record.msg else None
+
+
+def sort_steps(classes: Sequence[type]) -> list[type]:
+    """Ordem de execução: pipeline_order, depois número do menu. Remove repetidos."""
+    unique = list(dict.fromkeys(classes))
+    return sorted(unique, key=lambda c: (c.meta.pipeline_order, c.meta.menu_number))  # type: ignore[attr-defined]
+
+
+def make_step(
+    cls: type, mode: ExecutionMode, audit: AuditReport | None, confirmed: bool = False
+) -> Any:
+    """Instancia o step passando só os argumentos que o construtor aceita."""
+    params = inspect.signature(cls).parameters
+    kwargs: dict[str, Any] = {}
+    if "mode" in params:
+        kwargs["mode"] = mode
+    if "audit" in params:
+        kwargs["audit"] = audit
+    if "confirmed" in params:
+        kwargs["confirmed"] = confirmed
+    return cls(**kwargs)
+
+
+def load_dat(log: logging.Logger) -> Any:
+    """DatMaster de paths.dat_file, ou None (com aviso) se o arquivo não existir."""
+    from emupipeline.core.config import cfg
+    from emupipeline.core.dat_manager import DatMaster
+
+    dat_path = cfg.get("paths", "dat_file")
+    if not dat_path or not Path(str(dat_path)).exists():
+        log.warning(f"DAT não encontrado: {dat_path}. Steps que precisam dele serão pulados.")
+        return None
+    return DatMaster(dat_path)
+
+
+class Pipeline:
+    """Uma execução de um ou mais steps."""
+
+    def __init__(
+        self,
+        classes: Sequence[type],
+        mode: ExecutionMode = ExecutionMode.NORMAL,
+        *,
+        audit: AuditReport | None = None,
+        stop_on_error: bool = True,
+        threads: int | None = None,
+        confirmed: bool = False,
+        dat: Any = None,
+        cancel: threading.Event | None = None,
+        on_step: Callable[[StepRun], None] | None = None,
+        decide_continue: Callable[[StepRun], bool] | None = None,
+        export_reports: bool = True,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        self.classes = sort_steps(classes)
+        self.mode = mode
+        self.audit = audit if audit is not None or mode != ExecutionMode.AUDIT else AuditReport()
+        self.stop_on_error = stop_on_error
+        self.threads = threads
+        self.confirmed = confirmed
+        self.dat = dat
+        self.cancel = cancel or threading.Event()
+        self.on_step = on_step
+        self.decide_continue = decide_continue
+        self.export_reports = export_reports
+        if logger is None:
+            from emupipeline.core.logger import setup_logger
+
+            logger = setup_logger("Pipeline")
+        self.log = logger
+        self.steps = [
+            StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]
+            for c in self.classes
+        ]
+
+    def _emit(self, step: StepRun) -> None:
+        if self.on_step is not None:
+            self.on_step(step)
+
+    def run(self) -> PipelineResult:
+        """Executa os steps. Nunca levanta exceção de step: elas viram estado "error"."""
+        from emupipeline.core.logger import add_global_handler, new_run_id, remove_global_handler
+        from emupipeline.core.metrics import MetricsCollector
+
+        counter = _ErrorCounter()
+        add_global_handler(counter)
+        collector = MetricsCollector(run_id=new_run_id())
+        stopped = False  # parou por erro (não pelo usuário)
+        try:
+            with run_overrides(threads=self.threads):
+                for cls, step in zip(self.classes, self.steps, strict=True):
+                    if stopped or self.cancel.is_set():
+                        step.state = "cancelled"
+                        self._emit(step)
+                        continue
+                    self._run_one(cls, step, counter, collector)
+                    if step.state == "error" and not self._should_continue(step):
+                        stopped = True
+        finally:
+            remove_global_handler(counter)
+
+        reports = self._export(collector) if self.export_reports else []
+        has_error = any(s.state == "error" for s in self.steps)
+        if has_error:
+            status = "failed"
+        elif self.cancel.is_set():
+            status = "cancelled"
+        else:
+            status = "done"
+        return PipelineResult(status=status, steps=self.steps, reports=reports)
+
+    def _should_continue(self, step: StepRun) -> bool:
+        if self.decide_continue is not None:
+            return bool(self.decide_continue(step))
+        return not self.stop_on_error
+
+    def _run_one(self, cls: type, step: StepRun, counter: _ErrorCounter, collector: Any) -> None:
+        step.state = "running"
+        step.started = time.time()
+        self._emit(step)
+        errors_before = counter.count
+        try:
+            instance = make_step(cls, self.mode, self.audit, self.confirmed)
+            if cls.meta.requires_dat:  # type: ignore[attr-defined]
+                if self.dat is None:
+                    self.dat = load_dat(self.log)
+                if self.dat is None:
+                    step.state = "skipped"
+                    step.error = "DAT não encontrado (paths.dat_file)."
+                    return
+                instance.run(dat=self.dat)
+            else:
+                instance.run()
+            step.stats = instance.get_stats() if hasattr(instance, "get_stats") else {}
+            logged_error = counter.count > errors_before
+            if step.stats.get("error") or logged_error:
+                step.state = "error"
+                if logged_error:
+                    step.error = counter.last
+            else:
+                step.state = "done"
+            metrics = getattr(instance, "last_metrics", None)
+            if metrics is not None:
+                collector.register(metrics)
+        except Exception as exc:  # noqa: BLE001 — o erro vira estado do step
+            step.state = "error"
+            step.error = f"{type(exc).__name__}: {exc}"
+            self.log.error(f"Erro em '{step.label}': {step.error}")
+        finally:
+            step.finished = time.time()
+            self._emit(step)
+
+    def _export(self, collector: Any) -> list[str]:
+        """Grava metrics.json (e o relatório de auditoria) em paths.output_reports."""
+        from emupipeline.core.config import cfg
+
+        reports_raw = cfg.get("paths", "output_reports")
+        if not reports_raw:
+            return []
+        reports = Path(str(reports_raw))
+        written: list[str] = []
+        try:
+            collector.export_json(reports / "metrics.json")
+            written.append("metrics.json")
+            if self.mode == ExecutionMode.AUDIT and self.audit is not None:
+                self.audit.export_json(reports / "audit_report.json")
+                self.audit.export_html(reports / "audit_report.html")
+                written += ["audit_report.json", "audit_report.html"]
+        except OSError as exc:
+            self.log.warning(f"Não foi possível gravar relatórios em {reports}: {exc}")
+        return written

@@ -29,7 +29,7 @@ jobs:
           cache: pip
 
       - name: Install dev dependencies
-        run: pip install ruff mypy types-PyYAML pydantic pyyaml
+        run: pip install ruff mypy types-PyYAML pydantic pyyaml fastapi uvicorn
 
       - name: Ruff — lint
         run: ruff check src/ tests/

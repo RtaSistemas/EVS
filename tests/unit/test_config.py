@@ -52,9 +52,9 @@ class TestConfigLoader:
         assert cfg1 is cfg2
 
     def test_reload_resets_singleton(self, config_factory, monkeypatch):
-        cfg = config_factory()
+        config_factory()
         import emupipeline.core.config as m
-        first_id = id(m.ConfigLoader._instance)
+        id(m.ConfigLoader._instance)
         m.ConfigLoader._instance = None
         # Re-importa
         cfg2 = m.cfg

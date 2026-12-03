@@ -13,8 +13,7 @@ Foco em:
 
 from __future__ import annotations
 
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -56,76 +55,59 @@ class TestVersionComparison:
 # ---------------------------------------------------------------------------
 
 class TestToolDetection:
-    @patch("emupipeline.core.env_checker.shutil.which", return_value="/usr/bin/ffmpeg")
-    @patch("emupipeline.core.env_checker.subprocess.run")
-    def test_found_tool_marks_found(self, mock_run, mock_which, checker):
-        mock_run.return_value = MagicMock(
-            stdout="ffmpeg version 6.1 ...", stderr="", returncode=0
-        )
-        status = checker._check_tool({
-            "name": "ffmpeg",
-            "required": True,
-            "min_version": "4.0",
-            "version_cmd": ["ffmpeg", "-version"],
-            "version_pattern": r"ffmpeg version (\d+\.\d+)",
-            "hint": "install it",
-        })
-        assert status.found is True
-        assert status.version == "6.1"
-        assert status.version_ok is True
+    """A detecção usa o localizador de ferramentas (config → gerenciada → /opt → PATH)."""
 
-    @patch("emupipeline.core.env_checker.shutil.which", return_value=None)
-    def test_missing_tool_marks_not_found(self, mock_which, checker):
-        status = checker._check_tool({
-            "name": "ffmpeg",
-            "required": True,
-            "min_version": "4.0",
-            "version_cmd": ["ffmpeg", "-version"],
-            "version_pattern": r"ffmpeg version (\d+\.\d+)",
-            "hint": "sudo apt install ffmpeg",
-        })
-        assert status.found is False
-        assert status.version is None
+    def _fake_locate(self, found: set[str]):
+        from pathlib import Path
 
-    @patch("emupipeline.core.env_checker.shutil.which", return_value="/usr/bin/ffmpeg")
-    @patch("emupipeline.core.env_checker.subprocess.run")
-    def test_old_version_marks_version_not_ok(self, mock_run, mock_which, checker):
-        mock_run.return_value = MagicMock(
-            stdout="ffmpeg version 3.4 ...", stderr="", returncode=0
-        )
-        status = checker._check_tool({
-            "name": "ffmpeg",
-            "required": True,
-            "min_version": "4.0",
-            "version_cmd": ["ffmpeg", "-version"],
-            "version_pattern": r"ffmpeg version (\d+\.\d+)",
-            "hint": "update it",
-        })
-        assert status.version_ok is False
+        from emupipeline.tools.locate import Located
 
+        def fake(binary, tool):
+            if binary.name in found:
+                return Located(binary.name, Path(f"/usr/bin/{binary.name}"), "path")
+            return Located(binary.name, None, None)
+        return fake
 
-# ---------------------------------------------------------------------------
-# Path binário (waifu2x, realesrgan)
-# ---------------------------------------------------------------------------
+    def test_found_tool_marks_found(self, checker):
+        with patch("emupipeline.tools.locate.locate", self._fake_locate({"ffmpeg", "ffprobe"})), \
+             patch("emupipeline.tools.locate.read_version", return_value="6.1"):
+            results = {r.name: r for r in checker.check_all(["optimize_videos"])}
+        assert set(results) == {"ffmpeg"}
+        ff = results["ffmpeg"]
+        assert ff.found and ff.version == "6.1" and ff.required and ff.origin == "path"
 
-class TestPathBinary:
-    def test_existing_binary_is_found(self, checker, tmp_path):
-        binary = tmp_path / "waifu2x"
-        binary.write_bytes(b"ELF")
-        checker._check_path_binary("waifu2x", binary)
-        result = checker._results[-1]
-        assert result.found is True
+    def test_missing_tool_marks_not_found(self, checker):
+        with patch("emupipeline.tools.locate.locate", self._fake_locate(set())):
+            results = {r.name: r for r in checker.check_all(["optimize_videos"])}
+        assert results["ffmpeg"].found is False
+        assert "emupipeline tools install ffmpeg" in results["ffmpeg"].hint
+        assert checker.has_critical_failures() is True
 
-    def test_missing_binary_is_not_found(self, checker, tmp_path):
-        binary = tmp_path / "missing_binary"
-        checker._check_path_binary("waifu2x", binary)
-        result = checker._results[-1]
-        assert result.found is False
+    def test_old_version_marks_version_not_ok(self, checker):
+        with patch("emupipeline.tools.locate.locate", self._fake_locate({"ffmpeg", "ffprobe"})), \
+             patch("emupipeline.tools.locate.read_version", return_value="3.4"):
+            ff = checker.check_all(["optimize_videos"])[0]
+        assert ff.version_ok is False
 
-    def test_none_path_is_skipped(self, checker):
-        count_before = len(checker._results)
-        checker._check_path_binary("waifu2x", None)
-        assert len(checker._results) == count_before  # nada adicionado
+    def test_check_all_without_filter_lists_every_tool(self, checker):
+        from emupipeline.tools.manifest import TOOLS
+
+        with patch("emupipeline.tools.locate.locate", self._fake_locate(set())):
+            results = checker.check_all()
+        assert [r.name for r in results] == [t.id for t in TOOLS]
+        required = {r.name for r in results if r.required}
+        assert "ffmpeg" in required
+        assert "igir" not in required  # roms.enable_igir = false no config de teste
+        assert "waifu2x" not in required  # upscale é step manual
+
+    def test_igir_required_when_enabled(self, config_factory):
+        config_factory({"roms": {"enable_igir": True}})
+        from emupipeline.core.config import cfg
+
+        checker = EnvironmentChecker(cfg.schema)
+        with patch("emupipeline.tools.locate.locate", self._fake_locate(set())):
+            results = {r.name: r for r in checker.check_all()}
+        assert results["igir"].required is True
 
 
 # ---------------------------------------------------------------------------

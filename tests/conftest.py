@@ -10,10 +10,13 @@ Design:
 from __future__ import annotations
 
 import textwrap
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture
@@ -175,3 +178,10 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         return cfg_module.cfg
 
     return _make
+
+
+@pytest.fixture(autouse=True)
+def _isolated_tool_roots(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+    """Ferramentas gerenciadas da máquina não interferem nos testes."""
+    root = tmp_path_factory.mktemp("tool-roots")
+    monkeypatch.setenv("EMUPIPELINE_TOOLS_ROOTS", str(root / "none"))

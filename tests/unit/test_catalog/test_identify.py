@@ -116,10 +116,8 @@ class Test7z:
             assert "demorou" in (identify(f, full_hash_max_bytes=BIG).error or "")
 
     def test_binary_lookup(self) -> None:
-        with patch.object(
-            ident.shutil, "which", side_effect=lambda n: "/x/7zz" if n == "7zz" else None
-        ):
-            assert ident.seven_zip_binary() == "/x/7zz"
+        with patch("shutil.which", side_effect=lambda n: "/x/7z" if n == "7z" else None):
+            assert ident.seven_zip_binary() == "/x/7z"  # 7zz ausente: aceita o apelido 7z
 
 
 class TestChd:

@@ -6,13 +6,15 @@ Herda BaseProcessor (arquitetura consistente).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any
 
-from emupipeline.core.dat_manager import DatMaster
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.processor import BaseProcessor, WholeRunStep
+from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+
+if TYPE_CHECKING:
+    from emupipeline.core.dat_manager import DatMaster
 
 
 @register
@@ -29,14 +31,14 @@ class RomValidator(WholeRunStep):
 
     def __init__(
         self,
-        dat: Optional[DatMaster] = None,
+        dat: DatMaster | None = None,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("RomValidator", mode=mode, audit=audit)
         self._dat = dat
 
-    def run(self, dat: Optional[DatMaster] = None, **kwargs: Any) -> None:
+    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
         if not self._resolve_dat(dat):
             return
 
@@ -48,7 +50,7 @@ class RomValidator(WholeRunStep):
             p.stem.lower()
             for p in roms_dir.rglob("*.zip")
         }
-        dat_names = set(self._dat.rom_map.keys())
+        dat_names = set(self.dat.rom_map.keys())
 
         missing = sorted(dat_names - local_names)
         extras  = sorted(local_names - dat_names)
@@ -75,7 +77,7 @@ class RomValidator(WholeRunStep):
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():
                 return
-            self._audit.record(
+            self.audit.record(
                 step=self.name, action="write_validation_report",
                 source=str(roms_dir),
                 dest=str(Path(reports_dir) / "validation_report.txt"),

@@ -16,15 +16,17 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
-import time
-from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
+from emupipeline.tools.locate import binary_or_name
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # Mapeamento codec → nome que o ffprobe retorna
 _CODEC_NAMES: dict[str, set[str]] = {
@@ -47,7 +49,7 @@ class VideoOptimizer(BaseProcessor):
     def __init__(
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("VideoOptimizer", mode=mode, audit=audit)
 
@@ -62,7 +64,7 @@ class VideoOptimizer(BaseProcessor):
         )
         self._target_codecs = _CODEC_NAMES.get(self.codec, set())
 
-        global_threads = self.config.get("global", "threads", 4)
+        global_threads = self.threads
         self._python_workers = self._python_workers_formula(global_threads)
         self._ffmpeg_threads = str(max(1, global_threads // self._python_workers))
 
@@ -109,9 +111,13 @@ class VideoOptimizer(BaseProcessor):
                 self._run_ffmpeg(file_path, tmp)
 
             # Deleção SEPARADA e APÓS commit bem-sucedido
-            if self.delete_original and file_path != final_out:
-                if final_out.exists() and final_out.stat().st_size > 0:
-                    file_path.unlink(missing_ok=True)
+            if (
+                self.delete_original
+                and file_path != final_out
+                and final_out.exists()
+                and final_out.stat().st_size > 0
+            ):
+                file_path.unlink(missing_ok=True)
 
             return "optimized"
 
@@ -125,10 +131,10 @@ class VideoOptimizer(BaseProcessor):
             self.logger.error(f"Erro inesperado em {file_path.name}: {exc}", exc_info=True)
             return "error"
 
-    def _probe_codec(self, path: Path) -> Optional[str]:
+    def _probe_codec(self, path: Path) -> str | None:
         try:
             r = subprocess.run(
-                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                [binary_or_name("ffprobe"), "-v", "error", "-select_streams", "v:0",
                  "-show_entries", "stream=codec_name",
                  "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
                 capture_output=True, text=True, timeout=30,
@@ -139,7 +145,7 @@ class VideoOptimizer(BaseProcessor):
 
     def _run_ffmpeg(self, src: Path, tmp: Path) -> None:
         cmd = [
-            "ffmpeg", "-y", "-i", str(src),
+            binary_or_name("ffmpeg"), "-y", "-i", str(src),
             "-c:v", self.codec,
             "-crf", str(self.crf),
             "-preset", self.preset,

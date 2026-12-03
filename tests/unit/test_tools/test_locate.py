@@ -1,0 +1,179 @@
+"""Testes para emupipeline.tools.locate e emupipeline.tools.manifest."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from emupipeline.tools import locate as loc
+from emupipeline.tools.manifest import TOOLS, get_tool, tool_for_binary
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _exe(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _managed(root: Path, tool: str, binaries: dict[str, str], version: str = "1.0") -> None:
+    for rel in binaries.values():
+        _exe(root / tool / version / rel)
+    (root / tool / "current").symlink_to(version)
+    data = loc.read_installed(root)
+    data["tools"][tool] = {"version": version, "binaries": binaries}
+    (root / "installed.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+@pytest.fixture
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    r = tmp_path / "tools"
+    r.mkdir()
+    monkeypatch.setenv(loc.ROOTS_ENV, str(r))
+    return r
+
+
+class TestManifest:
+    def test_ids_are_unique_and_lookups_work(self) -> None:
+        ids = [t.id for t in TOOLS]
+        assert len(ids) == len(set(ids))
+        assert get_tool("ffmpeg").binaries[1].name == "ffprobe"
+        assert tool_for_binary("ffprobe").id == "ffmpeg"
+        assert tool_for_binary("DolphinTool").id == "dolphin-tool"
+        assert tool_for_binary("nope") is None
+        with pytest.raises(KeyError, match="Use:"):
+            get_tool("nope")
+
+    def test_installable_tools_have_https_or_known_sources(self) -> None:
+        for tool in TOOLS:
+            if tool.source and tool.source.kind == "html_index":
+                assert tool.source.location.startswith("https://")
+            if tool.source and tool.source.fallback_url:
+                assert tool.source.fallback_url.startswith("https://")
+        assert not get_tool("wine").installable
+
+    def test_arch_words_for_arm(self) -> None:
+        from emupipeline.tools import manifest
+
+        with patch.object(manifest.platform, "machine", return_value="aarch64"):
+            assert manifest._arch_words() == ("linuxarm64", "arm64", "arm64")
+            assert "linuxarm64" in manifest._tools()[0].source.asset
+
+
+class TestLocate:
+    def test_managed_install_wins_over_path(self, root: Path) -> None:
+        _managed(root, "ffmpeg", {"ffmpeg": "bin/ffmpeg", "ffprobe": "bin/ffprobe"})
+        with patch("shutil.which", return_value="/usr/bin/ffmpeg"):
+            found = loc.binary_path("ffmpeg")
+        assert found == str(root / "ffmpeg" / "current" / "bin" / "ffmpeg")
+
+    def test_falls_back_to_path_with_aliases(self, root: Path) -> None:
+        with patch("shutil.which", side_effect=lambda n: "/usr/bin/7z" if n == "7z" else None):
+            assert loc.binary_path("7zz") == "/usr/bin/7z"
+
+    def test_unknown_binary_uses_path(self, root: Path) -> None:
+        with patch("shutil.which", return_value="/bin/x"):
+            assert loc.binary_path("something-else") == "/bin/x"
+
+    def test_binary_or_name(self, root: Path) -> None:
+        with patch("shutil.which", return_value=None):
+            assert loc.binary_or_name("ffmpeg") == "ffmpeg"
+
+    def test_legacy_opt_install_is_found(self, root: Path, tmp_path: Path) -> None:
+        legacy = _exe(tmp_path / "opt" / "igir" / "igir")
+        tool = get_tool("igir")
+        fake = type(tool)(
+            **{
+                **{f: getattr(tool, f) for f in tool.__dataclass_fields__},
+                "legacy_paths": (str(legacy),),
+            }
+        )
+        with patch("shutil.which", return_value=None):
+            found = loc.locate(fake.primary, fake)
+        assert (found.path, found.origin) == (legacy, "legacy")
+
+    def test_config_path_override(self, config_factory: Any, root: Path, tmp_path: Path) -> None:
+        exe = _exe(tmp_path / "custom" / "waifu")
+        config_factory({"paths": {"bin_waifu2x": str(exe)}})
+        found = loc.locate(get_tool("waifu2x").primary, get_tool("waifu2x"))
+        assert (found.path, found.origin) == (exe, "config")
+
+    def test_config_path_missing_falls_back(self, config_factory: Any, root: Path) -> None:
+        config_factory({"paths": {"bin_waifu2x": "/nonexistent/waifu"}})
+        with patch("shutil.which", return_value="/usr/bin/waifu2x-ncnn-vulkan"):
+            found = loc.locate(get_tool("waifu2x").primary, get_tool("waifu2x"))
+        assert found.origin == "path"
+
+    def test_config_name_override(self, config_factory: Any, root: Path) -> None:
+        config_factory({"compress": {"chdman_bin": "chdman-mame"}})
+        with patch(
+            "shutil.which", side_effect=lambda n: f"/usr/bin/{n}" if n == "chdman-mame" else None
+        ):
+            assert loc.binary_path("chdman") == "/usr/bin/chdman-mame"
+
+    def test_not_found(self, root: Path) -> None:
+        with patch("shutil.which", return_value=None):
+            assert loc.binary_path("maxcso") is None
+
+    def test_broken_installed_json_is_ignored(self, root: Path) -> None:
+        (root / "installed.json").write_text("{nope", encoding="utf-8")
+        assert loc.read_installed(root) == {"tools": {}}
+        (root / "installed.json").write_text("[]", encoding="utf-8")
+        assert loc.read_installed(root) == {"tools": {}}
+
+    def test_default_roots(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv(loc.ROOTS_ENV, raising=False)
+        roots = loc.managed_roots()
+        assert roots == [loc.user_root(), loc.SYSTEM_ROOT]
+        assert str(loc.user_bin()).endswith(".local/bin")
+
+
+class TestVersionAndStatus:
+    def test_read_version_and_cache(self, tmp_path: Path) -> None:
+        exe = _exe(tmp_path / "ffmpeg")
+        run = MagicMock(return_value=MagicMock(stdout="ffmpeg version n8.1-foo", stderr=""))
+        with patch.object(loc.subprocess, "run", run):
+            assert loc.read_version(get_tool("ffmpeg"), exe) == "8.1"
+            assert loc.read_version(get_tool("ffmpeg"), exe) == "8.1"
+        assert run.call_count == 1
+
+    def test_read_version_failures(self, tmp_path: Path) -> None:
+        assert loc.read_version(get_tool("igir"), tmp_path / "missing") is None
+        exe = _exe(tmp_path / "igir")
+        with patch.object(loc.subprocess, "run", side_effect=OSError("boom")):
+            assert loc.read_version(get_tool("igir"), exe) is None
+
+    @pytest.mark.parametrize(
+        ("v", "m", "ok"),
+        [
+            ("7.1.2-35", "7.0", True),
+            ("6.9", "7.0", False),
+            ("x", "1.0", True),
+            ("4.0", "4.0", True),
+        ],
+    )
+    def test_version_ge(self, v: str, m: str, ok: bool) -> None:
+        assert loc.version_ge(v, m) is ok
+
+    def test_tool_status_with_managed_version(self, root: Path) -> None:
+        _managed(root, "imagemagick", {"magick": "AppRun"}, version="7.1.2-35")
+        with patch.object(loc, "read_version", return_value="6.9.11"):
+            st = loc.tool_status("imagemagick")
+        assert st.found and st.origin == "managed" and st.managed_version == "7.1.2-35"
+        assert st.version_ok is False  # 6.9 < 7.0
+
+    def test_all_status_lists_every_tool(self, root: Path) -> None:
+        # Sem config (um teste anterior pode ter deixado paths.bin_* apontando para /usr/bin/false).
+        with (
+            patch("shutil.which", return_value=None),
+            patch.object(loc, "_config_value", return_value=None),
+        ):
+            statuses = loc.all_status(with_version=False)
+        assert [s.tool.id for s in statuses] == [t.id for t in TOOLS]
+        assert not any(s.found for s in statuses)

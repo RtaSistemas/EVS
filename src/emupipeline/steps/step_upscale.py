@@ -5,12 +5,13 @@ Herda BaseProcessor (arquitetura consistente).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.processor import BaseProcessor, WholeRunStep
+from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.tools.locate import binary_path
 
 
 @register
@@ -27,7 +28,7 @@ class Upscaler(WholeRunStep):
     def __init__(
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("Upscaler", mode=mode, audit=audit)
 
@@ -43,11 +44,15 @@ class Upscaler(WholeRunStep):
             return
 
         bin_attr = "bin_waifu2x" if engine == "waifu2x" else "bin_realesrgan"
-        bin_path = self.config.get("paths", bin_attr)
+        # Procura em paths.<bin_attr>, na instalação gerenciada, em /opt e no PATH.
+        bin_path = binary_path(f"{engine}-ncnn-vulkan")
 
-        if not bin_path or not Path(str(bin_path)).exists():
-            self.logger.error(f"Binário '{engine}' não encontrado: {bin_path}")
-            self.logger.error(f"Configure paths.{bin_attr} no config.yaml")
+        if bin_path is None:
+            self.logger.error(f"Binário '{engine}' não encontrado.")
+            self.logger.error(
+                f"Instale com: emupipeline tools install {engine} "
+                f"(ou configure paths.{bin_attr} no config.yaml)"
+            )
             return
 
         src_dir = self._resolve_dir(self.config.get("paths", "upscale_input"), "Diretório de entrada (upscale_input)")
@@ -74,7 +79,7 @@ class Upscaler(WholeRunStep):
             if not self._require_audit():
                 return
             for img in images:
-                self._audit.record(
+                self.audit.record(
                     step=self.name, action=f"upscale_{engine}",
                     source=str(img),
                     dest=str(Path(str(out_dir)) / img.name),

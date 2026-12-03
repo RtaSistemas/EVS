@@ -5,7 +5,6 @@ Herda BaseProcessor (arquitetura consistente).
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +12,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.tools.locate import binary_path
 
 
 @register
@@ -35,8 +35,11 @@ class RomManager(WholeRunStep):
 
     def run(self, **kwargs: Any) -> None:
         self._start_step_metrics()
-        if not shutil.which("igir"):
-            self.logger.error("igir não encontrado no PATH. Instale: npm install -g igir")
+        igir = binary_path("igir")
+        if igir is None:
+            self.logger.error(
+                "igir não encontrado. Instale com: emupipeline tools install igir"
+            )
             return
 
         roms_cfg = self.config.get("roms")
@@ -56,7 +59,7 @@ class RomManager(WholeRunStep):
         threads_io  = str(getattr(roms_cfg, "threads_io", 4))
 
         cmd = [
-            "igir", "copy",
+            igir, "copy",
             "--dat",        dat_source,
             "--input",      input_roms,
             "--output",     output_roms,

@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from emupipeline.core.dat_manager import resolve_driver
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.processor import BaseProcessor, WholeRunStep
+from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import StagingTransaction
@@ -39,7 +39,7 @@ class DatSplitter(WholeRunStep):
     def __init__(
         self,
         mode: ExecutionMode = ExecutionMode.NORMAL,
-        audit: Optional[AuditReport] = None,
+        audit: AuditReport | None = None,
     ) -> None:
         super().__init__("DatSplitter", mode=mode, audit=audit)
 
@@ -79,7 +79,7 @@ class DatSplitter(WholeRunStep):
             if machine.tag not in ("game", "machine"):
                 continue
             total += 1
-            name    = machine.get("name", "")
+            machine.get("name", "")
             is_bios = machine.get("isbios", "no") == "yes"
             desc_el = machine.find("description")
             desc    = (desc_el.text or "").lower() if desc_el is not None else ""
@@ -110,7 +110,7 @@ class DatSplitter(WholeRunStep):
             records = groups.items() if split else [("combined", [m for ms in groups.values() for m in ms])]
             for driver, machines in records:
                 fname = f"{driver}.dat" if split else combined_name
-                self._audit.record(
+                self.audit.record(
                     step=self.name, action="create_dat",
                     source=str(dat_path), dest=str(Path(out_dir) / fname),
                     reason=f"{len(machines)} jogos",
@@ -149,7 +149,7 @@ class DatSplitter(WholeRunStep):
     def _write_dat(
         path: Path,
         machines: list[ET.Element],
-        header: Optional[ET.Element],
+        header: ET.Element | None,
     ) -> None:
         root = ET.Element("datafile")
         if header is not None:
