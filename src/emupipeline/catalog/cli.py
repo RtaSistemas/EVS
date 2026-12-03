@@ -1,0 +1,370 @@
+"""
+Comando `emupipeline catalog`.
+
+    emupipeline catalog init
+    emupipeline catalog import-dat ARQUIVO.dat [...] [--system SIS]
+    emupipeline catalog scan PASTA --device NOME [--system SIS] [--full] [--dry-run]
+    emupipeline catalog devices
+    emupipeline catalog status [--device NOME]
+
+O catálogo fica em `paths.catalog_db` do config.yaml, ou em
+`<base_dir>/output/catalog.db`. Use `--db` para outro arquivo.
+Sem config.yaml, `--db` é obrigatório.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from emupipeline.catalog.identify import DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_EXTS
+
+
+@dataclass
+class _Settings:
+    db: Path | None
+    full_hash_max_mb: int = 1024
+    aliases: dict[str, str] = field(default_factory=dict)
+    ignore_dirs: frozenset[str] = DEFAULT_IGNORE_DIRS
+    ignore_exts: frozenset[str] = DEFAULT_IGNORE_EXTS
+
+
+def _settings(db_arg: str | None) -> _Settings:
+    """Lê o config.yaml se existir. Sem config, usa os padrões."""
+    settings = _Settings(db=Path(db_arg).expanduser() if db_arg else None)
+    try:
+        from emupipeline.core.config import cfg
+    except (FileNotFoundError, SystemExit):
+        return settings
+    if settings.db is None:
+        configured = cfg.get("paths", "catalog_db")
+        settings.db = (
+            Path(str(configured)) if configured else cfg.base_dir / "output" / "catalog.db"
+        )
+    section = cfg.get("catalog")
+    settings.full_hash_max_mb = int(getattr(section, "full_hash_max_mb", 1024) or 1024)
+    settings.aliases = dict(getattr(section, "system_aliases", None) or {})
+    extra_dirs = getattr(section, "ignore_dirs", None) or []
+    extra_exts = getattr(section, "ignore_extensions", None) or []
+    settings.ignore_dirs = DEFAULT_IGNORE_DIRS | {d.lower() for d in extra_dirs}
+    settings.ignore_exts = DEFAULT_IGNORE_EXTS | {
+        (e if e.startswith(".") else f".{e}").lower() for e in extra_exts
+    }
+    return settings
+
+
+def _human(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(n) < 1024:
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = None) -> str:
+    right = right or set()
+    cells = [[str(c) for c in row] for row in rows]
+    widths = [
+        max(len(h), *(len(r[i]) for r in cells)) if cells else len(h) for i, h in enumerate(headers)
+    ]
+
+    def fmt(row: list[str]) -> str:
+        return "  ".join(
+            c.rjust(w) if i in right else c.ljust(w)
+            for i, (c, w) in enumerate(zip(row, widths, strict=True))
+        ).rstrip()
+
+    lines = [fmt(headers), "  ".join("─" * w for w in widths)]
+    lines += [fmt(r) for r in cells]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Subcomandos
+# ---------------------------------------------------------------------------
+
+
+def _open(settings: _Settings, *, create: bool = True) -> Any:
+    from emupipeline.catalog.db import connect
+
+    if settings.db is None:
+        raise SystemExit("Sem config.yaml. Informe o arquivo do catálogo com --db.")
+    return connect(settings.db, create=create)
+
+
+def cmd_init(args: argparse.Namespace, settings: _Settings) -> int:
+    conn = _open(settings)
+    conn.close()
+    print(f"Catálogo pronto: {settings.db}")
+    return 0
+
+
+def cmd_import_dat(args: argparse.Namespace, settings: _Settings) -> int:
+    from emupipeline.catalog.dats import import_dat
+    from emupipeline.core.dat_parser import DatParseError
+
+    conn = _open(settings)
+    failed = 0
+    for raw in args.files:
+        path = Path(raw).expanduser()
+        try:
+            result = import_dat(conn, path, system=args.system)
+        except (DatParseError, OSError) as exc:
+            print(f"✗ {path.name}: {exc}", file=sys.stderr)
+            failed += 1
+            continue
+        label = {
+            "imported": "importado",
+            "replaced": "substituiu a versão anterior",
+            "unchanged": "já importado, sem mudança",
+        }[result.status]
+        print(
+            f"✓ {result.name} {result.version}: {result.games} jogos, "
+            f"{result.roms} arquivos ({label})"
+        )
+    conn.close()
+    return 1 if failed else 0
+
+
+def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
+    from emupipeline.catalog.scanner import ScanError, Scanner, ScanOptions
+    from emupipeline.core.logger import setup_logger
+
+    options = ScanOptions(
+        device=args.device,
+        root=Path(args.path),
+        system=args.system,
+        force_full=args.full,
+        rescan=args.rescan,
+        threads=args.threads,
+        detect_root=not args.no_detect_root,
+        full_hash_max_mb=settings.full_hash_max_mb,
+        aliases=settings.aliases,
+        ignore_dirs=settings.ignore_dirs,
+        ignore_exts=settings.ignore_exts,
+        dry_run=args.dry_run,
+    )
+    conn = None if args.dry_run else _open(settings)
+    start = time.monotonic()
+    try:
+        report = Scanner(conn, options, setup_logger("Catalog")).run()
+    except ScanError as exc:
+        print(f"✗ {exc}", file=sys.stderr)
+        return 2
+    finally:
+        if conn is not None:
+            conn.close()
+    elapsed = time.monotonic() - start
+
+    title = "SIMULAÇÃO (nada foi gravado)" if report.dry_run else f"Varredura: {report.status}"
+    print(f"\n{title}")
+    print(f"  Dispositivo : {report.device}")
+    print(f"  Pasta       : {report.root}")
+    if report.volume_key:
+        print(f"  Volume      : {report.volume_key}")
+    print(
+        f"  Arquivos    : {report.seen} ({_human(report.total_bytes)})  ignorados: {report.ignored}"
+    )
+    if not report.dry_run:
+        print(
+            f"  Novos {report.new} · alterados {report.changed} · sem mudança "
+            f"{report.unchanged} · removidos {report.removed}"
+        )
+        print(f"  Lidos       : {_human(report.hashed_bytes)} em {elapsed:.1f}s")
+    if report.by_system:
+        print()
+        print(
+            _table(
+                ["Sistema", "Arquivos"],
+                [[s, n] for s, n in sorted(report.by_system.items())],
+                right={1},
+            )
+        )
+    if report.errors:
+        print(f"\n  {report.errors} problema(s). Primeiros:")
+        for msg in report.error_samples[:10]:
+            print(f"    - {msg}")
+    return 0 if report.status in ("done",) else 1
+
+
+def cmd_devices(args: argparse.Namespace, settings: _Settings) -> int:
+    from emupipeline.catalog.status import volumes
+
+    conn = _open(settings, create=False)
+    rows = volumes(conn)
+    conn.close()
+    if not rows:
+        print("Nenhum dispositivo varrido ainda. Use: emupipeline catalog scan PASTA --device NOME")
+        return 0
+    print(
+        _table(
+            ["Dispositivo", "Pasta", "Rótulo", "Arquivos", "Tamanho", "Última varredura"],
+            [
+                [
+                    r.device,
+                    r.root,
+                    r.label or "—",
+                    r.files,
+                    _human(r.bytes),
+                    (
+                        time.strftime("%Y-%m-%d %H:%M", time.localtime(r.last_scan))
+                        if r.last_scan
+                        else "—"
+                    )
+                    + (f" ({r.last_status})" if r.last_status and r.last_status != "done" else ""),
+                ]
+                for r in rows
+            ],
+            right={3, 4},
+        )
+    )
+    return 0
+
+
+def cmd_status(args: argparse.Namespace, settings: _Settings) -> int:
+    from emupipeline.catalog.status import dats, system_summary
+
+    conn = _open(settings, create=False)
+    summary = system_summary(conn, args.device)
+    dat_rows = dats(conn)
+    conn.close()
+
+    if dat_rows:
+        print("DATs importados")
+        print(
+            _table(
+                ["Nome", "Versão", "Jogos", "Arquivos"],
+                [[d.name, d.version or "—", d.games, d.roms] for d in dat_rows],
+                right={2, 3},
+            )
+        )
+    else:
+        print(
+            "Nenhum DAT importado. Sem DAT, nada é identificado: "
+            "emupipeline catalog import-dat ARQUIVO.dat"
+        )
+    print()
+    if not summary:
+        print("Nenhum arquivo no catálogo" + (f" para {args.device}." if args.device else "."))
+        return 0
+    rows = []
+    for s in summary:
+        pct = f"{100 * s.identified / s.units:.0f}%" if s.units else "—"
+        rows.append(
+            [
+                s.device,
+                s.system,
+                s.files,
+                _human(s.bytes),
+                s.units,
+                s.identified,
+                s.unidentified,
+                pct,
+                s.quick_only or "",
+                s.errors or "",
+            ]
+        )
+    print(
+        _table(
+            [
+                "Dispositivo",
+                "Sistema",
+                "Arquivos",
+                "Tamanho",
+                "Unidades",
+                "Identif.",
+                "Não identif.",
+                "%",
+                "Só rápido",
+                "Erros",
+            ],
+            rows,
+            right={2, 3, 4, 5, 6, 7, 8, 9},
+        )
+    )
+    print(
+        "\nUnidade: arquivo dentro de zip/7z, ou arquivo solto. "
+        "'Só rápido': arquivos grandes com impressão digital rápida (use --full para hash completo)."
+    )
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Entrada
+# ---------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Parser do comando `emupipeline catalog`."""
+    parser = argparse.ArgumentParser(
+        prog="emupipeline catalog",
+        description="Catálogo de ROMs entre dispositivos (PC, Steam Deck, portáteis, HDs).",
+    )
+    parser.add_argument("--db", metavar="ARQUIVO", help="Arquivo do catálogo (catalog.db)")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMANDO")
+
+    p = sub.add_parser("init", help="Cria o arquivo do catálogo")
+    p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("import-dat", help="Importa DATs (No-Intro, Redump, MAME, FBNeo)")
+    p.add_argument("files", nargs="+", metavar="ARQUIVO")
+    p.add_argument("--system", help="Sistema deste DAT (opcional)")
+    p.set_defaults(func=cmd_import_dat)
+
+    p = sub.add_parser("scan", help="Varre uma pasta de ROMs de um dispositivo")
+    p.add_argument("path", metavar="PASTA")
+    p.add_argument("--device", required=True, help="Nome do dispositivo: pc, steamdeck, hd-1…")
+    p.add_argument("--system", help="Todos os arquivos são deste sistema (pasta de um sistema só)")
+    p.add_argument(
+        "--full", action="store_true", help="Hash completo também de arquivos grandes (lento)"
+    )
+    p.add_argument(
+        "--rescan", action="store_true", help="Relê todos os arquivos, mesmo os sem mudança"
+    )
+    p.add_argument(
+        "--threads",
+        type=int,
+        default=1,
+        help="Arquivos lidos ao mesmo tempo (padrão 1; use 4+ em SSD)",
+    )
+    p.add_argument(
+        "--no-detect-root",
+        action="store_true",
+        help="Não procura Emulation/roms ou roms dentro da pasta",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Só conta os arquivos. Não lê conteúdo, não grava nada",
+    )
+    p.set_defaults(func=cmd_scan)
+
+    p = sub.add_parser("devices", help="Lista dispositivos e volumes varridos")
+    p.set_defaults(func=cmd_devices)
+
+    p = sub.add_parser("status", help="Resumo por dispositivo e sistema")
+    p.add_argument("--device", help="Só este dispositivo")
+    p.set_defaults(func=cmd_status)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Executa `emupipeline catalog …`. Devolve o código de saída."""
+    from emupipeline.catalog.db import CatalogError
+
+    args = build_parser().parse_args(argv)
+    if getattr(args, "threads", 1) < 1:
+        print("--threads deve ser 1 ou mais.", file=sys.stderr)
+        return 2
+    try:
+        return int(args.func(args, _settings(args.db)))
+    except CatalogError as exc:
+        print(f"✗ {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nInterrompido.", file=sys.stderr)
+        return 130

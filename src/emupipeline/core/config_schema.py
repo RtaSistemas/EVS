@@ -62,6 +62,7 @@ if _PYDANTIC:
         upscale_output: Optional[ExpandedPath] = None
         bin_waifu2x:    Optional[ExpandedPath] = None
         bin_realesrgan: Optional[ExpandedPath] = None
+        catalog_db:     Optional[ExpandedPath] = None
 
     class RomsConfig(BaseModel):
         enable_igir:        bool       = True
@@ -149,6 +150,17 @@ if _PYDANTIC:
         rvz_level:       int  = Field(default=5, ge=1, le=9)
         psp_format:      str  = Field(default="cso", pattern="^(cso|zso)$")
 
+    class CatalogConfig(BaseModel):
+        full_hash_max_mb:  int            = Field(default=1024, ge=0)
+        system_aliases:    dict[str, str] = Field(default_factory=dict)
+        ignore_dirs:       list[str]      = Field(default_factory=list)
+        ignore_extensions: list[str]      = Field(default_factory=list)
+
+        @field_validator("ignore_extensions")
+        @classmethod
+        def normalize_extensions(cls, v: list[str]) -> list[str]:
+            return [(e if e.startswith(".") else f".{e}").lower() for e in v]
+
     class PortsConfig(BaseModel):
         source_dir:           ExpandedPath    = Field(default=Path("~/Emulation/ports"))
         output_dir:           ExpandedPath    = Field(default=Path("~/Emulation/tools/ports_launchers"))
@@ -170,6 +182,7 @@ if _PYDANTIC:
         compare:   CompareConfig  = Field(default_factory=CompareConfig)
         ports:     PortsConfig    = Field(default_factory=PortsConfig)
         compress:  CompressConfig = Field(default_factory=CompressConfig)
+        catalog:   CatalogConfig  = Field(default_factory=CatalogConfig)
         model_config = {"populate_by_name": True}
 
     def load_and_validate(path: Path, raw: dict) -> ConfigSchema:
@@ -238,6 +251,7 @@ else:  # pragma: no cover
             self.compare  = _NS(raw.get("compare",  {}))
             self.ports    = _NS(raw.get("ports",    {}))
             self.compress = _NS(raw.get("compress", {}))
+            self.catalog  = _NS(raw.get("catalog",  {}))
 
     def load_and_validate(path: Path, raw: dict) -> ConfigSchema:  # type: ignore[misc]
         return ConfigSchema(raw)

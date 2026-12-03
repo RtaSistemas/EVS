@@ -243,3 +243,52 @@ class TestGameInfo:
         g = GameInfo(name="sf2", parent="sf2", description="SF2", driver="capcom")
         with pytest.raises(AttributeError):
             g.nonexistent_field = "value"  # type: ignore[attr-defined]
+
+
+# ===========================================================================
+# Hashes dos arquivos (fase 1 do catálogo)
+# ===========================================================================
+
+class TestDatMasterHashes:
+    def test_roms_are_kept_with_hashes(self, sample_dat):
+        dat = DatMaster(sample_dat)
+        rom = dat.get_game("sf2").roms[0]
+        assert (rom.name, rom.size, rom.crc32) == ("sf2.zip", 1000, "deadbeef")
+
+    def test_find_by_crc_and_size(self, sample_dat):
+        dat = DatMaster(sample_dat)
+        hits = dat.find_by_hash(crc32="DEADBEEF", size=1000)
+        assert [g.name for g, _ in hits] == ["sf2"]
+
+    def test_crc_without_size_finds_nothing(self, sample_dat):
+        assert DatMaster(sample_dat).find_by_hash(crc32="deadbeef") == []
+
+    def test_wrong_size_finds_nothing(self, sample_dat):
+        assert DatMaster(sample_dat).find_by_hash(crc32="deadbeef", size=999) == []
+
+    def test_find_by_sha1(self, tmp_path):
+        sha = "ab" * 20
+        p = tmp_path / "s.dat"
+        p.write_text(
+            f'<datafile><game name="g"><description>G</description>'
+            f'<rom name="g.bin" size="4" crc="01020304" sha1="{sha.upper()}"/></game></datafile>',
+            encoding="utf-8",
+        )
+        hits = DatMaster(p).find_by_hash(sha1=sha)
+        assert hits[0][0].name == "g"
+        assert hits[0][1].sha1 == sha
+
+    def test_old_cache_version_is_rebuilt_with_roms(self, sample_dat):
+        import pickle
+
+        DatMaster(sample_dat)
+        cache = sample_dat.with_suffix(".pickle")
+        data = pickle.loads(cache.read_bytes())
+        data["cache_version"] = "5.0"
+        for game in data["rom_map"].values():
+            game.roms = ()
+        cache.write_bytes(pickle.dumps(data))
+
+        dat = DatMaster(sample_dat)
+        assert dat.get_game("sf2").roms
+        assert pickle.loads(cache.read_bytes())["cache_version"] == CACHE_VERSION

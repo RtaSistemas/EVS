@@ -18,6 +18,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `ConfigLoader.path` — caminho do config.yaml carregado.
 - `add_global_handler()` / `remove_global_handler()` em `core/logger.py` — liga um handler a todos os loggers do pipeline.
 
+- **Catálogo de ROMs entre dispositivos** (`emupipeline catalog`) — fases 1 e 2:
+  - `import-dat`: importa DATs Logiqx (No-Intro, Redump, FBNeo) e MAME `-listxml` para um SQLite; vários DATs ao mesmo tempo; nova versão de um DAT substitui a anterior.
+  - `scan`: varre a pasta de ROMs de um dispositivo e identifica cada arquivo pelo conteúdo: zip e 7z pelo índice (sem descompactar), CHD pelo SHA1 do cabeçalho, ROM crua por CRC32+SHA1, RVZ/CSO/etc. por impressão digital rápida. Varredura incremental (arquivo sem mudança não é relido), reconhece o disco pelo UUID, acha `Emulation/roms` sozinho, liga trilhas aos `.cue`/`.gdi`/`.m3u`, normaliza nomes de pasta de sistema (PS1 → psx).
+  - `devices` e `status`: o que cada dispositivo tem e quanto os DATs identificam.
+  - Config: `paths.catalog_db` e seção `catalog` (`full_hash_max_mb`, `system_aliases`, `ignore_dirs`, `ignore_extensions`).
+- **`core/dat_parser.py`** — leitor de DAT em streaming, com tamanho, CRC32, SHA1 e MD5 de cada `<rom>` e `<disk>`.
+- **`DatMaster`** usa o novo leitor (menos memória em DATs grandes), guarda os arquivos de cada jogo em `GameInfo.roms` e ganha `find_by_hash()`. `CACHE_VERSION` passou para 5.1 (o cache é refeito uma vez).
+
 ### 🗑️ Removido
 
 - **TUI em Textual** (`emupipeline --tui`, `emupipeline-tui`, extra `[tui]`). A opção `--tui` agora só avisa para usar `--web`.

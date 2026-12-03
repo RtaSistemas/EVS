@@ -1,0 +1,226 @@
+"""Testes para emupipeline.catalog.scanner."""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+import pytest
+
+from emupipeline.catalog import scanner as scanner_mod
+from emupipeline.catalog.identify import QUICK_SPAN
+from emupipeline.catalog.scanner import ScanError, Scanner, ScanOptions
+from emupipeline.catalog.volume import VolumeInfo
+
+from .conftest import TETRIS, crc
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+LOG = logging.getLogger("test-catalog")
+
+
+@pytest.fixture(autouse=True)
+def _no_findmnt() -> Any:
+    """Volumes identificados pelo caminho, sem depender do findmnt da máquina."""
+    with patch.object(scanner_mod, "volume_info", return_value=VolumeInfo(None, None, None, None)):
+        yield
+
+
+def _scan(conn: Any, root: Path, device: str = "deck", **kw: Any) -> Any:
+    return Scanner(conn, ScanOptions(device=device, root=root, **kw), LOG).run()
+
+
+def _files(conn: Any) -> dict[str, Any]:
+    return {r["relpath"]: r for r in conn.execute("SELECT * FROM file")}
+
+
+class TestValidation:
+    def test_empty_device_name(self, conn, tmp_path: Path) -> None:
+        with pytest.raises(ScanError, match="--device"):
+            Scanner(conn, ScanOptions(device=" ", root=tmp_path), LOG)
+
+    def test_real_scan_needs_connection(self, tmp_path: Path) -> None:
+        with pytest.raises(ScanError, match="catálogo"):
+            Scanner(None, ScanOptions(device="pc", root=tmp_path), LOG)
+
+    def test_missing_folder(self, conn, tmp_path: Path) -> None:
+        with pytest.raises(ScanError, match="não encontrada"):
+            _scan(conn, tmp_path / "missing")
+
+
+class TestDryRun:
+    def test_counts_without_writing(self, conn, library: Path) -> None:
+        report = Scanner(None, ScanOptions(device="deck", root=library, dry_run=True), LOG).run()
+        assert report.dry_run and report.seen == 4
+        assert report.by_system == {"gb": 1, "psx": 2, "snes": 1}
+        assert report.by_kind["archive"] == 1
+        assert report.ignored == 1  # notes.txt (media/ nem entra no percurso)
+        assert conn.execute("SELECT count(*) FROM device").fetchone()[0] == 0
+
+
+class TestFirstScan:
+    def test_detects_root_and_records_files(self, conn, library: Path) -> None:
+        report = _scan(conn, library)
+        assert report.root == library / "Emulation" / "roms"
+        assert (report.new, report.unchanged, report.removed) == (4, 0, 0)
+        files = _files(conn)
+        assert set(files) == {
+            "gb/Tetris (World).zip",
+            "PS1/Game (Track 1).bin",
+            "PS1/Game.cue",
+            "snes/Hack.sfc",
+        }
+        assert files["PS1/Game.cue"]["system"] == "psx"
+
+    def test_zip_members_and_group_link(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        member = conn.execute("SELECT name, size, crc32 FROM member").fetchone()
+        assert tuple(member) == ("Tetris (World).gb", len(TETRIS), crc(TETRIS))
+        files = _files(conn)
+        assert files["PS1/Game (Track 1).bin"]["group_relpath"] == "PS1/Game.cue"
+        assert files["snes/Hack.sfc"]["group_relpath"] is None
+
+    def test_device_volume_and_scan_rows(self, conn, library: Path) -> None:
+        report = _scan(conn, library)
+        vol = conn.execute("SELECT * FROM volume").fetchone()
+        assert vol["key"].startswith("path:") and vol["last_scan_id"] == report.scan_id
+        scan = conn.execute("SELECT * FROM scan").fetchone()
+        assert (scan["status"], scan["files_seen"], scan["files_new"]) == ("done", 4, 4)
+
+    def test_no_detect_root(self, conn, library: Path) -> None:
+        report = _scan(conn, library, detect_root=False)
+        assert report.root == library
+        assert "Emulation/roms/gb/Tetris (World).zip" in _files(conn)
+
+
+class TestIncremental:
+    def test_second_scan_reads_nothing(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        report = _scan(conn, library)
+        assert (report.new, report.changed, report.unchanged) == (0, 0, 4)
+        assert report.hashed_bytes == 0
+
+    def test_changed_new_and_removed_files(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        roms = library / "Emulation" / "roms"
+        hack = roms / "snes" / "Hack.sfc"
+        hack.write_bytes(b"NEW" * 100)
+        os.utime(hack, ns=(1, 10**18))
+        (roms / "gb" / "New.gb").write_bytes(b"new")
+        (roms / "PS1" / "Game.cue").unlink()
+
+        report = _scan(conn, library)
+        assert (report.new, report.changed, report.removed) == (1, 1, 1)
+        files = _files(conn)
+        assert "PS1/Game.cue" not in files
+        assert files["PS1/Game (Track 1).bin"]["group_relpath"] is None  # índice sumiu
+        assert files["snes/Hack.sfc"]["size"] == 300
+
+    def test_rescan_rereads_everything(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        assert _scan(conn, library, rescan=True).changed == 4
+
+    def test_full_upgrades_quick_fingerprints(self, conn, tmp_path: Path) -> None:
+        big = tmp_path / "lib" / "ps2" / "Big.iso"
+        big.parent.mkdir(parents=True)
+        big.write_bytes(b"i" * (2 * QUICK_SPAN + 5))
+        _scan(conn, tmp_path / "lib", full_hash_max_mb=0)
+        assert _files(conn)["ps2/Big.iso"]["hash_quality"] == "quick"
+        report = _scan(conn, tmp_path / "lib", force_full=True)
+        assert report.changed == 1
+        assert _files(conn)["ps2/Big.iso"]["hash_quality"] == "full"
+
+    def test_cancel_keeps_old_rows(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        (library / "Emulation" / "roms" / "snes" / "Hack.sfc").unlink()
+        with (
+            patch.object(Scanner, "_store", side_effect=KeyboardInterrupt),
+            patch.object(Scanner, "walk", side_effect=KeyboardInterrupt),
+        ):
+            report = _scan(conn, library)
+        assert report.status == "cancelled" and report.removed == 0
+        assert "snes/Hack.sfc" in _files(conn)
+        status = conn.execute("SELECT status FROM scan ORDER BY id DESC").fetchone()[0]
+        assert status == "cancelled"
+
+    def test_unexpected_error_marks_scan_failed(self, conn, library: Path) -> None:
+        with (
+            patch.object(Scanner, "_store", side_effect=RuntimeError("disco caiu")),
+            pytest.raises(RuntimeError),
+        ):
+            _scan(conn, library)
+        assert conn.execute("SELECT status FROM scan").fetchone()[0] == "failed"
+        assert conn.execute("SELECT last_scan_id FROM volume").fetchone()[0] is None
+
+
+class TestFiltersAndSystems:
+    def test_forced_system(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "hd"
+        (lib / "sub").mkdir(parents=True)
+        (lib / "a.bin").write_bytes(b"a")
+        (lib / "sub" / "b.bin").write_bytes(b"b")
+        _scan(conn, lib, system="PS1")
+        assert {r["system"] for r in _files(conn).values()} == {"psx"}
+
+    def test_files_at_root_have_no_system(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "flat"
+        lib.mkdir()
+        (lib / "a.bin").write_bytes(b"a")
+        _scan(conn, lib, detect_root=False)
+        assert _files(conn)["a.bin"]["system"] is None
+
+    def test_config_aliases_and_extra_ignores(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "lib"
+        (lib / "Jogos PS1").mkdir(parents=True)
+        (lib / "Jogos PS1" / "g.bin").write_bytes(b"g")
+        (lib / "Jogos PS1" / "g.bak").write_bytes(b"b")
+        (lib / "lixo").mkdir()
+        (lib / "lixo" / "x.bin").write_bytes(b"x")
+        _scan(
+            conn,
+            lib,
+            detect_root=False,
+            aliases={"jogos ps1": "psx"},
+            ignore_dirs=frozenset({"lixo"}),
+            ignore_exts=frozenset({".bak"}),
+        )
+        files = _files(conn)
+        assert set(files) == {"Jogos PS1/g.bin"}
+        assert files["Jogos PS1/g.bin"]["system"] == "psx"
+
+    def test_hidden_and_symlinks_are_skipped(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "lib"
+        (lib / "gb" / ".cache").mkdir(parents=True)
+        (lib / "gb" / ".cache" / "x.gb").write_bytes(b"x")
+        (lib / "gb" / ".hidden.gb").write_bytes(b"h")
+        (lib / "gb" / "real.gb").write_bytes(b"r")
+        (lib / "gb" / "link.gb").symlink_to(lib / "gb" / "real.gb")
+        report = _scan(conn, lib, detect_root=False)
+        assert set(_files(conn)) == {"gb/real.gb"}
+        assert report.ignored == 2
+
+    def test_system_change_is_updated_without_reading(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "lib"
+        (lib / "md").mkdir(parents=True)
+        (lib / "md" / "s.md").write_bytes(b"s")
+        _scan(conn, lib, detect_root=False)
+        report = _scan(conn, lib, detect_root=False, aliases={"md": "genesis-custom"})
+        assert report.unchanged == 1 and report.hashed_bytes == 0
+        assert _files(conn)["md/s.md"]["system"] == "genesiscustom"
+
+    def test_errors_are_recorded(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "lib"
+        (lib / "gb").mkdir(parents=True)
+        (lib / "gb" / "bad.zip").write_bytes(b"broken")
+        report = _scan(conn, lib, detect_root=False)
+        assert report.errors == 1
+        assert "bad.zip" in report.error_samples[0]
+        assert "zip ilegível" in _files(conn)["gb/bad.zip"]["error"]
+
+    def test_parallel_threads_give_same_result(self, conn, library: Path) -> None:
+        report = _scan(conn, library, threads=4)
+        assert report.new == 4
+        assert conn.execute("SELECT count(*) FROM member").fetchone()[0] == 1

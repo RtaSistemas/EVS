@@ -273,6 +273,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    # `emupipeline catalog …` tem subcomandos próprios.
+    if len(sys.argv) > 1 and sys.argv[1] == "catalog":
+        from emupipeline.catalog.cli import main as catalog_main
+        raise SystemExit(catalog_main(sys.argv[2:]))
+
     args = parse_args()
 
     # Config alternativo

@@ -103,6 +103,7 @@ class ConfigLoader:
             "compare":   lambda: self._schema.compare,   # type: ignore[union-attr]
             "ports":     lambda: self._schema.ports,     # type: ignore[union-attr]
             "compress":  lambda: self._schema.compress,  # type: ignore[union-attr]
+            "catalog":   lambda: self._schema.catalog,   # type: ignore[union-attr]
         }
         getter = section_map.get(section)
         if getter is None:

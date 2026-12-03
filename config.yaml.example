@@ -66,6 +66,10 @@ paths:
   bin_waifu2x:    "~/Applications/waifu2x-ncnn-vulkan/waifu2x-ncnn-vulkan"
   bin_realesrgan: "~/Applications/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan"
 
+  # Catálogo de ROMs entre dispositivos (emupipeline catalog …).
+  # Sem esta linha: <base_dir>/output/catalog.db
+  # catalog_db: "output/catalog.db"
+
 # ---------------------------------------------------------------------------
 # ROMS — step_dat_split e step_rom_manager (IGIR)
 # ---------------------------------------------------------------------------
@@ -308,3 +312,24 @@ compress:
 
   # PSP: cso | zso
   psp_format: "cso"
+
+# ---------------------------------------------------------------------------
+# CATALOG — catálogo de ROMs entre dispositivos (emupipeline catalog)
+# ---------------------------------------------------------------------------
+catalog:
+  # Arquivos maiores que isto recebem só a impressão digital rápida
+  # (tamanho + primeiro MB + último MB). Ela acha o mesmo arquivo em dois
+  # dispositivos, mas não casa com DAT. Use `scan --full` para hash completo.
+  # 0 = todos os arquivos só com impressão digital rápida.
+  full_hash_max_mb: 1024
+
+  # Nomes de pasta seus → sistema. A tabela interna já conhece os nomes do
+  # ES-DE/EmuDeck (psx, ps1, PS1, playstation, genesis, megadrive…).
+  system_aliases: {}
+  #   "Jogos PS1": psx
+  #   "Mega Drive": megadrive
+
+  # Pastas e extensões a pular, além das padrão (media, downloaded_media,
+  # saves, imagens, vídeos, textos…).
+  ignore_dirs: []
+  ignore_extensions: []

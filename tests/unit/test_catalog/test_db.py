@@ -1,0 +1,72 @@
+"""Testes para emupipeline.catalog.db."""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import TYPE_CHECKING
+
+import pytest
+
+from emupipeline.catalog.db import SCHEMA_VERSION, CatalogError, connect
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+class TestConnect:
+    def test_creates_schema_and_folders(self, tmp_path: Path) -> None:
+        path = tmp_path / "sub" / "catalog.db"
+        conn = connect(path)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+        assert {"device", "volume", "file", "member", "dat_rom", "unit_match"} <= tables
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        conn.close()
+
+    def test_reopen_keeps_data(self, tmp_path: Path) -> None:
+        path = tmp_path / "c.db"
+        with connect(path) as conn:
+            conn.execute("INSERT INTO device (name, created_at) VALUES ('pc', 0)")
+        conn.close()
+        conn = connect(path, create=False)
+        assert conn.execute("SELECT name FROM device").fetchone()[0] == "pc"
+        conn.close()
+
+    def test_missing_file_without_create(self, tmp_path: Path) -> None:
+        with pytest.raises(CatalogError, match="não encontrado"):
+            connect(tmp_path / "nope.db", create=False)
+
+    def test_foreign_sqlite_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "other.db"
+        other = sqlite3.connect(path)
+        other.execute("CREATE TABLE x (a)")
+        other.commit()
+        other.close()
+        with pytest.raises(CatalogError, match="não é um catálogo"):
+            connect(path)
+
+    def test_newer_schema_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "new.db"
+        connect(path).close()
+        raw = sqlite3.connect(path)
+        raw.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+        raw.close()
+        with pytest.raises(CatalogError, match="mais nova"):
+            connect(path)
+
+    def test_not_sqlite(self, tmp_path: Path) -> None:
+        path = tmp_path / "text.db"
+        path.write_text("isto não é um banco " * 50, encoding="utf-8")
+        with pytest.raises(CatalogError, match="SQLite"):
+            connect(path)
+
+    def test_deleting_device_cascades(self, conn) -> None:
+        with conn:
+            conn.execute("INSERT INTO device (id, name, created_at) VALUES (1, 'pc', 0)")
+            conn.execute("INSERT INTO volume (id, device_id, key, root) VALUES (1, 1, 'k', '/')")
+            conn.execute(
+                "INSERT INTO file (volume_id, relpath, size, mtime_ns, kind,"
+                " hash_quality, last_seen_scan) VALUES (1, 'a', 1, 1, 'raw', 'none', 1)"
+            )
+            conn.execute("DELETE FROM device WHERE id = 1")
+        assert conn.execute("SELECT count(*) FROM file").fetchone()[0] == 0

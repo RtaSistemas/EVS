@@ -1,0 +1,131 @@
+"""Testes para emupipeline.catalog.cli (comando `emupipeline catalog`)."""
+
+from __future__ import annotations
+
+import sys
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+import pytest
+
+from emupipeline.catalog import cli as catalog_cli
+from emupipeline.catalog import scanner as scanner_mod
+from emupipeline.catalog.volume import VolumeInfo
+
+from .conftest import TETRIS, write_dat
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def _no_findmnt() -> Any:
+    with patch.object(scanner_mod, "volume_info", return_value=VolumeInfo(None, None, None, None)):
+        yield
+
+
+def run(*argv: str) -> int:
+    return catalog_cli.main(list(argv))
+
+
+class TestCommands:
+    def test_full_flow(self, tmp_path: Path, library: Path, capsys: Any) -> None:
+        db = str(tmp_path / "c.db")
+        dat = write_dat(tmp_path / "gb.dat", "Nintendo - Game Boy", {"T": [("t.gb", TETRIS)]})
+
+        assert run("--db", db, "init") == 0
+        assert run("--db", db, "import-dat", str(dat)) == 0
+        assert "importado" in capsys.readouterr().out
+        assert run("--db", db, "import-dat", str(dat)) == 0
+        assert "sem mudança" in capsys.readouterr().out
+
+        assert run("--db", db, "scan", str(library), "--device", "steamdeck") == 0
+        out = capsys.readouterr().out
+        assert "Novos 4" in out and "steamdeck" in out
+
+        assert run("--db", db, "devices") == 0
+        assert "steamdeck" in capsys.readouterr().out
+
+        assert run("--db", db, "status") == 0
+        out = capsys.readouterr().out
+        assert "Nintendo - Game Boy" in out and "100%" in out
+
+    def test_dry_run_creates_no_catalog(self, tmp_path: Path, library: Path, capsys: Any) -> None:
+        db = tmp_path / "c.db"
+        assert run("--db", str(db), "scan", str(library), "--device", "d", "--dry-run") == 0
+        assert "SIMULAÇÃO" in capsys.readouterr().out
+        assert not db.exists()
+
+    def test_bad_dat_returns_error(self, tmp_path: Path, capsys: Any) -> None:
+        bad = tmp_path / "bad.dat"
+        bad.write_text("<datafile>", encoding="utf-8")
+        assert run("--db", str(tmp_path / "c.db"), "import-dat", str(bad)) == 1
+        assert "bad.dat" in capsys.readouterr().err
+
+    def test_scan_missing_folder(self, tmp_path: Path, capsys: Any) -> None:
+        assert (
+            run("--db", str(tmp_path / "c.db"), "scan", str(tmp_path / "x"), "--device", "d") == 2
+        )
+        assert "não encontrada" in capsys.readouterr().err
+
+    def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
+        assert run("--db", str(tmp_path / "none.db"), "status") == 2
+        assert "não encontrado" in capsys.readouterr().err
+
+    def test_status_empty_and_without_dats(self, tmp_path: Path, capsys: Any) -> None:
+        db = str(tmp_path / "c.db")
+        run("--db", db, "init")
+        capsys.readouterr()
+        assert run("--db", db, "status") == 0
+        out = capsys.readouterr().out
+        assert "Nenhum DAT" in out and "Nenhum arquivo" in out
+        assert run("--db", db, "devices") == 0
+        assert "Nenhum dispositivo" in capsys.readouterr().out
+
+    def test_invalid_threads(self, tmp_path: Path, capsys: Any) -> None:
+        assert run("--db", "x.db", "scan", str(tmp_path), "--device", "d", "--threads", "0") == 2
+
+
+class TestSettings:
+    def test_uses_config_db_and_options(self, config_factory: Any, tmp_project: Path) -> None:
+        config_factory(
+            {
+                "catalog": {
+                    "full_hash_max_mb": 5,
+                    "system_aliases": {"x": "psx"},
+                    "ignore_dirs": ["Lixo"],
+                    "ignore_extensions": ["bak"],
+                }
+            }
+        )
+        s = catalog_cli._settings(None)
+        assert s.db == tmp_project / "output" / "catalog.db"
+        assert s.full_hash_max_mb == 5 and s.aliases == {"x": "psx"}
+        assert "lixo" in s.ignore_dirs and ".bak" in s.ignore_exts
+
+    def test_paths_catalog_db_from_config(self, config_factory: Any, tmp_project: Path) -> None:
+        config_factory({"paths": {"catalog_db": str(tmp_project / "meu.db")}})
+        assert catalog_cli._settings(None).db == tmp_project / "meu.db"
+
+    def test_without_config_needs_db(self, monkeypatch: Any, tmp_path: Path, capsys: Any) -> None:
+        # Um import novo do módulo de config, com EMUPIPELINE_CONFIG apontando
+        # para um arquivo inexistente, levanta FileNotFoundError.
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "missing.yaml"))
+        monkeypatch.delitem(sys.modules, "emupipeline.core.config", raising=False)
+        assert catalog_cli._settings(None).db is None
+        with pytest.raises(SystemExit, match="--db"):
+            run("init")
+
+
+class TestDispatch:
+    def test_emupipeline_catalog_goes_to_catalog_cli(self, monkeypatch: Any) -> None:
+        from emupipeline import cli
+
+        monkeypatch.setattr(sys, "argv", ["emupipeline", "catalog", "devices"])
+        with (
+            patch.object(catalog_cli, "main", return_value=0) as main,
+            pytest.raises(SystemExit) as exc,
+        ):
+            cli.main()
+        main.assert_called_once_with(["devices"])
+        assert exc.value.code == 0

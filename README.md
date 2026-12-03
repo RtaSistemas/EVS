@@ -22,11 +22,12 @@ Version 5.0 · Linux (made for Bazzite, EmuDeck, and Steam Deck) · FBNeo and MA
 8. [Safe modes: dry run and audit](#8-safe-modes-dry-run-and-audit)
 9. [Command line](#9-command-line)
 10. [Control Center (web interface)](#10-control-center-web-interface)
-11. [Configuration reference](#11-configuration-reference)
-12. [Output files and logs](#12-output-files-and-logs)
-13. [Troubleshooting](#13-troubleshooting)
-14. [For developers](#14-for-developers)
-15. [Glossary](#15-glossary)
+11. [ROM catalog (compare devices)](#11-rom-catalog-compare-devices)
+12. [Configuration reference](#12-configuration-reference)
+13. [Output files and logs](#13-output-files-and-logs)
+14. [Troubleshooting](#14-troubleshooting)
+15. [For developers](#15-for-developers)
+16. [Glossary](#16-glossary)
 
 ---
 
@@ -83,7 +84,7 @@ You do not need earlier knowledge. These six words appear in the whole document.
 | **Step** | One task in the pipeline, for example "convert pictures". There are 13 steps. |
 | **Pipeline** | A group of steps that run one after the other. |
 
-More terms are in the [glossary](#15-glossary).
+More terms are in the [glossary](#16-glossary).
 
 ---
 
@@ -618,7 +619,103 @@ The server has a small JSON API. Open `http://127.0.0.1:8765/api/docs` to see al
 
 ---
 
-## 11. Configuration reference
+## 11. ROM catalog (compare devices)
+
+You can keep ROMs on many devices: a PC, a Steam Deck, handhelds, and external disks. The catalog records what each device has. It identifies each file **by its content** (CRC32 and SHA1), not by its name. Then two files with different names but the same content are the same game. Two files with the same name but different content are different.
+
+The catalog is one SQLite file (`catalog.db`). It does not change your ROMs. It only reads them.
+
+> **Status:** This is the first part of the catalog. It records and identifies files. Reports that compare two devices, and copy or delete plans, are not available yet.
+
+### How it works
+
+```mermaid
+flowchart LR
+    DAT["DAT files<br/>No-Intro, Redump,<br/>MAME, FBNeo"] -->|"catalog import-dat"| DB[("catalog.db")]
+    PC["PC folder"] -->|"catalog scan<br/>--device pc"| DB
+    SD["SD card or HD<br/>(mounted on the PC)"] -->|"catalog scan<br/>--device hd-1"| DB
+    DB -->|"catalog status"| R["What is on each device,<br/>and what the DATs identify"]
+```
+
+A handheld that cannot run Python is not a problem. Put its SD card in the PC, and scan the card from the PC. The catalog knows the card by its disk ID (UUID), so the mount folder can change.
+
+### Commands
+
+```bash
+# 1. Import the DAT files that you have (do this again when a DAT changes)
+emupipeline catalog import-dat "dats/Nintendo - Game Boy.dat" dats/mame.xml
+
+# 2. Scan each device. Give each device a short name.
+emupipeline catalog scan ~/Emulation/roms --device pc
+emupipeline catalog scan /run/media/$USER/SDCARD --device steamdeck-sd
+emupipeline catalog scan /media/hd1/psx --device hd-1 --system psx
+
+# 3. See the result
+emupipeline catalog devices
+emupipeline catalog status
+emupipeline catalog status --device steamdeck-sd
+```
+
+| Option of `scan` | Meaning |
+|---|---|
+| `--device NAME` | Required. The name of the device, for example `pc`, `steamdeck`, `rg35xx`, `hd-1`. |
+| `--system NAME` | All files are of this system. Use it for a folder that holds only one system. |
+| `--dry-run` | Count the files only. Do not read their content. Do not write the catalog. |
+| `--threads N` | Read N files at the same time. The default is 1, which is best for HDDs and SD cards. Use 4 or more for an SSD. |
+| `--full` | Calculate the full hash also for large files. This is slow. See below. |
+| `--rescan` | Read all files again, also the files that did not change. |
+| `--no-detect-root` | Do not look for `Emulation/roms` or `roms` in the folder. |
+
+The catalog file is `paths.catalog_db` from `config.yaml`, or `<base_dir>/output/catalog.db`. Use `--db FILE` to use a different file. Without a `config.yaml`, `--db` is necessary.
+
+### What the scan does with each file
+
+| File | How the catalog identifies it | What it reads |
+|---|---|---|
+| `.zip` | Name, size, and CRC32 of each file inside, from the zip index | The index only |
+| `.7z` | The same, with the `7z` program | The index only |
+| `.chd` | The SHA1 in the CHD header. MAME DATs use this SHA1 for disks. | 124 bytes |
+| `.cue`, `.gdi` | Full hash, and the list of tracks that belong to the game | A small text file |
+| `.m3u` | The list of discs. It is not identified, because DATs do not list it. | A small text file |
+| Other ROMs (`.sfc`, `.gba`, `.iso`, `.bin`…) | Full CRC32 and SHA1 | The full file |
+| `.rvz`, `.cso`, `.wbfs`, `.pbp`… | A quick fingerprint (size, first MB, last MB) | 2 MB |
+
+- Files larger than `catalog.full_hash_max_mb` (default 1024 MB) also get only the quick fingerprint. Use `--full` to get the full hash.
+- A quick fingerprint finds the same file on two devices. It cannot match a DAT.
+- RVZ, CSO and similar formats change the data. Their hash never matches the DAT of the original disc.
+- The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`.
+
+**Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast.
+
+**Deleted files:** a file that is not on the device anymore is removed from the catalog after a full scan. An interrupted scan (`Ctrl+C`) does not remove anything.
+
+### Read the status table
+
+| Column | Meaning |
+|---|---|
+| Arquivos | Number of files |
+| Unidades | Units to identify: each file inside a zip or 7z, and each loose file |
+| Identif. | Units whose SHA1, or CRC32 and size, match a file in an imported DAT |
+| Não identif. | Units that no DAT knows: hacks, translations, homebrew, bad dumps, or a DAT that you did not import |
+| Só rápido | Files with only the quick fingerprint |
+| Erros | Files that the scan could not read (for example a damaged zip) |
+
+### System names
+
+Each device can use a different folder name for the same system. The catalog uses one name for each system, from the ES-DE and EmuDeck folder names:
+
+| Folder names | System |
+|---|---|
+| `psx`, `ps1`, `PS1`, `playstation`, `sony-playstation` | `psx` |
+| `megadrive`, `genesis`, `md` | `megadrive` |
+| `gc`, `gamecube`, `ngc` | `gc` |
+| `pcengine`, `pce`, `tg16`, `turbografx16` | `pcengine` |
+
+The full table is in `src/emupipeline/catalog/systems.py`. Arcade sets of different versions (`mame`, `mame2003plus`, `fbneo`) stay separate, because a zip for one version does not work with another version. Add your own folder names in `catalog.system_aliases`.
+
+---
+
+## 12. Configuration reference
 
 The file `config.yaml.example` has a comment for each setting. Copy it to `config.yaml` and change the values.
 
@@ -655,6 +752,9 @@ mindmap
     compress
       chdman_bin
       rvz_compression
+    catalog
+      full_hash_max_mb
+      system_aliases
     compare
     ports
 ```
@@ -687,6 +787,11 @@ mindmap
 | `compress` | `rvz_compression` | `zstd` | `zstd`, `bzip2`, `lzma`, `lzma2`, or `none`. |
 | `compress` | `rvz_level` | `5` | From 1 to 9. |
 | `compress` | `psp_format` | `cso` | `cso` or `zso`. |
+| `paths` | `catalog_db` | not set | File of the ROM catalog. Not set: `<base_dir>/output/catalog.db`. |
+| `catalog` | `full_hash_max_mb` | `1024` | Larger files get only a quick fingerprint. `0`: all files. |
+| `catalog` | `system_aliases` | `{}` | Your folder names, for example `"Jogos PS1": psx`. |
+| `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. |
+| `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. |
 
 > **Check delete settings.** `videos.delete_original` and `compress.delete_original` can delete your files. Set them to `false` until you trust the result. In the example file, `videos.delete_original` is `true`.
 
@@ -698,7 +803,7 @@ mindmap
 
 ---
 
-## 12. Output files and logs
+## 13. Output files and logs
 
 | File | Made by | Folder | Content |
 |---|---|---|---|
@@ -710,6 +815,7 @@ mindmap
 | `kpi.csv` | KPI report | `paths.output_reports` | File counts and disk use. |
 | `metrics.json` | `--pipeline` | `paths.output_reports` | Time and counts for each step. |
 | `audit_report.json`, `audit_report.html` | `--audit` with `--pipeline` | `paths.output_reports` | List of planned actions. |
+| `catalog.db` | `emupipeline catalog` | `paths.catalog_db` | The ROM catalog (SQLite). You can copy it to other computers. |
 
 ### Log format
 
@@ -723,7 +829,7 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 
 ---
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 | Problem | Cause | Solution |
 |---|---|---|
@@ -739,6 +845,9 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | Compress step skips a system | The tool for that format is missing, or the folder name is not in the list. | Install `chdman`, `DolphinTool`, or `maxcso`. Rename the folder. |
 | Clean step does nothing | No terminal, or no valid WebP. | Run it in a terminal. Run the WebP step first. |
 | `--web` says that packages are missing | The `[web]` extra is not installed. | `pip install "emupipeline[web]"`. |
+| `catalog status` shows 0% identified | No DAT is imported, or the DAT is for a different system or version. | Run `catalog import-dat` with the correct DAT. |
+| `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan with `--rescan`. |
+| The same SD card appears as a new volume after each scan | `findmnt` is missing, or the disk has no UUID (network folders). The catalog then uses the folder path. | Install `util-linux`, or mount the card at the same folder each time. |
 | `--tui` says that it was removed | The text interface was removed. | Use `emupipeline --web`. |
 | The Control Center does not open | The port is in use, or the browser did not start. | Use `--port 8800`, or open the address shown in the terminal. |
 
@@ -746,7 +855,7 @@ For more detail, set `global.logging_level: DEBUG` and read `pipeline.log`.
 
 ---
 
-## 14. For developers
+## 15. For developers
 
 ### 14.1 Layers
 
@@ -761,6 +870,10 @@ graph TB
         AUTO["Finds steps in steps/<br/>and in plugins"]
     end
 
+    subgraph CAT["Catalog (catalog/*.py)"]
+        CATS["scanner, identify, dats,<br/>systems, status, db (SQLite)"]
+    end
+
     subgraph STEPS["Steps (steps/*.py)"]
         S["13 step classes"]
     end
@@ -768,7 +881,7 @@ graph TB
     subgraph CORE["Core (core/*.py)"]
         CFG["config.py<br/>config_schema.py"]
         PROC["processor.py<br/>BaseProcessor, WholeRunStep"]
-        DAT["dat_manager.py<br/>DatMaster"]
+        DAT["dat_manager.py, dat_parser.py<br/>DatMaster, DAT reader"]
         MODE["execution_mode.py<br/>modes and AuditReport"]
         TXN["transaction.py<br/>safe file writes"]
         MET["metrics.py"]
@@ -780,6 +893,8 @@ graph TB
     WEB --> REG
     REG --> STEPS
     STEPS --> CORE
+    CLI --> CAT
+    CAT --> CORE
 ```
 
 ### 14.2 Step base classes
@@ -906,13 +1021,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules and [CHANGELOG
 
 ---
 
-## 15. Glossary
+## 16. Glossary
 
 | Term | Meaning |
 |---|---|
 | **Audit mode** | A mode that records all planned actions in a report. It does not change files. |
 | **Bigram** | A pair of letters next to each other. The picture matcher uses bigrams to find similar names fast. |
 | **Blacklist** | A list of words. A game with one of these words in its title is removed. |
+| **Catalog** | A SQLite file that records the ROMs of each device, identified by content. |
 | **catver.ini** | A file that gives a category to each arcade game. |
 | **CHD** | A compressed disc-image format (MAME). |
 | **Clone** | A game that is a changed copy of a parent game. |
@@ -922,6 +1038,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules and [CHANGELOG
 | **Driver** | The hardware that a game runs on. |
 | **Dry run** | A mode that writes log lines only. It does not change files. |
 | **EmulationStation** | A game menu program. It reads `gamelist.xml`. |
+| **Fingerprint (quick)** | A short hash of the size, the first MB and the last MB of a file. It finds the same file on two devices. It cannot match a DAT. |
 | **Fuzzy match** | A test that finds names that are almost the same. |
 | **gamelist.xml** | The game list file for EmulationStation. |
 | **H.265 (HEVC)** | A video codec that makes smaller files than H.264. |
@@ -936,6 +1053,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules and [CHANGELOG
 | **Smart skip** | Skip a video when its codec is already correct. |
 | **Step** | One task in the pipeline. |
 | **Symlink** | A small file that points to another file. It uses almost no disk space. |
+| **Unit** | In the catalog: one file inside a zip or 7z, or one loose file. The catalog identifies each unit. |
 | **Upscale** | Make a picture larger with a neural network. |
 | **WebP** | A picture format that gives small files. |
 

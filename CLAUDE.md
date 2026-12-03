@@ -31,11 +31,20 @@ src/emupipeline/
 ├── core/           biblioteca interna — não editar sem testes
 │   ├── config.py           ConfigLoader singleton (lê config.yaml)
 │   ├── dat_manager.py      Parser DAT + fuzzy search + cache pickle
+│   ├── dat_parser.py       Leitor de DAT em streaming (rom/disk com size/crc/sha1/md5)
 │   ├── execution_mode.py   ExecutionMode enum + AuditReport thread-safe
 │   ├── processor.py        BaseProcessor — herdar para novos steps
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write
 │   └── env_checker.py      Verificação de dependências externas
+├── catalog/        catálogo de ROMs entre dispositivos (emupipeline catalog)
+│   ├── db.py               schema SQLite + connect() (PRAGMA user_version)
+│   ├── dats.py             import_dat(): DAT → tabelas dat/dat_game/dat_rom
+│   ├── identify.py         zip/7z/CHD/raw/cue → FileReport (só lê, nunca levanta)
+│   ├── scanner.py          varredura incremental; só grava no catalog.db
+│   ├── systems.py          nome de pasta → sistema (PS1 → psx)
+│   ├── status.py           consultas de resumo
+│   └── cli.py              subcomandos (despachado por cli.main quando argv[1] == "catalog")
 ├── steps/
 │   └── step_*.py           Cada step herda BaseProcessor + usa @register
 └── web/            painel web (emupipeline --web), extra [web]
@@ -232,6 +241,13 @@ O painel roda os steps numa thread, sem terminal. Um step que precisa de confirm
 deve aceitá-la pelo construtor (ver `OriginalCleaner(confirmed=...)`); o `JobManager`
 passa `confirmed=True` só quando o usuário digitou `DELETAR`. Os loggers usam
 `propagate=False`; para capturar o log, use `add_global_handler()` de `core/logger.py`.
+
+### Catálogo: nunca escreve nos arquivos do usuário
+
+`emupipeline catalog` só lê ROMs e só grava no `catalog.db`. Ele não usa
+`ExecutionMode`; `scan --dry-run` só conta arquivos (sem ler conteúdo nem abrir
+o banco). Mudança de schema: aumente `SCHEMA_VERSION` em `catalog/db.py` e
+escreva a migração; um banco mais novo que o código é recusado.
 
 ### mkdir deve vir DEPOIS dos guards de ExecutionMode
 

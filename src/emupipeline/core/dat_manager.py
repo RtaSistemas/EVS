@@ -16,18 +16,19 @@ import hashlib
 import pickle
 import re
 import unicodedata
-import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from emupipeline.core.dat_parser import DatParseError, DatRom, iter_dat
 from emupipeline.core.logger import setup_logger
 
 log = setup_logger("DatMaster")
 
 # Bump quando GameInfo ou o formato do cache mudar
-CACHE_VERSION = "5.0"
+# 5.1: GameInfo.roms (tamanho e hashes de cada arquivo do jogo)
+CACHE_VERSION = "5.1"
 
 
 # ---------------------------------------------------------------------------
@@ -83,6 +84,7 @@ class GameInfo:
     parent:      str   # nome do parent (ou próprio se raiz)
     description: str   # título legível original
     driver:      str   # grupo/driver
+    roms:        tuple[DatRom, ...] = ()  # arquivos esperados, com tamanho e hashes
     clean_title: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -109,6 +111,8 @@ class DatMaster:
         self.rom_map:   dict[str, GameInfo]       = {}
         self.title_map: dict[str, GameInfo]       = {}
         self._bigrams:  dict[str, set[str]]       = defaultdict(set)
+        self._sha1_index: dict[str, list[tuple[GameInfo, DatRom]]] | None = None
+        self._crc_index:  dict[tuple[int, str], list[tuple[GameInfo, DatRom]]] | None = None
         self._load()
 
     # ------------------------------------------------------------------
@@ -162,37 +166,26 @@ class DatMaster:
 
         log.info(f"Lendo XML: {self.dat_path.name} …")
         try:
-            raw = self.dat_path.read_bytes()
-            raw = raw.lstrip(b"\xef\xbb\xbf").replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-            root = ET.fromstring(raw)
-        except ET.ParseError as exc:
+            for entry in iter_dat(self.dat_path):
+                clone_of = entry.cloneof
+                game = GameInfo(
+                    name=entry.name.lower(),
+                    parent=clone_of.lower() if clone_of else entry.name.lower(),
+                    description=entry.description,
+                    driver=resolve_driver(entry.sourcefile),
+                    roms=tuple(entry.roms),
+                )
+                self.rom_map[game.name] = game
+
+                # title_map prioriza o parent
+                if game.clean_title and (
+                    game.clean_title not in self.title_map or not clone_of
+                ):
+                    self.title_map[game.clean_title] = game
+        except DatParseError as exc:
             log.error(f"Erro de parse XML: {exc}")
+            self.rom_map, self.title_map = {}, {}
             return
-
-        for machine in root:
-            if machine.tag not in ("game", "machine"):
-                continue
-            name = machine.get("name")
-            if not name:
-                continue
-
-            clone_of  = machine.get("cloneof")
-            parent    = clone_of.lower() if clone_of else name.lower()
-            desc_el   = machine.find("description")
-            desc      = desc_el.text if desc_el is not None else name
-            driver    = resolve_driver(machine.get("sourcefile", ""))
-
-            game = GameInfo(
-                name=name.lower(), parent=parent,
-                description=desc,  driver=driver,
-            )
-            self.rom_map[game.name] = game
-
-            # title_map prioriza o parent
-            if game.clean_title and (
-                game.clean_title not in self.title_map or not clone_of
-            ):
-                self.title_map[game.clean_title] = game
 
         self._build_bigram_index()
         self._save_cache()
@@ -228,6 +221,40 @@ class DatMaster:
 
     def get_game(self, name: str) -> Optional[GameInfo]:
         return self.rom_map.get(name.lower())
+
+    def find_by_hash(
+        self,
+        *,
+        sha1: str | None = None,
+        crc32: str | None = None,
+        size: int | None = None,
+    ) -> list[tuple[GameInfo, DatRom]]:
+        """
+        Jogos do DAT que esperam um arquivo com este conteúdo.
+
+        Usa o SHA1 quando ele é dado. Sem SHA1, exige CRC32 **e** tamanho,
+        porque só o CRC32 tem colisões demais para identificar um arquivo.
+        """
+        if self._sha1_index is None or self._crc_index is None:
+            self._build_hash_index()
+        assert self._sha1_index is not None and self._crc_index is not None
+        if sha1:
+            return list(self._sha1_index.get(sha1.lower(), []))
+        if crc32 and size is not None:
+            return list(self._crc_index.get((size, crc32.lower().zfill(8)), []))
+        return []
+
+    def _build_hash_index(self) -> None:
+        sha1_index: dict[str, list[tuple[GameInfo, DatRom]]] = defaultdict(list)
+        crc_index: dict[tuple[int, str], list[tuple[GameInfo, DatRom]]] = defaultdict(list)
+        for game in self.rom_map.values():
+            for rom in game.roms:
+                if rom.sha1:
+                    sha1_index[rom.sha1].append((game, rom))
+                if rom.crc32 and rom.size is not None:
+                    crc_index[(rom.size, rom.crc32)].append((game, rom))
+        self._sha1_index = dict(sha1_index)
+        self._crc_index = dict(crc_index)
 
     def search(
         self,
