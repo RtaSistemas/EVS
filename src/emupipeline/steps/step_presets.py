@@ -4,7 +4,7 @@ Step 13 — Aplicar um preset de imagem (EVS-WO-003 T9).
 Aplica o preset de `imaging.apply.preset` em cada imagem de `imaging.apply.folder`.
 Por padrão a saída vai para outra pasta e a original não muda (D9). Com
 `replace_source: true`, a nova versão só substitui a original depois de
-decodificar inteira, e a original vai para a lixeira.
+decodificar inteira, e a original vai para a pasta de originais.
 """
 
 from __future__ import annotations
@@ -63,7 +63,11 @@ class ImagePresets(BaseProcessor):
             for f in self.scan(self._src, extensions=EXTS)
             if not f.resolve().is_relative_to(self._out.resolve())
         ]
-        where = "no lugar (original vai para a lixeira)" if self._replace else f"em {self._out}"
+        where = (
+            "no lugar (original guardado em .emupipeline-original)"
+            if self._replace
+            else f"em {self._out}"
+        )
         self.logger.info(f"Preset {self._name}: {len(files)} imagem(ns), saída {where}")
         self.run_parallel(files)
 

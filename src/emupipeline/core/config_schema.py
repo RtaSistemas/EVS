@@ -226,7 +226,7 @@ class BreakerConfig(BaseModel):
 
 
 class SafetyConfig(BaseModel):
-    # trash: arquivos descartados vão para a lixeira (restauráveis).
+    # trash: arquivos descartados vão para a pasta de originais (restauráveis).
     # permanent: apaga de vez (o manifesto ainda registra o que foi apagado).
     delete_mode: str = Field(default="trash", pattern="^(trash|permanent)$")
     breaker: BreakerConfig = Field(default_factory=BreakerConfig)
@@ -276,7 +276,7 @@ class ApplyConfig(BaseModel):
     preset: str = "nitidez_suave"
     folder: ExpandedPath | None = None  # vazio: paths.output_imgs
     output_dir: ExpandedPath | None = None  # vazio: <base_dir>/output/images_presets
-    # true: substitui a imagem original (a antiga vai para a lixeira). Padrão: não.
+    # true: substitui a imagem original (a antiga vai para a pasta de originais). Padrão: não.
     replace_source: bool = False
 
 

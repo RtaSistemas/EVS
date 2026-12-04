@@ -4,11 +4,11 @@ Contexto de uma execução (EVS-WO-001, T13a).
 Cada `Pipeline.run()` cria um `RunContext` e o entrega a todos os steps:
 
 - `run_id`: identifica a execução. Ordenável por data
-  (`20261204-013015-a1b2c3`); é o nome da pasta da lixeira desta execução.
+  (`20261204-013015-a1b2c3`); é o nome da pasta desta execução dentro de .emupipeline-original.
 - `config`: o schema do config.yaml carregado no início da execução. Um
   "Recarregar config" no meio da execução não muda o que os steps leem.
 - `base_dir`: global.base_dir já resolvido.
-- `trash`: a lixeira desta execução (core/trash.py), com os totais.
+- `trash`: a pasta de originais desta execução (core/trash.py), com os totais.
 
 Código novo lê configurações de `self.context.config`, nunca do singleton `cfg`.
 """

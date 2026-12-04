@@ -7,7 +7,7 @@ pasta, com a mesma árvore; as originais nunca mudam. Pasta fora do mapa
 (`imaging.normalize.profiles`) não é tocada. Preset com transparência sai em PNG.
 
 Numa nova execução, saída mais nova que a fonte é pulada; saída velha é
-refeita e a anterior vai para a lixeira.
+refeita e a anterior vai para a pasta de originais.
 """
 
 from __future__ import annotations

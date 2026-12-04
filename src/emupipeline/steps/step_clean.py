@@ -33,7 +33,7 @@ class OriginalCleaner(BaseProcessor):
         menu_number=14,
         label="Limpar originais convertidos (requer confirmação)",
         group="Imagens",
-        description="Manda para a lixeira PNG/JPG que já têm um WebP que decodifica.",
+        description="Guarda em .emupipeline-original o PNG/JPG que já tem um WebP que decodifica.",
         pipeline_order=999,  # NUNCA no pipeline automático
         destructive=True,
     )
@@ -71,7 +71,9 @@ class OriginalCleaner(BaseProcessor):
         if self.context.trash.delete_mode == "permanent":
             self.logger.warning("safety.delete_mode = permanent: esta operação é IRREVERSÍVEL.")
         else:
-            self.logger.info("Os originais vão para a lixeira (emupipeline trash restore desfaz).")
+            self.logger.info(
+                "Os originais vão para .emupipeline-original (emupipeline trash restore desfaz)."
+            )
 
         if self._mode == ExecutionMode.DRY_RUN:
             self.logger.info(f"[DRY-RUN] Deletaria {len(candidates)} arquivo(s).")

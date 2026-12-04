@@ -1,1 +1,1 @@
-"""Comando `emupipeline trash` (a lixeira em si fica em core/trash.py)."""
+"""Comando `emupipeline trash` (a pasta de originais em si fica em core/trash.py)."""

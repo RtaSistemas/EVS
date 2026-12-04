@@ -87,7 +87,7 @@ class PipelineResult:
     steps: list[StepRun]
     reports: list[str] = field(default_factory=list)
     run_id: str = ""
-    # Totais da lixeira desta execução (core.trash.TrashSummary.to_dict()).
+    # Totais dos originais guardados nesta execução (core.trash.TrashSummary.to_dict()).
     trash: dict[str, Any] = field(default_factory=dict)
 
 
@@ -99,9 +99,9 @@ def trash_summary_line(files: int, size: int, permanent: int, run_id: str) -> st
     kept = files - permanent
     if kept:
         parts.append(
-            f"{kept} arquivo(s) na lixeira ({human_size(size)}). O espaço só é liberado ao "
-            f"esvaziar a lixeira (emupipeline trash purge). Para desfazer: "
-            f"emupipeline trash restore {run_id}"
+            f"{kept} arquivo(s) na pasta de originais ({human_size(size)}), em "
+            f".emupipeline-original ao lado de cada arquivo. O espaço só é liberado com "
+            f"emupipeline trash purge. Para desfazer: emupipeline trash restore {run_id}"
         )
     if permanent:
         parts.append(f"{permanent} arquivo(s) apagado(s) de vez (safety.delete_mode: permanent)")
@@ -323,7 +323,7 @@ class Pipeline:
         step.savings = savings_line(step.stats)
         trashed = int(getattr(instance, "trashed_bytes", 0) or 0)
         if step.savings and trashed:
-            step.savings += f" · originais na lixeira ({human_size(trashed)}) até esvaziar"
+            step.savings += f" · originais guardados ({human_size(trashed)}) até o purge"
         report = getattr(instance, "last_file_report", None)
         if isinstance(report, Path):
             step.file_report = report.name

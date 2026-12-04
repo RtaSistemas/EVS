@@ -226,7 +226,7 @@ class RomCompressor(WholeRunStep):
                 after=after,
                 detail=f"→ {dest.name}",
             )
-            # D2: o original só vai para a lixeira depois da conferência acima.
+            # D2: o original só vai para a pasta de originais depois da conferência acima.
             if delete_original:
                 self._delete_originals(rom_file, dest)
 
@@ -338,12 +338,12 @@ class RomCompressor(WholeRunStep):
 
     def _delete_originals(self, src: Path, dest: Path | None = None) -> None:
         """
-        Manda para a lixeira o original e companions (BINs de um CUE, tracks de um GDI).
+        Guarda na pasta de originais o original e companions (BINs de um CUE, tracks de um GDI).
         """
         reason = f"comprimido em {dest.name}" if dest is not None else "comprimido"
         for f in self._companions(src):
             try:
                 self.discard(f, reason=reason)
-                self.logger.debug(f"Original na lixeira: {f.name}")
+                self.logger.debug(f"Original guardado: {f.name}")
             except (OSError, TrashError) as exc:
                 self.logger.warning(f"Não foi possível descartar {f.name}: {exc}")

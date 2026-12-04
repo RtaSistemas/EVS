@@ -105,7 +105,7 @@ class BaseProcessor(ABC):
         self._dat: DatMaster | None = None
         self.stat_labels: dict[str, str] = dict(type(self).default_stat_labels)
         self._context: RunContext | None = context
-        # Bytes que este step mandou para a lixeira (o espaço ainda está ocupado).
+        # Bytes que este step guardou na pasta de originais (o espaço ainda está ocupado).
         self.trashed_bytes = 0
         # Motivo, se o disjuntor parou o último lote (WO-001 T8).
         self.aborted_by_breaker: str | None = None
@@ -184,7 +184,7 @@ class BaseProcessor(ABC):
 
     def discard(self, path: Path, reason: str) -> Path | None:
         """
-        Descarta um arquivo do usuário pela lixeira da execução (WO-001 T2).
+        Descarta um arquivo do usuário: vai para a pasta de originais (WO-001 T2, WO-004).
 
         Único jeito de um step apagar ou substituir um arquivo do usuário.
         Arquivos temporários criados pelo próprio step não passam por aqui.
@@ -201,7 +201,7 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     # Atributos que não atravessam processos: locks, andamento, contexto (com a
-    # lixeira) e a auditoria. São refeitos no processo filho.
+    # pasta de originais) e a auditoria. São refeitos no processo filho.
     _NOT_PICKLED = ("_stats_lock", "_records_lock", "_tracker", "_context", "_audit")
 
     def __getstate__(self) -> dict[str, Any]:
@@ -485,8 +485,8 @@ class BaseProcessor(ABC):
             self.logger.info(f"  {saved}")
         if self.trashed_bytes:
             self.logger.info(
-                f"  Originais na lixeira: {human_size(self.trashed_bytes)}. O espaço só volta "
-                "ao esvaziar a lixeira (emupipeline trash purge)."
+                f"  Originais guardados em .emupipeline-original: "
+                f"{human_size(self.trashed_bytes)}. O espaço só volta com emupipeline trash purge."
             )
         if self.last_file_report is not None:
             self.logger.info(f"  Relatório por arquivo: {self.last_file_report}")

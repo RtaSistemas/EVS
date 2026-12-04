@@ -134,7 +134,7 @@ class VideoOptimizer(BaseProcessor):
             before = file_path.stat().st_size
             start = time.monotonic()
             reason = f"reencodado para {_CODEC_PRETTY.get(self.codec, self.codec)}"
-            # .mp4 de origem: a saída tem o mesmo nome; o antigo vai para a lixeira.
+            # .mp4 de origem: a saída tem o mesmo nome; o antigo vai para a pasta de originais.
             with atomic_write(
                 final_out, discard_existing=lambda old: self.discard(old, reason=reason)
             ) as tmp:

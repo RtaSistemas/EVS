@@ -431,7 +431,7 @@ function renderJob() {
   if (state.running) state.timer = setInterval(updateElapsed, 1000);
 }
 
-/** "N arquivos na lixeira (X MB)…" depois de uma execução que descartou arquivos. */
+/** "N arquivos na pasta de originais (X MB)…" depois de uma execução que descartou arquivos. */
 function renderTrash(job) {
   const box = $("#job-trash");
   const t = job.trash || {};
@@ -439,8 +439,9 @@ function renderTrash(job) {
   if (!kept && !t.permanent) { box.classList.add("hidden"); return; }
   const parts = [];
   if (kept) {
-    parts.push(`${kept} arquivo(s) na lixeira (${fmtSize(t.bytes || 0)}). ` +
-      "O espaço só é liberado ao esvaziar a lixeira: emupipeline trash purge. " +
+    parts.push(`${kept} arquivo(s) na pasta de originais (${fmtSize(t.bytes || 0)}), ` +
+      "em .emupipeline-original ao lado de cada arquivo. O espaço só é liberado com " +
+      "emupipeline trash purge. " +
       `Para desfazer: emupipeline trash restore ${job.run_id}`);
   }
   if (t.permanent) parts.push(`${t.permanent} arquivo(s) apagado(s) de vez (safety.delete_mode: permanent).`);

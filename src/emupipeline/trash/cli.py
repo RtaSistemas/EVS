@@ -1,5 +1,5 @@
 """
-`emupipeline trash …` — ver, restaurar e esvaziar a lixeira (EVS-WO-001, T2).
+`emupipeline trash …` — ver, restaurar e apagar os originais guardados (WO-001 T2, WO-004).
 
     emupipeline trash list
     emupipeline trash restore <run_id> [--dry-run] [--replace-existing]
@@ -19,12 +19,15 @@ def build_parser() -> argparse.ArgumentParser:
     """Parser de `emupipeline trash`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline trash",
-        description="Arquivos que os steps descartaram ficam na lixeira até você esvaziá-la.",
+        description=(
+            "Arquivos que os steps descartaram ficam em .emupipeline-original, na pasta de "
+            "cada arquivo, até você apagá-los (purge)."
+        ),
     )
     parser.add_argument("--config", help="Caminho do config.yaml")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("list", help="Lista as execuções que têm arquivos na lixeira")
+    sub.add_parser("list", help="Lista as execuções que têm originais guardados")
 
     r = sub.add_parser("restore", help="Devolve os arquivos de uma execução")
     r.add_argument("run_id", help="Id da execução (veja `emupipeline trash list`)")
@@ -32,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--replace-existing",
         action="store_true",
-        help="Se a origem já tem um arquivo, manda esse arquivo para a lixeira e restaura",
+        help="Se a origem já tem um arquivo, guarda esse arquivo como original e restaura",
     )
 
     p = sub.add_parser("purge", help="Apaga de vez as execuções antigas")
@@ -58,7 +61,7 @@ def _cmd_list(base: Path) -> int:
 
     runs = list_runs(base)
     if not runs:
-        print("A lixeira está vazia.")
+        print("Nenhum original guardado.")
         return 0
     total = 0
     print(f"  {'EXECUÇÃO':<24} {'ARQUIVOS':>8} {'TAMANHO':>10}  PASTAS")
@@ -70,7 +73,7 @@ def _cmd_list(base: Path) -> int:
             print(f"  {'':<24} {r.permanent:>8} apagados de vez (não dá para restaurar)")
         for d in r.missing_dirs:
             print(f"  {'':<24} {'':>8} {'':>10}  ⚠ não encontrada (disco desligado?): {d}")
-    print(f"\n  Total na lixeira: {human_size(total)}")
+    print(f"\n  Total guardado: {human_size(total)}")
     print("  Esvaziar: emupipeline trash purge --older-than <dias>")
     return 0
 
@@ -83,11 +86,11 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
     for path in res.restored:
         print(f"  ✓ {verb}: {path}")
     for path in res.replaced:
-        print(f"    (o arquivo atual foi para a lixeira antes): {path}")
+        print(f"    (o arquivo atual foi guardado antes): {path}")
     for path in res.conflicts:
         print(f"  ✗ Já existe, não sobrescrevi: {path}  (use --replace-existing)")
     for path in res.corrupt:
-        print(f"  ✗ O arquivo na lixeira não confere com o registrado (SHA-256): {path}")
+        print(f"  ✗ O original guardado não confere com o registrado (SHA-256): {path}")
     for path in res.permanent:
         print(f"  – Apagado de vez, não dá para restaurar: {path}")
     for path in res.already:

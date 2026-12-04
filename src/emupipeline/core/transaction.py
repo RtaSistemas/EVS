@@ -112,7 +112,7 @@ def atomic_write(
 
     Substituir um arquivo do usuário é um descarte (WO-001 T2): passe
     `discard_existing` (ex.: `self.discard` do step) e o arquivo antigo vai
-    para a lixeira logo antes da troca. Sem isso, o antigo é sobrescrito.
+    para a pasta de originais logo antes da troca. Sem isso, o antigo é sobrescrito.
     """
     import os
 

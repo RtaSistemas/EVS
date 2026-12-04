@@ -1,22 +1,20 @@
 """
-Lixeira: o único lugar que descarta arquivos do usuário (EVS-WO-001, T2).
-
-Regras (decisão D1):
+Pasta de originais: o único lugar que descarta arquivos do usuário
+(EVS-WO-001 T2; lugar pela EVS-WO-004 T1, decisão D21).
 
 - Por padrão (`safety.delete_mode: trash`) o arquivo é **movido**, nunca copiado,
-  para uma lixeira no **mesmo sistema de arquivos**. Assim um descarte é sempre
-  rápido e nunca enche outro disco (ex.: ISO de 4 GB num HD externo).
-- Onde fica a lixeira de um arquivo — a primeira que estiver no mesmo disco:
-    1. `<base_dir>/.emupipeline-trash/`           (arquivo dentro do base_dir)
-    2. `$XDG_DATA_HOME/emupipeline/trash/`        (arquivo dentro da home)
-    3. `<raiz do volume>/.emupipeline-trash/`     (ex.: HD externo)
-    4. `<pasta do arquivo>/.emupipeline-trash/`   (se nenhuma acima servir)
-- Dentro dela: `<run_id>/files/<caminho relativo>` e `<run_id>/manifest.jsonl`,
-  uma linha por arquivo: source, trash_path, step, reason, sha256, size, time.
-- O banco local (`core/state.py`) guarda onde ficou cada lixeira, para
+  para `.emupipeline-original/` **na pasta do próprio arquivo**: mesma pasta,
+  mesmo disco, a mudança é um rename (ex.: ISO de 4 GB num HD externo fica lá).
+- A pasta ganha um `noload.txt` vazio: o ES-DE (≥ 3.1.0) não carrega subpasta
+  com esse arquivo; sem ele, a pasta oculta apareceria no menu (D16).
+- Dentro dela: `<run_id>/files/<nome>` e `<run_id>/manifest.jsonl`, uma linha
+  por arquivo: source, trash_path, step, reason, sha256, size, time.
+- Execuções antigas (`.emupipeline-trash/`, `$XDG_DATA_HOME/emupipeline/trash/`)
+  continuam listáveis, restauráveis e apagáveis.
+- O banco local (`core/state.py`) guarda onde ficou cada pasta de originais, para
   `emupipeline trash list|restore|purge` acharem todas.
 - `safety.delete_mode: permanent` apaga, mas ainda grava a linha do manifesto.
-- O espaço só volta ao esvaziar a lixeira (`emupipeline trash purge`).
+- O espaço só volta com `emupipeline trash purge`.
 """
 
 from __future__ import annotations
@@ -37,7 +35,10 @@ from emupipeline.core.hashing import file_sha256
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-TRASH_DIRNAME = ".emupipeline-trash"
+ORIGINALS_DIRNAME = ".emupipeline-original"
+NOLOAD = "noload.txt"  # o ES-DE pula a subpasta que tem este arquivo
+# Pastas de execução que o purge aceita apagar: a atual e as da lixeira antiga.
+RUN_PARENTS = (ORIGINALS_DIRNAME, ".emupipeline-trash", "trash")
 MANIFEST = "manifest.jsonl"
 FILES = "files"
 
@@ -46,31 +47,6 @@ _manifest_lock = threading.Lock()
 
 class TrashError(RuntimeError):
     """O descarte não pôde ser feito; o arquivo de origem não foi alterado."""
-
-
-def volume_root(path: Path) -> Path:
-    """Ponto de montagem que contém `path`."""
-    p = Path(path).resolve()
-    while not os.path.ismount(p) and p != p.parent:
-        p = p.parent
-    return p
-
-
-def _device(path: Path) -> int:
-    """Número do sistema de arquivos de `path` (sem seguir link). Testes trocam isto."""
-    return os.lstat(path).st_dev
-
-
-def _xdg_data_home() -> Path:
-    raw = os.environ.get("XDG_DATA_HOME")
-    return Path(raw) if raw else Path.home() / ".local" / "share"
-
-
-def _first_existing(path: Path) -> Path:
-    p = path
-    while not p.exists() and p != p.parent:
-        p = p.parent
-    return p
 
 
 @dataclass
@@ -102,52 +78,30 @@ class Trash:
         self.delete_mode = delete_mode
         self.summary = TrashSummary()
         self._lock = threading.Lock()
-        self._roots: dict[tuple[int, str], tuple[Path, Path]] = {}
         self._registered: set[str] = set()
         self._reserved: set[str] = set()
 
-    # ── onde fica a lixeira ────────────────────────────────────────────────
+    # ── onde fica ─────────────────────────────────────────────────────────
 
-    def _candidates(self, path: Path) -> list[tuple[Path, Path]]:
-        """(raiz da lixeira, pasta âncora para o caminho relativo)."""
-        home = Path.home().resolve()
-        vol = volume_root(path)
-        return [
-            (self.base_dir / TRASH_DIRNAME, self.base_dir),
-            (_xdg_data_home() / "emupipeline" / "trash", home),
-            (vol / TRASH_DIRNAME, vol),
-        ]
+    @staticmethod
+    def root_for(path: Path) -> tuple[Path, Path]:
+        """A pasta de originais de `path` e a âncora do caminho relativo (a pasta dele)."""
+        folder = Path(path).absolute().parent
+        return folder / ORIGINALS_DIRNAME, folder
 
-    def root_for(self, path: Path) -> tuple[Path, Path]:
-        """Lixeira no mesmo disco de `path` e a âncora do caminho relativo."""
-        path = Path(path).absolute()
-        dev = _device(path)
-        key = (dev, str(path.parent))
-        cached = self._roots.get(key)  # pragma: no mutate — cache: sem ele só recalcula
-        if cached is not None:
-            return cached
-        chosen: tuple[Path, Path] | None = None
-        for root, anchor in self._candidates(path):
-            holder = _first_existing(root)
-            try:
-                same_disk = _device(holder) == dev
-            except OSError:
-                continue
-            if same_disk and os.access(holder, os.W_OK) and path.is_relative_to(anchor):
-                chosen = (root, anchor)
-                break
-        if chosen is None:
-            chosen = (path.parent / TRASH_DIRNAME, path.parent)
-        self._roots[key] = chosen  # pragma: no mutate — cache: sem ele só recalcula
-        return chosen
+    @staticmethod
+    def _mark(root: Path) -> None:
+        """Cria a pasta com o noload.txt (o ES-DE não a mostra). A pasta-mãe é a do arquivo."""
+        root.mkdir(exist_ok=True)
+        (root / NOLOAD).touch()
 
     # ── descarte ──────────────────────────────────────────────────────────
 
     def discard(self, path: Path, *, step: str, reason: str) -> Path | None:
         """
-        Move `path` para a lixeira (ou apaga, em modo permanente) e registra.
+        Move `path` para a pasta de originais (ou apaga, em modo permanente) e registra.
 
-        Devolve o caminho na lixeira (None em modo permanente).
+        Devolve o caminho na pasta de originais (None em modo permanente).
 
         Raises:
             TrashError: o arquivo não pôde ser movido no mesmo disco; nada mudou.
@@ -160,6 +114,7 @@ class Trash:
         root, anchor = self.root_for(path)
         run_dir = root / self.run_id
         trash_path: Path | None = None
+        self._mark(root)
 
         if self.delete_mode == "permanent":
             path.unlink()
@@ -171,10 +126,12 @@ class Trash:
             except OSError as exc:
                 if exc.errno == errno.EXDEV:
                     raise TrashError(
-                        f"{path} e a lixeira {root} estão em discos diferentes; "
+                        f"{path} e a pasta de originais {root} estão em discos diferentes; "
                         "o arquivo não foi alterado."
                     ) from exc
-                raise TrashError(f"Não consegui mover {path} para a lixeira: {exc}") from exc
+                raise TrashError(
+                    f"Não consegui mover {path} para a pasta de originais: {exc}"
+                ) from exc
 
         self._write_manifest(
             run_dir,
@@ -211,7 +168,7 @@ class Trash:
             return candidate
 
     def _write_manifest(self, run_dir: Path, entry: dict[str, Any]) -> None:
-        run_dir.mkdir(parents=True, exist_ok=True)
+        run_dir.mkdir(exist_ok=True)  # dentro da pasta de originais, já criada por _mark
         # None vale como False no json.dumps (mutante equivalente).
         line = json.dumps(entry, ensure_ascii=False)  # pragma: no mutate — ver acima
         with _manifest_lock, (run_dir / MANIFEST).open("a", encoding="utf-8") as fh:
@@ -238,7 +195,7 @@ class Trash:
 
 @dataclass
 class RunInfo:
-    """Uma execução com arquivos na lixeira."""
+    """Uma execução com originais guardados."""
 
     run_id: str
     created: str
@@ -306,7 +263,7 @@ def restore(  # noqa: C901 — função longa já existente; dividir pede testes
     Devolve os arquivos de `run_id` aos lugares de origem.
 
     Um arquivo que já existe na origem não é sobrescrito (vai para `conflicts`),
-    a não ser com `replace_existing`: aí o arquivo atual vai para a lixeira de
+    a não ser com `replace_existing`: aí o arquivo atual vai para a pasta de originais de
     uma nova execução `restore-<run_id>-…` e o original volta. O SHA-256 é
     conferido antes de mover; um arquivo diferente do registrado não volta.
     """
@@ -316,7 +273,7 @@ def restore(  # noqa: C901 — função longa já existente; dividir pede testes
     runs = {r.run_id: r for r in list_runs(base_dir)}
     info = runs.get(run_id)
     if info is None:
-        raise TrashError(f"Execução {run_id} não encontrada na lixeira desta máquina.")
+        raise TrashError(f"Execução {run_id} não encontrada nos originais guardados desta máquina.")
     result.missing_dirs = [str(d) for d in info.missing_dirs]
     swap: Trash | None = None
     for run_dir in info.trash_dirs:
@@ -348,6 +305,13 @@ def restore(  # noqa: C901 — função longa já existente; dividir pede testes
     return result
 
 
+def _drop_if_empty(root: Path) -> None:
+    """Apaga a pasta de originais que só tem o noload.txt (a última execução saiu)."""
+    if root.name == ORIGINALS_DIRNAME and {p.name for p in root.iterdir()} <= {NOLOAD}:
+        (root / NOLOAD).unlink(missing_ok=True)
+        root.rmdir()
+
+
 def purge(base_dir: Path, *, older_than_days: float, dry_run: bool = False) -> list[RunInfo]:
     """Apaga de vez as execuções com mais de `older_than_days` dias. Devolve as apagadas."""
     limit = time.time() - older_than_days * 86400
@@ -358,10 +322,11 @@ def purge(base_dir: Path, *, older_than_days: float, dry_run: bool = False) -> l
             continue
         if not dry_run:
             for d in info.trash_dirs:
-                # Só apaga o que tem cara de pasta de execução da lixeira.
-                if d.name != info.run_id or d.parent.name not in ("trash", TRASH_DIRNAME):
-                    raise TrashError(f"Recusei apagar {d}: não parece uma pasta da lixeira.")
+                # Só apaga o que tem cara de pasta de execução de originais.
+                if d.name != info.run_id or d.parent.name not in RUN_PARENTS:
+                    raise TrashError(f"Recusei apagar {d}: não parece uma pasta de originais.")
                 shutil.rmtree(d)
+                _drop_if_empty(d.parent)
                 with state.connect(base_dir) as conn:
                     conn.execute(
                         "DELETE FROM trash_dirs WHERE run_id = ? AND trash_dir = ?",

@@ -293,7 +293,7 @@ class TestFullPipelineAndSummary:
         assert "✗" in out and "falhou feio" in out
         assert "terminou com erro" in out
         assert "r.csv" in out
-        assert "lixeira" in out.lower()
+        assert "pasta de originais" in out.lower() and "lixeira" not in out.lower()
 
 
 def _result(

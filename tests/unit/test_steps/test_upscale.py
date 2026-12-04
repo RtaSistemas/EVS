@@ -40,8 +40,8 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
     (src / "arcade").mkdir(parents=True, exist_ok=True)
     (src / "sf2.png").write_bytes(PNG)
     (src / "arcade" / "kof97.png").write_bytes(PNG)
-    (src / ".emupipeline-trash").mkdir()
-    (src / ".emupipeline-trash" / "lixo.png").write_bytes(PNG)
+    (src / ".emupipeline-original").mkdir()
+    (src / ".emupipeline-original" / "lixo.png").write_bytes(PNG)
     out = tmp_project / "output" / "images_upscaled"
 
     def make(**upscale: Any) -> Any:
@@ -108,7 +108,7 @@ class TestCommand:
             "sf2.webp",
         ]
         assert up.get_stats()["upscaled"] == 2
-        assert not any(".emupipeline-trash" in c[c.index("-i") + 1] for c in _calls(env))
+        assert not any(".emupipeline-original" in c[c.index("-i") + 1] for c in _calls(env))
 
 
 class TestTrustNothingFromTheTool:

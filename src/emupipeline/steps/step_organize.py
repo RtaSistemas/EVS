@@ -12,7 +12,7 @@ Três fases (EVS-WO-001, T4 / decisão D3):
    de origem em ordem alfabética. O resultado não depende da ordem das
    threads (antes, duas imagens para o mesmo destino corriam uma contra a outra).
 3. **Colocar**: um escritor por destino; cria a cópia/link num temporário e
-   troca por rename. O que estava lá vai para a lixeira.
+   troca por rename. O que estava lá vai para a pasta de originais.
 
 Contra execuções anteriores vale o registro `.emupipeline-placements.json` de
 cada pasta de saída: um exato substitui um aproximado; um aproximado só

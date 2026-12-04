@@ -78,7 +78,7 @@ class WebPConverter(BaseProcessor):
                 if checked:
                     self.note(detail=f"conferido: {checked}")
                     return "skipped_exists"
-                # --reverify: o WebP existente não decodifica; vai para a lixeira e é refeito.
+                # --reverify: o WebP existente não decodifica; vai para a pasta de originais e é refeito.
                 self.logger.warning(f"{dest.name} falhou na conferência ({checked}); refazendo.")
                 self.discard(dest, reason=f"falhou na conferência: {checked}")
             else:

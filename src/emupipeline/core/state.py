@@ -3,7 +3,7 @@ Estado local da máquina em SQLite: `<base_dir>/.emupipeline/state.db` (decisão
 
 O que fica aqui é produzido pelo programa e vale só para esta máquina:
 
-- `trash_dirs`: onde ficou a lixeira de cada execução (há uma por volume);
+- `trash_dirs`: onde ficaram os originais de cada execução (uma pasta por pasta de arquivos);
 - `dat_cache` / `dat_cache_game` (T10): índice do DAT, sem pickle.
 - `image_facts` (WO-003 T8): medidas da triagem por conteúdo (SHA-256) e versão do ImageMagick.
 
@@ -11,7 +11,7 @@ O que fica fora daqui, e por quê:
 
 - `config.yaml` (YAML): o usuário escreve e comenta; muda de máquina para máquina.
 - `catalog.db`: inventário de ROMs, feito para ser copiado entre máquinas.
-- manifesto de cada lixeira (`manifest.jsonl`): fica no mesmo disco dos arquivos,
+- manifesto de cada pasta de originais (`manifest.jsonl`): fica no mesmo disco dos arquivos,
   para a restauração funcionar mesmo sem este banco.
 
 Esquema versionado por `PRAGMA user_version`. Um banco mais novo que o código é
