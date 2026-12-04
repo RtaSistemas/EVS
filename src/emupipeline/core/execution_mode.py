@@ -147,7 +147,9 @@ class AuditReport:
 
         match_section = ""
         if matches:
-            head = "<tr><th>Imagem</th><th>Destino</th><th>Match</th><th>Nota</th><th>Ação</th></tr>"
+            head = (
+                "<tr><th>Imagem</th><th>Destino</th><th>Match</th><th>Nota</th><th>Ação</th></tr>"
+            )
             match_section = f"""
 <h2>Matches por nome ({len(exact)} exatos, {len(fuzzy)} aproximados)</h2>
 <h3>Aproximados (fuzzy) — confira estes, do menor para o maior</h3>
