@@ -80,7 +80,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
-            "schema_version": 2,
+            "schema_version": 3,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",
@@ -133,10 +133,9 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "extensions": [".mp4", ".avi"],
             },
             "upscale": {
-                "engine": None,
+                "model": "realesrgan-x4plus",
                 "scale": 2,
                 "output_format": "webp",
-                "workers": 1,
                 "post_process": False,
             },
             "compare": {"output_dir": "output/common_files", "copy_common": False},
@@ -253,7 +252,8 @@ class FakeMagick:
     - decodificação (`… null:`): falha se o arquivo não existe, se é igual a
       fixtures/truncated.webp, ou se o nome está em `bad`;
     - conversão (`… webp:/destino`): grava fixtures/valid.webp no destino;
-    - outras saídas com formato (`png:/destino`): copia a origem.
+    - outras saídas com formato (`png:/destino`): copia a origem;
+    - `identify`: responde "PNG 10 10".
     """
 
     def __init__(self) -> None:
@@ -262,6 +262,8 @@ class FakeMagick:
 
     def __call__(self, cmd: list[str]) -> tuple[int, str, str] | None:
         files = [Path(a.split("[")[0]) for a in cmd[1:] if a.startswith("/")]
+        if cmd[1] == "identify":
+            return (0, "PNG 10 10\n", "")
         if cmd[-1] == "null:":
             f = files[0]
             if not f.exists() or f.name in self.bad or f.read_bytes() == self._truncated:

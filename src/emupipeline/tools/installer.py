@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.hashing import file_digest, file_sha256
 from emupipeline.tools.locate import INSTALLED_FILE, LOCK_FILE, read_installed, read_version
-from emupipeline.tools.manifest import ToolSpec, get_tool
+from emupipeline.tools.manifest import DataPack, ToolSpec, get_tool
 from emupipeline.tools.sources import (
     TIMEOUT,
     Release,
@@ -246,6 +246,8 @@ class Installer:
             self._emit("phase", tool=tool.id, phase="extract")
             self._extract(rel, archive, staging)
             binaries = self._find_binaries(tool, staging)
+            for pack in tool.data:
+                self._install_pack(tool, pack, staging)
             if tool.slim:
                 staging, binaries = _slim(staging, binaries, tool_dir)
             final = tool_dir / _safe(rel.version)
@@ -383,6 +385,32 @@ class Installer:
                 "Tente de novo; se repetir, a fonte pode estar com problema."
             )
         self._log(rel.tool_id, f"Checksum {algo.upper()} conferido.")
+
+    def _install_pack(self, tool: ToolSpec, pack: DataPack, staging: Path) -> None:
+        """Baixa o pacote de dados fixado, confere o SHA-256 e copia a pasta `member`."""
+        rel = Release(
+            tool_id=tool.id,
+            version="data",
+            url=pack.url,
+            filename=pack.filename,
+            format="zip",
+            checksum=("sha256", pack.sha256),
+        )
+        archive = self._download(rel)
+        self._verify(rel, archive)
+        with tempfile.TemporaryDirectory(prefix=".pack-", dir=staging.parent) as tmp:
+            _safe_unzip(archive, Path(tmp))
+            found = sorted(
+                (p for p in Path(tmp).rglob(pack.member) if p.is_dir()),
+                key=lambda p: len(p.parts),
+            )
+            if not found:
+                raise InstallError(
+                    f"{pack.filename} não contém a pasta '{pack.member}'. "
+                    "O formato do pacote pode ter mudado; avise o projeto."
+                )
+            shutil.copytree(found[0], staging / pack.dest)
+        self._log(tool.id, f"Dados instalados: {pack.dest}/ ({pack.filename}).")
 
     def _extract(self, rel: Release, archive: Path, dest: Path) -> None:
         if rel.format in ("tar", "npm"):

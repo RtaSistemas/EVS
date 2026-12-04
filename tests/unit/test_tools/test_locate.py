@@ -100,20 +100,20 @@ class TestLocate:
 
     def test_config_path_override(self, config_factory: Any, root: Path, tmp_path: Path) -> None:
         exe = _exe(tmp_path / "custom" / "waifu")
-        config_factory({"tools": {"waifu2x": {"path": str(exe)}}})
-        found = loc.locate(get_tool("waifu2x").primary, get_tool("waifu2x"))
+        config_factory({"tools": {"upscayl": {"path": str(exe)}}})
+        found = loc.locate(get_tool("upscayl").primary, get_tool("upscayl"))
         assert (found.path, found.origin) == (exe, "config")
 
     def test_config_path_missing_is_reported_not_replaced(
         self, config_factory: Any, root: Path
     ) -> None:
         """Sem fallback (D13): o caminho escolhido não existe → erro, não outro binário."""
-        config_factory({"tools": {"waifu2x": {"path": "/nonexistent/waifu"}}})
-        with patch("shutil.which", return_value="/usr/bin/waifu2x-ncnn-vulkan"):
-            found = loc.locate(get_tool("waifu2x").primary, get_tool("waifu2x"))
+        config_factory({"tools": {"upscayl": {"path": "/nonexistent/upscayl"}}})
+        with patch("shutil.which", return_value="/usr/bin/upscayl-bin"):
+            found = loc.locate(get_tool("upscayl").primary, get_tool("upscayl"))
         assert found.path is None
         assert found.origin == "config"
-        assert "tools.waifu2x.path" in found.note and "/nonexistent/waifu" in found.note
+        assert "tools.upscayl.path" in found.note and "/nonexistent/upscayl" in found.note
 
     def test_config_name_override(self, config_factory: Any, root: Path) -> None:
         config_factory({"tools": {"chdman": {"path": "chdman-mame"}}})
@@ -182,3 +182,21 @@ class TestVersionAndStatus:
             statuses = loc.all_status(with_version=False)
         assert [s.tool.id for s in statuses] == [t.id for t in TOOLS]
         assert not any(s.found for s in statuses)
+
+
+class TestInstalledDataDir:
+    """Pasta de dados de uma ferramenta instalada (ex.: modelos do upscayl)."""
+
+    def test_found_in_current_version(self, root: Path) -> None:
+        _managed(root, "upscayl", {"upscayl-bin": "u/upscayl-bin"})
+        models = root / "upscayl" / "current" / "models"
+        models.mkdir(parents=True, exist_ok=True)
+        assert loc.installed_data_dir("upscayl", "models") == models
+
+    def test_not_installed(self, root: Path) -> None:
+        assert loc.installed_data_dir("upscayl", "models") is None
+
+    def test_installed_without_that_folder(self, root: Path) -> None:
+        _managed(root, "upscayl", {"upscayl-bin": "u/upscayl-bin"})
+        (root / "upscayl" / "current").mkdir(parents=True, exist_ok=True)
+        assert loc.installed_data_dir("upscayl", "models") is None

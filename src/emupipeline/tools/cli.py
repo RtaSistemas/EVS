@@ -386,7 +386,8 @@ def doctor_report() -> list[tuple[str, str, str]]:
         (
             "Vulkan (upscale)",
             "ok" if vk else "aviso",
-            vk or "vulkaninfo não encontrado; waifu2x/realesrgan precisam de GPU com Vulkan",
+            vk
+            or "vulkaninfo não encontrado; o upscayl precisa de Vulkan (GPU, ou Mesa lavapipe na CPU)",
         )
     )
     root = resolve_prefix("auto").root

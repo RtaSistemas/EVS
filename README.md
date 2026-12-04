@@ -173,7 +173,7 @@ At this time, `ffmpeg` and `igir` do not have a fixed version. To install them, 
 | `maxcso` | Compress ROMs (CSO) | npm package `@emmercm/maxcso-linux-*` (SHA-512 checked) |
 | `7zz` (7-Zip) | ROM catalog (`.7z` files) | 7-Zip releases on GitHub |
 | `magick` (ImageMagick 7) | Convert to WebP, Clean originals (check of each WebP), Upscale sharpening | AppImage from the ImageMagick releases on GitHub, fixed version, SHA-256 checked (extracted, so FUSE is not necessary) |
-| `waifu2x-ncnn-vulkan`, `realesrgan-ncnn-vulkan` | Upscale pictures | Releases on GitHub (Ubuntu build). They need a GPU with Vulkan. |
+| `upscayl-bin` and its models | Upscale pictures | Upscayl NCNN releases on GitHub, fixed version; models from the Real-ESRGAN release, fixed version. Both SHA-256 checked. It needs Vulkan: a GPU (AMD, Intel, NVIDIA), or Mesa lavapipe on the CPU (slow). |
 | `wine`, `findmnt` | Port launchers, ROM catalog | Not downloaded. Install them with your package manager. |
 
 #### Where the programs go
@@ -420,15 +420,45 @@ flowchart TD
 
 ### 7.7 Upscale pictures (`upscale_images`) — manual
 
-**Goal:** Make small pictures larger (2× or 4×) with a neural network.
+**Goal:** Make small pictures larger (2×, 3× or 4×) with a neural network.
+
+EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Install it with `emupipeline tools install upscayl`. This also installs the models.
 
 | Setting | Meaning |
 |---|---|
-| `upscale.engine` | `waifu2x` (best for 2D art and pixel art) or `realesrgan` (best for 3D and photos). If `null`, the program asks you. |
-| `upscale.scale` | `2` or `4`. Scale `4` needs about four times more video memory. |
-| `upscale.post_process` | If `true`, ImageMagick sharpens each result. |
+| `upscale.model` | The model. `realesrgan-x4plus` (default): scanned covers, photos, 3D. `realesrgan-x4plus-anime`: 2D art and illustrations. `realesr-animevideov3-x2`/`-x3`/`-x4`: fast, for simple art. |
+| `upscale.models_dir` | A folder with your own NCNN models (`<name>.param` and `<name>.bin`). Empty: the installed models. |
+| `upscale.scale` | `2`, `3` or `4`: the size of the result. |
+| `upscale.tile` | `0` (automatic). A smaller number, for example `128`, uses less video memory. |
+| `upscale.gpu_id` | `auto`, or the number of the GPU. |
+| `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
+| `upscale.post_process` | If `true`, ImageMagick sharpens each result (`upscale.unsharp`). |
 
-You need a GPU that supports Vulkan. If the program is missing, the step writes an error and stops.
+How the step works with each picture:
+
+1. It checks that the model files exist. (The program itself accepts a wrong model name and reports success.)
+2. It runs `upscayl-bin` on one picture.
+3. It sharpens the result with ImageMagick.
+4. It reads the whole result. Only a result that reads without errors goes to `paths.upscale_output`.
+
+If the program is missing, the step stops with the command that installs it. To find the best `model` and `tile` for your GPU, see [the benchmark](#upscale-benchmark).
+
+#### Upscale benchmark
+
+To choose `upscale.model` and `upscale.tile` for your GPU, run:
+
+```bash
+emupipeline upscale-bench --images 5 --tiles 0,128,256
+```
+
+For each model and tile, EmuPipeline takes pictures from `paths.upscale_input`, makes them smaller, enlarges them again with the model, and compares the result with the original picture.
+
+| Column | Meaning |
+|---|---|
+| `s/imagem` | Seconds for one picture. |
+| `RMSE` | Difference from the original. A smaller number is more faithful. |
+
+The table also goes to a CSV file in `paths.output_reports`. Example on a computer without a GPU (Mesa lavapipe, 32×32 picture): `realesrgan-x4plus` 4.66 s, RMSE 0.0487; `realesr-animevideov3-x2` 0.94 s, RMSE 0.0580.
 
 ### 7.8 Optimize videos (`optimize_videos`)
 
@@ -632,6 +662,7 @@ Other commands:
 | `emupipeline tools …` | Check and install the external programs. See [section 4.2](#42-external-programs). |
 | `emupipeline trash list \| restore \| purge` | Put back or delete the files in the trash. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash). |
 | `emupipeline catalog …` | The ROM catalog. See [section 11](#11-rom-catalog-compare-devices). |
+| `emupipeline upscale-bench` | Measure the upscale models on your GPU. See [the benchmark](#upscale-benchmark). |
 
 ### Examples
 
@@ -926,8 +957,8 @@ mindmap
 | `videos` | `crf` | `28` | From 0 to 51. Lower is better quality. |
 | `videos` | `smart_skip` | `true` | Skip videos that already have the target codec. |
 | `videos` | `delete_original` | `true` | Delete the old video after a good result. |
-| `upscale` | `engine` | `null` | `waifu2x`, `realesrgan`, or `null` (ask). |
-| `upscale` | `scale` | `2` | `2` or `4`. |
+| `upscale` | `model` | `realesrgan-x4plus` | See [section 7.7](#77-upscale-pictures-upscale_images--manual). |
+| `upscale` | `scale` | `2` | `2`, `3` or `4`. |
 | `compress` | `delete_original` | `false` | Delete the source disc image after a good result. |
 | `compress` | `output_dir` | `""` | Empty means "in the same folder". |
 | `compress` | `rvz_compression` | `zstd` | `zstd`, `bzip2`, `lzma`, `lzma2`, or `none`. |

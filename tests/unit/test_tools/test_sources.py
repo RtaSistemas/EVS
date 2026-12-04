@@ -46,12 +46,14 @@ class TestGithub:
 
     def test_skips_prereleases_and_uses_tag(self) -> None:
         releases = [
-            _gh_release("v3.0.0", ["realesrgan-ncnn-vulkan-20990101-ubuntu.zip"], prerelease=True),
-            _gh_release("v0.2.5.0", ["realesrgan-ncnn-vulkan-20220424-ubuntu.zip"]),
+            _gh_release(
+                "20990101-000000", ["upscayl-bin-20990101-000000-linux.zip"], prerelease=True
+            ),
+            _gh_release("20240601-103425", ["upscayl-bin-20240601-103425-linux.zip"]),
         ]
         with patch.object(src_mod, "fetch_json", return_value=releases):
-            r = latest_release(get_tool("realesrgan"))
-        assert r.version == "20220424" and r.format == "zip"
+            r = latest_release(get_tool("upscayl"))
+        assert r.version == "20240601-103425" and r.format == "zip"
 
     def test_tag_version_and_latest_tag_date(self) -> None:
         with patch.object(

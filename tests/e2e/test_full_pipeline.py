@@ -1,7 +1,7 @@
 """
 Testes de fim a fim (E2E) — exercita o pipeline completo com dados sintéticos.
 
-Não requer ferramentas externas (ffmpeg, igir, waifu2x).
+Não requer ferramentas externas (ffmpeg, igir, upscayl).
 Valida o contrato de cada step: entradas, saídas, efeitos colaterais.
 Cobre três modos de execução: NORMAL, DRY_RUN, AUDIT.
 
@@ -149,9 +149,8 @@ images:
   fuzzy_threshold:   0.80
 
 upscale:
-  engine:        waifu2x
+  model:         realesrgan-x4plus
   scale:         2
-  workers:       1
   output_format: webp
   post_process:  false
 
@@ -640,22 +639,22 @@ class TestEnvironmentCheckerE2E:
         assert {"ffmpeg", "igir", "chdman", "7zip"} <= names
 
     def test_configured_binary_path_is_found(self, e2e_env, tmp_path, monkeypatch):
-        """Um caminho de binário no config (tools.waifu2x.path) é achado primeiro."""
+        """Um caminho de binário no config (tools.upscayl.path) é achado primeiro."""
         from emupipeline.core.config import get_config
 
         cfg = get_config()
         from emupipeline.core.env_checker import EnvironmentChecker
 
-        binary = tmp_path / "waifu2x-ncnn-vulkan"
+        binary = tmp_path / "upscayl-bin"
         binary.write_text("#!/bin/sh\n", encoding="utf-8")
         binary.chmod(0o755)
         from emupipeline.core.config_schema import ToolOverride
 
-        monkeypatch.setitem(cfg.schema.tools, "waifu2x", ToolOverride(path=str(binary)))
+        monkeypatch.setitem(cfg.schema.tools, "upscayl", ToolOverride(path=str(binary)))
         results = {r.name: r for r in EnvironmentChecker(cfg.schema).check_all(["upscale_images"])}
-        waifu = results["waifu2x"]
-        assert waifu.found is True
-        assert waifu.origin == "config"
+        upscayl = results["upscayl"]
+        assert upscayl.found is True
+        assert upscayl.origin == "config"
 
     def test_missing_binary_is_reported(self, e2e_env, monkeypatch):
         """Binário ausente aparece como não encontrado, com instrução de instalação."""

@@ -62,6 +62,22 @@ class Pin:
     sha256: str
 
 
+@dataclass(frozen=True)
+class DataPack:
+    """
+    Dados que a ferramenta precisa (ex.: modelos do upscaler), sempre fixados.
+
+    Baixado com SHA-256 conferido; do arquivo, só a pasta `member` (em qualquer
+    profundidade) vai para `<versão>/<dest>`. Sem checksum não existe pacote.
+    """
+
+    url: str
+    filename: str
+    sha256: str
+    member: str  # nome da pasta dentro do arquivo
+    dest: str  # pasta dentro da versão instalada
+
+
 # Quando os hashes abaixo foram conferidos (download + sha256sum).
 PINNED_AT = "2026-12-04"
 
@@ -84,6 +100,7 @@ class ToolSpec:
     legacy_paths: tuple[str, ...] = ()  # instalações manuais conhecidas
     slim: bool = False  # instala só os executáveis (e a licença), não o pacote inteiro
     pinned: Pin | None = None  # versão testada (só x86_64; em outra arquitetura: None)
+    data: tuple[DataPack, ...] = ()  # dados fixados instalados junto (ex.: modelos)
     notes: str = ""
 
     @property
@@ -150,21 +167,27 @@ PINS_X64: dict[str, Pin] = {
         "ImageMagick-7.1.2-35-gcc-x86_64.AppImage",
         "f111044ed06b68cfb478df724c5a32d35145afa21073242f888d234a2f8cc002",
     ),
-    "waifu2x": Pin(
-        "20220728",
-        f"{_GH}/nihui/waifu2x-ncnn-vulkan/releases/download/20220728/"
-        "waifu2x-ncnn-vulkan-20220728-ubuntu.zip",
-        "waifu2x-ncnn-vulkan-20220728-ubuntu.zip",
-        "f2244412aeaf474d58e262f636737abca24ee24cd632d86eb8f0a4c4f9649aaa",
-    ),
-    "realesrgan": Pin(
-        "20220424",
-        f"{_GH}/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
-        "realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
-        "realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
-        "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96",
+    "upscayl": Pin(
+        "20240601-103425",
+        f"{_GH}/upscayl/upscayl-ncnn/releases/download/20240601-103425/"
+        "upscayl-bin-20240601-103425-linux.zip",
+        "upscayl-bin-20240601-103425-linux.zip",
+        "6dad58da39547d64753470ef5a24c4094ce1085b9cb81dabf7e44bd3b7a807a4",
     ),
 }
+
+
+# Modelos do upscaler: a pasta models/ do Real-ESRGAN-ncnn-vulkan 20220424
+# (realesrgan-x4plus, realesrgan-x4plus-anime, realesr-animevideov3-x2/x3/x4).
+# O binário que vem junto não é usado: o upscaler é o upscayl-bin (D13).
+UPSCALE_MODELS = DataPack(
+    url=f"{_GH}/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
+    "realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
+    filename="realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
+    sha256="e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96",
+    member="models",
+    dest="models",
+)
 
 
 def _tools() -> tuple[ToolSpec, ...]:
@@ -312,34 +335,20 @@ def _base_tools() -> tuple[ToolSpec, ...]:
             notes="O AppImage é extraído na instalação, então não precisa de FUSE.",
         ),
         ToolSpec(
-            id="waifu2x",
-            label="waifu2x-ncnn-vulkan",
-            description="Upscale de arte 2D e pixel art (precisa de GPU com Vulkan).",
-            binaries=(Binary("waifu2x-ncnn-vulkan"),),
+            id="upscayl",
+            label="upscayl-bin (Real-ESRGAN NCNN)",
+            description="Upscaler único (Vulkan: AMD, Intel, NVIDIA). Modelos no pacote.",
+            binaries=(Binary("upscayl-bin"),),
             used_by=("upscale_images",),
             version_args=(),
             source=Source(
                 kind="github",
-                location="nihui/waifu2x-ncnn-vulkan",
-                asset=r"(?i)ubuntu.*\.zip$",
+                location="upscayl/upscayl-ncnn",
+                asset=r"^upscayl-bin-(?P<version>[0-9-]+)-linux\.zip$",
                 format="zip",
             ),
-            legacy_paths=("/opt/waifu2x/waifu2x-ncnn-vulkan",),
-        ),
-        ToolSpec(
-            id="realesrgan",
-            label="realesrgan-ncnn-vulkan",
-            description="Upscale de fotos e renders 3D (precisa de GPU com Vulkan).",
-            binaries=(Binary("realesrgan-ncnn-vulkan"),),
-            used_by=("upscale_images",),
-            version_args=(),
-            source=Source(
-                kind="github",
-                location="xinntao/Real-ESRGAN",
-                asset=r"(?i)^realesrgan-ncnn-vulkan-(?P<version>\d+)-ubuntu\.zip$",
-                format="zip",
-            ),
-            legacy_paths=("/opt/realesrgan/realesrgan-ncnn-vulkan",),
+            data=(UPSCALE_MODELS,),
+            notes="Precisa de GPU com Vulkan (Mesa RADV em AMD, inclusive BC-250 e Steam Deck).",
         ),
         ToolSpec(
             id="wine",

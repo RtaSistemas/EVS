@@ -161,15 +161,15 @@ class TestInstall:
     def test_zip_keeps_exec_bits(self, make: Any, prefix: Prefix) -> None:
         payload = _zip(
             {
-                "waifu2x-20250915-ubuntu/waifu2x-ncnn-vulkan": b"#!/bin/sh\n",
-                "waifu2x-20250915-ubuntu/models-cunet/m.bin": b"m",
+                "7z-25/7zz": b"#!/bin/sh\n",
+                "7z-25/docs/License.txt": b"m",
             }
         )
-        inst = make(_rel("waifu2x", "zip", "w.zip", payload, algo=None), payload)
-        inst.install("waifu2x")
-        exe = prefix.bin_dir / "waifu2x-ncnn-vulkan"
+        inst = make(_rel("7zip", "zip", "z.zip", payload, algo=None), payload)
+        inst.install("7zip")
+        exe = prefix.bin_dir / "7zz"
         assert os.access(exe.resolve(), os.X_OK)
-        assert any((prefix.root / "waifu2x" / "current").rglob("m.bin"))  # modelos ficam
+        assert any((prefix.root / "7zip" / "current").rglob("License.txt"))  # o resto fica
 
     def test_appimage_is_extracted(self, make: Any, prefix: Prefix) -> None:
         script = (
@@ -284,9 +284,9 @@ class TestFailures:
 
     def test_zip_traversal_is_refused(self, make: Any) -> None:
         payload = _zip({"../evil": b"x"})
-        inst = make(_rel("waifu2x", "zip", "w.zip", payload, algo=None), payload)
+        inst = make(_rel("7zip", "zip", "z.zip", payload, algo=None), payload)
         with pytest.raises(InstallError, match="fora da pasta"):
-            inst.install("waifu2x")
+            inst.install("7zip")
 
     def test_download_error(self, tmp_path: Path, prefix: Prefix) -> None:
         inst = Installer(prefix, downloads=tmp_path / "cache")
@@ -411,3 +411,86 @@ class TestPinnedVersions:
             assert tool_id in ids
             assert re.fullmatch(r"[0-9a-f]{64}", pin.sha256), tool_id
             assert pin.url.startswith("https://") and pin.url.endswith(pin.filename)
+
+
+class TestDataPacks:
+    """Pacote de dados fixado (ex.: modelos do upscaler) na pasta da versão (WO-003 T6)."""
+
+    MODELS = {
+        "realesrgan-ncnn-vulkan/models/realesrgan-x4plus.param": b"7767517\n",
+        "realesrgan-ncnn-vulkan/models/realesrgan-x4plus.bin": b"\x00" * 16,
+        "realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan": b"#!/bin/sh\n",  # não é copiado
+    }
+
+    def _install(self, tmp_path: Path, prefix: Prefix, *, sha: str | None = None) -> Any:
+        from dataclasses import replace
+
+        from emupipeline.tools.manifest import DataPack, get_tool
+
+        main = _zip({"upscayl-bin-1-linux/upscayl-bin": b"#!/bin/sh\necho Upscayl\n"})
+        models = _zip(self.MODELS)
+        pack = DataPack(
+            url="https://example.org/models.zip",
+            filename="models.zip",
+            sha256=sha or hashlib.sha256(models).hexdigest(),
+            member="models",
+            dest="models",
+        )
+        tool = replace(get_tool("upscayl"), data=(pack,))
+        payloads = {"https://example.org/up.zip": main, pack.url: models}
+        rel = _rel("upscayl", "zip", "up.zip", main)
+        installer = Installer(
+            prefix, downloads=tmp_path / "cache", latest=True, allow_unverified=True
+        )
+        with (
+            patch.object(
+                inst_mod.urllib.request,
+                "urlopen",
+                side_effect=lambda req, *a, **k: _Resp(payloads[req.full_url]),
+            ),
+            patch.object(inst_mod, "latest_release", return_value=rel),
+            patch.object(inst_mod, "get_tool", return_value=tool),
+        ):
+            return installer.install("upscayl")
+
+    def test_pack_lands_in_the_version_folder(self, tmp_path: Path, prefix: Prefix) -> None:
+        self._install(tmp_path, prefix)
+        models = prefix.root / "upscayl" / "current" / "models"
+        assert sorted(p.name for p in models.iterdir()) == [
+            "realesrgan-x4plus.bin",
+            "realesrgan-x4plus.param",
+        ]
+        assert (prefix.bin_dir / "upscayl-bin").exists()
+
+    def test_wrong_checksum_installs_nothing(self, tmp_path: Path, prefix: Prefix) -> None:
+        with pytest.raises(InstallError, match="models.zip"):
+            self._install(tmp_path, prefix, sha="0" * 64)
+        assert not (prefix.root / "upscayl" / "current").exists()
+        assert not (prefix.bin_dir / "upscayl-bin").exists()
+
+
+class TestOneUpscaler:
+    """D13: um upscaler só (upscayl-bin), com o pacote de modelos fixado."""
+
+    def test_old_upscalers_are_gone(self) -> None:
+        from emupipeline.tools.manifest import TOOLS
+
+        ids = {t.id for t in TOOLS}
+        assert "upscayl" in ids
+        assert not {"waifu2x", "realesrgan"} & ids
+
+    def test_upscayl_is_pinned_with_its_model_pack(self) -> None:
+        from emupipeline.tools.manifest import get_tool
+
+        with patch("emupipeline.tools.manifest.machine_arch", return_value="x86_64"):
+            from emupipeline.tools import manifest
+
+            tool = next(t for t in manifest._tools() if t.id == "upscayl")
+        assert tool.pinned is not None
+        assert tool.pinned.sha256 == (
+            "6dad58da39547d64753470ef5a24c4094ce1085b9cb81dabf7e44bd3b7a807a4"
+        )
+        (pack,) = tool.data
+        assert pack.sha256 == "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
+        assert pack.url.startswith("https://github.com/xinntao/Real-ESRGAN/releases/")
+        assert get_tool("upscayl").primary.name == "upscayl-bin"

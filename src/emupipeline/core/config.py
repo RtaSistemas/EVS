@@ -29,7 +29,7 @@ import yaml
 from emupipeline.core.config_schema import ConfigSchema, load_and_validate
 
 # Versão do formato do config.yaml. Um arquivo mais novo que o código é recusado.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _migrate_0_to_1(raw: dict[str, Any]) -> str:
@@ -73,8 +73,50 @@ def _migrate_1_to_2(raw: dict[str, Any]) -> str:
     return "config na versão 1, lido como versão 2: " + "; ".join(moved)
 
 
+def _engine_to_model(up: dict[str, Any]) -> list[str]:
+    engine = up.pop("engine", None)
+    scale = up.get("scale", 2)
+    if engine == "waifu2x":
+        up["model"] = "realesrgan-x4plus-anime"
+        return ["upscale.engine waifu2x → upscale.model realesrgan-x4plus-anime"]
+    if engine == "realesrgan":
+        # O realesrgan-ncnn-vulkan sem -n usava o realesr-animevideov3 da escala pedida.
+        up["model"] = f"realesr-animevideov3-x{scale}"
+        return [
+            f"upscale.engine realesrgan → upscale.model realesr-animevideov3-x{scale} "
+            "(o mesmo de antes; para capas e scans, realesrgan-x4plus é melhor)"
+        ]
+    return []
+
+
+def _migrate_2_to_3(raw: dict[str, Any]) -> str:
+    """Um upscaler só (upscayl-bin): engine → model (EVS-WO-003 T6)."""
+    raw["schema_version"] = 3
+    up = raw.get("upscale")
+    up = up if isinstance(up, dict) else {}
+    notes = _engine_to_model(up)
+    workers = up.pop("workers", None)
+    if workers is not None:
+        up["threads"] = f"1:{workers}:1"
+        notes.append(f"upscale.workers {workers} → upscale.threads 1:{workers}:1")
+    for dead in ("noise", "recursive"):
+        if dead in up:
+            up.pop(dead)
+            notes.append(f"upscale.{dead} removido (nunca era lido)")
+    if up:
+        raw["upscale"] = up
+    tools = raw.get("tools")
+    if isinstance(tools, dict):
+        for old in ("waifu2x", "realesrgan"):
+            if tools.pop(old, None) is not None:
+                notes.append(f"tools.{old} removido (o upscaler agora é o upscayl)")
+    if not notes:
+        return "config na versão 2, lido como versão 3 (nada a mudar)"
+    return "config na versão 2, lido como versão 3: " + "; ".join(notes)
+
+
 # versão de origem → migração para a seguinte (só em memória; o arquivo não muda)
-_MIGRATIONS = {0: _migrate_0_to_1, 1: _migrate_1_to_2}
+_MIGRATIONS = {0: _migrate_0_to_1, 1: _migrate_1_to_2, 2: _migrate_2_to_3}
 
 
 class AppConfig:

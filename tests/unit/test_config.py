@@ -271,7 +271,9 @@ class TestToolsSection:
         loaded = m.load_config(path)
         tools = loaded.schema.tools
         assert tools["chdman"].path == "/opt/mame/chdman"
-        assert tools["waifu2x"].path == "/opt/w/waifu2x-ncnn-vulkan"
+        # 1→2 move para tools.waifu2x; 2→3 remove (o upscaler agora é o upscayl).
+        assert "waifu2x" not in tools
+        assert any("tools.waifu2x removido" in n for n in loaded.notes)
         assert "dolphin-tool" not in tools  # valor padrão: nada a mover
         assert any("compress.chdman_bin → tools.chdman.path" in n for n in loaded.notes)
         assert not hasattr(loaded.schema.compress, "chdman_bin")
@@ -299,3 +301,60 @@ class TestToolsSection:
     def test_old_key_in_current_schema_refused(self, config_factory):
         with pytest.raises(SystemExit, match="chdman_bin"):
             config_factory({"compress": {"chdman_bin": "/a/chdman"}})
+
+
+class TestUpscaleSchema3:
+    """Um upscaler só: `upscale.model` no lugar de `upscale.engine` (EVS-WO-003 T6)."""
+
+    def _v2(self, config_factory, upscale: dict, tools: dict | None = None) -> Path:
+        cfg = config_factory()
+        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 2
+        raw["upscale"] = upscale
+        if tools is not None:
+            raw["tools"] = tools
+        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
+        return cfg.path
+
+    @pytest.mark.parametrize(
+        ("engine", "scale", "model"),
+        [
+            ("waifu2x", 2, "realesrgan-x4plus-anime"),
+            ("realesrgan", 2, "realesr-animevideov3-x2"),  # o modelo que ele usava
+            ("realesrgan", 4, "realesr-animevideov3-x4"),
+            (None, 2, "realesrgan-x4plus"),
+        ],
+    )
+    def test_engine_becomes_model(self, config_factory, engine, scale, model):
+        import emupipeline.core.config as m
+
+        path = self._v2(config_factory, {"engine": engine, "scale": scale})
+        loaded = m.load_config(path)
+        assert loaded.schema.upscale.model == model
+        assert not hasattr(loaded.schema.upscale, "engine")
+
+    def test_workers_become_threads_and_dead_keys_go(self, config_factory):
+        import emupipeline.core.config as m
+
+        path = self._v2(
+            config_factory,
+            {"engine": "waifu2x", "workers": 3, "noise": "0.5", "recursive": True},
+            tools={"waifu2x": {"path": "/opt/w/waifu2x-ncnn-vulkan"}},
+        )
+        loaded = m.load_config(path)
+        assert loaded.schema.upscale.threads == "1:3:1"
+        assert "waifu2x" not in loaded.schema.tools
+        notes = " ".join(loaded.notes)
+        assert "upscale.engine" in notes and "tools.waifu2x" in notes
+
+    def test_old_upscale_keys_in_schema_3_refused(self, config_factory):
+        with pytest.raises(SystemExit, match="engine"):
+            config_factory({"upscale": {"engine": "waifu2x"}})
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("scale", 5), ("tile", 16), ("gpu_id", "0;rm"), ("threads", "1:x:2"), ("model", "../x")],
+    )
+    def test_invalid_values_refused(self, config_factory, key, value):
+        with pytest.raises(SystemExit, match=key):
+            config_factory({"upscale": {key: value}})

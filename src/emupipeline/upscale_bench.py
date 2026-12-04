@@ -1,0 +1,134 @@
+"""
+emupipeline upscale-bench — mede modelos e tamanhos de tile do upscayl nesta
+máquina (EVS-WO-003 T7).
+
+Para cada imagem: reduz pela escala, amplia de volta com o modelo e compara com
+a original (RMSE do ImageMagick: 0 = igual). Mostra tempo e erro médios por
+modelo e tile e grava um CSV em paths.output_reports. Os padrões de
+upscale.model e upscale.tile saem dessa tabela.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from emupipeline.core import imaging
+from emupipeline.core.exec import run as run_program
+from emupipeline.steps.step_upscale import (
+    IMAGE_EXTS,
+    INSTALL_HINT,
+    available_models,
+    model_problem,
+    upscayl_command,
+)
+from emupipeline.tools.locate import binary_path, installed_data_dir
+
+
+def _parse(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="emupipeline upscale-bench", description=__doc__)
+    p.add_argument("--models", help="Modelos separados por vírgula (padrão: todos)")
+    p.add_argument("--tiles", default="0", help="Tiles separados por vírgula (ex.: 0,128,256)")
+    p.add_argument("--images", type=int, default=5, help="Quantas imagens da entrada usar")
+    p.add_argument("--scale", type=int, choices=(2, 3, 4), help="Padrão: upscale.scale")
+    return p.parse_args(argv)
+
+
+@dataclass(frozen=True)
+class _Bench:
+    binary: str
+    models_dir: Path
+    scale: int
+    work: Path
+
+
+def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]:
+    """(segundos, rmse) de uma imagem: reduz, amplia de volta e compara."""
+    binary, models_dir, scale, work = bench.binary, bench.models_dir, bench.scale, bench.work
+    info = imaging.identify(img)
+    run_dir = Path(tempfile.mkdtemp(prefix=f"{model}-{tile}-", dir=work))  # nomes únicos
+    small = run_dir / "small.png"
+    imaging.run_magick(
+        [imaging.file_arg(img) + "[0]", "-resize", f"{100 / scale:.4f}%", f"png:{small}"]
+    )
+    out = run_dir / "up.png"
+    cmd = upscayl_command(
+        binary, small, out, model=model, models_dir=models_dir, scale=scale, fmt="png", tile=tile
+    )
+    started = time.monotonic()
+    result = run_program(cmd, timeout=1800)
+    seconds = time.monotonic() - started
+    if result.returncode != 0 or not out.is_file():
+        raise imaging.ImagingError(f"upscayl-bin falhou em {img.name}: {result.stdout[-200:]}")
+    same = run_dir / "same.png"
+    imaging.run_magick(
+        [imaging.file_arg(out), "-resize", f"{info.width}x{info.height}!", f"png:{same}"]
+    )
+    return seconds, imaging.rmse(same, img.resolve())
+
+
+def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do comando, em ordem
+    """Ponto de entrada de `emupipeline upscale-bench`."""
+    from emupipeline.core.config import get_config
+
+    args = _parse(sys.argv[2:] if argv is None else argv)
+    cfg = get_config()
+    up = cfg.get("upscale")
+    binary = binary_path("upscayl-bin")
+    configured = getattr(up, "models_dir", None)
+    models_dir = Path(str(configured)) if configured else installed_data_dir("upscayl", "models")
+    if binary is None or models_dir is None:
+        print(f"upscayl-bin ou os modelos não encontrados. {INSTALL_HINT}", file=sys.stderr)
+        return 1
+    models = args.models.split(",") if args.models else available_models(models_dir)
+    for model in models:
+        problem = model_problem(models_dir, model)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+    src = Path(str(cfg.get("paths", "upscale_input") or ""))
+    images = sorted(p for p in src.rglob("*") if p.suffix.lower() in IMAGE_EXTS)[: args.images]
+    if not images:
+        print(f"Nenhuma imagem em {src} (paths.upscale_input).", file=sys.stderr)
+        return 1
+    scale = args.scale or int(getattr(up, "scale", 2))
+    tiles = [int(t) for t in args.tiles.split(",")]
+
+    rows: list[dict[str, str]] = []
+    print(f"\n{'Modelo':<30} {'tile':>5} {'s/imagem':>9} {'RMSE':>8}")
+    with tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp:
+        bench = _Bench(binary, models_dir, scale, Path(tmp))
+        for model in models:
+            for tile in tiles:
+                try:
+                    runs = [_one(bench, model, tile, img) for img in images]
+                except (imaging.ImagingError, OSError, subprocess.TimeoutExpired) as exc:
+                    print(f"{model:<30} {tile:>5}  falhou: {exc}")
+                    continue
+                secs = sum(r[0] for r in runs) / len(runs)
+                err = sum(r[1] for r in runs) / len(runs)
+                print(f"{model:<30} {tile:>5} {secs:>9.2f} {err:>8.4f}")
+                rows.append(
+                    {
+                        "model": model,
+                        "tile": str(tile),
+                        "seconds": f"{secs:.3f}",
+                        "rmse": f"{err:.5f}",
+                    }
+                )
+    reports = Path(str(cfg.get("paths", "output_reports")))
+    reports.mkdir(parents=True, exist_ok=True)
+    report = reports / f"upscale-bench-{datetime.now():%Y%m%d-%H%M%S}.csv"
+    with report.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=["model", "tile", "seconds", "rmse"])
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"\nRMSE menor = mais fiel à original. Relatório: {report}")
+    return 0

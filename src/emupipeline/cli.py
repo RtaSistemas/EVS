@@ -284,6 +284,11 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
         raise SystemExit(trash_main(sys.argv[2:]))
 
+    if len(sys.argv) > 1 and sys.argv[1] == "upscale-bench":
+        from emupipeline.upscale_bench import main as bench_main
+
+        raise SystemExit(bench_main(sys.argv[2:]))
+
     if len(sys.argv) > 1 and sys.argv[1] == "tools":
         from emupipeline.tools.cli import main as tools_main
 

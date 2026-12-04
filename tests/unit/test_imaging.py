@@ -200,3 +200,22 @@ def test_no_pillow_import_during_image_checks(magick: Path, programs: Any, tmp_p
     programs.on("magick", out="PNG 1 1\n")
     with patch.dict("sys.modules", {"PIL": None, "PIL.Image": None}):
         assert verify.image(tmp_path / "a.png")
+
+
+class TestRmse:
+    def test_parses_normalized_rmse(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        # `compare` sai com 1 quando as imagens diferem: não é erro.
+        programs.on("magick", lambda cmd: (1, "", "1234.5 (0.0188)"))
+        assert imaging.rmse(tmp_path / "a.png", tmp_path / "b.png") == pytest.approx(0.0188)
+        cmd = programs.called("magick")[-1]
+        assert cmd[1:4] == ["compare", "-metric", "RMSE"]
+        assert cmd[-1] == "null:"
+
+    def test_identical_images(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        programs.on("magick", lambda cmd: (0, "", "0 (0)"))
+        assert imaging.rmse(tmp_path / "a.png", tmp_path / "a.png") == 0.0
+
+    def test_real_error(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        programs.on("magick", lambda cmd: (2, "", "compare: image widths or heights differ"))
+        with pytest.raises(imaging.ImagingError, match="differ"):
+            imaging.rmse(tmp_path / "a.png", tmp_path / "b.png")

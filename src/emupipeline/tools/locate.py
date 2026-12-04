@@ -161,6 +161,16 @@ def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR
     return Located(binary.name, None, None, note=note)
 
 
+def installed_data_dir(tool_id: str, name: str) -> Path | None:
+    """Pasta `name` da versão instalada de `tool_id` (ex.: modelos do upscayl), ou None."""
+    for root in managed_roots():
+        if isinstance(read_installed(root)["tools"].get(tool_id), dict):
+            folder = root / tool_id / "current" / name
+            if folder.is_dir():
+                return folder
+    return None
+
+
 def binary_path(name: str) -> str | None:
     """
     Caminho de um executável conhecido (ffmpeg, igir, chdman, 7zz…), ou None.

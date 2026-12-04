@@ -1,552 +1,257 @@
 """
-Testes para step_upscale (Upscaler).
+Step upscale_images (EVS-WO-003 T6): um upscaler só (upscayl-bin), imagem por imagem.
 
-Foco em:
-  - Binário não encontrado → retorna early com log de erro
-  - Sem imagens → retorna early sem chamar subprocess
-  - Dry-run → não chama subprocess
-  - Sucesso: subprocess chamado com args corretos, stats["processed"] setado
-  - CalledProcessError → stats["error"] = 1
-  - Pós-processamento Pillow: UnsharpMask chamado por imagem, erros individuais logados
-  - Pillow ausente → post-processing ignorado com warning
+O upscayl-bin é simulado pelo fixture `programs` e reproduz o que o programa real
+faz (conferido com o binário 20240601-103425):
+- modelo inexistente: código 0, "Upscayled Successfully!" e um arquivo gravado;
+- entrada ilegível: código 0, nada gravado;
+- sem GPU: código 255.
+Por isso o step confere o modelo antes de chamar e decodifica a saída antes de
+aceitá-la. O teste real (Vulkan por software, lavapipe) está em integration.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 
-from emupipeline.core.execution_mode import ExecutionMode
+from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
-# Caminho real que existe no Linux mas não é waifu2x (binary check passa)
-_REAL_BIN = "/usr/bin/false"
-# Caminho que definitivamente não existe
-_FAKE_BIN = "/nonexistent/waifu2x_never_exists"
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+PNG = (FIXTURES / "valid.png").read_bytes()
 
 
-# ---------------------------------------------------------------------------
-# Binário não encontrado
-# ---------------------------------------------------------------------------
+@pytest.fixture
+def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any) -> Any:
+    """upscayl-bin falso + modelos falsos + imagens de entrada."""
+    exe = tmp_project / "bin" / "upscayl-bin"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    exe.chmod(0o755)
+    models = tmp_project / "models"
+    models.mkdir()
+    for name in ("realesrgan-x4plus", "realesrgan-x4plus-anime"):
+        (models / f"{name}.param").write_text("7767517\n3 3\n", encoding="utf-8")
+        (models / f"{name}.bin").write_bytes(b"\0" * 8)
+    src = tmp_project / "source" / "images"
+    (src / "arcade").mkdir(parents=True, exist_ok=True)
+    (src / "sf2.png").write_bytes(PNG)
+    (src / "arcade" / "kof97.png").write_bytes(PNG)
+    (src / ".emupipeline-trash").mkdir()
+    (src / ".emupipeline-trash" / "lixo.png").write_bytes(PNG)
+    out = tmp_project / "output" / "images_upscaled"
 
-
-class TestBinaryNotFound:
-    def test_missing_binary_does_not_call_subprocess(self, config_factory, tmp_project):
+    def make(**upscale: Any) -> Any:
+        settings = {"models_dir": str(models), **upscale}
         config_factory(
             {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _FAKE_BIN}},
+                "tools": {"upscayl": {"path": str(exe)}},
+                "paths": {"upscale_input": str(src), "upscale_output": str(out)},
+                "upscale": settings,
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
 
-        upscaler = Upscaler()
+        return Upscaler
 
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            upscaler.run()
-            mock_run.assert_not_called()
+    def writes_png(cmd: list[str]) -> tuple[int, str, str]:
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(PNG)
+        return (0, "🙌 Upscayled Successfully!", "")
 
-    def test_missing_binary_error_stat_not_set(self, config_factory, tmp_project):
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "realesrgan",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"realesrgan": {"path": _FAKE_BIN}},
-            }
+    programs.on("upscayl-bin", writes_png)
+
+    class Env:
+        pass
+
+    e = Env()
+    e.make, e.src, e.out, e.models, e.exe, e.programs, e.magick = (  # type: ignore[attr-defined]  # — atributos do objeto de teste
+        make,
+        src,
+        out,
+        models,
+        exe,
+        programs,
+        fake_magick,
+    )
+    return e
+
+
+def _calls(env: Any) -> list[list[str]]:
+    return env.programs.called("upscayl-bin")
+
+
+class TestCommand:
+    def test_one_call_per_image_with_every_option(self, env: Any) -> None:
+        up = env.make(model="realesrgan-x4plus", scale=2, tile=256, gpu_id="0", threads="1:2:2")
+        up().run()
+        calls = _calls(env)
+        assert sorted(Path(c[c.index("-i") + 1]).name for c in calls) == ["kof97.png", "sf2.png"]
+        cmd = calls[0]
+        opts = {cmd[i]: cmd[i + 1] for i in range(1, len(cmd) - 1) if cmd[i].startswith("-")}
+        assert opts["-n"] == "realesrgan-x4plus"
+        assert opts["-m"] == str(env.models)
+        assert (opts["-z"], opts["-s"]) == ("4", "2")  # escala do modelo e da saída
+        assert (opts["-t"], opts["-g"], opts["-j"], opts["-f"]) == ("256", "0", "1:2:2", "webp")
+
+    def test_auto_gpu_is_not_passed(self, env: Any) -> None:
+        env.make()().run()
+        assert "-g" not in _calls(env)[0]
+
+    def test_output_tree_mirrors_input_and_skips_dot_folders(self, env: Any) -> None:
+        up = env.make(post_process=False)()
+        up.run()
+        assert sorted(p.relative_to(env.out).as_posix() for p in env.out.rglob("*.webp")) == [
+            "arcade/kof97.webp",
+            "sf2.webp",
+        ]
+        assert up.get_stats()["upscaled"] == 2
+        assert not any(".emupipeline-trash" in c[c.index("-i") + 1] for c in _calls(env))
+
+
+class TestTrustNothingFromTheTool:
+    def test_exit_zero_without_output_is_an_error(self, env: Any) -> None:
+        env.programs.on("upscayl-bin", lambda cmd: (0, "🚨 Error: Couldn't read the image", ""))
+        up = env.make()()
+        with patch.object(up.logger, "error") as error:
+            up.run()
+        assert up.get_stats().get("error") == 2
+        assert not list(env.out.rglob("*.webp"))
+        assert all("não gravou a saída" in c.args[0] for c in error.call_args_list)
+
+    def test_output_that_does_not_decode_is_not_kept(self, env: Any) -> None:
+        truncated = (FIXTURES / "truncated.webp").read_bytes()
+
+        def garbage(cmd: list[str]) -> tuple[int, str, str]:
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(truncated)
+            return (0, "🙌 Upscayled Successfully!", "")
+
+        env.programs.on("upscayl-bin", garbage)
+        up = env.make(post_process=False)()
+        up.run()
+        assert up.get_stats().get("error") == 2
+        assert not [p for p in env.out.rglob("*") if p.is_file()]
+
+    def test_no_gpu_is_an_error(self, env: Any) -> None:
+        env.programs.on("upscayl-bin", lambda cmd: (255, "🚨 Error: Invalid GPU Device", ""))
+        up = env.make()()
+        with patch.object(up.logger, "error") as error:
+            up.run()
+        assert up.get_stats().get("error") == 2
+        assert all("upscayl-bin saiu com 255" in c.args[0] for c in error.call_args_list)
+        assert any("Invalid GPU Device" in c.args[0] for c in error.call_args_list)
+
+
+class TestModels:
+    def test_unknown_model_stops_before_any_call(self, env: Any) -> None:
+        """O upscayl-bin real aceita modelo inexistente e 'tem sucesso'."""
+        up = env.make(model="nao-existe")()
+        with patch.object(up.logger, "error") as error:
+            up.run()
+        assert _calls(env) == []
+        msg = " ".join(c.args[0] for c in error.call_args_list)
+        assert "nao-existe" in msg and "realesrgan-x4plus-anime" in msg
+
+    def test_param_that_is_not_ncnn_is_refused(self, env: Any) -> None:
+        (env.models / "realesrgan-x4plus.param").write_text("<html>404</html>", encoding="utf-8")
+        up = env.make()()
+        up.run()
+        assert _calls(env) == []
+
+    def test_installed_model_pack_is_used_without_models_dir(
+        self, env: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setattr(
+            "emupipeline.steps.step_upscale.installed_data_dir",
+            lambda tool, name: env.models if (tool, name) == ("upscayl", "models") else None,
         )
-        from emupipeline.steps.step_upscale import Upscaler
+        up = env.make(models_dir=None)()
+        up.run()
+        cmd = _calls(env)[0]
+        assert cmd[cmd.index("-m") + 1] == str(env.models)
 
-        upscaler = Upscaler()
-        upscaler.run()
-        # binary não encontrado → retorna antes de marcar error
-        assert upscaler.get_stats() == {}
-
-
-# ---------------------------------------------------------------------------
-# Sem imagens no diretório
-# ---------------------------------------------------------------------------
-
-
-class TestNoImages:
-    def test_empty_directory_returns_early(self, config_factory, tmp_project):
-        # source/images existe mas está vazio
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            upscaler.run()
-            mock_run.assert_not_called()
-
-    def test_empty_directory_leaves_stats_empty(self, config_factory, tmp_project):
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-        upscaler.run()
-        assert upscaler.get_stats() == {}
+    def test_no_models_anywhere(self, env: Any, monkeypatch: Any) -> None:
+        monkeypatch.setattr("emupipeline.steps.step_upscale.installed_data_dir", lambda *a: None)
+        up = env.make(models_dir=None)()
+        with patch.object(up.logger, "error") as error:
+            up.run()
+        assert _calls(env) == []
+        assert "emupipeline tools install upscayl" in error.call_args.args[0]
 
 
-# ---------------------------------------------------------------------------
-# Dry-run
-# ---------------------------------------------------------------------------
+class TestMissingTool:
+    def test_missing_upscayl_names_the_install_command(self, env: Any) -> None:
+        env.exe.unlink()
+        up = env.make()()
+        with patch.object(up.logger, "error") as error:
+            up.run()
+        assert _calls(env) == []
+        assert any("emupipeline tools install upscayl" in c.args[0] for c in error.call_args_list)
 
 
-class TestDryRun:
-    def test_dry_run_does_not_call_subprocess(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
+class TestExistingOutputs:
+    def test_good_output_is_skipped(self, env: Any) -> None:
+        (env.out / "arcade").mkdir(parents=True)
+        (env.out / "sf2.webp").write_bytes((FIXTURES / "valid.webp").read_bytes())
+        up = env.make()()
+        up.run()
+        assert [Path(c[c.index("-i") + 1]).name for c in _calls(env)] == ["kof97.png"]
+        assert up.get_stats()["skipped_exists"] == 1
 
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
+    def test_reverify_redoes_a_broken_output(self, env: Any) -> None:
+        from emupipeline.core.context import run_overrides
 
-        upscaler = Upscaler(mode=ExecutionMode.DRY_RUN)
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            upscaler.run()
-            mock_run.assert_not_called()
-
-    def test_dry_run_leaves_stats_empty(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler(mode=ExecutionMode.DRY_RUN)
-        upscaler.run()
-        stats = upscaler.get_stats()
-        assert "processed" not in stats
-        assert "error" not in stats
-
-
-# ---------------------------------------------------------------------------
-# Sucesso — subprocess chamado corretamente
-# ---------------------------------------------------------------------------
-
-
-class TestSuccessfulUpscale:
-    def test_calls_subprocess_with_scale_arg(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 4,
-                    "output_format": "webp",
-                    "workers": 2,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            upscaler.run()
-
-        assert mock_run.called
-        cmd = mock_run.call_args[0][0]
-        assert "-s" in cmd
-        assert "4" in cmd
-
-    def test_calls_subprocess_with_format_arg(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            upscaler.run()
-
-        cmd = mock_run.call_args[0][0]
-        assert "-f" in cmd
-        assert "webp" in cmd
-
-    def test_processed_stat_set_on_success(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            upscaler.run()
-
-        assert upscaler.get_stats().get("processed", 0) >= 1
-
-    def test_uses_realesrgan_bin_when_engine_is_realesrgan(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "realesrgan",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"realesrgan": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            upscaler.run()
-
-        assert mock_run.called
-        cmd_str = str(mock_run.call_args[0][0])
-        # O config resolve links simbólicos: em runners novos /usr/bin/false é um
-        # link para o coreutils em Rust. Compara com o caminho resolvido.
-        assert str(Path(_REAL_BIN).resolve()) in cmd_str
-
-
-# ---------------------------------------------------------------------------
-# CalledProcessError
-# ---------------------------------------------------------------------------
-
-
-class TestUpscalerError:
-    def test_failure_returncode_sets_error_stat(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        with patch(
-            "emupipeline.core.exec.subprocess.run",
-            return_value=MagicMock(returncode=1, stderr=""),
-        ):
-            upscaler.run()
-
-        assert upscaler.get_stats().get("error") == 1
-
-    def test_failure_does_not_propagate(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        # Não deve levantar exceção com returncode != 0
-        with patch(
-            "emupipeline.core.exec.subprocess.run",
-            return_value=MagicMock(returncode=1, stderr=""),
-        ):
-            upscaler.run()
-
-
-# ---------------------------------------------------------------------------
-# Pós-processamento Pillow (UnsharpMask)
-# ---------------------------------------------------------------------------
+        env.out.mkdir(parents=True)
+        broken = env.out / "sf2.webp"
+        broken.write_bytes((FIXTURES / "truncated.webp").read_bytes())
+        up = env.make(post_process=False)()
+        with run_overrides(reverify=True):
+            up.run()
+        assert sorted(Path(c[c.index("-i") + 1]).name for c in _calls(env)) == [
+            "kof97.png",
+            "sf2.png",
+        ]
+        assert broken.read_bytes() == PNG  # refeito (o simulado grava o PNG)
+        assert up.trashed_bytes > 0  # o quebrado foi para a lixeira
 
 
 class TestSharpen:
-    def _setup(self, config_factory, tmp_project, post_process: bool):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-        out_dir = tmp_project / "output" / "upscaled"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "sf2.webp").write_bytes(b"webp_data_here")
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": post_process,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
+    def test_sharpen_happens_before_the_output_exists(self, env: Any) -> None:
+        up = env.make(post_process=True, unsharp="0x1.5+0.7+0.01")()
+        up.run()
+        sharpen = [c for c in env.programs.called("magick") if "-unsharp" in c]
+        assert len(sharpen) == 2
+        assert sharpen[0][sharpen[0].index("-unsharp") + 1] == "0x1.5+0.7+0.01"
+        assert all(c[-1].startswith("webp:") for c in sharpen)
+        assert sorted(p.name for p in env.out.rglob("*") if p.is_file()) == [
+            "kof97.webp",
+            "sf2.webp",
+        ]
 
-    def test_unsharp_called_when_post_process_true(self, config_factory, tmp_project):
-        self._setup(config_factory, tmp_project, post_process=True)
-        from emupipeline.steps.step_upscale import Upscaler
+    def test_without_post_process_no_magick_sharpen(self, env: Any) -> None:
+        env.make(post_process=False)().run()
+        assert not [c for c in env.programs.called("magick") if "-unsharp" in c]
 
-        upscaler = Upscaler()
-
-        with (
-            patch.object(Upscaler, "_apply_unsharp") as mock_apply,
-            patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)),
-        ):
-            upscaler.run()
-
-        mock_apply.assert_called_once()
-
-    def test_unsharp_not_called_when_post_process_false(self, config_factory, tmp_project):
-        self._setup(config_factory, tmp_project, post_process=False)
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        with (
-            patch.object(Upscaler, "_apply_unsharp") as mock_apply,
-            patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)),
-        ):
-            upscaler.run()
-
-        mock_apply.assert_not_called()
-
-    def test_exact_imagemagick_spec_is_used(
-        self, config_factory, tmp_project, fake_magick, programs
-    ):
-        """O -unsharp do config vai igual ao ImageMagick (antes: aproximação no Pillow)."""
-        self._setup(config_factory, tmp_project, post_process=True)
-        out_dir = tmp_project / "output" / "upscaled"
-        from emupipeline.steps.step_upscale import Upscaler
-
-        Upscaler()._apply_unsharp(out_dir, "webp", "0x1.5+0.7+0.01")
-        (cmd,) = [c for c in programs.called("magick") if "-unsharp" in c]
-        assert cmd[cmd.index("-unsharp") + 1] == "0x1.5+0.7+0.01"
-        assert cmd[-1].startswith("webp:")
-
-    def test_one_failure_does_not_abort_the_rest(
-        self, config_factory, tmp_project, fake_magick, programs
-    ):
-        self._setup(config_factory, tmp_project, post_process=True)
-        out_dir = tmp_project / "output" / "upscaled"
-        (out_dir / "kof97.webp").write_bytes(b"outra")
-        before = (out_dir / "sf2.webp").read_bytes()
-
-        def fail_on_sf2(cmd):
-            if "sf2.webp" in cmd[1]:
-                return (1, "", "corrupt image")
-            return fake_magick(cmd)
-
-        programs.on("magick", fail_on_sf2)
-        from emupipeline.steps.step_upscale import Upscaler
-
-        up = Upscaler()
-        up.update_stat("processed", 2)
-        with patch.object(up.logger, "warning") as warning:
-            up._apply_unsharp(out_dir, "webp", "0x1")
-        assert up.get_stats()["post_processed"] == 1
-        assert "sf2.webp" in warning.call_args.args[0]
-        assert (out_dir / "sf2.webp").read_bytes() == before  # a que falhou fica como estava
-        assert sorted(p.name for p in out_dir.iterdir()) == ["kof97.webp", "sf2.webp"]
-
-    def test_invalid_spec_is_refused_at_config_load(self, config_factory):
+    def test_invalid_spec_is_refused_at_config_load(self, config_factory: Any) -> None:
         with pytest.raises(SystemExit, match="unsharp"):
             config_factory({"upscale": {"unsharp": "0x1; rm -rf /"}})
 
 
-# ---------------------------------------------------------------------------
-# get_stats
-# ---------------------------------------------------------------------------
+class TestModes:
+    def test_dry_run_creates_nothing(self, env: Any) -> None:
+        env.make()(mode=ExecutionMode.DRY_RUN).run()
+        assert _calls(env) == []
+        assert not env.out.exists()
 
+    def test_audit_records_and_creates_nothing(self, env: Any) -> None:
+        report = AuditReport()
+        env.make()(mode=ExecutionMode.AUDIT, audit=report).run()
+        assert _calls(env) == []
+        assert not env.out.exists()
+        assert sorted(Path(e.source).name for e in report.entries()) == ["kof97.png", "sf2.png"]
 
-class TestGetStats:
-    def test_initial_stats_empty(self, config_factory):
-        config_factory()
-        from emupipeline.steps.step_upscale import Upscaler
-
-        assert Upscaler().get_stats() == {}
-
-    def test_stats_returns_copy(self, config_factory):
-        config_factory()
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-        stats = upscaler.get_stats()
-        stats["injected"] = 999
-        assert "injected" not in upscaler.get_stats()
-
-
-# ---------------------------------------------------------------------------
-# Modo AUDIT
-# ---------------------------------------------------------------------------
-
-
-class TestAuditMode:
-    def _setup_with_image(self, config_factory, tmp_project):
-        img = tmp_project / "source" / "images" / "sf2.png"
-        img.write_bytes(b"PNG")
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": False,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-
-    def test_audit_records_per_image(self, config_factory, tmp_project):
-        from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-
-        self._setup_with_image(config_factory, tmp_project)
-        audit = AuditReport()
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=audit)
-        upscaler.run()
-
-        assert audit.total >= 1
-        assert "upscale_waifu2x" in [e.action for e in audit.entries()]
-
-    def test_audit_does_not_call_subprocess(self, config_factory, tmp_project):
-        from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-
-        self._setup_with_image(config_factory, tmp_project)
-        audit = AuditReport()
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=audit)
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            upscaler.run()
-            mock_run.assert_not_called()
-
-    def test_audit_does_not_create_output_dir(self, config_factory, tmp_project):
-        from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-
-        self._setup_with_image(config_factory, tmp_project)
-        out_dir = tmp_project / "output" / "upscaled"
-        assert not out_dir.exists()
-
-        audit = AuditReport()
-        from emupipeline.steps.step_upscale import Upscaler
-
-        Upscaler(mode=ExecutionMode.AUDIT, audit=audit).run()
-
-        assert not out_dir.exists()
-
-    def test_audit_without_report_object_returns_early(self, config_factory, tmp_project):
-        from emupipeline.core.execution_mode import ExecutionMode
-
-        self._setup_with_image(config_factory, tmp_project)
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=None)
-
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            upscaler.run()  # não deve levantar exceção
-            mock_run.assert_not_called()
+    def test_images_at_once_follow_upscale_parallel(self, env: Any) -> None:
+        assert env.make(parallel=1)().threads == 1
+        assert env.make(parallel=2)().threads == 2

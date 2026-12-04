@@ -94,6 +94,7 @@ ALLOW_DELETE = {
     ("src/emupipeline/steps/step_compress.py", "run"): "game.partial.<ext> do próprio step",
     ("src/emupipeline/steps/step_convert.py", "process_file"): "WebP recém-criado que falhou",
     ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
+    ("src/emupipeline/steps/step_upscale.py", "process_file"): "temporário .raw do próprio step",
 }
 
 
@@ -133,7 +134,10 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
     allowed = {
         ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
         ("step_convert.py", "process_file"): "o WebP de destino nunca existe aqui",
-        ("step_upscale.py", "_apply_unsharp"): "a imagem ampliada é saída do próprio step",
+        (
+            "step_upscale.py",
+            "process_file",
+        ): "o destino nunca existe aqui (pulado ou descartado antes)",
     }
     bad = []
     for path in _py(STEPS):

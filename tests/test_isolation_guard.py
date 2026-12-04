@@ -62,7 +62,11 @@ def test_suite_never_touches_the_real_config_paths(tmp_path: Path) -> None:
                 sys.executable,
                 "-m",
                 "pytest",
-                str(ROOT / "tests"),
+                # O mesmo conjunto do job de testes do CI. A integração (ferramentas
+                # reais: ImageMagick, upscayl, ffmpeg…) roda no job dela.
+                str(ROOT / "tests" / "unit"),
+                str(ROOT / "tests" / "e2e"),
+                str(ROOT / "tests" / "conventions"),
                 "-q",
                 "-p",
                 "no:cacheprovider",

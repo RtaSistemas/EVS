@@ -11,7 +11,7 @@
 
 # Versão do formato deste arquivo. Não mude à mão: o programa lê versões
 # antigas (convertendo só em memória) e recusa versões mais novas que ele.
-schema_version: 2
+schema_version: 3
 
 # ---------------------------------------------------------------------------
 # GLOBAL — configurações gerais do pipeline
@@ -226,30 +226,33 @@ videos:
 # UPSCALE — step_upscale
 # ---------------------------------------------------------------------------
 upscale:
-  # Engine de upscaling:
-  # null      → pergunta interativamente
-  # waifu2x   → ideal para arte 2D, pixel art, anime
-  # realesrgan → ideal para renders 3D, fotos, texturas realistas
-  engine: null
+  # Um upscaler só: upscayl-bin (Real-ESRGAN NCNN, roda em GPU com Vulkan:
+  # AMD, Intel, NVIDIA; inclusive BC-250 e Steam Deck). Instale com:
+  #   emupipeline tools install upscayl   (traz também os modelos)
+  #
+  # Modelo (arquivos <modelo>.param e <modelo>.bin):
+  #   realesrgan-x4plus        → capas escaneadas, fotos, renders (padrão)
+  #   realesrgan-x4plus-anime  → arte 2D, ilustração, anime
+  #   realesr-animevideov3-x2 / -x3 / -x4 → rápido, arte simples
+  # Para usar outros modelos NCNN, ponha os arquivos numa pasta e indique:
+  model: "realesrgan-x4plus"
+  # models_dir: "~/upscale-models"
 
-  # Fator de escala: 2 ou 4
-  # Nota: scale=4 requer ~4x mais VRAM — cuidado em GPUs com <8GB
+  # Escala da saída: 2, 3 ou 4 (o modelo amplia 4x e a saída é reduzida)
   scale: 2
 
-  # Formato de saída das imagens upscaladas
+  # Formato de saída: png | jpg | webp
   output_format: "webp"
 
-  # Workers paralelos. Geralmente 1-2 (limitado pela GPU, não pela CPU).
-  workers: 2
+  # Ajuste para a sua GPU (o comando `emupipeline upscale-bench` mede):
+  tile: 0          # 0 = automático; menor (ex.: 128) usa menos memória de vídeo
+  gpu_id: "auto"   # ou o número da GPU (0, 1…)
+  threads: "1:2:2" # carga:processamento:gravação
+  parallel: 1      # imagens ao mesmo tempo (uma GPU trabalha melhor com 1)
 
-  # Buscar imagens recursivamente em subpastas?
-  recursive: false
-
-  # Aplicar pós-processamento com ImageMagick após upscaling?
-  # Adiciona unsharp mask e ruído gaussiano sutil para naturalidade.
+  # Nitidez depois da ampliação (ImageMagick -unsharp): RAIOxSIGMA+QUANT+LIMIAR
   post_process: true
   unsharp: "0x1.0+1.0+0.02"
-  noise: "0.5"
 
 # ---------------------------------------------------------------------------
 # COMPARE — step_compare

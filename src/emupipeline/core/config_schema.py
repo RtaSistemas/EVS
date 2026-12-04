@@ -124,31 +124,47 @@ class VideosConfig(BaseModel):
     extensions: list[str] = Field(default=[".mp4", ".avi", ".mkv", ".mov", ".webm"])
 
 
+_OLD_UPSCALE_KEYS = ("engine", "workers", "noise", "recursive")
+
+
 class UpscaleConfig(BaseModel):
-    engine: str | None = None
-    scale: int = 2
+    """Upscale com o upscayl-bin (um upscaler só; EVS-WO-003 T6)."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            old = [k for k in _OLD_UPSCALE_KEYS if k in data]
+            if old:
+                raise ValueError(
+                    f"upscale.{', upscale.'.join(old)} não existe mais: o upscaler é um só "
+                    "(upscayl-bin); escolha o modelo em upscale.model (EVS-WO-003)"
+                )
+        return data
+
+    # Nome do modelo (arquivos <model>.param e <model>.bin). Do pacote instalado:
+    # realesrgan-x4plus (fotos/scans), realesrgan-x4plus-anime (arte 2D),
+    # realesr-animevideov3-x2/-x3/-x4 (rápido, arte simples).
+    model: str = Field(default="realesrgan-x4plus", pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    # Pasta com modelos NCNN próprios. Vazio: os modelos instalados com o upscayl.
+    models_dir: ExpandedPath | None = None
+    scale: int = Field(default=2, ge=2, le=4)  # escala da saída (2, 3 ou 4)
     output_format: str = Field(default="webp", pattern="^(png|jpg|webp)$")
-    workers: int = Field(default=2, ge=1, le=8)
-    recursive: bool = False
+    tile: int = 0  # 0 = automático; senão >= 32 (menor usa menos memória de vídeo)
+    gpu_id: str = Field(default="auto", pattern=r"^(auto|\d+(,\d+)*)$")
+    threads: str = Field(default="1:2:2", pattern=r"^\d+:\d+(,\d+)*:\d+$")  # carga:proc:grava
+    parallel: int = Field(default=1, ge=1, le=4)  # imagens ao mesmo tempo (uma GPU: 1)
     post_process: bool = True
     # Sintaxe do -unsharp do ImageMagick: RAIOxSIGMA[+QUANTIDADE[+LIMIAR]]
     unsharp: str = Field(
         default="0x1.0+1.0+0.02", pattern=r"^\d+(\.\d+)?x\d+(\.\d+)?(\+\d+(\.\d+)?){0,2}$"
     )
-    noise: str = "0.5"
 
-    @field_validator("scale")
+    @field_validator("tile")
     @classmethod
-    def must_be_2_or_4(cls, v: int) -> int:
-        if v not in (2, 4):
-            raise ValueError("scale deve ser 2 ou 4")
-        return v
-
-    @field_validator("engine")
-    @classmethod
-    def valid_engine(cls, v: str | None) -> str | None:
-        if v is not None and v not in ("waifu2x", "realesrgan"):
-            raise ValueError("engine deve ser 'waifu2x' ou 'realesrgan'")
+    def _tile(cls, v: int) -> int:
+        if v != 0 and v < 32:
+            raise ValueError("tile deve ser 0 (automático) ou pelo menos 32")
         return v
 
 

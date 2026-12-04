@@ -177,3 +177,16 @@ def unsharp(src: Path, dest: Path, spec: str, *, parallel: bool = False) -> None
     )
     if result.returncode != 0:
         raise ImagingError(_error(result))
+
+
+def rmse(a: Path, b: Path) -> float:
+    """
+    Erro quadrático médio normalizado (0 = iguais, 1 = opostas) entre duas imagens.
+
+    O `magick compare` sai com 1 quando as imagens diferem; só 2 é erro.
+    """
+    result = run_magick(["compare", "-metric", "RMSE", file_arg(a), file_arg(b), "null:"])
+    match = re.search(r"\(([0-9.eE+-]+)\)", result.stderr or "")
+    if result.returncode > 1 or match is None:
+        raise ImagingError(_error(result))
+    return float(match.group(1))
