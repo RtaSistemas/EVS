@@ -4,16 +4,12 @@ from __future__ import annotations
 
 import os
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 import emupipeline
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover — Python 3.10
-    tomllib = pytest.importorskip("tomli")
 
 ROOT = Path(__file__).resolve().parents[2]
 

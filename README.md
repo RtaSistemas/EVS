@@ -3,7 +3,7 @@
 **EmuPipeline cleans up and prepares your retro game library.** It puts ROMs in order, matches game pictures to the correct games, makes images and videos smaller, and writes the list file that your game menu needs.
 
 [![CI](https://github.com/rtasistemas/evs/actions/workflows/ci.yml/badge.svg)](https://github.com/rtasistemas/evs/actions)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](pyproject.toml)
 
 Version 5.0 · Linux (made for Bazzite, EmuDeck, and Steam Deck) · FBNeo and MAME arcade sets
@@ -90,7 +90,7 @@ More terms are in the [glossary](#16-glossary).
 
 ## 3. Quick start
 
-You need Python 3.10 or newer. Run these commands in a terminal.
+You need Python 3.11 or newer. Run these commands in a terminal.
 
 ```bash
 # 1. Get the code
@@ -1074,7 +1074,7 @@ mypy src/emupipeline/           # types
 pre-commit install              # run checks before each commit
 ```
 
-GitHub Actions runs these checks and the tests on Python 3.10, 3.11, and 3.12.
+GitHub Actions runs these checks and the tests on Python 3.11, 3.12, 3.13, and 3.14, on every push.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules and [CHANGELOG.md](CHANGELOG.md) for the version history.
 

@@ -10,7 +10,7 @@ name = "emupipeline"
 version = "5.0.0"
 description = "Pipeline modular para padronização e organização de bibliotecas de emulação"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "EmuPipeline Contributors" }]
 keywords = ["emulation", "retrogaming", "rom", "mame", "fbneo", "pipeline", "igir"]
@@ -21,7 +21,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -79,7 +78,7 @@ include = ["src/", "tests/", "pyproject.toml", "README.md", "CHANGELOG.md", "con
 # ===========================================================================
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -96,7 +95,7 @@ quote-style = "double"
 # MYPY — type checker
 # ===========================================================================
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 warn_return_any = true
 warn_unreachable = true
