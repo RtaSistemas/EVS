@@ -1,0 +1,59 @@
+"""
+Guarda de caminhos vindos do config.yaml (EVS-WO-001, T1).
+
+Três funções, usadas por todo caminho que o usuário escreve:
+
+- `resolve_user_path(base, raw)`: expande `~` e `$VAR`, junta caminhos relativos
+  com `base` e resolve links simbólicos. Um caminho só tem um significado.
+- `ensure_not_root(target)`: recusa `/` e a pasta home. Vale para qualquer pasta
+  de entrada ou saída: elas podem ficar fora do `base_dir` (ex.: vídeos ou ROMs
+  num HD externo), mas nunca podem ser a raiz do sistema ou a home inteira.
+- `ensure_within(base, target)`: recusa um destino fora de `base` ou igual a
+  `base`. Vale para pastas que um step apaga, esvazia ou recria.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+
+class UnsafePathError(ValueError):
+    """Um caminho do config aponta para um lugar que o programa não pode alterar."""
+
+    def __init__(self, key: str, value: object, reason: str) -> None:
+        self.key = key
+        self.value = value
+        self.reason = reason
+        super().__init__(f"{key} = {value!r}: {reason}")
+
+
+def resolve_user_path(base: Path, raw: str | Path) -> Path:
+    """`~` e `$VAR` expandidos; relativo vira `base/raw`; links resolvidos."""
+    p = Path(os.path.expandvars(str(raw))).expanduser()
+    if not p.is_absolute():
+        p = Path(base).expanduser() / p
+    return p.resolve()
+
+
+def ensure_not_root(target: Path, *, key: str = "caminho") -> Path:
+    """Recusa `/` e a pasta home (depois de resolver links)."""
+    resolved = Path(target).expanduser().resolve()
+    if resolved == Path(resolved.anchor):
+        raise UnsafePathError(key, str(target), "é a raiz do sistema de arquivos")
+    if resolved == Path.home().resolve():
+        raise UnsafePathError(key, str(target), "é a sua pasta home inteira")
+    return resolved
+
+
+def ensure_within(base: Path, target: Path, *, key: str = "caminho") -> Path:
+    """Recusa `target` fora de `base` ou igual a `base` (depois de resolver links)."""
+    resolved = ensure_not_root(target, key=key)
+    base_resolved = Path(base).expanduser().resolve()
+    if resolved == base_resolved:
+        raise UnsafePathError(key, str(target), f"é a própria pasta base ({base_resolved})")
+    if base_resolved not in resolved.parents:
+        raise UnsafePathError(
+            key, str(target), f"fica fora da pasta base ({base_resolved}); o step apaga esta pasta"
+        )
+    return resolved

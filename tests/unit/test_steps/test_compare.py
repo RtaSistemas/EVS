@@ -6,6 +6,8 @@ Foco em: comparação correta de diretórios, stats, cópia de comuns.
 
 from __future__ import annotations
 
+import pytest
+
 from emupipeline.core.execution_mode import ExecutionMode
 
 
@@ -150,3 +152,52 @@ class TestFolderComparatorBasic:
 
         assert comparator.get_stats()["only_a"] == 1
         assert comparator.get_stats()["common"] == 0
+
+
+class TestSafeOutputDir:
+    """compare.output_dir é apagada e recriada: só dentro do base_dir (WO-001 T1)."""
+
+    def _dirs(self, tmp_project):
+        a = tmp_project / "a"
+        b = tmp_project / "b"
+        (a / "sub").mkdir(parents=True)
+        b.mkdir()
+        (a / "sub" / "deep.bin").write_bytes(b"deep")
+        (b / "deep.bin").write_bytes(b"deep")
+        return a, b
+
+    def test_file_in_subfolder_is_copied(self, config_factory, tmp_project):
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        FolderComparator().run(dir_a=str(a), dir_b=str(b))
+        assert (tmp_project / "output" / "common" / "deep.bin").read_bytes() == b"deep"
+
+    def test_failed_copy_keeps_old_output(self, config_factory, tmp_project):
+        from unittest.mock import patch
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "common"
+        out.mkdir(parents=True)
+        (out / "old.txt").write_text("antigo", encoding="utf-8")
+        with (
+            patch("emupipeline.steps.step_compare.shutil.copy2", side_effect=OSError("disco")),
+            pytest.raises(OSError),
+        ):
+            FolderComparator().run(dir_a=str(a), dir_b=str(b))
+        assert (out / "old.txt").read_text(encoding="utf-8") == "antigo"
+        assert not [p for p in out.parent.iterdir() if p.name.startswith((".txn_", ".old_"))]
+
+    def test_second_run_does_not_accumulate_stats(self, config_factory, tmp_project):
+        config_factory({"compare": {"copy_common": False}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        comparator = FolderComparator()
+        comparator.run(dir_a=str(a), dir_b=str(b))
+        comparator.run(dir_a=str(a), dir_b=str(b))
+        assert comparator.get_stats()["common"] == 1

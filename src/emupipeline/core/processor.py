@@ -142,6 +142,11 @@ class BaseProcessor(ABC):
         with self._stats_lock:
             self._stats[key] = self._stats.get(key, 0) + delta
 
+    def reset_stats(self) -> None:
+        """Zera os contadores (para um step que pode rodar mais de uma vez)."""
+        with self._stats_lock:
+            self._stats.clear()
+
     def get_stats(self) -> dict[str, int]:
         with self._stats_lock:
             return dict(self._stats)

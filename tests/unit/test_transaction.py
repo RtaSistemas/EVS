@@ -139,3 +139,38 @@ class TestAtomicWrite:
             tmp.write_text("new content")
 
         assert dest.read_text() == "new content"
+
+
+class TestReplaceDirectory:
+    def test_replaces_whole_content(self, tmp_path):
+        from emupipeline.core.transaction import replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        (dest / "old.txt").write_text("old")
+        with replace_directory(dest) as staging:
+            (staging / "new.txt").write_text("new")
+        assert sorted(p.name for p in dest.iterdir()) == ["new.txt"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+    def test_error_keeps_old_content(self, tmp_path):
+        import pytest
+
+        from emupipeline.core.transaction import replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        (dest / "old.txt").write_text("old")
+        with pytest.raises(RuntimeError), replace_directory(dest) as staging:
+            (staging / "new.txt").write_text("new")
+            raise RuntimeError("falhou no meio")
+        assert sorted(p.name for p in dest.iterdir()) == ["old.txt"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+    def test_creates_when_missing(self, tmp_path):
+        from emupipeline.core.transaction import replace_directory
+
+        dest = tmp_path / "a" / "out"
+        with replace_directory(dest) as staging:
+            (staging / "x").write_text("x")
+        assert (dest / "x").read_text() == "x"

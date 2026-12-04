@@ -75,6 +75,7 @@ class ConfigLoader:
                 paths_raw[key] = str(base / val)
 
         self._schema = load_and_validate(path, raw)
+        _check_safe_paths(self._schema, path)
 
     # ------------------------------------------------------------------
     # Acesso
@@ -133,6 +134,54 @@ class ConfigLoader:
         self._schema = None
         self._load()
         ConfigLoader._instance = self
+
+
+def _check_safe_paths(schema: Any, config_path: Path) -> None:
+    """
+    Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
+
+    - Toda pasta pode ficar fora do base_dir, mas nunca ser `/` ou a home inteira.
+    - Pastas que um step apaga ou recria (compare.output_dir) ficam dentro do base_dir.
+    """
+    from emupipeline.core.paths import (
+        UnsafePathError,
+        ensure_not_root,
+        ensure_within,
+        resolve_user_path,
+    )
+
+    base = Path(schema.global_.base_dir)
+    try:
+        ensure_not_root(base, key="global.base_dir")
+        for key, value in _iter_dirs(schema):
+            ensure_not_root(resolve_user_path(base, value), key=key)
+        out = str(getattr(schema.compare, "output_dir", "") or "")
+        if out:
+            ensure_within(base, resolve_user_path(base, out), key="compare.output_dir")
+    except UnsafePathError as exc:
+        raise SystemExit(
+            f"\n❌  ERRO DE CONFIGURAÇÃO em {config_path.name}\n\n"
+            f"  Campo : {exc.key}\n  Valor : {exc.value!r}\n  Erro  : {exc.reason}\n"
+        ) from None
+
+
+def _iter_dirs(schema: Any) -> list[tuple[str, Any]]:
+    """Caminhos do config que o programa lê ou escreve (exceto os que ele apaga)."""
+    items: list[tuple[str, Any]] = []
+    for name, value in vars(schema.paths).items():
+        if value is not None and not name.startswith("bin_"):
+            items.append((f"paths.{name}", value))
+    for section, names in (
+        ("ports", ("source_dir", "output_dir")),
+        ("compare", ("source_a", "source_b")),
+        ("compress", ("output_dir",)),
+    ):
+        obj = getattr(schema, section, None)
+        for name in names:
+            value = getattr(obj, name, None) if obj is not None else None
+            if value:
+                items.append((f"{section}.{name}", value))
+    return items
 
 
 # Instância global

@@ -10,6 +10,11 @@ Dois mecanismos:
   atomic_write()      → context manager para arquivo único,
                         mais simples quando só um arquivo é gerado.
 
+  replace_directory() → monta uma pasta nova ao lado da antiga e troca as
+                        duas por rename. O conteúdo antigo só some depois que
+                        a pasta nova está completa. O destino deve ter passado
+                        por core.paths.ensure_within (o antigo é apagado).
+
 Limitação: rename atômico só funciona no mesmo filesystem.
 Cross-device (ex: staging em /tmp, destino em /mnt/externo) usa
 cópia + verificação + deleção como fallback.
@@ -117,3 +122,39 @@ def atomic_write(dest_path: Path) -> Generator[Path, None, None]:
     except Exception:
         tmp.unlink(missing_ok=True)
         raise
+
+
+@contextmanager
+def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
+    """
+    Substitui a pasta `dest_dir` inteira (EVS-WO-001, T1).
+
+    Uso:
+        safe = ensure_within(base_dir, out_dir, key="compare.output_dir")
+        with replace_directory(safe) as staging:
+            shutil.copy2(src, staging / src.name)
+        # só aqui `safe` passa a ter o conteúdo novo; o antigo foi removido
+
+    Exceção dentro do `with` → a pasta nova é descartada e a antiga fica intacta.
+    """
+    dest_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".txn_{dest_dir.name}_", dir=dest_dir.parent))
+    try:
+        yield staging
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    old: Path | None = None
+    if dest_dir.exists():
+        old = Path(tempfile.mkdtemp(prefix=f".old_{dest_dir.name}_", dir=dest_dir.parent))
+        old.rmdir()
+        dest_dir.rename(old)
+    try:
+        staging.rename(dest_dir)
+    except OSError:
+        if old is not None:
+            old.rename(dest_dir)  # devolve a pasta antiga
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)

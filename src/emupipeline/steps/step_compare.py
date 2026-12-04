@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import ensure_within, resolve_user_path
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.transaction import replace_directory
 
 
 @register
@@ -60,18 +62,26 @@ class FolderComparator(WholeRunStep):
         self.logger.info(f"Exclusivos em B : {len(only_b)}")
         self.logger.info(f"Em comum        : {len(common)}")
 
-        self._stats = {"only_a": len(only_a), "only_b": len(only_b), "common": len(common)}
+        self.reset_stats()
+        self.update_stat("only_a", len(only_a))
+        self.update_stat("only_b", len(only_b))
+        self.update_stat("common", len(common))
 
         cmp_cfg = self.config.get("compare")
         copy_com = getattr(cmp_cfg, "copy_common", False)
         out_raw = getattr(cmp_cfg, "output_dir", None)
 
         if copy_com and out_raw and common and self._mode == ExecutionMode.NORMAL:
-            out_dir = (self.config.base_dir / out_raw).resolve()
-            if out_dir.exists():
-                shutil.rmtree(out_dir)
-            out_dir.mkdir(parents=True)
-            for name in common:
-                src = pa / name
-                shutil.copy2(src, out_dir / name)
+            # A pasta de saída é apagada e recriada: só dentro do base_dir (T1).
+            base = self.config.base_dir
+            out_dir = ensure_within(
+                base, resolve_user_path(base, out_raw), key="compare.output_dir"
+            )
+            first_in_a: dict[str, Path] = {}
+            for p in sorted(pa.rglob("*")):
+                if p.is_file():
+                    first_in_a.setdefault(p.name, p)
+            with replace_directory(out_dir) as staging:
+                for name in common:
+                    shutil.copy2(first_in_a[name], staging / name)
             self.logger.info(f"Copiados {len(common)} arquivos em comum para {out_dir}")
