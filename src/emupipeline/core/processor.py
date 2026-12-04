@@ -32,6 +32,7 @@ from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
 from emupipeline.core.metrics import StepMetrics
+from emupipeline.core.paths import walk_files
 from emupipeline.core.progress import (
     SIZE_AFTER,
     SIZE_BEFORE,
@@ -245,12 +246,7 @@ class BaseProcessor(ABC):
 
         self.logger.info(f"Escaneando: {directory}")
         files: list[Path] = []
-        walk = directory.rglob("*") if recursive else directory.glob("*")
-        for p in walk:
-            if not p.is_file():
-                continue
-            if any(part.startswith(".") or part == "__pycache__" for part in p.parts):
-                continue
+        for p in walk_files(directory, recursive=recursive):
             if extensions is None or p.suffix.lower() in extensions:
                 files.append(p)
 

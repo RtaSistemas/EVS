@@ -237,3 +237,19 @@ class TestLoadCatver:
         genres = MetadataGenerator._load_catver(catver)
         assert "game1" in genres
         assert "game2" not in genres
+
+
+def test_kept_originals_are_not_in_the_gamelist(config_factory, tmp_project, sample_dat):
+    """EVS-WO-004 T0: ROM guardada em .emupipeline-original não entra no gamelist."""
+    from emupipeline.core.dat_manager import DatMaster
+    from emupipeline.steps.step_metadata import MetadataGenerator
+
+    config_factory()
+    roms = tmp_project / "output" / "roms"
+    kept = roms / ".emupipeline-original" / "r1" / "files"
+    kept.mkdir(parents=True)
+    (roms / "sf2.zip").write_bytes(b"x")
+    (kept / "kof97.zip").write_bytes(b"x")
+    step = MetadataGenerator()
+    step.run(dat=DatMaster(sample_dat))
+    assert step.get_stats()["entries"] == 1

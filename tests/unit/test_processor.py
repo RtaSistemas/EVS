@@ -433,3 +433,20 @@ class TestBreaker:
         assert step.state == "error"
         assert step.error is not None and step.error.startswith("aborted_by_breaker:")
         assert step.stats["error"] == 3  # 3 de 3 tentados
+
+
+def test_scan_works_inside_a_hidden_parent(config_factory, tmp_path):
+    """EVS-WO-004 T0: ~/.var/app/… (Flatpak) era varrido como vazio."""
+    from emupipeline.core.processor import BaseProcessor
+
+    class _S(BaseProcessor):
+        def process_file(self, file_path):
+            return "ok"
+
+    config_factory()
+    root = tmp_path / ".var" / "roms"
+    root.mkdir(parents=True)
+    (root / "sf2.zip").write_bytes(b"x")
+    (root / ".emupipeline-original").mkdir()
+    (root / ".emupipeline-original" / "velho.zip").write_bytes(b"x")
+    assert [p.name for p in _S("S").scan(root)] == ["sf2.zip"]

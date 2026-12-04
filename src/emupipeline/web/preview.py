@@ -17,7 +17,7 @@ from typing import Any
 
 from emupipeline.core import imaging, presets
 from emupipeline.core.hashing import text_sha256
-from emupipeline.core.paths import UnsafePathError, ensure_within
+from emupipeline.core.paths import UnsafePathError, ensure_within, walk_files
 
 FOLDER_KEYS = ("output_imgs", "input_imgs", "upscale_input", "upscale_output")
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
@@ -54,11 +54,7 @@ def list_images(cfg: Any, key: str) -> list[str]:
     """Imagens da pasta, como caminhos relativos (até LIST_LIMIT)."""
     folder = folder_for(cfg, key)
     found = sorted(
-        p.relative_to(folder).as_posix()
-        for p in folder.rglob("*")
-        if p.is_file()
-        and p.suffix.lower() in EXTS
-        and not any(part.startswith(".") for part in p.relative_to(folder).parts)
+        p.relative_to(folder).as_posix() for p in walk_files(folder) if p.suffix.lower() in EXTS
     )
     return found[:LIST_LIMIT]
 

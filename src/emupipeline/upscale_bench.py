@@ -22,6 +22,7 @@ from pathlib import Path
 
 from emupipeline.core import imaging
 from emupipeline.core.exec import run as run_program
+from emupipeline.core.paths import walk_files
 from emupipeline.steps.step_upscale import (
     IMAGE_EXTS,
     INSTALL_HINT,
@@ -94,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
             print(problem, file=sys.stderr)
             return 1
     src = Path(str(cfg.get("paths", "upscale_input") or ""))
-    images = sorted(p for p in src.rglob("*") if p.suffix.lower() in IMAGE_EXTS)[: args.images]
+    images = [p for p in walk_files(src) if p.suffix.lower() in IMAGE_EXTS][: args.images]
     if not images:
         print(f"Nenhuma imagem em {src} (paths.upscale_input).", file=sys.stderr)
         return 1

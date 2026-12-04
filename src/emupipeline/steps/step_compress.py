@@ -31,6 +31,7 @@ from typing import Any
 from emupipeline.core import verify
 from emupipeline.core.context import reverify_requested
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import walk_files
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
@@ -127,9 +128,7 @@ class RomCompressor(WholeRunStep):
 
             out_base: Path = Path(output_dir_raw) / sys_dir.name if output_dir_raw else sys_dir
 
-            for rom_file in sorted(sys_dir.rglob("*")):
-                if not rom_file.is_file():
-                    continue
+            for rom_file in walk_files(sys_dir):
                 if rom_file.suffix.lower() not in src_exts:
                     continue
                 # BIN sem CUE companheiro: aceita. BIN com CUE: será processado pelo CUE

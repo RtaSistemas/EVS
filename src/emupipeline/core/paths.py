@@ -10,12 +10,18 @@ Três funções, usadas por todo caminho que o usuário escreve:
   num HD externo), mas nunca podem ser a raiz do sistema ou a home inteira.
 - `ensure_within(base, target)`: recusa um destino fora de `base` ou igual a
   `base`. Vale para pastas que um step apaga, esvazia ou recria.
+- `walk_files(root)`: o único jeito de percorrer uma pasta do usuário (pula
+  nomes ocultos abaixo da raiz, como a pasta de originais).
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class UnsafePathError(ValueError):
@@ -57,3 +63,19 @@ def ensure_within(base: Path, target: Path, *, key: str = "caminho") -> Path:
             key, str(target), f"fica fora da pasta base ({base_resolved}); o step apaga esta pasta"
         )
     return resolved
+
+
+def walk_files(root: Path, *, recursive: bool = True) -> Iterator[Path]:
+    """
+    Arquivos de uma pasta do usuário, em ordem (o varredor único, EVS-WO-004 T0).
+
+    Pula todo nome que começa com `.` **abaixo** de `root` (pasta de originais,
+    `.git`, arquivos ocultos); o caminho da própria `root` não conta (ex.:
+    `~/.var/app/…`). Não entra em pasta que é link simbólico.
+    """
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".")) if recursive else []
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if not name.startswith(".") and path.is_file():
+                yield path

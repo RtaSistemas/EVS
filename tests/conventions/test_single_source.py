@@ -144,3 +144,27 @@ def test_magick_only_in_core_imaging() -> None:
             ):
                 bad.append(f"{rel}:{node.lineno}")
     assert not bad, f"Chame o ImageMagick só por core.imaging (D14): {bad}"
+
+
+# Varreduras recursivas que não são de pastas do usuário (EVS-WO-004 T0).
+ALLOW_RECURSIVE_WALK = {
+    "src/emupipeline/core/paths.py": "o varredor único",
+    "src/emupipeline/tools/installer.py": "pasta temporária do próprio instalador",
+    "src/emupipeline/core/transaction.py": "pasta de preparo da própria transação",
+    "src/emupipeline/catalog/scanner.py": "os.walk com poda própria (pula ocultas e ignoradas)",
+}
+
+
+def test_recursive_walk_only_in_core_paths() -> None:
+    """Pasta do usuário se percorre só por core.paths.walk_files (pula pastas ocultas)."""
+    bad = []
+    for path in _py(SRC):
+        if _rel(path) in ALLOW_RECURSIVE_WALK:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            is_walk = node.func.attr == "walk" and getattr(node.func.value, "id", "") == "os"
+            if node.func.attr == "rglob" or is_walk:
+                bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"Use core.paths.walk_files (D14, WO-004): {bad}"

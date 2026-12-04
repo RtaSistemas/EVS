@@ -185,3 +185,13 @@ class TestDirStats:
         link.symlink_to(real_file)
         count, _ = _dir_stats(tmp_path)
         assert count == 1  # só o arquivo real
+
+
+def test_kept_originals_are_not_counted(tmp_path):
+    """EVS-WO-004 T0: a pasta de originais não infla o tamanho da biblioteca."""
+    from emupipeline.steps.step_kpi import _dir_stats
+
+    (tmp_path / ".emupipeline-original").mkdir()
+    (tmp_path / ".emupipeline-original" / "velho.zip").write_bytes(b"x" * 100)
+    (tmp_path / "sf2.zip").write_bytes(b"x" * 10)
+    assert _dir_stats(tmp_path) == (1, 10)

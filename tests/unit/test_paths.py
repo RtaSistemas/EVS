@@ -170,3 +170,49 @@ class TestEmptyPath:
     def test_null_means_the_default(self, config_factory) -> None:
         cfg = config_factory({"imaging": {"triage": {"folder": None}}})
         assert cfg.schema.imaging.triage.folder is None
+
+
+class TestWalkFiles:
+    """core.paths.walk_files: o varredor único das pastas do usuário (EVS-WO-004 T0)."""
+
+    def _tree(self, root: Path) -> None:
+        for rel in ("a.png", "sub/b.png", "sub/.oculto.png", ".emupipeline-original/r1/c.png",
+                    "sub/.git/d.png"):  # fmt: skip
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"x")
+
+    def test_skips_hidden_names_below_the_root(self, tmp_path: Path) -> None:
+        from emupipeline.core.paths import walk_files
+
+        self._tree(tmp_path)
+        assert [p.relative_to(tmp_path).as_posix() for p in walk_files(tmp_path)] == [
+            "a.png",
+            "sub/b.png",
+        ]
+
+    def test_root_inside_a_hidden_folder_is_walked(self, tmp_path: Path) -> None:
+        """Ex.: ~/.var/app/… (Flatpak): o caminho da raiz não conta."""
+        from emupipeline.core.paths import walk_files
+
+        root = tmp_path / ".var" / "roms"
+        self._tree(root)
+        assert len(list(walk_files(root))) == 2
+
+    def test_not_recursive(self, tmp_path: Path) -> None:
+        from emupipeline.core.paths import walk_files
+
+        self._tree(tmp_path)
+        assert [p.name for p in walk_files(tmp_path, recursive=False)] == ["a.png"]
+
+    def test_symlinked_folder_is_not_followed(self, tmp_path: Path) -> None:
+        from emupipeline.core.paths import walk_files
+
+        self._tree(tmp_path / "real")
+        (tmp_path / "root").mkdir()
+        (tmp_path / "root" / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+        assert list(walk_files(tmp_path / "root")) == []
+
+    def test_missing_root_gives_nothing(self, tmp_path: Path) -> None:
+        from emupipeline.core.paths import walk_files
+
+        assert list(walk_files(tmp_path / "nao_existe")) == []

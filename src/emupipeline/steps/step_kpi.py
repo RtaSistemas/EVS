@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import walk_files
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -20,8 +21,8 @@ def _dir_stats(path: Path) -> tuple[int, int]:
     """Retorna (arquivo_count, bytes_total) — não conta symlinks."""
     count = size = 0
     try:
-        for p in path.rglob("*"):
-            if p.is_file() and not p.is_symlink():
+        for p in walk_files(path):
+            if not p.is_symlink():
                 count += 1
                 size += p.stat().st_size
     except PermissionError as exc:

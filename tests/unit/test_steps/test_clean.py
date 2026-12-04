@@ -452,3 +452,15 @@ class TestVerifyBeforeDiscard:
             cleaner.run()
         assert png.exists()
         assert cleaner.get_stats() == {"invalid_webp": 1}
+
+
+def test_kept_originals_are_not_candidates(config_factory, tmp_project, fake_magick):
+    """EVS-WO-004 T0: um par PNG+WebP dentro de .emupipeline-original não é tocado."""
+    from emupipeline.steps.step_clean import OriginalCleaner
+
+    config_factory()
+    kept = tmp_project / "output" / "images" / ".emupipeline-original" / "r1" / "files"
+    kept.mkdir(parents=True)
+    (kept / "sf2.png").write_bytes(b"PNG" * 30)
+    (kept / "sf2.webp").write_bytes(b"WEBP" * 30)
+    assert OriginalCleaner()._find_candidates(tmp_project / "output" / "images") == []

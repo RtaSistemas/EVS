@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import walk_files
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -57,7 +58,7 @@ class MetadataGenerator(WholeRunStep):
         root = ET.Element("gameList")
         count = 0
 
-        for rom_path in sorted(roms_dir.rglob("*.zip")):
+        for rom_path in (p for p in walk_files(roms_dir) if p.suffix.lower() == ".zip"):
             rom_name = rom_path.stem.lower()
             game = self.dat.get_game(rom_name)
             if game is None:

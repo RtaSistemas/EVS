@@ -830,3 +830,22 @@ class TestBreaker:
         assert compress.call_count == 3  # 3 de 3 tentados falharam: parou
         assert rc.get_stats() == {"error": 3}
         assert rc.aborted_by_breaker is not None
+
+
+class TestOriginalsFolderIgnored:
+    """EVS-WO-004 T0: o original guardado em .emupipeline-original não é comprimido de novo."""
+
+    def test_kept_original_is_not_work(self, config_factory, tmp_project):
+        config_factory()
+        ps1_dir = tmp_project / "source" / "roms" / "ps1"
+        kept = ps1_dir / ".emupipeline-original" / "r1" / "files"
+        kept.mkdir(parents=True)
+        _make_iso(ps1_dir / "game.iso")
+        _make_iso(kept / "velho.iso")
+
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor(mode=ExecutionMode.DRY_RUN)
+        with patch("shutil.which", return_value=_REAL_BIN):
+            rc.run()
+        assert rc.get_stats()["dry_run"] == 1

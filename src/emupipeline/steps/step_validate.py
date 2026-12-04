@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import walk_files
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -46,7 +47,7 @@ class RomValidator(WholeRunStep):
         if roms_dir is None:
             return
 
-        local_names = {p.stem.lower() for p in roms_dir.rglob("*.zip")}
+        local_names = {p.stem.lower() for p in walk_files(roms_dir) if p.suffix.lower() == ".zip"}
         dat_names = set(self.dat.rom_map.keys())
 
         missing = sorted(dat_names - local_names)

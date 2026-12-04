@@ -165,3 +165,18 @@ class TestAuditMode:
         v = RomValidator(mode=ExecutionMode.AUDIT, audit=audit)
         v.run(dat=dat)
         assert audit.total >= 1
+
+
+def test_kept_originals_do_not_count_as_present(dat, config_factory, tmp_project):
+    """EVS-WO-004 T0: ROM guardada em .emupipeline-original não é um jogo presente."""
+    config_factory()
+    roms = tmp_project / "source" / "roms"
+    kept = roms / ".emupipeline-original" / "r1" / "files"
+    kept.mkdir(parents=True)
+    (roms / "sf2.zip").write_bytes(b"x")
+    (kept / "kof97.zip").write_bytes(b"x")
+    from emupipeline.steps.step_validate import RomValidator
+
+    v = RomValidator(dat=dat)
+    v.run()
+    assert v.get_stats()["found"] == 1

@@ -220,3 +220,19 @@ class TestAuditMode:
         (entry,) = report.entries()
         assert entry.action == "replace_dir"
         assert not (tmp_project / "output" / "common").exists()
+
+
+def test_kept_originals_are_not_compared(config_factory, tmp_project):
+    """EVS-WO-004 T0: arquivos em .emupipeline-original não entram na comparação."""
+    config_factory()
+    a, b = tmp_project / "a", tmp_project / "b"
+    for root in (a, b):
+        (root / ".emupipeline-original" / "r1").mkdir(parents=True)
+        (root / ".emupipeline-original" / "r1" / "velho.zip").write_bytes(b"x")
+    (a / "sf2.zip").write_bytes(b"x")
+    (b / "sf2.zip").write_bytes(b"x")
+    from emupipeline.steps.step_compare import FolderComparator
+
+    step = FolderComparator()
+    step.run(dir_a=str(a), dir_b=str(b))
+    assert step.get_stats()["common"] == 1

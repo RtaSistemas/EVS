@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from emupipeline.core import verify
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import walk_files
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -122,7 +123,7 @@ class OriginalCleaner(BaseProcessor):
     def _find_candidates(self, directory: Path) -> list[tuple[Path, Path]]:
         """Retorna (original, webp) onde o WebP existe e é válido."""
         result: list[tuple[Path, Path]] = []
-        for orig in directory.rglob("*"):
+        for orig in walk_files(directory):
             if orig.suffix.lower() not in self._src_exts:
                 continue
             webp = orig.with_suffix(".webp")
