@@ -164,7 +164,7 @@ def load_dat(log: logging.Logger) -> Any:
 class Pipeline:
     """Uma execução de um ou mais steps."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         classes: Sequence[type],
         mode: ExecutionMode = ExecutionMode.NORMAL,

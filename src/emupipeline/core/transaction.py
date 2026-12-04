@@ -63,7 +63,8 @@ class StagingTransaction:
 
     def stage_path(self, filename: str) -> Path:
         """Retorna caminho dentro do staging para escrita."""
-        assert self._staging is not None
+        if self._staging is None:
+            raise RuntimeError("estado interno inválido: self._staging é None")
         staged = self._staging / filename
         final = self._dest_dir / filename
         self._staged.append((staged, final))
@@ -71,7 +72,8 @@ class StagingTransaction:
 
     def commit(self) -> None:
         """Move todos arquivos staged para destino final."""
-        assert self._staging is not None
+        if self._staging is None:
+            raise RuntimeError("estado interno inválido: self._staging é None")
 
         for staged, final in self._staged:
             if not staged.exists():

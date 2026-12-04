@@ -303,7 +303,7 @@ class RestoreResult:
     missing_dirs: list[str] = field(default_factory=list)
 
 
-def restore(
+def restore(  # noqa: C901 — função longa já existente; dividir pede testes por ramo (pendente)
     base_dir: Path,
     run_id: str,
     *,

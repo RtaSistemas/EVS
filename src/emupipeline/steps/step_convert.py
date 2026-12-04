@@ -70,7 +70,7 @@ class WebPConverter(BaseProcessor):
         files = self.scan(self._source_dir, extensions=self._src_exts)
         self.run_parallel(files)
 
-    def process_file(self, file_path: Path) -> str:
+    def process_file(self, file_path: Path) -> str:  # noqa: C901, PLR0911, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
         dest = file_path.with_suffix(".webp")
 
         if dest.exists():
@@ -131,7 +131,7 @@ class WebPConverter(BaseProcessor):
             self.logger.debug(f"{file_path.name}: {size_change(before, after)}")
             return "converted"
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — erro de um item vira estado 'error'; nunca derruba o lote
             self.logger.error(f"Erro ao converter {file_path.name}: {exc}")
             self.note(detail=f"{type(exc).__name__}: {exc}")
             dest.unlink(missing_ok=True)

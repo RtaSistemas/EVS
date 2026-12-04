@@ -169,7 +169,8 @@ class Scanner:
                 self._count(report, entry)
             return report
 
-        assert self.conn is not None
+        if self.conn is None:
+            raise RuntimeError("estado interno inválido: self.conn é None")
         volume_id = self._prepare_volume(root, report)
         try:
             self._scan(root, volume_id, report)
@@ -200,7 +201,8 @@ class Scanner:
 
     def _prepare_volume(self, root: Path, report: ScanReport) -> int:
         conn = self.conn
-        assert conn is not None
+        if conn is None:
+            raise RuntimeError("estado interno inválido: conn é None")
         info = volume_info(root)
         key = info.key_for(root)
         report.volume_key = key
@@ -229,9 +231,12 @@ class Scanner:
             ).lastrowid
         return volume_id
 
-    def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:
+    def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
         conn = self.conn
-        assert conn is not None and report.scan_id is not None
+        if conn is None:
+            raise RuntimeError("estado interno inválido: conn é None")
+        if report.scan_id is None:
+            raise RuntimeError("estado interno inválido: report.scan_id é None")
         existing: dict[str, sqlite3.Row] = {
             row["relpath"]: row
             for row in conn.execute(
@@ -264,7 +269,7 @@ class Scanner:
         for i in range(0, len(unchanged), 500):
             chunk = unchanged[i : i + 500]
             conn.execute(
-                f"UPDATE file SET last_seen_scan = ? WHERE id IN ({','.join('?' * len(chunk))})",
+                f"UPDATE file SET last_seen_scan = ? WHERE id IN ({','.join('?' * len(chunk))})",  # noqa: S608 — só placeholders ? e WHERE fixo; nenhum dado do usuário no SQL
                 (report.scan_id, *chunk),
             )
         conn.commit()
@@ -314,7 +319,8 @@ class Scanner:
 
     def _store(self, volume_id: int, scan_id: int, entry: _Entry, result: FileReport) -> None:
         conn = self.conn
-        assert conn is not None
+        if conn is None:
+            raise RuntimeError("estado interno inválido: conn é None")
         values: dict[str, Any] = {
             "volume_id": volume_id,
             "relpath": entry.relpath,
@@ -360,7 +366,8 @@ class Scanner:
 
     def _finish(self, volume_id: int, report: ScanReport) -> None:
         conn = self.conn
-        assert conn is not None
+        if conn is None:
+            raise RuntimeError("estado interno inválido: conn é None")
         with conn:
             conn.execute(
                 "UPDATE scan SET finished_at = ?, status = ?, files_seen = ?, files_new = ?,"

@@ -479,13 +479,15 @@ class BaseProcessor(ABC):
     @property
     def audit(self) -> AuditReport:
         """AuditReport injetado. Use só depois de `_require_audit()` devolver True."""
-        assert self._audit is not None, "AUDIT mode requer AuditReport injetado"
+        if self._audit is None:
+            raise RuntimeError("AUDIT mode requer AuditReport injetado")
         return self._audit
 
     @property
     def dat(self) -> DatMaster:
         """DatMaster em uso. Use só depois de `_resolve_dat()` devolver True."""
-        assert self._dat is not None, "DatMaster não fornecido"
+        if self._dat is None:
+            raise RuntimeError("DatMaster não fornecido")
         return self._dat
 
     def _require_audit(self) -> bool:
@@ -545,7 +547,7 @@ class BaseProcessor(ABC):
         """
         for attempt in range(retries + 1):
             try:
-                result = subprocess.run(
+                result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
                     cmd,
                     timeout=timeout,
                     text=True,

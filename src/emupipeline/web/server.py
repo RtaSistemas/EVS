@@ -146,7 +146,7 @@ class OpenFolderRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def create_app(
+def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
     manager: JobManager | None = None, allowed_hosts: list[str] | None = None
 ) -> FastAPI:
     """
@@ -516,7 +516,7 @@ def serve(
         # Escutar na rede local é escolha explícita do usuário: aceita qualquer Host.
         allowed = ["*"]
     app = create_app(allowed_hosts=allowed)
-    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104 — só compara o texto do host; não abre socket
     url = f"http://{shown}:{port}/"
     if announce is not None:
         announce(f"\n  EmuPipeline Control Center: {url}")

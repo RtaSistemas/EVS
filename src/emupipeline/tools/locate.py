@@ -114,7 +114,7 @@ def _config_value(tool: ToolSpec) -> str | None:
     return str(value) if value else None
 
 
-def locate(binary: Binary, tool: ToolSpec | None) -> Located:
+def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
     """Procura um executável na ordem config → gerenciada → manual → PATH."""
     names = [binary.name, *binary.aliases]
     note = ""

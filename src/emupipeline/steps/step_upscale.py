@@ -33,7 +33,7 @@ class Upscaler(WholeRunStep):
     ) -> None:
         super().__init__("Upscaler", mode=mode, audit=audit)
 
-    def run(self, **kwargs: Any) -> None:
+    def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
         up_cfg = self.config.get("upscale")
         engine = getattr(up_cfg, "engine", None)
 
@@ -165,7 +165,7 @@ class Upscaler(WholeRunStep):
                         )
                     )
                     sharpened.save(img_path)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — erro de um item vira estado 'error'; nunca derruba o lote
                 self.logger.warning(f"Unsharp falhou em {img_path.name}: {exc}")
                 errors += 1
 

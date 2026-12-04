@@ -54,7 +54,7 @@ class AuditReport:
         # Dados da execução no topo do audit_report.json (ex.: {"dat": {...}}).
         self.meta: dict[str, Any] = {}
 
-    def record(
+    def record(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         step: str,
         action: str,

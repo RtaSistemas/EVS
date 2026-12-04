@@ -82,8 +82,25 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E","W","F","I","UP","B","SIM","TCH","C4","PTH"]
+# S: segurança (bandit) · BLE: except Exception genérico · C90/PLR09xx: complexidade
+select = [
+    "E", "W", "F", "I", "UP", "B", "SIM", "TCH", "C4", "PTH",
+    "S", "BLE", "C90", "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+]
 ignore = ["E501", "B008"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-branches = 12
+max-statements = 50
+max-args = 6
+max-returns = 6
+
+[tool.ruff.lint.per-file-ignores]
+# Testes: assert, senhas falsas, subprocess de teste e números mágicos são normais.
+"tests/**" = ["S101", "S105", "S106", "S603", "PLR2004"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["emupipeline"]

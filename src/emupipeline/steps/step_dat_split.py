@@ -44,7 +44,7 @@ class DatSplitter(WholeRunStep):
     ) -> None:
         super().__init__("DatSplitter", mode=mode, audit=audit)
 
-    def run(self, **kwargs: Any) -> None:
+    def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         self._start_step_metrics()
         dat_path = self.config.get("paths", "dat_file")
         out_dir = self.config.get("paths", "output_dats")
@@ -65,7 +65,7 @@ class DatSplitter(WholeRunStep):
         raw = Path(dat_path).read_bytes()
         raw = raw.lstrip(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
         try:
-            root = ET.fromstring(raw)
+            root = ET.fromstring(raw)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         except ET.ParseError as exc:
             self.logger.error(f"Erro de parse: {exc}")
             return

@@ -101,7 +101,7 @@ def _run_step_by_number(
     return result
 
 
-def _run_pipeline(
+def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
     dat: Any = None,
     mode: ExecutionMode | None = None,
     audit: AuditReport | None = None,
@@ -270,7 +270,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
+def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
     # `emupipeline catalog …` tem subcomandos próprios.
     if len(sys.argv) > 1 and sys.argv[1] == "catalog":
         from emupipeline.catalog.cli import main as catalog_main
@@ -378,7 +378,7 @@ def main() -> None:
         print("\nSaindo.")
     except SystemExit:
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — última barreira: mostra o erro e sai com código 1
         print(f"\nErro fatal: {exc}", file=sys.stderr)
         traceback.print_exc()
         sys.exit(1)

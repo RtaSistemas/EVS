@@ -251,7 +251,10 @@ class DatMaster:
         """
         if self._sha1_index is None or self._crc_index is None:
             self._build_hash_index()
-        assert self._sha1_index is not None and self._crc_index is not None
+        if self._sha1_index is None:
+            raise RuntimeError("estado interno inválido: self._sha1_index é None")
+        if self._crc_index is None:
+            raise RuntimeError("estado interno inválido: self._crc_index é None")
         if sha1:
             return list(self._sha1_index.get(sha1.lower(), []))
         if crc32 and size is not None:

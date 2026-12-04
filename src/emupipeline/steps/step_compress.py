@@ -85,7 +85,7 @@ class RomCompressor(WholeRunStep):
     ) -> None:
         super().__init__("RomCompressor", mode=mode, audit=audit)
 
-    def run(self, **kwargs: Any) -> None:
+    def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         self._start_step_metrics()
         compress_cfg = self.config.get("compress")
         delete_original = getattr(compress_cfg, "delete_original", False)
@@ -256,7 +256,7 @@ class RomCompressor(WholeRunStep):
     # Helpers
     # ------------------------------------------------------------------
 
-    def _compress(
+    def _compress(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         fmt: str,
         src: Path,
@@ -274,7 +274,7 @@ class RomCompressor(WholeRunStep):
         self.logger.info(f"Comprimindo [{fmt.upper()}]: {src.name} → {dest.name}")
         return self.run_subprocess(cmd, timeout=3600, src_name=src.name, dest=dest)
 
-    def _build_cmd(
+    def _build_cmd(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         fmt: str,
         src: Path,

@@ -68,7 +68,7 @@ def autodiscover() -> None:
     for info in pkgutil.iter_modules(steps_pkg.__path__):
         try:
             importlib.import_module(f"emupipeline.steps.{info.name}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — plugin quebrado nunca derruba o programa
             _log.warning(f"Falha ao carregar step '{info.name}': {exc}")
 
     _discovered = True
@@ -79,10 +79,10 @@ def autodiscover() -> None:
         for ep in eps:
             try:
                 ep.load()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — plugin quebrado nunca derruba o programa
                 _log.warning(f"Falha ao carregar plugin '{ep.name}': {exc}")
-    except Exception:
-        pass  # entry_points indisponível — ignora silenciosamente
+    except Exception as exc:  # noqa: BLE001 — falha de plugin nunca derruba o programa
+        _log.debug(f"entry_points indisponível: {exc}")
 
 
 def get_step(step_id: str) -> type[StepProtocol]:

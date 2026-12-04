@@ -53,7 +53,7 @@ Result = Verified | Failed
 
 
 def _run(cmd: list[str], timeout: float = TOOL_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603 — argumentos em lista, sem shell
 
 
 def _tail(text: str, n: int = 200) -> str:
@@ -191,7 +191,7 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:
+def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
     """
     CSO/ZSO. `basic`: cabeçalho e tamanho. `full`: descomprime para um arquivo
     temporário e compara o SHA-256 com a origem.

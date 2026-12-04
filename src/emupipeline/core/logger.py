@@ -139,8 +139,9 @@ def setup_logger(name: str) -> logging.Logger:
         log_dir_raw = cfg.get("paths", "output_logs")
         log_dir = Path(str(log_dir_raw)) if log_dir_raw else cfg.base_dir / "output" / "logs"
         use_json = bool(cfg.get("global", "structured_logging", False))
-    except Exception:
-        pass
+    except (FileNotFoundError, SystemExit, OSError, AttributeError, ValueError):
+        # Sem config (ou config inválido): log só no console, nível INFO.
+        log_dir = None
 
     logger.setLevel(logging.DEBUG)
     logger.propagate = False

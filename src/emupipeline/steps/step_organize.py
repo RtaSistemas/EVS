@@ -114,7 +114,7 @@ class ImageOrganizer(BaseProcessor):
         self._dirty: set[Path] = set()
         self._sidecar_lock = threading.Lock()
 
-    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
+    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:  # noqa: C901 — função longa já existente; dividir pede testes por ramo (pendente)
         if not self._resolve_dat(dat):
             return
 
@@ -241,7 +241,7 @@ class ImageOrganizer(BaseProcessor):
             if existing:
                 self.discard(c.dest, reason=f"substituído por {c.source.name} ({c.describe()})")
             tmp.replace(c.dest)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — erro de um item vira estado 'error'; nunca derruba o lote
             if tmp.exists() or tmp.is_symlink():
                 tmp.unlink()
             self.logger.error(f"Erro ao processar {c.source.name}: {exc}")

@@ -155,7 +155,8 @@ class ToolJobs:
                 text=True,
                 bufsize=1,
             )
-            assert proc.stdout is not None
+            if proc.stdout is None:
+                raise RuntimeError("estado interno inválido: proc.stdout é None")
             for line in proc.stdout:
                 self._relay(line)
             code = proc.wait()

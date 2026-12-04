@@ -188,7 +188,7 @@ def kind_of(path: Path) -> str:
     return "raw"
 
 
-def identify(path: Path, *, full_hash_max_bytes: int, force_full: bool = False) -> FileReport:
+def identify(path: Path, *, full_hash_max_bytes: int, force_full: bool = False) -> FileReport:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
     """
     Identifica um arquivo. Nunca levanta exceção: erros vão em `FileReport.error`.
 

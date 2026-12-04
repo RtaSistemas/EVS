@@ -39,7 +39,7 @@ class MetadataGenerator(WholeRunStep):
         super().__init__("MetadataGenerator", mode=mode, audit=audit)
         self._dat = dat
 
-    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
+    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:  # noqa: C901 — função longa já existente; dividir pede testes por ramo (pendente)
         if not self._resolve_dat(dat):
             return
 

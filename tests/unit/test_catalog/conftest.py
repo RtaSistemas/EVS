@@ -27,7 +27,7 @@ def crc(data: bytes) -> str:
 
 def sha1(data: bytes) -> str:
     """SHA1 em hex minúsculo."""
-    return hashlib.sha1(data).hexdigest()
+    return hashlib.sha1(data, usedforsecurity=False).hexdigest()
 
 
 def make_chd(path: Path, version: int = 5, digest: str = CHD_SHA1) -> Path:

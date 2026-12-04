@@ -111,7 +111,7 @@ class TestSetupLogger:
         """Gera nome único para evitar colisão com loggers já configurados."""
         import random
 
-        return f"_test_{suffix}_{random.randint(100000, 999999)}"
+        return f"_test_{suffix}_{random.randint(100000, 999999)}"  # noqa: S311 — nome aleatório de teste, sem uso criptográfico
 
     def test_returns_logger_instance(self, config_factory):
         config_factory()
@@ -188,7 +188,7 @@ class TestGlobalHandlers:
     def _unique_name(self, suffix: str) -> str:
         import random
 
-        return f"_test_global_{suffix}_{random.randint(100000, 999999)}"
+        return f"_test_global_{suffix}_{random.randint(100000, 999999)}"  # noqa: S311 — nome aleatório de teste, sem uso criptográfico
 
     def test_handler_reaches_existing_and_new_loggers(self, config_factory):
         config_factory()

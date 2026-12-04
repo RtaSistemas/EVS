@@ -164,7 +164,7 @@ def iter_dat(path: str | Path) -> Iterator[DatGame]:
     root: ET.Element | None = None
     try:
         with path.open("rb") as fh:
-            for event, elem in ET.iterparse(fh, events=("start", "end")):
+            for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
                 if event == "start":
                     if root is None:
                         root = elem
@@ -207,7 +207,7 @@ def read_header(path: str | Path) -> DatHeader:
 def _scan_header(fh: BinaryIO, state: dict[str, str]) -> None:
     """Preenche `state` com os campos do cabeçalho. Para no primeiro jogo."""
     in_header = False
-    for event, elem in ET.iterparse(fh, events=("start", "end")):
+    for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         if event == "start":
             if elem.tag in ("datafile", "mame") and not state["build"]:
                 state["build"] = elem.get("build", "")

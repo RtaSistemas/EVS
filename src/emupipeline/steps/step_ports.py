@@ -55,7 +55,7 @@ class PortsAutomator(WholeRunStep):
     ) -> None:
         super().__init__("PortsAutomator", mode=mode, audit=audit)
 
-    def run(self, **kwargs: Any) -> None:
+    def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         ports_cfg = self.config.get("ports")
         src_dir = self._resolve_dir(
             Path(str(getattr(ports_cfg, "source_dir", "~/Emulation/ports"))).expanduser(),

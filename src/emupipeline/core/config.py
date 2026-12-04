@@ -82,7 +82,8 @@ class ConfigLoader:
 
     @property
     def schema(self) -> ConfigSchema:
-        assert self._schema is not None
+        if self._schema is None:
+            raise RuntimeError("estado interno inválido: self._schema é None")
         return self._schema
 
     def get(self, section: str, key: str | None = None, default: Any = None) -> Any:

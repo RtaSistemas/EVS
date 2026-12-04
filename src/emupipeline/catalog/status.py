@@ -110,7 +110,7 @@ def system_summary(conn: sqlite3.Connection, device: str | None = None) -> list[
                coalesce(u.identified, 0) AS identified, f.quick_only, f.errors
           FROM files f LEFT JOIN units u ON u.device = f.device AND u.system = f.system
          ORDER BY f.device, f.system
-        """,
+        """,  # noqa: S608 — só placeholders e WHERE fixo; nenhum dado do usuário no SQL
         {"device": device},
     ).fetchall()
     return [SystemSummary(**dict(r)) for r in rows]

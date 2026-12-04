@@ -27,8 +27,8 @@ class TestWebOption:
     def test_web_accepts_host_port_and_no_browser(self, config_factory):
         config_factory()
         with patch.object(cli, "_launch_web") as launch:
-            _main("--web", "--host", "0.0.0.0", "--port", "9000", "--no-browser")
-        launch.assert_called_once_with("0.0.0.0", 9000, open_browser=False)
+            _main("--web", "--host", "0.0.0.0", "--port", "9000", "--no-browser")  # noqa: S104 — valor de teste; nada é aberto
+        launch.assert_called_once_with("0.0.0.0", 9000, open_browser=False)  # noqa: S104 — valor de teste; nada é aberto
 
     def test_launcher_explains_missing_extra(self, capsys):
         with (

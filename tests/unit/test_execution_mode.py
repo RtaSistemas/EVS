@@ -102,7 +102,7 @@ class TestAuditReportThreadSafety:
             for i in range(50):
                 try:
                     report.record(step="W", action="op", source=f"f{i}")
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 — o teste coleta qualquer erro das threads
                     errors.append(e)
 
         def reader() -> None:
@@ -110,7 +110,7 @@ class TestAuditReportThreadSafety:
                 try:
                     _ = report.total
                     _ = report.entries()
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 — o teste coleta qualquer erro das threads
                     errors.append(e)
 
         threads = [threading.Thread(target=writer if i < 5 else reader) for i in range(10)]

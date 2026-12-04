@@ -274,7 +274,7 @@ class ProgressTracker:
     cada 0.5 s enquanto um arquivo longo roda) para atualizar tempo e ETA.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         step: str,
         total: int,

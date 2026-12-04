@@ -224,7 +224,7 @@ def _print_plans(out: _Out, plans: list[Plan]) -> None:
             out.text(f"    nota   : {r.note}")
 
 
-def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int:
+def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
     out = _Out(args.json)
     prefix = resolve_prefix(args.prefix)
     installer = Installer(prefix, on_event=out.event)

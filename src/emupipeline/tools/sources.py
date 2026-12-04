@@ -71,7 +71,7 @@ def _request(url: str) -> urllib.request.Request:
     token = os.environ.get("GITHUB_TOKEN")
     if token and urllib.parse.urlparse(url).hostname == "api.github.com":
         headers["Authorization"] = f"Bearer {token}"
-    return urllib.request.Request(url, headers=headers)
+    return urllib.request.Request(url, headers=headers)  # noqa: S310 — só https (validado antes do download)
 
 
 def fetch_text(url: str) -> str:
@@ -141,7 +141,8 @@ def _github(tool: ToolSpec, src: Source) -> Release:
 
 
 def _fallback(tool: ToolSpec, src: Source, reason: str) -> Release:
-    assert src.fallback_url is not None
+    if src.fallback_url is None:
+        raise RuntimeError("estado interno inválido: src.fallback_url é None")
     base = src.fallback_url.rsplit("/", 1)[0]
     return Release(
         tool_id=tool.id,

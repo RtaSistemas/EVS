@@ -52,7 +52,7 @@ class OriginalCleaner(BaseProcessor):
         self._src_exts: set[str] = {".png", ".jpg", ".jpeg", ".bmp"}
         self._confirmed = confirmed
 
-    def run(self, **kwargs: Any) -> None:
+    def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0911, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
         source_dir = self._resolve_dir(
             self.config.get("paths", "output_imgs"), "Diretório de imagens de saída"
         )
@@ -133,7 +133,7 @@ class OriginalCleaner(BaseProcessor):
                 result.append((orig, webp))
         return result
 
-    def process_file(self, file_path: Path) -> str:
+    def process_file(self, file_path: Path) -> str:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
         """Deleta um original individualmente se WebP correspondente for válido."""
         if file_path.suffix.lower() not in self._src_exts:
             return "skipped_ext"

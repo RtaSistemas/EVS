@@ -38,7 +38,7 @@ class TestGuards:
     def test_within(self, tmp_path: Path) -> None:
         inner = tmp_path / "a" / "b"
         assert ensure_within(tmp_path, inner) == inner.resolve()
-        for bad in (tmp_path, tmp_path.parent, Path("/tmp/elsewhere-x")):
+        for bad in (tmp_path, tmp_path.parent, Path("/tmp/elsewhere-x")):  # noqa: S108 — caminho usado só como texto; nunca é criado
             with pytest.raises(UnsafePathError):
                 ensure_within(tmp_path, bad)
 
@@ -66,7 +66,7 @@ def sentinel(tmp_project: Path) -> Path:
 
 
 class TestConfigValidation:
-    @pytest.mark.parametrize("bad", [".", "..", "/", "~", "/tmp/fora-do-base", "../irmao"])
+    @pytest.mark.parametrize("bad", [".", "..", "/", "~", "/tmp/fora-do-base", "../irmao"])  # noqa: S108 — caminho usado só como texto; nunca é criado
     def test_compare_output_dir_refused(self, config_factory, sentinel, bad: str) -> None:
         with pytest.raises(SystemExit, match="compare.output_dir"):
             config_factory({"compare": {"output_dir": bad}})

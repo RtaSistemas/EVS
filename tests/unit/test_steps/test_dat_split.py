@@ -31,7 +31,7 @@ class TestDatSplitter:
         out_dir = tmp_project / "output" / "dats"
         # Verifica que nenhum DAT contém 'mahjong'
         for dat_file in out_dir.glob("*.dat"):
-            root = ET.parse(dat_file).getroot()
+            root = ET.parse(dat_file).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
             for machine in root:
                 desc = (machine.findtext("description") or "").lower()
                 assert "mahjong" not in desc, f"Jogo blacklistado encontrado em {dat_file.name}"
@@ -43,7 +43,7 @@ class TestDatSplitter:
 
         out_dir = tmp_project / "output" / "dats"
         for dat_file in out_dir.glob("*.dat"):
-            root = ET.parse(dat_file).getroot()
+            root = ET.parse(dat_file).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
             for machine in root:
                 assert machine.get("name") != "sf2ce", (
                     f"Clone sf2ce não deveria estar em {dat_file.name}"
@@ -81,7 +81,7 @@ class TestDatSplitter:
         out_dir = tmp_project / "output" / "dats"
         for dat_file in out_dir.glob("*.dat"):
             # Não deve lançar exceção
-            ET.parse(dat_file)
+            ET.parse(dat_file)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
 
     def test_output_dir_is_replaced(self, config_factory, sample_dat, tmp_project):
         """Segunda execução não mistura com resultados anteriores."""
@@ -132,7 +132,7 @@ class TestDatSplitterEdgeCases:
         machine = ET.Element("game", attrib={"name": "test_game"})
         DatSplitter._write_dat(dest, [machine], None)
         assert dest.exists()
-        root = ET.parse(dest).getroot()
+        root = ET.parse(dest).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         assert root.tag == "datafile"
         assert root.find("header") is None
 
@@ -161,6 +161,6 @@ class TestDatSplitterEdgeCases:
         out_dir = tmp_project / "output" / "dats"
         bios_dat = out_dir / "00_BIOS_Global.dat"
         assert bios_dat.exists(), "DAT de BIOS deve ser criado"
-        root = ET.parse(bios_dat).getroot()
+        root = ET.parse(bios_dat).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         names = [m.get("name") for m in root.findall("game")]
         assert "neogeo" in names

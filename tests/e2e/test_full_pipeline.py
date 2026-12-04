@@ -398,7 +398,7 @@ class TestMetadataWriterE2E:
         gamelist = e2e_env["tmp"] / "output" / "gamelist.xml"
         assert gamelist.exists()
 
-        tree = ET.parse(gamelist)
+        tree = ET.parse(gamelist)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         games = tree.findall(".//game")
         assert len(games) >= 1
 
@@ -573,7 +573,7 @@ class TestFullPipelineDryRun:
                     else:
                         step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]  # — steps aceitam mode por convenção
                         step.run()
-                except Exception:
+                except Exception:  # noqa: BLE001, S110 — o teste coleta qualquer erro das threads
                     pass  # step pode não suportar instanciação direta (ex: sem binary)
 
         after = files_in(output_dirs)
@@ -730,7 +730,7 @@ class TestAuditReportE2E:
             try:
                 for i in range(100):
                     report.record(step="t", action="x", source=f"/f{i}")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — o teste coleta qualquer erro das threads
                 errors.append(exc)
 
         threads = [threading.Thread(target=add_records) for _ in range(5)]

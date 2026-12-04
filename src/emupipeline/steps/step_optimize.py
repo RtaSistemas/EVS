@@ -107,7 +107,7 @@ class VideoOptimizer(BaseProcessor):
         files = self.scan(videos_dir, extensions=self._extensions)
         self.run_parallel(files, threads=self._python_workers)
 
-    def process_file(self, file_path: Path) -> str:
+    def process_file(self, file_path: Path) -> str:  # noqa: C901, PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
         final_out = file_path.with_suffix(".mp4")
 
         if self._mode == ExecutionMode.AUDIT:
@@ -189,7 +189,7 @@ class VideoOptimizer(BaseProcessor):
 
     def _probe_codec(self, path: Path) -> str | None:
         try:
-            r = subprocess.run(
+            r = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
                 [
                     binary_or_name("ffprobe"),
                     "-v",
@@ -207,7 +207,7 @@ class VideoOptimizer(BaseProcessor):
                 timeout=30,
             )
             return r.stdout.strip() or None
-        except Exception:
+        except Exception:  # noqa: BLE001 — erro de um item vira estado 'error'; nunca derruba o lote
             return None
 
     def _run_ffmpeg(self, src: Path, tmp: Path) -> None:
@@ -230,7 +230,7 @@ class VideoOptimizer(BaseProcessor):
         ]
         self.logger.debug(f"ffmpeg: {' '.join(cmd)}")
 
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
             cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
