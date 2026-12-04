@@ -332,3 +332,22 @@ def test_suppressions_have_a_reason() -> None:
             if not _REASON.search(tail):
                 bad.append(f"{_rel(path)}:{tok.start[0]}: {tok.string.strip()}")
     assert not bad, "Toda supressão precisa de motivo: `# noqa: X — motivo`:\n" + "\n".join(bad)
+
+
+# ---------------------------------------------------------------------------
+# 9. Sem pickle (T10: carregar pickle executa código)
+# ---------------------------------------------------------------------------
+
+
+def test_no_pickle_in_the_package() -> None:
+    bad = []
+    for path in _py(SRC):
+        for node in ast.walk(_tree(path)):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            if any(n.split(".")[0] in ("pickle", "cPickle", "dill", "shelve") for n in names):
+                bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"pickle não é permitido (use JSON ou SQLite): {bad}"

@@ -51,6 +51,8 @@ class AuditReport:
     def __init__(self) -> None:
         self._entries: list[AuditEntry] = []
         self._lock = threading.Lock()
+        # Dados da execução no topo do audit_report.json (ex.: {"dat": {...}}).
+        self.meta: dict[str, Any] = {}
 
     def record(
         self,
@@ -98,6 +100,7 @@ class AuditReport:
     def export_json(self, path: Path) -> None:
         data = {
             "mode": "AUDIT",
+            **self.meta,
             "total_operations": self.total,
             "destructive_operations": self.destructive_count,
             "operations": [

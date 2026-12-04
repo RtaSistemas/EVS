@@ -158,7 +158,7 @@ def load_dat(log: logging.Logger) -> Any:
     if not dat_path or not Path(str(dat_path)).exists():
         log.warning(f"DAT não encontrado: {dat_path}. Steps que precisam dele serão pulados.")
         return None
-    return DatMaster(dat_path)
+    return DatMaster(dat_path, cache_dir=Path(cfg.base_dir) / ".cache")
 
 
 class Pipeline:
@@ -328,6 +328,11 @@ class Pipeline:
             return []
         reports = Path(str(reports_raw))
         written: list[str] = []
+        identity = getattr(self.dat, "identity", None)
+        if identity:  # qual DAT foi usado (T10)
+            collector.meta["dat"] = identity
+            if self.audit is not None:
+                self.audit.meta["dat"] = identity
         try:
             collector.export_json(reports / "metrics.json")
             written.append("metrics.json")

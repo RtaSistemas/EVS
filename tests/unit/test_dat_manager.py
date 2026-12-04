@@ -7,10 +7,11 @@ Meta de cobertura: 90%
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from emupipeline.core.dat_manager import (
-    CACHE_VERSION,
     DatMaster,
     GameInfo,
     normalize_string,
@@ -132,39 +133,104 @@ class TestDatMasterLoad:
 
 
 class TestDatMasterCache:
-    def test_cache_created_on_first_load(self, sample_dat):
-        cache = sample_dat.with_suffix(".pickle")
-        assert not cache.exists()
-        DatMaster(sample_dat)
-        assert cache.exists()
+    """Cache em SQLite fora da pasta do DAT, sem pickle (WO-001 T10).
 
-    def test_cache_loaded_on_second_call(self, sample_dat):
-        dat1 = DatMaster(sample_dat)
-        dat2 = DatMaster(sample_dat)
-        assert len(dat2.rom_map) == len(dat1.rom_map)
+    Os testes antigos desta classe verificavam o cache em pickle ao lado do DAT,
+    que a ordem de serviço substitui (carregar pickle executa código).
+    """
 
-    def test_cache_invalidated_on_content_change(self, sample_dat):
+    def _cache_db(self) -> Path:
+        from emupipeline.core.config import cfg
+
+        return Path(cfg.base_dir) / ".cache" / "dat-cache.db"
+
+    def _count_parses(self, monkeypatch) -> list[int]:
+        from emupipeline.core import dat_manager
+
+        calls: list[int] = []
+        real = dat_manager.iter_dat
+
+        def counting(path):
+            calls.append(1)
+            return real(path)
+
+        monkeypatch.setattr(dat_manager, "iter_dat", counting)
+        return calls
+
+    def test_cache_goes_to_base_dir_not_next_to_dat(self, sample_dat):
         DatMaster(sample_dat)
-        # Modifica o conteúdo do DAT
+        assert self._cache_db().exists()
+        assert not sample_dat.with_suffix(".pickle").exists()
+        assert [p.name for p in sample_dat.parent.iterdir()] == [sample_dat.name]
+
+    def test_second_load_does_not_read_xml(self, sample_dat, monkeypatch):
+        first = DatMaster(sample_dat)
+        calls = self._count_parses(monkeypatch)
+        second = DatMaster(sample_dat)
+        assert calls == []
+        assert second.rom_map.keys() == first.rom_map.keys()
+        assert second.title_map.keys() == first.title_map.keys()
+        assert second.get_game("sf2").roms == first.get_game("sf2").roms
+
+    def test_content_change_in_the_middle_of_a_big_dat_is_a_miss(self, tmp_path, monkeypatch):
+        """O cache antigo só olhava início e fim de DATs > 10 MB."""
+        filler = "<!-- " + "x" * (11 * 1024 * 1024) + " -->"
+        head = '<?xml version="1.0"?><datafile><header><name>t</name></header>'
+        game = '<game name="g1"><description>Jogo Um</description><rom name="a" size="1"/></game>'
+        p = tmp_path / "big.dat"
+        p.write_text(head + game + filler + "</datafile>", encoding="utf-8")
+        DatMaster(p)
+        p.write_text(head + game + filler.replace("x", "y", 1) + "</datafile>", encoding="utf-8")
+        calls = self._count_parses(monkeypatch)
+        DatMaster(p)
+        assert calls == [1]
+
+    def test_same_content_new_mtime_is_a_hit(self, sample_dat, monkeypatch):
+        import os
+
+        DatMaster(sample_dat)
+        os.utime(sample_dat, (1_000_000_000, 1_000_000_000))
+        calls = self._count_parses(monkeypatch)
+        DatMaster(sample_dat)
+        assert calls == []
+
+    def test_content_change_rebuilds(self, sample_dat):
+        DatMaster(sample_dat)
         original = sample_dat.read_text(encoding="utf-8")
-        new_content = original.replace('name="sf2"', 'name="sf3"')
-        sample_dat.write_text(new_content, encoding="utf-8")
-        # Nova instância deve reprocessar
+        sample_dat.write_text(original.replace('name="sf2"', 'name="sf3"'), encoding="utf-8")
         dat2 = DatMaster(sample_dat)
         assert "sf3" in dat2.rom_map
         assert "sf2" not in dat2.rom_map
 
-    def test_stale_cache_version_triggers_reload(self, sample_dat, tmp_path):
-        """Cache com versão antiga deve ser descartado."""
-        import pickle
+    def test_planted_pickle_is_never_opened(self, sample_dat, monkeypatch):
+        planted = sample_dat.with_suffix(".pickle")
+        planted.write_bytes(b"nao sou um cache confiavel")
+        opened: list[str] = []
+        real_open = Path.open
 
-        cache_path = sample_dat.with_suffix(".pickle")
-        # Salva cache com versão antiga
-        with cache_path.open("wb") as f:
-            pickle.dump({"cache_version": "0.0", "fingerprint": "old"}, f)
-        # Deve reprocessar o XML
+        def spy(self, *a, **kw):
+            opened.append(str(self))
+            return real_open(self, *a, **kw)
+
+        monkeypatch.setattr(Path, "open", spy)
         dat = DatMaster(sample_dat)
         assert len(dat.rom_map) > 0
+        assert str(planted) not in opened
+
+    def test_unknown_cache_schema_is_rebuilt(self, sample_dat):
+        import sqlite3
+
+        DatMaster(sample_dat)
+        with sqlite3.connect(self._cache_db()) as conn:
+            conn.execute("PRAGMA user_version = 99")
+        assert len(DatMaster(sample_dat).rom_map) > 0
+
+    def test_identity(self, sample_dat):
+        from emupipeline.core.dat_cache import file_sha256
+
+        ident = DatMaster(sample_dat).identity
+        assert ident["file"] == sample_dat.name
+        assert ident["sha256"] == file_sha256(sample_dat)
 
 
 # ===========================================================================
@@ -283,17 +349,6 @@ class TestDatMasterHashes:
         assert hits[0][0].name == "g"
         assert hits[0][1].sha1 == sha
 
-    def test_old_cache_version_is_rebuilt_with_roms(self, sample_dat):
-        import pickle
-
+    def test_cached_load_keeps_roms(self, sample_dat):
         DatMaster(sample_dat)
-        cache = sample_dat.with_suffix(".pickle")
-        data = pickle.loads(cache.read_bytes())
-        data["cache_version"] = "5.0"
-        for game in data["rom_map"].values():
-            game.roms = ()
-        cache.write_bytes(pickle.dumps(data))
-
-        dat = DatMaster(sample_dat)
-        assert dat.get_game("sf2").roms
-        assert pickle.loads(cache.read_bytes())["cache_version"] == CACHE_VERSION
+        assert DatMaster(sample_dat).get_game("sf2").roms

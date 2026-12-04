@@ -4,7 +4,7 @@ DatMaster v5 — Parser e índice de DATs XML (FBNeo/MAME).
 Melhorias em relação à v4:
   - Hash MD5 64KB substituído por SHA-256 híbrido (primeiros 512KB + últimos 64KB)
     → detecta adições no final do XML, que é onde FBNeo adiciona novos jogos
-  - CACHE_VERSION: bump invalida cache automaticamente após mudança de schema
+  - Cache em SQLite (core/dat_cache.py), chave = SHA-256 do conteúdo do DAT
   - normalize_string() e resolve_driver() permanecem como funções de módulo
     para reutilização em steps
 """
@@ -12,22 +12,21 @@ Melhorias em relação à v4:
 from __future__ import annotations
 
 import difflib
-import hashlib
-import pickle
 import re
+import sqlite3
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from emupipeline.core.dat_parser import DatParseError, DatRom, iter_dat
+from emupipeline.core import dat_cache
+from emupipeline.core.dat_parser import DatParseError, DatRom, iter_dat, read_header
 from emupipeline.core.logger import setup_logger
 
 log = setup_logger("DatMaster")
 
 # Bump quando GameInfo ou o formato do cache mudar
 # 5.1: GameInfo.roms (tamanho e hashes de cada arquivo do jogo)
-CACHE_VERSION = "5.1"
 
 
 # ---------------------------------------------------------------------------
@@ -101,6 +100,16 @@ class GameInfo:
 # ---------------------------------------------------------------------------
 
 
+def _default_cache_db() -> Path | None:
+    """<base_dir>/.cache/dat-cache.db do config atual (None sem config)."""
+    try:
+        from emupipeline.core.config import cfg
+
+        return Path(cfg.base_dir) / ".cache" / "dat-cache.db"
+    except (FileNotFoundError, SystemExit, OSError, AttributeError):
+        return None
+
+
 class DatMaster:
     """
     Carrega DAT XML, constrói índices em memória e responde consultas.
@@ -111,9 +120,14 @@ class DatMaster:
       _bigrams  : {bigram: set[title]}        (aceleração fuzzy)
     """
 
-    def __init__(self, dat_path: str | Path) -> None:
+    def __init__(self, dat_path: str | Path, cache_dir: str | Path | None = None) -> None:
         self.dat_path = Path(dat_path)
-        self._cache_path = self.dat_path.with_suffix(".pickle")
+        # Cache em SQLite fora da pasta do DAT (T10). Sem cache_dir: <base_dir>/.cache.
+        self._cache_db = (
+            Path(cache_dir) / "dat-cache.db" if cache_dir is not None else _default_cache_db()
+        )
+        self.sha256 = ""
+        self.header_version = ""
         self.rom_map: dict[str, GameInfo] = {}
         self.title_map: dict[str, GameInfo] = {}
         self._bigrams: dict[str, set[str]] = defaultdict(set)
@@ -121,51 +135,47 @@ class DatMaster:
         self._crc_index: dict[tuple[int, str], list[tuple[GameInfo, DatRom]]] | None = None
         self._load()
 
+    @property
+    def identity(self) -> dict[str, str]:
+        """Qual DAT foi usado (vai para o metrics.json e a auditoria)."""
+        return {
+            "file": self.dat_path.name,
+            "header_version": self.header_version,
+            "sha256": self.sha256,
+        }
+
     # ------------------------------------------------------------------
-    # Fingerprint e cache
+    # Cache (SQLite, chave = SHA-256 do conteúdo inteiro)
     # ------------------------------------------------------------------
-
-    def _fingerprint(self) -> str:
-        """
-        SHA-256 híbrido: mtime + tamanho + início + fim do arquivo.
-
-        Para DATs FBNeo/MAME:
-          - Novos jogos são adicionados ao FINAL do XML
-          - Hash só do início (v4) ignoraria essas adições
-        """
-        stat = self.dat_path.stat()
-        h = hashlib.sha256()
-        h.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode())
-
-        with self.dat_path.open("rb") as f:
-            if stat.st_size < 10 * 1024 * 1024:
-                h.update(f.read())  # < 10MB: hash completo
-            else:
-                h.update(f.read(512 * 1024))  # primeiros 512KB
-                f.seek(-65536, 2)
-                h.update(f.read())  # últimos 64KB
-
-        return h.hexdigest()
 
     def _load(self) -> None:
-        if self._cache_path.exists():
-            try:
-                with self._cache_path.open("rb") as f:
-                    cached = pickle.load(f)
-                if (
-                    cached.get("cache_version") == CACHE_VERSION
-                    and cached.get("fingerprint") == self._fingerprint()
-                ):
-                    log.info("Cache válido — carregamento instantâneo.")
-                    self.rom_map = cached["rom_map"]
-                    self.title_map = cached["title_map"]
-                    self._bigrams = cached["bigrams"]
-                    return
-                log.info("Cache desatualizado — reconstruindo índices…")
-            except Exception as exc:
-                log.warning(f"Cache inválido ({exc}), reconstruindo…")
-
+        if not self.dat_path.exists():
+            log.error(f"DAT não encontrado: {self.dat_path}")
+            return
+        legacy = self.dat_path.with_suffix(".pickle")
+        if legacy.exists():
+            log.info(f"Cache antigo ignorado (nunca é aberto); pode apagar: {legacy}")
+        self.sha256 = dat_cache.file_sha256(self.dat_path)
+        try:
+            self.header_version = read_header(self.dat_path).version
+        except DatParseError:
+            self.header_version = ""
+        if self._cache_db is not None:
+            cached = dat_cache.load(self._cache_db, self.sha256)
+            if cached:
+                for g in cached:
+                    self._index_game(GameInfo(**g))
+                self._build_bigram_index()
+                log.info(f"Cache válido — {len(self.rom_map)} ROMs carregadas sem ler o XML.")
+                return
         self._parse_xml()
+
+    def _index_game(self, game: GameInfo) -> None:
+        self.rom_map[game.name] = game
+        is_clone = game.parent != game.name
+        # title_map prioriza o parent
+        if game.clean_title and (game.clean_title not in self.title_map or not is_clone):
+            self.title_map[game.clean_title] = game
 
     def _parse_xml(self) -> None:
         if not self.dat_path.exists():
@@ -176,18 +186,15 @@ class DatMaster:
         try:
             for entry in iter_dat(self.dat_path):
                 clone_of = entry.cloneof
-                game = GameInfo(
-                    name=entry.name.lower(),
-                    parent=clone_of.lower() if clone_of else entry.name.lower(),
-                    description=entry.description,
-                    driver=resolve_driver(entry.sourcefile),
-                    roms=tuple(entry.roms),
+                self._index_game(
+                    GameInfo(
+                        name=entry.name.lower(),
+                        parent=clone_of.lower() if clone_of else entry.name.lower(),
+                        description=entry.description,
+                        driver=resolve_driver(entry.sourcefile),
+                        roms=tuple(entry.roms),
+                    )
                 )
-                self.rom_map[game.name] = game
-
-                # title_map prioriza o parent
-                if game.clean_title and (game.clean_title not in self.title_map or not clone_of):
-                    self.title_map[game.clean_title] = game
         except DatParseError as exc:
             log.error(f"Erro de parse XML: {exc}")
             self.rom_map, self.title_map = {}, {}
@@ -209,21 +216,18 @@ class DatMaster:
         return [padded[i : i + 2] for i in range(len(padded) - 1)]
 
     def _save_cache(self) -> None:
+        if self._cache_db is None or not self.rom_map:
+            return
         try:
-            with self._cache_path.open("wb") as f:
-                pickle.dump(
-                    {
-                        "cache_version": CACHE_VERSION,
-                        "fingerprint": self._fingerprint(),
-                        "rom_map": self.rom_map,
-                        "title_map": self.title_map,
-                        "bigrams": self._bigrams,
-                    },
-                    f,
-                    protocol=pickle.HIGHEST_PROTOCOL,
-                )
-        except Exception as exc:
-            log.warning(f"Não foi possível salvar cache: {exc}")
+            dat_cache.save(
+                self._cache_db,
+                self.sha256,
+                file_name=self.dat_path.name,
+                header_version=self.header_version,
+                games=list(self.rom_map.values()),
+            )
+        except (OSError, sqlite3.Error) as exc:
+            log.warning(f"Não foi possível salvar o cache do DAT: {exc}")
 
     # ------------------------------------------------------------------
     # Consultas

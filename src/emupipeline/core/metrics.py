@@ -67,6 +67,8 @@ class MetricsCollector:
     def __init__(self, run_id: str | None = None) -> None:
         self.run_id = run_id or f"run_{int(time.time())}"
         self._steps: list[StepMetrics] = []
+        # Dados da execução que vão no topo do metrics.json (ex.: {"dat": {...}}).
+        self.meta: dict[str, Any] = {}
 
     def start_step(self, name: str) -> StepMetrics:
         m = StepMetrics(step_name=name)
@@ -80,6 +82,7 @@ class MetricsCollector:
     def export_json(self, output_path: Path) -> None:
         report = {
             "run_id": self.run_id,
+            **self.meta,
             "pipeline_duration_s": round(sum(s.duration_s for s in self._steps), 3),
             "steps": [s.to_dict() for s in self._steps],
         }
