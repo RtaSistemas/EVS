@@ -16,6 +16,7 @@ Marcador: @pytest.mark.integration
 from __future__ import annotations
 
 import contextlib
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -256,9 +257,10 @@ class TestConvertCleanSeparation:
         out_imgs = full_project / "output" / "images"
         out_imgs.mkdir(parents=True, exist_ok=True)
 
-        # PNG com WebP válido (>50 bytes) — deve ser deletado
+        # PNG com WebP de verdade — vai para a lixeira (o Clean decodifica o WebP)
+        fixtures = Path(__file__).resolve().parents[1] / "fixtures"
         (out_imgs / "sf2.png").write_bytes(b"PNG_DATA" * 20)
-        (out_imgs / "sf2.webp").write_bytes(b"WEBP_DATA" * 20)
+        (out_imgs / "sf2.webp").write_bytes((fixtures / "valid.webp").read_bytes())
         # PNG sem WebP correspondente — deve ser preservado
         (out_imgs / "kof97.jpg").write_bytes(b"JPG_DATA" * 20)
 
