@@ -1,0 +1,194 @@
+"""Triagem de imagens (EVS-WO-003 T8): mede, classifica e relata. Nunca altera imagens."""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from emupipeline.core import imaging, triage
+from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.hashing import file_sha256
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+T = triage.Thresholds()
+
+
+def _stats(w: int = 800, h: int = 600, colors: int = 5000, sd: float = 0.2, sharp: float = 0.03):
+    return imaging.ImageStats("PNG", w, h, colors, 0.5, sd, sharp)
+
+
+class TestClassify:
+    def test_normal_image_has_no_class(self) -> None:
+        assert triage.classify(_stats(), T) == []
+
+    @pytest.mark.parametrize(
+        ("stats", "expected"),
+        [
+            (_stats(w=320, h=240), ["small"]),
+            (_stats(sd=0.0), ["blank"]),
+            (_stats(sharp=0.001), ["blurry"]),
+            (_stats(w=320, h=224, colors=40, sharp=0.12), ["pixel_art", "small"]),
+        ],
+    )
+    def test_each_class(self, stats: Any, expected: list[str]) -> None:
+        assert triage.classify(stats, T) == expected
+
+    def test_blank_is_not_also_blurry(self) -> None:
+        """Imagem vazia não tem detalhe por definição; 'borrada' seria ruído no relatório."""
+        assert triage.classify(_stats(sd=0.0, sharp=0.0), T) == ["blank"]
+
+    def test_few_colors_but_soft_is_not_pixel_art(self) -> None:
+        assert "pixel_art" not in triage.classify(_stats(colors=40, sharp=0.01), T)
+
+
+class TestDuplicates:
+    def test_hamming(self) -> None:
+        assert triage.hamming(0b1011, 0b0010) == 2
+
+    def test_groups_are_transitive_and_sorted(self) -> None:
+        hashes = {"c.png": 0b1111, "a.png": 0b1110, "b.png": 0b1100, "z.png": 1 << 40}
+        assert triage.duplicate_groups(hashes, max_distance=1) == [["a.png", "b.png", "c.png"]]
+
+    def test_middle_image_links_two_that_differ(self) -> None:
+        """a~c e b~c, mas a e b distantes: os três são um grupo só."""
+        hashes = {"a": 0b01, "b": 0b10, "c": 0b11}
+        assert triage.duplicate_groups(hashes, max_distance=1) == [["a", "b", "c"]]
+
+    def test_nothing_close(self) -> None:
+        assert triage.duplicate_groups({"a": 0, "b": (1 << 64) - 1}, max_distance=6) == []
+
+
+class TestMeasure:
+    def test_measure_parses_two_calls(
+        self, fake_magick: Any, programs: Any, tmp_path: Path
+    ) -> None:
+        def answer(cmd: list[str]) -> Any:
+            if cmd[1] == "identify":
+                return (0, "PNG 800 600 1234 0.5 0.21\n", "")
+            if "-compare" in cmd:
+                return (0, "0.0333", "")
+            return fake_magick(cmd)
+
+        programs.on("magick", answer)
+        stats = imaging.measure(tmp_path / "a.png")
+        assert stats == imaging.ImageStats("PNG", 800, 600, 1234, 0.5, 0.21, 0.0333)
+
+    def test_dhash_from_raw_gray_pixels(
+        self, fake_magick: Any, programs: Any, tmp_path: Path
+    ) -> None:
+        # 8 linhas de 9 pixels crescentes: nenhum pixel é maior que o vizinho → hash 0.
+        rising = bytes(range(9)) * 8
+        programs.on("magick", lambda cmd: (0, rising, b""))
+        assert imaging.dhash(tmp_path / "a.png") == 0
+        cmd = programs.called("magick")[-1]
+        assert cmd[-1] == "gray:-" and "9x8!" in cmd
+        falling = bytes(range(9, 0, -1)) * 8
+        programs.on("magick", lambda cmd: (0, falling, b""))
+        assert imaging.dhash(tmp_path / "a.png") == (1 << 64) - 1
+
+
+@pytest.fixture
+def triage_env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any) -> Any:
+    imgs = tmp_project / "source" / "images"
+    imgs.mkdir(parents=True, exist_ok=True)
+    png = (FIXTURES / "valid.png").read_bytes()
+    for name in ("sf2.png", "sf2_copia.png", "vazia.png"):
+        (imgs / name).write_bytes(png + name.encode())  # conteúdos diferentes
+    config_factory({"imaging": {"triage": {"folder": str(imgs)}}})
+
+    def answer(cmd: list[str]) -> Any:
+        if cmd[1] == "-version":
+            return (0, "Version: ImageMagick 7.1.2-35 Q16-HDRI x86_64", "")
+        name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
+        if cmd[1] == "identify":
+            sd = "0.0" if name == "vazia.png" else "0.2"
+            return (0, f"PNG 800 600 5000 0.5 {sd}\n", "")
+        if "-compare" in cmd:
+            return (0, "0.03", "")
+        if cmd[-1] == "gray:-":
+            return (
+                0,
+                bytes(range(9)) * 8 if name.startswith("sf2") else bytes(range(9, 0, -1)) * 8,
+                b"",
+            )
+        return fake_magick(cmd)
+
+    programs.on("magick", answer)
+    return imgs
+
+
+def _run(mode: ExecutionMode = ExecutionMode.NORMAL, audit: AuditReport | None = None) -> Any:
+    from emupipeline.steps.step_triage import ImageTriage
+
+    step = ImageTriage(mode=mode, audit=audit)
+    step.run()
+    return step
+
+
+class TestStep:
+    def test_report_has_classes_and_duplicate_groups(
+        self, triage_env: Path, tmp_project: Path
+    ) -> None:
+        step = _run()
+        (report,) = (tmp_project / "output" / "reports").glob("triagem-*.csv")
+        rows = {Path(r["arquivo"]).name: r for r in csv.DictReader(report.open(encoding="utf-8"))}
+        assert rows["vazia.png"]["classes"] == "blank"
+        assert rows["sf2.png"]["grupo_duplicado"] == rows["sf2_copia.png"]["grupo_duplicado"] != ""
+        assert rows["vazia.png"]["grupo_duplicado"] == ""
+        assert step.get_stats()["blank"] == 1
+        assert step.get_stats()["duplicate"] == 2
+        html = report.with_suffix(".html").read_text(encoding="utf-8")
+        assert "sf2_copia.png" in html and "<script" not in html
+
+    def test_second_run_uses_the_cache(self, triage_env: Path, programs: Any) -> None:
+        _run()
+        before = len(programs.called("magick"))
+        _run()
+        assert len(programs.called("magick")) == before  # nada medido de novo
+
+    def test_changed_file_is_measured_again(self, triage_env: Path, programs: Any) -> None:
+        _run()
+        before = len(programs.called("magick"))
+        (triage_env / "sf2.png").write_bytes(b"outra imagem")
+        _run()
+        assert len(programs.called("magick")) == before + 3  # identify, compare, dhash
+
+    def test_images_are_never_changed(self, triage_env: Path) -> None:
+        sums = {p.name: file_sha256(p) for p in triage_env.iterdir()}
+        _run()
+        assert {p.name: file_sha256(p) for p in triage_env.iterdir()} == sums
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.DRY_RUN, ExecutionMode.AUDIT])
+    def test_safe_modes_write_nothing(
+        self, triage_env: Path, tmp_project: Path, programs: Any, mode: ExecutionMode
+    ) -> None:
+        step = _run(mode, AuditReport() if mode == ExecutionMode.AUDIT else None)
+        assert programs.called("magick") == []
+        assert not list((tmp_project / "output").rglob("triagem-*"))
+        assert not (tmp_project / ".emupipeline" / "state.db").exists()
+        assert step.get_stats()  # contou os arquivos
+
+
+class TestMeasureErrors:
+    @pytest.mark.parametrize("fails", ["identify", "-compare"])
+    def test_measure_failure(
+        self, fake_magick: Any, programs: Any, tmp_path: Path, fails: str
+    ) -> None:
+        def answer(cmd: list[str]) -> Any:
+            if fails in cmd:
+                return (1, "", f"falhou {fails}")
+            if cmd[1] == "identify":
+                return (0, "PNG 1 1 1 0 0\n", "")
+            return (0, "0.1", "")
+
+        programs.on("magick", answer)
+        with pytest.raises(imaging.ImagingError, match=f"falhou {fails}"):
+            imaging.measure(tmp_path / "a.png")
+
+    def test_dhash_needs_72_pixels(self, fake_magick: Any, programs: Any, tmp_path: Path) -> None:
+        programs.on("magick", lambda cmd: (0, b"\x00" * 10, b"curto"))
+        with pytest.raises(imaging.ImagingError, match="curto"):
+            imaging.dhash(tmp_path / "a.png")

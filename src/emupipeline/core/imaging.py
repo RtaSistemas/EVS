@@ -15,11 +15,12 @@ Arquivos vão sempre como caminho absoluto (`file_arg`): um nome como
 
 from __future__ import annotations
 
+import functools
 import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.verify import Failed, Result, Verified
@@ -37,6 +38,19 @@ _UNSHARP = re.compile(r"^\d+(\.\d+)?x\d+(\.\d+)?(\+\d+(\.\d+)?){0,2}$")
 
 class ImagingError(RuntimeError):
     """O ImageMagick não está disponível ou não conseguiu processar a imagem."""
+
+
+@dataclass(frozen=True)
+class ImageStats:
+    """Medidas da triagem (core/triage.py)."""
+
+    format: str
+    width: int
+    height: int
+    colors: int  # cores diferentes
+    mean: float  # brilho médio, 0–1
+    stddev: float  # desvio do brilho, 0–1 (≈ 0: imagem vazia)
+    sharpness: float  # quanto a imagem muda ao ser borrada (≈ 0: sem detalhe)
 
 
 @dataclass(frozen=True)
@@ -79,10 +93,10 @@ def _limits_env(parallel: bool) -> dict[str, str]:
 
 
 def run_magick(
-    args: Sequence[str], *, parallel: bool = False, timeout: float = TIMEOUT_S
-) -> subprocess.CompletedProcess[str]:
+    args: Sequence[str], *, parallel: bool = False, timeout: float = TIMEOUT_S, text: bool = True
+) -> subprocess.CompletedProcess[Any]:
     """Roda `magick <args>` com a política e os limites do projeto."""
-    return run_program([_binary(), *args], timeout=timeout, env=_limits_env(parallel))
+    return run_program([_binary(), *args], timeout=timeout, env=_limits_env(parallel), text=text)
 
 
 def file_arg(path: Path, *, fmt: str | None = None) -> str:
@@ -190,3 +204,72 @@ def rmse(a: Path, b: Path) -> float:
     if result.returncode > 1 or match is None:
         raise ImagingError(_error(result))
     return float(match.group(1))
+
+
+def measure(path: Path, *, parallel: bool = False) -> ImageStats:
+    """
+    Medidas para a triagem, em duas chamadas.
+
+    Nitidez = RMSE entre a imagem (em cinza, até 512 px) e ela mesma borrada
+    (0x2): imagem nítida muda muito, imagem já borrada quase nada.
+    """
+    first = file_arg(path) + "[0]"
+    r = run_magick(
+        ["identify", "-format", "%m %w %h %k %[fx:mean] %[fx:standard_deviation]\n", first],
+        parallel=parallel,
+    )
+    if r.returncode != 0:
+        raise ImagingError(_error(r))
+    fmt, w, h, k, mean, sd = r.stdout.split()[:6]
+    blur = run_magick(
+        [
+            first,
+            "-resize",
+            "512x512>",
+            "-colorspace",
+            "gray",
+            "(",
+            "+clone",
+            "-blur",
+            "0x2",
+            ")",
+            "-metric",
+            "RMSE",
+            "-compare",
+            "-format",
+            "%[distortion]",
+            "info:",
+        ],
+        parallel=parallel,
+    )
+    if blur.returncode != 0:
+        raise ImagingError(_error(blur))
+    return ImageStats(fmt, int(w), int(h), int(k), float(mean), float(sd), float(blur.stdout))
+
+
+def dhash(path: Path, *, parallel: bool = False) -> int:
+    """
+    Hash perceptual de 64 bits (dHash): cinza 9x8, cada bit diz se um pixel é
+    mais claro que o vizinho da direita. Imagens parecidas têm hashes próximos.
+    """
+    r = run_magick(
+        [file_arg(path) + "[0]", "-colorspace", "gray", "-resize", "9x8!", "-depth", "8", "gray:-"],
+        parallel=parallel,
+        text=False,
+    )
+    px = bytes(r.stdout or b"")
+    if r.returncode != 0 or len(px) != 72:
+        raise ImagingError(f"dHash: {bytes(r.stderr or b'').decode(errors='replace')[-200:]}")
+    bits = 0
+    for row in range(8):
+        for col in range(8):
+            bits = (bits << 1) | (px[row * 9 + col] > px[row * 9 + col + 1])
+    return bits
+
+
+@functools.lru_cache(maxsize=1)
+def version() -> str:
+    """Versão do ImageMagick (chave do cache da triagem)."""
+    r = run_magick(["-version"])
+    match = re.search(r"ImageMagick (\S+)", r.stdout or "")
+    return match.group(1) if match else "desconhecida"

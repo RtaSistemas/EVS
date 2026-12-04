@@ -249,10 +249,23 @@ class ImagingLimits(BaseModel):
     area: str = Field(default="256MP", pattern=_SIZE)
 
 
+class TriageConfig(BaseModel):
+    """Triagem (step image_triage). Padrões medidos num conjunto sintético (D12)."""
+
+    folder: ExpandedPath | None = None  # vazio: paths.input_imgs
+    min_long_side: int = Field(default=640, ge=1)  # "small" abaixo disto
+    blank_stddev: float = Field(default=0.02, ge=0)  # "blank" abaixo disto
+    blur_sharpness: float = Field(default=0.005, ge=0)  # "blurry" abaixo disto
+    pixel_art_max_colors: int = Field(default=256, ge=2)
+    pixel_art_min_sharpness: float = Field(default=0.05, ge=0)
+    dhash_distance: int = Field(default=6, ge=0, le=64)  # duplicatas até esta distância
+
+
 class ImagingConfig(BaseModel):
     """ImageMagick (core/imaging.py)."""
 
     limits: ImagingLimits = Field(default_factory=ImagingLimits)
+    triage: TriageConfig = Field(default_factory=TriageConfig)
 
 
 class ToolOverride(BaseModel):
