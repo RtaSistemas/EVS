@@ -26,8 +26,6 @@ import subprocess
 import threading
 import time
 import webbrowser
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -69,10 +67,9 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 def _app_version() -> str:
-    try:
-        return _pkg_version("emupipeline")
-    except PackageNotFoundError:
-        return "dev"
+    from emupipeline import __version__
+
+    return __version__
 
 
 def _load_cfg() -> tuple[Any, str | None]:

@@ -12,6 +12,8 @@ import sys
 import traceback
 from typing import TYPE_CHECKING, Any
 
+from emupipeline import __version__
+
 if TYPE_CHECKING:
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
     from emupipeline.core.pipeline import PipelineResult
@@ -248,7 +250,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Continua o pipeline mesmo após erros em steps",
     )
-    parser.add_argument("--version", action="version", version="%(prog)s 5.0.0")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser.parse_args()
 
 

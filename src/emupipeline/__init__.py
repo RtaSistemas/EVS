@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-__version__ = "5.0.0"
+from importlib.metadata import PackageNotFoundError, version
+
+# A versão existe só no pyproject.toml. O binário (PyInstaller) leva os metadados
+# com --copy-metadata emupipeline; sem eles, cai no valor abaixo.
+try:
+    __version__ = version("emupipeline")
+except PackageNotFoundError:  # pragma: no cover — só fora de uma instalação
+    __version__ = "0+unknown"
+
 __author__ = "EmuPipeline Contributors"
 __license__ = "MIT"
 
