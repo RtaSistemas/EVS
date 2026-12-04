@@ -130,13 +130,12 @@ If you are not sure, run `emupipeline` with no options. A menu opens. Choose one
 
 ### 4.1 Python packages
 
-EmuPipeline needs only `pyyaml`. Other packages are optional. Use extras to add them.
+EmuPipeline needs `pyyaml` and `pydantic` (the check of `config.yaml`). Only the Control Center is optional.
 
 | Command | What it adds | Why you need it |
 |---|---|---|
-| `pip install emupipeline` | `pyyaml` only | Basic use |
+| `pip install emupipeline` | `pyyaml`, `pydantic` | All steps and the command line |
 | `pip install "emupipeline[images]"` | Pillow | Convert pictures to WebP |
-| `pip install "emupipeline[validation]"` | Pydantic 2 | Full check of `config.yaml` |
 | `pip install "emupipeline[web]"` | FastAPI, uvicorn | The Control Center (web interface) |
 | `pip install "emupipeline[full]"` | All of the above | Recommended |
 | `pip install -e ".[dev]"` | Test and lint tools | For developers |
@@ -673,9 +672,7 @@ flowchart TD
     B -- No --> D{"Is there config.yaml in<br/>the current folder?"}
     D -- Yes --> L
     D -- No --> ERR
-    L --> V{"Is Pydantic installed?"}
-    V -- Yes --> F["Full check of all values"]
-    V -- No --> G["Basic check only"]
+    L --> F["Check all values (Pydantic)"]
 ```
 
 The program looks in only two places, in this order:

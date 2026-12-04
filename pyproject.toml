@@ -32,11 +32,12 @@ classifiers = [
 # Dependências mínimas — intencionalmente pequenas
 dependencies = [
     "pyyaml>=6.0",
+    "pydantic>=2.0",   # validação do config.yaml (única; sem verificação de reserva)
 ]
 
 [project.optional-dependencies]
 images     = ["Pillow>=10.0"]
-validation = ["pydantic>=2.0"]
+validation = []   # alias mantido por uma versão; o pydantic já é dependência
 web        = ["fastapi>=0.111", "uvicorn>=0.29"]
 full       = ["emupipeline[images,validation,web]"]
 dev        = [
