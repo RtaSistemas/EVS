@@ -18,7 +18,6 @@ pytest.importorskip("httpx", reason="httpx não instalado")
 from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
 from emupipeline.web.runner import (  # noqa: E402 — importorskip antes do import
-    DELETE_CONFIRMATION,
     JobManager,
 )
 from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
@@ -59,20 +58,15 @@ class TestInfo:
     def test_steps_lists_all_registered_steps(self, client) -> None:
         data = client.get("/api/steps").json()
         ids = {s["id"] for s in data["steps"]}
-        assert {"dat_split", "kpi_report", "clean_originals"} <= ids
-        assert data["delete_confirmation"] == DELETE_CONFIRMATION
+        assert {"dat_split", "kpi_report", "image_normalize"} <= ids
+        assert "clean_originals" not in ids  # step 14 saiu (EVS-WO-005)
 
-    def test_clean_step_has_warning(self, client) -> None:
+    def test_in_place_steps_say_where_the_old_file_goes(self, client) -> None:
         steps = {s["id"]: s for s in client.get("/api/steps").json()["steps"]}
-        assert steps["clean_originals"]["warnings"]
-        assert steps["clean_originals"]["in_pipeline"] is False
+        for step_id in ("convert_webp", "upscale_images", "image_presets", "image_normalize",
+                        "optimize_videos"):  # fmt: skip
+            assert any(".emupipeline-original" in w for w in steps[step_id]["warnings"]), step_id
         assert steps["kpi_report"]["warnings"] == []
-
-    def test_delete_original_config_adds_warning(self, config_factory) -> None:
-        config_factory({"videos": {"delete_original": True}})
-        with TestClient(create_app(JobManager())) as c:
-            steps = {s["id"]: s for s in c.get("/api/steps").json()["steps"]}
-        assert any("delete_original" in w for w in steps["optimize_videos"]["warnings"])
 
     def test_env_lists_tools(self, client) -> None:
         with patch("shutil.which", return_value=None):
@@ -109,11 +103,6 @@ class TestRun:
     def test_invalid_mode_is_validation_error(self, client) -> None:
         r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "turbo"})
         assert r.status_code == 422
-
-    def test_clean_in_normal_mode_without_word_is_refused(self, client) -> None:
-        r = client.post("/api/run", json={"steps": ["clean_originals"], "mode": "normal"})
-        assert r.status_code == 400
-        assert DELETE_CONFIRMATION in r.json()["detail"]
 
     def test_busy_returns_409(self, client) -> None:
         with patch.object(JobManager, "running", new=True):

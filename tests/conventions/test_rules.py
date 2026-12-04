@@ -92,7 +92,6 @@ ALLOW_DELETE_MODULES = {
 ALLOW_DELETE = {
     ("src/emupipeline/core/processor.py", "run_subprocess"): "saída parcial da própria ferramenta",
     ("src/emupipeline/steps/step_compress.py", "run"): "game.partial.<ext> do próprio step",
-    ("src/emupipeline/steps/step_convert.py", "process_file"): "WebP recém-criado que falhou",
     ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
     ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
     ("src/emupipeline/web/preview.py", "_prune"): "arquivos do próprio cache de prévias",
@@ -134,12 +133,6 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
     """Em steps/, substituir um arquivo existente passa pela lixeira (T2)."""
     allowed = {
         ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
-        ("step_convert.py", "process_file"): "o WebP de destino nunca existe aqui",
-        (
-            "step_upscale.py",
-            "_neural",
-        ): "o destino nunca existe aqui (pulado ou descartado antes)",
-        ("step_upscale.py", "_nearest"): "o destino nunca existe aqui (pulado ou descartado antes)",
     }
     bad = []
     for path in _py(STEPS):
@@ -250,7 +243,9 @@ def _io_guarded_inside(stmt: ast.stmt) -> bool:
 def test_destructive_steps_are_marked() -> None:
     ids = {cls.meta.id for cls, _ in _destructive_steps()}
     must = {
-        "clean_originals",
+        "upscale_images",
+        "image_presets",
+        "image_normalize",
         "compress_roms",
         "optimize_videos",
         "convert_webp",

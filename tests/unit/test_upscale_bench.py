@@ -29,7 +29,7 @@ def bench_env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick
     config_factory(
         {
             "tools": {"upscayl": {"path": str(exe)}},
-            "paths": {"upscale_input": str(imgs)},
+            "paths": {"images": str(imgs)},
             "upscale": {"models_dir": str(models)},
         }
     )

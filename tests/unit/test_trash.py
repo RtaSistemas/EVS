@@ -209,16 +209,16 @@ class TestStepsUseTrash:
         assert not res.conflicts and not res.corrupt
         return res.restored
 
-    def test_clean(self, config_factory, tmp_project: Path, fake_magick) -> None:
+    def test_convert(self, config_factory, tmp_project: Path, fake_magick) -> None:
+        """O PNG convertido fica em .emupipeline-original e volta com restore (WO-005)."""
         config_factory()
-        from emupipeline.steps.step_clean import OriginalCleaner
+        from emupipeline.steps.step_convert import WebPConverter
 
         out = tmp_project / "output" / "images"
         png = _file(out / "sf2.png", b"PNG" * 40)
-        _file(out / "sf2.webp", _VALID_WEBP)
         digest = file_sha256(png)
-        OriginalCleaner(confirmed=True).run()
-        assert not png.exists()
+        WebPConverter().run()
+        assert not png.exists() and (out / "sf2.webp").is_file()
         assert self._restore_all(tmp_project) == [str(png)]
         assert file_sha256(png) == digest
 
@@ -256,7 +256,7 @@ class TestStepsUseTrash:
         videos = tmp_project / "source" / "videos"
         src = _file(videos / name, b"VIDEO-ORIGINAL" * 100)
         digest = file_sha256(src)
-        config_factory({"videos": {"delete_original": True, "extensions": [".mkv", ".mp4"]}})
+        config_factory({"videos": {"extensions": [".mkv", ".mp4"]}})
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         opt = VideoOptimizer()

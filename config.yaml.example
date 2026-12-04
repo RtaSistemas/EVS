@@ -11,7 +11,7 @@
 
 # Versão do formato deste arquivo. Não mude à mão: o programa lê versões
 # antigas (convertendo só em memória) e recusa versões mais novas que ele.
-schema_version: 4
+schema_version: 5
 
 # ---------------------------------------------------------------------------
 # GLOBAL — configurações gerais do pipeline
@@ -48,23 +48,23 @@ paths:
   # Pasta com seus ROMs brutos (entrada do IGIR)
   input_roms: "source/roms"
 
-  # Pasta com imagens brutas (entrada do organizador)
-  input_imgs: "source/images"
+  # Uma pasta por mídia (EVS-WO-005). Os steps de imagem e vídeo trabalham no
+  # lugar; o arquivo anterior vai para .emupipeline-original/ na mesma pasta.
+  #
+  # Biblioteca de imagens: a pasta downloaded_media do ES-DE.
+  images: "~/Emulation/tools/downloaded_media"
+  # Caixa de entrada: imagens soltas que o step 5 organiza para dentro de images.
+  # Sem esta linha, o step 5 não roda.
+  images_inbox: "source/images"
+  # Vídeos (pode ser caminho absoluto fora do base_dir).
+  videos: "~/Emulation/tools/downloaded_media/ports/videos"
 
   # Destinos (criados automaticamente se não existirem)
   output_roms: "output/roms"
-  output_imgs: "output/images"
   output_xml:  "output/gamelist.xml"
   output_dats: "output/dats_generated"
   output_reports: "output/reports"
   output_logs: "output/logs"
-
-  # Pasta de vídeos (pode ser caminho absoluto externo ao base_dir)
-  videos_dir: "~/Emulation/tools/downloaded_media/ports/videos"
-
-  # Upscaling de imagens
-  upscale_input:  "source/images"
-  upscale_output: "output/images_upscaled"
 
   # Catálogo de ROMs entre dispositivos (emupipeline catalog …).
   # Sem esta linha: <base_dir>/output/catalog.db
@@ -170,10 +170,8 @@ webp:
   # 85 = visualmente indistinguível do PNG com ~70% menos espaço.
   quality: 85
 
-  # ATENÇÃO: delete_original=true em step_convert foi removido na v5.
-  # Use step_clean (opção 12 no menu) para deletar os originais de forma
-  # explícita e com confirmação. Esta configuração é usada pelo step_clean.
-  delete_original: true
+  # O PNG/JPG convertido vai para .emupipeline-original (restaurável); apagar
+  # de vez: emupipeline trash purge.
 
   # Extensões de entrada para conversão
   source_extensions:
@@ -203,10 +201,8 @@ videos:
   # ultrafast → veryslow (mais lento = arquivo menor)
   preset: "fast"
 
-  # Apagar vídeo original após reencoding bem-sucedido?
-  # ATENÇÃO: irreversível. O atomic_write garante que o original só
-  # é apagado após o novo arquivo ser validado e commitado.
-  delete_original: true
+  # O vídeo original vai para .emupipeline-original depois de o novo passar na
+  # conferência (restaurável; apagar de vez: emupipeline trash purge).
 
   # Pular vídeos que já estão no codec correto?
   # RECOMENDADO: true — evita reencoding desnecessário.
@@ -275,7 +271,6 @@ imaging:
 
   # Step 15 — triagem (só relata; nunca muda imagem). Padrões medidos (D12).
   triage:
-    # folder: ~/Emulation/images   # sem a chave: paths.input_imgs
     min_long_side: 640           # "small" abaixo disto
     blank_stddev: 0.02           # "blank" abaixo disto
     blur_sharpness: 0.005        # "blurry" abaixo disto
@@ -290,18 +285,13 @@ imaging:
   #    - {unsharp: {sigma: 0.8, amount: 0.8}}
   #    - strip
 
-  # Step 13 — aplicar um preset numa pasta.
+  # Step 13 — aplicar um preset em paths.images (no lugar).
   apply:
     preset: nitidez_suave
-    # folder: …                  # sem a chave: paths.output_imgs
-    # output_dir: …              # sem a chave: <base_dir>/output/images_presets
-    replace_source: false        # true: substitui a original (a antiga vai para a lixeira)
 
   # Step 16 — normalizar para o ES-DE (capas, logos, telas no tamanho do aparelho).
   normalize:
     device: deck                 # deck (1280x800) ou tv (1920x1080)
-    # folder: …                  # sem a chave: paths.output_imgs
-    # output_dir: …              # sem a chave: <base_dir>/output/images_<device>
     # pasta de mídia → preset (usa <preset>_<device> quando existe). Pasta fora do
     # mapa não é tocada. miximages fica de fora: o próprio ES-DE gera.
     profiles:
@@ -312,6 +302,16 @@ imaging:
       marquees: normalizar_logo
       screenshots: normalizar_tela
       titlescreens: normalizar_tela
+
+# ---------------------------------------------------------------------------
+# SCAN — como os steps leem as pastas (EVS-WO-005)
+# ---------------------------------------------------------------------------
+scan:
+  # false: só os arquivos da própria pasta configurada.
+  recursive: true
+  # Quantos níveis de subpasta ler (0 = só a pasta). Vazio: sem limite.
+  # Para o ES-DE (downloaded_media/<sistema>/<tipo>/arquivo), 2 basta.
+  max_depth:
 
 # ---------------------------------------------------------------------------
 # COMPARE — step_compare

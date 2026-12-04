@@ -15,7 +15,6 @@ from unittest.mock import patch
 import pytest
 
 from emupipeline.web.runner import (
-    DELETE_CONFIRMATION,
     EventLog,
     JobBusyError,
     JobManager,
@@ -105,17 +104,6 @@ class TestStartValidation:
         with pytest.raises(JobRequestError, match="threads"):
             JobManager().start(["kpi_report"], "dry-run", threads=0)
 
-    def test_clean_in_normal_mode_requires_confirmation(self, config_factory) -> None:
-        config_factory()
-        with pytest.raises(JobRequestError, match=DELETE_CONFIRMATION):
-            JobManager().start(["clean_originals"], "normal", confirm="sim")
-
-    def test_clean_in_dry_run_needs_no_confirmation(self, config_factory) -> None:
-        config_factory()
-        mgr = JobManager()
-        job = mgr.start(["clean_originals"], "dry-run", wait=True)
-        assert job.status == "done"
-
 
 # ---------------------------------------------------------------------------
 # Execução
@@ -137,8 +125,8 @@ class TestRun:
     def test_steps_run_in_pipeline_order(self, config_factory) -> None:
         config_factory()
         mgr = JobManager()
-        job = mgr.start(["kpi_report", "clean_originals", "dat_split"], "dry-run", wait=True)
-        assert [s.id for s in job.steps] == ["dat_split", "kpi_report", "clean_originals"]
+        job = mgr.start(["kpi_report", "image_triage", "dat_split"], "dry-run", wait=True)
+        assert [s.id for s in job.steps] == ["dat_split", "kpi_report", "image_triage"]
 
     def test_metrics_json_written_to_reports(self, config_factory, tmp_project: Path) -> None:
         config_factory()
@@ -199,25 +187,6 @@ class TestRun:
         with patch.object(cls, "run", spy):
             JobManager().start(["kpi_report"], "dry-run", threads=7, wait=True)
         assert seen == [(7, 2)]  # o step vê 7; o config global continua 2
-
-    def test_clean_with_confirmation_deletes_without_terminal(
-        self,
-        config_factory,
-        fake_magick,
-        tmp_project: Path,
-    ) -> None:
-        config_factory()
-        out = tmp_project / "output" / "images"
-        (out / "sf2.png").write_bytes(b"PNG" * 30)
-        (out / "sf2.webp").write_bytes(_VALID_WEBP)
-
-        with patch("sys.stdin.isatty", return_value=False):
-            job = JobManager().start(
-                ["clean_originals"], "normal", confirm=DELETE_CONFIRMATION, wait=True
-            )
-
-        assert job.steps[0].stats.get("deleted") == 1
-        assert not (out / "sf2.png").exists()
 
 
 def _step_class(step_id: str) -> Any:

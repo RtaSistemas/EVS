@@ -92,12 +92,12 @@ class TestMeasure:
 
 @pytest.fixture
 def triage_env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any) -> Any:
-    imgs = tmp_project / "source" / "images"
+    imgs = tmp_project / "output" / "images"  # paths.images
     imgs.mkdir(parents=True, exist_ok=True)
     png = (FIXTURES / "valid.png").read_bytes()
     for name in ("sf2.png", "sf2_copia.png", "vazia.png"):
         (imgs / name).write_bytes(png + name.encode())  # conteúdos diferentes
-    config_factory({"imaging": {"triage": {"folder": str(imgs)}}})
+    config_factory()
 
     def answer(cmd: list[str]) -> Any:
         if cmd[1] == "-version":

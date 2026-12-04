@@ -94,10 +94,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
         if problem:
             print(problem, file=sys.stderr)
             return 1
-    src = Path(str(cfg.get("paths", "upscale_input") or ""))
+    src = Path(str(cfg.get("paths", "images") or ""))
     images = [p for p in walk_files(src) if p.suffix.lower() in IMAGE_EXTS][: args.images]
     if not images:
-        print(f"Nenhuma imagem em {src} (paths.upscale_input).", file=sys.stderr)
+        print(f"Nenhuma imagem em {src} (paths.images).", file=sys.stderr)
         return 1
     scale = args.scale or int(getattr(up, "scale", 2))
     tiles = [int(t) for t in args.tiles.split(",")]

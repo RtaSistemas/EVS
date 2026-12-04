@@ -44,7 +44,7 @@ class MetadataGenerator(WholeRunStep):
             return
 
         roms_dir = Path(str(self.config.get("paths", "output_roms")))
-        imgs_dir = Path(str(self.config.get("paths", "output_imgs")))
+        imgs_dir = Path(str(self.config.get("paths", "images")))
         xml_out = Path(str(self.config.get("paths", "output_xml")))
         catver_raw = self.config.get("paths", "catver_ini")
         catver = Path(str(catver_raw)) if catver_raw else None

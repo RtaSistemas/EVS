@@ -474,3 +474,61 @@ def test_scan_follows_the_scan_setting(config_factory, tmp_path, scan, count):
     step = _S("S")
     assert len(step.scan(lib)) == count
     assert len(list(step.walk(lib))) == count
+
+
+class TestInPlace:
+    """EVS-WO-005 T3: gravar no lugar; o anterior vai para a pasta de originais."""
+
+    def _step(self, config_factory, tmp_path):
+        from emupipeline.core.processor import BaseProcessor
+
+        class _S(BaseProcessor):
+            def process_file(self, file_path):
+                return "ok"
+
+        config_factory()
+        return _S("S")
+
+    def test_same_name_keeps_the_old_one(self, config_factory, tmp_path, tmp_project):
+        step = self._step(config_factory, tmp_path)
+        src = tmp_project / "output" / "images" / "sf2.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"velho")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="teste")
+        assert src.read_bytes() == b"novo"
+        kept = list((src.parent / ".emupipeline-original").rglob("sf2.png"))
+        assert [k.read_bytes() for k in kept] == [b"velho"]
+
+    def test_new_extension_keeps_the_source(self, config_factory, tmp_path, tmp_project):
+        step = self._step(config_factory, tmp_path)
+        src = tmp_project / "output" / "images" / "sf2.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"png")
+        dest = src.with_suffix(".webp")
+        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"webp"), reason="teste")
+        assert not src.exists() and dest.read_bytes() == b"webp"
+        assert list((src.parent / ".emupipeline-original").rglob("sf2.png"))
+
+    def test_failure_changes_nothing(self, config_factory, tmp_path, tmp_project):
+        step = self._step(config_factory, tmp_path)
+        src = tmp_project / "output" / "images" / "sf2.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"velho")
+
+        def boom(tmp):
+            raise OSError("falhou")
+
+        with pytest.raises(OSError):
+            step.replace_in_place(src, src.with_suffix(".webp"), boom, reason="teste")
+        assert src.read_bytes() == b"velho"
+        assert sorted(p.name for p in src.parent.iterdir()) == ["sf2.png"]
+
+    def test_done_registry_uses_the_step_id(self, config_factory, tmp_path, tmp_project):
+        step = self._step(config_factory, tmp_path)
+        f = tmp_project / "output" / "images" / "a.webp"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+        assert not step.already_done(f, "k")
+        step.mark_done(f, "k")
+        assert step.already_done(f, "k")
+        assert not step.already_done(f, "outra")

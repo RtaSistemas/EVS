@@ -29,7 +29,7 @@ import yaml
 from emupipeline.core.config_schema import ConfigSchema, load_and_validate
 
 # Versão do formato do config.yaml. Um arquivo mais novo que o código é recusado.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def _migrate_0_to_1(raw: dict[str, Any]) -> str:
@@ -139,8 +139,45 @@ def _migrate_3_to_4(raw: dict[str, Any]) -> str:
     return f"upscale.unsharp {spec} → imaging.presets.upscale_unsharp (upscale.post_preset)"
 
 
+def _migrate_4_to_5(raw: dict[str, Any]) -> str:
+    """Uma pasta por mídia; trabalho no lugar (EVS-WO-005 T1)."""
+    raw["schema_version"] = 5
+    notes = []
+    paths = raw.get("paths")
+    if isinstance(paths, dict):
+        if "output_imgs" in paths:
+            paths["images"] = paths.pop("output_imgs")
+            notes.append("paths.output_imgs → paths.images")
+        if "input_imgs" in paths:
+            inbox = paths.pop("input_imgs")
+            if inbox != paths.get("images"):
+                paths["images_inbox"] = inbox
+                notes.append("paths.input_imgs → paths.images_inbox")
+            else:
+                notes.append("paths.input_imgs igual a paths.images: sem caixa de entrada")
+        if "videos_dir" in paths:
+            paths["videos"] = paths.pop("videos_dir")
+            notes.append("paths.videos_dir → paths.videos")
+    from emupipeline.core.config_schema import REMOVED_V5
+
+    for keys, why in REMOVED_V5.items():
+        holder: Any = raw
+        for key in keys[:-1]:
+            holder = holder.get(key) if isinstance(holder, dict) else None
+        if isinstance(holder, dict) and keys[-1] in holder:
+            del holder[keys[-1]]
+            notes.append(f"{'.'.join(keys)} removido ({why})")
+    return "; ".join(notes) or "config na versão 4, lido como versão 5 (nada a mudar)"
+
+
 # versão de origem → migração para a seguinte (só em memória; o arquivo não muda)
-_MIGRATIONS = {0: _migrate_0_to_1, 1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4}
+_MIGRATIONS = {
+    0: _migrate_0_to_1,
+    1: _migrate_1_to_2,
+    2: _migrate_2_to_3,
+    3: _migrate_3_to_4,
+    4: _migrate_4_to_5,
+}
 
 
 class AppConfig:

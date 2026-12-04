@@ -9,6 +9,10 @@ Uma chamada por imagem, em duas fases: o upscayl grava um arquivo temporário,
 a nitidez (opcional) gera a versão final, e ela só passa a existir depois de
 decodificar inteira. O código de saída do upscayl-bin não basta: com modelo
 inexistente ou entrada ilegível ele sai com 0 (conferido no binário real).
+
+No lugar (EVS-WO-005): lê e grava em `paths.images`; a imagem anterior vai para
+`.emupipeline-original/`. O registro `core.done` evita ampliar de novo o que já
+foi ampliado com as mesmas configurações (2× não vira 4× na próxima execução).
 """
 
 from __future__ import annotations
@@ -19,15 +23,12 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from emupipeline.core import imaging, presets, triage
-from emupipeline.core.context import reverify_requested
+from emupipeline.core import done, imaging, presets, triage
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.paths import output_problem
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import atomic_write
 from emupipeline.tools.locate import binary_path, installed_data_dir
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -111,6 +112,7 @@ class Upscaler(BaseProcessor):
         "nearest_scaled": "pixel art (vizinho mais próximo)",
         "skipped_blank": "puladas — vazias",
         "skipped_large_enough": "puladas — já grandes",
+        "already_done": "já ampliadas antes",
     }
 
     def __init__(
@@ -135,9 +137,8 @@ class Upscaler(BaseProcessor):
         configured = getattr(up, "models_dir", None)
         self._models_dir: Path | None = Path(configured) if configured else None
         self._binary = ""
-        self._src = Path()
-        self._out = Path()
-        self._reverify = False
+        # O que muda o resultado: com outro valor, a imagem é ampliada de novo.
+        self._key = ""
 
     @property
     def threads(self) -> int:
@@ -174,34 +175,23 @@ class Upscaler(BaseProcessor):
 
     def run(self, **kwargs: Any) -> None:
         src = self._resolve_dir(
-            self.config.get("paths", "upscale_input"), "Pasta de entrada (paths.upscale_input)"
+            self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
         )
-        out = self.config.get("paths", "upscale_output")
         if src is None:
-            return
-        if not out:
-            self.logger.error("paths.upscale_output não configurado.")
             return
         if not (self._check_tool() and self._check_model()):
             return
         self._post = presets.resolve(self._post_name) if self._post_name else None
-        self._src, self._out = src.resolve(), Path(str(out)).resolve()
-        self._reverify = reverify_requested() and self._mode == ExecutionMode.NORMAL
-        problem = output_problem(self._src, self._out, key="paths.upscale_output")
-        if problem:
-            self.logger.error(problem)
-            self.update_stat("error")
-            return
-        files = [
-            f
-            for f in self.scan(self._src, extensions=IMAGE_EXTS)
-            if not f.resolve().is_relative_to(self._out)
-        ]
+        self._key = done.settings_key(
+            {"model": self._model, "scale": self._scale, "fmt": self._fmt,
+             "post": self._post_name, "route": self._route}
+        )  # fmt: skip
+        files = self.scan(src.resolve(), extensions=IMAGE_EXTS)
         if not files:
-            self.logger.info("Nenhuma imagem para ampliar.")
+            self.logger.info(f"Nenhuma imagem em {src}.")
             return
         self.logger.info(
-            f"Upscale de {len(files)} imagem(ns): {self._model}, saída x{self._scale}, "
+            f"Upscale de {len(files)} imagem(ns) no lugar: {self._model}, x{self._scale}, "
             f"{self._fmt}"
             + (f", depois {self._post_name}" if self._post else "")
             + (", rota pela triagem" if self._route else "")
@@ -226,18 +216,6 @@ class Upscaler(BaseProcessor):
             jobs=self._jobs,
         )
 
-    def _existing(self, dest: Path) -> str | None:
-        """'skipped_exists' se a saída já existe e serve; None para (re)fazer."""
-        if not self._reverify:
-            return "skipped_exists"
-        checked = imaging.decode_check(dest, parallel=True)
-        if checked:
-            self.note(detail=f"conferido: {checked}")
-            return "skipped_exists"
-        self.logger.warning(f"{dest.name} falhou na conferência ({checked}); refazendo.")
-        self.discard(dest, reason=f"falhou na conferência: {checked}")
-        return None
-
     def _route_for(self, file_path: Path) -> str:
         """neural | nearest | skipped_blank | skipped_large_enough (pela triagem, com cache)."""
         stats, _, _ = triage.facts(file_path, Path(self.config.base_dir), parallel=True)
@@ -250,26 +228,27 @@ class Upscaler(BaseProcessor):
 
     def _nearest(self, file_path: Path, dest: Path) -> str:
         """Pixel art: ampliação inteira por vizinho mais próximo (a rede neural borra sprites)."""
+        before = file_path.stat().st_size
+
+        def write(tmp: Path) -> None:
+            imaging.apply(
+                file_path.absolute(), tmp.absolute(), self._pixel, fmt=self._fmt, parallel=True
+            )
+            _must_decode(tmp)
+
         try:
-            with atomic_write(dest) as tmp:
-                imaging.apply(
-                    file_path.absolute(), tmp.absolute(), self._pixel, fmt=self._fmt, parallel=True
-                )
-                checked = imaging.decode_check(tmp.absolute(), parallel=True)
-                if not checked:
-                    raise imaging.ImagingError(f"saída não decodifica: {checked}")
+            self.replace_in_place(file_path, dest, write, reason=f"upscale x{self._scale}")
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.note(after=dest.stat().st_size, detail=f"vizinho mais próximo x{self._scale}")
+        self.mark_done(dest, self._key)
+        self.note(before=before, after=dest.stat().st_size, detail=f"vizinho x{self._scale}")
         return "nearest_scaled"
 
     def process_file(self, file_path: Path) -> str:
-        dest = (self._out / file_path.resolve().relative_to(self._src)).with_suffix(f".{self._fmt}")
-        if dest.exists():
-            skipped = self._existing(dest)
-            if skipped:
-                return skipped
+        if self.already_done(file_path, self._key):
+            return "already_done"
+        dest = file_path.with_suffix(f".{self._fmt}")
 
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
@@ -286,13 +265,13 @@ class Upscaler(BaseProcessor):
         if route.startswith("skipped"):
             return route
 
-        dest.parent.mkdir(parents=True, exist_ok=True)
         if route == "nearest":
             return self._nearest(file_path, dest)
         return self._neural(file_path, dest)
 
     def _neural(self, file_path: Path, dest: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
-        """upscayl-bin → preset (opcional) → decodifica → destino."""
+        """upscayl-bin → preset (opcional) → decodifica → no lugar (o anterior é guardado)."""
+        before = file_path.stat().st_size
         raw = dest.with_name(f".{dest.stem}.raw.{self._fmt}")
         try:
             result = run_program(self._command(file_path, raw), timeout=TIMEOUT_S)
@@ -305,14 +284,15 @@ class Upscaler(BaseProcessor):
             if not raw.is_file():
                 self.logger.error(f"{file_path.name}: upscayl-bin não gravou a saída ({said})")
                 return "error"
-            with atomic_write(dest) as tmp:
+
+            def write(tmp: Path) -> None:
                 if self._post is not None:
                     imaging.apply(raw, tmp.absolute(), self._post, fmt=self._fmt, parallel=True)
                 else:
                     shutil.copyfile(raw, tmp)
-                checked = imaging.decode_check(tmp.absolute(), parallel=True)
-                if not checked:
-                    raise imaging.ImagingError(f"saída não decodifica: {checked}")
+                _must_decode(tmp)
+
+            self.replace_in_place(file_path, dest, write, reason=f"upscale {self._model}")
         except (imaging.ImagingError, OSError, subprocess.TimeoutExpired) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             self.note(detail=str(exc)[:200])
@@ -320,10 +300,14 @@ class Upscaler(BaseProcessor):
         finally:
             raw.unlink(missing_ok=True)
 
-        self.note(
-            before=file_path.stat().st_size,
-            after=dest.stat().st_size,
-            detail=f"{self._model} x{self._scale}",
-        )
-        self.logger.info(f"{file_path.name} → {dest.relative_to(self._out)}")
+        self.mark_done(dest, self._key)
+        self.note(before=before, after=dest.stat().st_size, detail=f"{self._model} x{self._scale}")
+        self.logger.info(f"{file_path.name} → {dest.name} (ampliada no lugar)")
         return "upscaled"
+
+
+def _must_decode(tmp: Path) -> None:
+    """Levanta se a saída não decodifica inteira (o original fica como está)."""
+    checked = imaging.decode_check(tmp.absolute(), parallel=True)
+    if not checked:
+        raise imaging.ImagingError(f"saída não decodifica: {checked}")

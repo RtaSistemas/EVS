@@ -80,7 +80,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
-            "schema_version": 4,
+            "schema_version": 5,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",
@@ -91,16 +91,15 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "dat_file": str(base / "dats" / "test.dat"),
                 "catver_ini": str(base / "dats" / "catver.ini"),
                 "input_roms": str(base / "source" / "roms"),
-                "input_imgs": str(base / "source" / "images"),
                 "output_roms": str(base / "output" / "roms"),
-                "output_imgs": str(base / "output" / "images"),
+                # Uma pasta por mídia (WO-005): biblioteca, caixa de entrada, vídeos.
+                "images": str(base / "output" / "images"),
+                "images_inbox": str(base / "source" / "images"),
                 "output_xml": str(base / "output" / "gamelist.xml"),
                 "output_dats": str(base / "output" / "dats"),
                 "output_reports": str(base / "output" / "reports"),
                 "output_logs": str(base / "output" / "logs"),
-                "videos_dir": str(base / "source" / "videos"),
-                "upscale_input": str(base / "source" / "images"),
-                "upscale_output": str(base / "output" / "upscaled"),
+                "videos": str(base / "source" / "videos"),
             },
             "roms": {
                 "enable_igir": False,
@@ -121,14 +120,12 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
             },
             "webp": {
                 "quality": 85,
-                "delete_original": False,  # seguro para testes
                 "source_extensions": [".png", ".jpg"],
             },
             "videos": {
                 "codec": "libx265",
                 "crf": 28,
                 "preset": "fast",
-                "delete_original": False,  # seguro para testes
                 "smart_skip": True,
                 "extensions": [".mp4", ".avi"],
             },
@@ -185,9 +182,8 @@ global:
 paths:
   dat_file: "dats/test.dat"
   input_roms: "source/roms"
-  input_imgs: "source/images"
   output_roms: "output/roms"
-  output_imgs: "output/images"
+  images: "output/images"
   output_xml: "output/gamelist.xml"
   output_dats: "output/dats"
   output_reports: "output/reports"

@@ -26,11 +26,8 @@ class TestImage:
         assert verify.image(FIXTURES / name)
 
     def test_truncated_webp_fails_although_size_passes(self, fake_magick) -> None:
-        from emupipeline.core.utils import MIN_WEBP_BYTES, is_valid_webp
-
         bad = FIXTURES / "truncated.webp"
-        assert bad.stat().st_size >= MIN_WEBP_BYTES
-        assert is_valid_webp(bad)  # o teste antigo (só tamanho) aprovava
+        assert bad.stat().st_size >= 50  # a checagem antiga (só tamanho) aprovava
         result = verify.image(bad)
         assert isinstance(result, verify.Failed)
         assert "corrupt image" in str(result)

@@ -133,7 +133,6 @@ def make_step(
     cls: type,
     mode: ExecutionMode,
     audit: AuditReport | None,
-    confirmed: bool = False,
     context: RunContext | None = None,
 ) -> Any:
     """Instancia o step passando só os argumentos que o construtor aceita."""
@@ -143,8 +142,6 @@ def make_step(
         kwargs["mode"] = mode
     if "audit" in params:
         kwargs["audit"] = audit
-    if "confirmed" in params:
-        kwargs["confirmed"] = confirmed
     instance = cls(**kwargs)
     if context is not None and hasattr(instance, "bind_context"):
         instance.bind_context(context)
@@ -178,7 +175,6 @@ class Pipeline:
         threads: int | None = None,
         reverify: bool = False,
         config: AppConfig | None = None,
-        confirmed: bool = False,
         dat: Any = None,
         cancel: threading.Event | None = None,
         on_step: Callable[[StepRun], None] | None = None,
@@ -195,7 +191,6 @@ class Pipeline:
         self.reverify = reverify
         # Config desta execução; None = o do processo no momento do run().
         self.app_config = config
-        self.confirmed = confirmed
         self.dat = dat
         self.cancel = cancel or threading.Event()
         self.on_step = on_step
@@ -278,7 +273,7 @@ class Pipeline:
         self._emit(step)
         errors_before = counter.count
         try:
-            instance = make_step(cls, self.mode, self.audit, self.confirmed, self.context)
+            instance = make_step(cls, self.mode, self.audit, self.context)
             if cls.meta.requires_dat:  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
                 if self.dat is None:
                     self.dat = load_dat(self.log)

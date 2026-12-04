@@ -38,7 +38,6 @@ from emupipeline.core.exec import spawn
 from emupipeline.tools.locate import binary_or_name
 from emupipeline.web import preview
 from emupipeline.web.runner import (
-    DELETE_CONFIRMATION,
     JobBusyError,
     JobManager,
     JobRequestError,
@@ -56,10 +55,10 @@ PATH_FIELDS: list[tuple[str, str, str]] = [
     ("dat_file", "DAT mestre", "file"),
     ("catver_ini", "catver.ini", "file"),
     ("input_roms", "ROMs (entrada)", "dir"),
-    ("input_imgs", "Imagens (entrada)", "dir"),
-    ("videos_dir", "Vídeos", "dir"),
+    ("images", "Imagens", "dir"),
+    ("images_inbox", "Imagens (caixa de entrada)", "dir"),
+    ("videos", "Vídeos", "dir"),
     ("output_roms", "ROMs (saída)", "dir"),
-    ("output_imgs", "Imagens (saída)", "dir"),
     ("output_dats", "DATs gerados", "dir"),
     ("output_xml", "gamelist.xml", "file"),
     ("output_reports", "Relatórios", "dir"),
@@ -100,15 +99,21 @@ def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[
     return [{"id": t.id, "label": t.label} for t in needed if not found.get(t.id, False)]
 
 
+# Steps que trabalham no lugar (EVS-WO-005): o anterior vai para a pasta de originais.
+IN_PLACE_STEPS = {
+    "convert_webp", "upscale_images", "image_presets", "image_normalize", "optimize_videos",
+}  # fmt: skip
+
+
 def _step_warnings(step_id: str, cfg: Any) -> list[str]:
     """Avisos de risco de um step, de acordo com a configuração atual."""
     warnings: list[str] = []
-    if step_id == "clean_originals":
-        warnings.append("Apaga PNG/JPG que já têm WebP. Irreversível.")
+    if step_id in IN_PLACE_STEPS:
+        warnings.append(
+            "Grava no lugar; o arquivo anterior fica em .emupipeline-original (restaurável)."
+        )
     if cfg is None:
         return warnings
-    if step_id == "optimize_videos" and cfg.get("videos", "delete_original", False):
-        warnings.append("videos.delete_original = true: apaga o vídeo original.")
     if step_id == "compress_roms" and cfg.get("compress", "delete_original", False):
         warnings.append("compress.delete_original = true: apaga a imagem de disco original.")
     if step_id == "compare_folders" and cfg.get("compare", "copy_common", False):
@@ -128,7 +133,6 @@ class RunRequest(BaseModel):
     mode: Literal["normal", "dry-run", "audit"] = "dry-run"
     stop_on_error: bool = True
     threads: int | None = Field(None, ge=1, le=64)
-    confirm: str = Field("", max_length=32, description=f"'{DELETE_CONFIRMATION}' para limpar")
 
 
 class ToolsRequest(BaseModel):
@@ -284,7 +288,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                     "missing_tools": _missing_tools(meta.id, cfg, found),
                 }
             )
-        return {"steps": items, "delete_confirmation": DELETE_CONFIRMATION}
+        return {"steps": items}
 
     @app.get("/api/env")
     def env() -> JSONResponse:
@@ -332,7 +336,6 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                 payload.mode,
                 stop_on_error=payload.stop_on_error,
                 threads=payload.threads,
-                confirm=payload.confirm,
             )
         except JobBusyError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=409)

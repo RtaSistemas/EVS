@@ -52,9 +52,7 @@ class TestHelpers:
 
     def test_make_step_passes_only_accepted_args(self, config_factory: Any) -> None:
         config_factory()
-        clean = make_step(_cls("clean_originals"), ExecutionMode.NORMAL, None, confirmed=True)
-        assert clean._confirmed is True
-        kpi = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None, confirmed=True)
+        kpi = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
         assert kpi._mode == ExecutionMode.DRY_RUN
 
 

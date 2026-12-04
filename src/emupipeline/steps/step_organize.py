@@ -119,11 +119,12 @@ class ImageOrganizer(BaseProcessor):
             return
 
         src_dir = self._resolve_dir(
-            self.config.get("paths", "input_imgs"), "Diretório de imagens de entrada"
+            self.config.get("paths", "images_inbox"),
+            "Caixa de entrada de imagens (paths.images_inbox)",
         )
         if src_dir is None:
             return
-        out_dir = Path(self.config.get("paths", "output_imgs"))
+        out_dir = Path(self.config.get("paths", "images"))
         self._out_dir = out_dir
         files = self.scan(src_dir, extensions=self._valid_exts)
         if not files:

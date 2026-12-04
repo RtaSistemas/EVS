@@ -36,22 +36,21 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
     for name in ("realesrgan-x4plus", "realesrgan-x4plus-anime"):
         (models / f"{name}.param").write_text("7767517\n3 3\n", encoding="utf-8")
         (models / f"{name}.bin").write_bytes(b"\0" * 8)
-    src = tmp_project / "source" / "images"
+    src = tmp_project / "output" / "images"  # paths.images (uma pasta por mídia, WO-005)
     (src / "arcade").mkdir(parents=True, exist_ok=True)
-    (src / "sf2.png").write_bytes(PNG)
-    (src / "arcade" / "kof97.png").write_bytes(PNG)
+    # Conteúdos diferentes: o registro do que já foi feito é por conteúdo (WO-005 T2).
+    (src / "sf2.png").write_bytes(PNG + b"sf2")
+    (src / "arcade" / "kof97.png").write_bytes(PNG + b"kof97")
     (src / ".emupipeline-original").mkdir()
     (src / ".emupipeline-original" / "lixo.png").write_bytes(PNG)
-    out = tmp_project / "output" / "images_upscaled"
 
-    def make(output: Path | None = None, **upscale: Any) -> Any:
+    def make(**upscale: Any) -> Any:
         # route=False: estes testes conferem o comando do upscayl; a rota (padrão
         # ligado, WO-004 T3) tem a classe dela, que pede route=True.
         settings = {"models_dir": str(models), "route": False, **upscale}
         config_factory(
             {
                 "tools": {"upscayl": {"path": str(exe)}},
-                "paths": {"upscale_input": str(src), "upscale_output": str(output or out)},
                 "upscale": settings,
             }
         )
@@ -60,7 +59,10 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
         return Upscaler
 
     def writes_png(cmd: list[str]) -> tuple[int, str, str]:
-        Path(cmd[cmd.index("-o") + 1]).write_bytes(PNG)
+        # Saída diferente da entrada (como a real): PNG + o nome da entrada.
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(
+            PNG + Path(cmd[cmd.index("-i") + 1]).stem.encode() + b"x2"
+        )
         return (0, "🙌 Upscayled Successfully!", "")
 
     programs.on("upscayl-bin", writes_png)
@@ -69,10 +71,9 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
         pass
 
     e = Env()
-    e.make, e.src, e.out, e.models, e.exe, e.programs, e.magick = (  # type: ignore[attr-defined]  # — atributos do objeto de teste
+    e.make, e.src, e.models, e.exe, e.programs, e.magick = (  # type: ignore[attr-defined]  # — atributos do objeto de teste
         make,
         src,
-        out,
         models,
         exe,
         programs,
@@ -83,6 +84,19 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
 
 def _calls(env: Any) -> list[list[str]]:
     return env.programs.called("upscayl-bin")
+
+
+def _visible(env: Any) -> list[str]:
+    """Arquivos da biblioteca, fora da pasta de originais."""
+    return sorted(
+        p.relative_to(env.src).as_posix()
+        for p in env.src.rglob("*")
+        if p.is_file() and ".emupipeline-original" not in p.parts
+    )
+
+
+def _kept(env: Any) -> list[str]:
+    return sorted(p.name for p in env.src.rglob(".emupipeline-original/*/files/*"))
 
 
 class TestCommand:
@@ -102,13 +116,12 @@ class TestCommand:
         env.make()().run()
         assert "-g" not in _calls(env)[0]
 
-    def test_output_tree_mirrors_input_and_skips_dot_folders(self, env: Any) -> None:
+    def test_result_replaces_the_image_in_place(self, env: Any) -> None:
+        """EVS-WO-005: mesma pasta; o PNG anterior vai para .emupipeline-original."""
         up = env.make(post_preset=None)()
         up.run()
-        assert sorted(p.relative_to(env.out).as_posix() for p in env.out.rglob("*.webp")) == [
-            "arcade/kof97.webp",
-            "sf2.webp",
-        ]
+        assert _visible(env) == ["arcade/kof97.webp", "sf2.webp"]
+        assert _kept(env) == ["kof97.png", "sf2.png"]
         assert up.get_stats()["upscaled"] == 2
         assert not any(".emupipeline-original" in c[c.index("-i") + 1] for c in _calls(env))
 
@@ -120,7 +133,7 @@ class TestTrustNothingFromTheTool:
         with patch.object(up.logger, "error") as error:
             up.run()
         assert up.get_stats().get("error") == 2
-        assert not list(env.out.rglob("*.webp"))
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"]  # nada mudou
         assert all("não gravou a saída" in c.args[0] for c in error.call_args_list)
 
     def test_output_that_does_not_decode_is_not_kept(self, env: Any) -> None:
@@ -134,7 +147,8 @@ class TestTrustNothingFromTheTool:
         up = env.make(post_preset=None)()
         up.run()
         assert up.get_stats().get("error") == 2
-        assert not [p for p in env.out.rglob("*") if p.is_file()]
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
+        assert _kept(env) == []
 
     def test_no_gpu_is_an_error(self, env: Any) -> None:
         env.programs.on("upscayl-bin", lambda cmd: (255, "🚨 Error: Invalid GPU Device", ""))
@@ -193,30 +207,26 @@ class TestMissingTool:
         assert any("emupipeline tools install upscayl" in c.args[0] for c in error.call_args_list)
 
 
-class TestExistingOutputs:
-    def test_good_output_is_skipped(self, env: Any) -> None:
-        (env.out / "arcade").mkdir(parents=True)
-        (env.out / "sf2.webp").write_bytes((FIXTURES / "valid.webp").read_bytes())
-        up = env.make()()
-        up.run()
-        assert [Path(c[c.index("-i") + 1]).name for c in _calls(env)] == ["kof97.png"]
-        assert up.get_stats()["skipped_exists"] == 1
+class TestNotTwice:
+    """EVS-WO-005 T2: no lugar, a próxima execução não amplia de novo (2× não vira 4×)."""
 
-    def test_reverify_redoes_a_broken_output(self, env: Any) -> None:
-        from emupipeline.core.context import run_overrides
-
-        env.out.mkdir(parents=True)
-        broken = env.out / "sf2.webp"
-        broken.write_bytes((FIXTURES / "truncated.webp").read_bytes())
+    def test_second_run_does_nothing(self, env: Any) -> None:
+        env.make(post_preset=None)().run()
+        calls = len(_calls(env))
         up = env.make(post_preset=None)()
-        with run_overrides(reverify=True):
-            up.run()
-        assert sorted(Path(c[c.index("-i") + 1]).name for c in _calls(env)) == [
-            "kof97.png",
-            "sf2.png",
-        ]
-        assert broken.read_bytes() == PNG  # refeito (o simulado grava o PNG)
-        assert up.trashed_bytes > 0  # o quebrado foi para a lixeira
+        up.run()
+        assert len(_calls(env)) == calls
+        assert up.get_stats()["already_done"] == 2
+
+    def test_other_settings_or_edited_file_run_again(self, env: Any) -> None:
+        env.make(post_preset=None)().run()
+        (env.src / "sf2.webp").write_bytes(PNG + b"editada")  # o usuário trocou a imagem
+        up = env.make(post_preset=None)()
+        up.run()
+        assert [Path(c[c.index("-i") + 1]).name for c in _calls(env)[2:]] == ["sf2.webp"]
+        up = env.make(post_preset=None, scale=3)()
+        up.run()
+        assert len(_calls(env)) == 5  # escala nova: as duas de novo
 
 
 class TestSharpen:
@@ -227,10 +237,7 @@ class TestSharpen:
         assert len(sharpen) == 2
         assert sharpen[0][sharpen[0].index("-unsharp") + 1] == "0x1.2+1.5+0.01"
         assert all(c[-1].startswith("webp:") for c in sharpen)
-        assert sorted(p.name for p in env.out.rglob("*") if p.is_file()) == [
-            "kof97.webp",
-            "sf2.webp",
-        ]
+        assert _visible(env) == ["arcade/kof97.webp", "sf2.webp"]
 
     def test_no_post_preset_no_sharpen(self, env: Any) -> None:
         env.make(post_preset=None)().run()
@@ -246,9 +253,8 @@ class TestRoute:
 
     def _measures(self, env: Any, sizes: dict[str, tuple[int, int, int, str, str]]) -> None:
         """nome → (largura, altura, cores, desvio, nitidez) que o magick simulado responde."""
-        # Conteúdos diferentes: o cache da triagem é por conteúdo (iguais = mesma medida).
-        (env.src / "arcade" / "kof97.png").write_bytes(PNG + b"kof97")
 
+        # Conteúdos diferentes: o cache da triagem é por conteúdo (iguais = mesma medida).
         def answer(cmd: list[str]) -> Any:
             if cmd[1] == "-version":
                 return (0, "Version: ImageMagick 7.1.2-35", "")
@@ -297,34 +303,22 @@ class TestRoute:
         assert len(scale) == 1 and scale[0][scale[0].index("-scale") + 1] == "300%"
         assert "point" in scale[0]
         assert up.get_stats()["nearest_scaled"] == 1
-        assert (env.out / "sf2.webp").is_file()
+        assert (env.src / "sf2.webp").is_file()
 
 
 class TestModes:
     def test_dry_run_creates_nothing(self, env: Any) -> None:
         env.make()(mode=ExecutionMode.DRY_RUN).run()
         assert _calls(env) == []
-        assert not env.out.exists()
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"] and _kept(env) == []
 
     def test_audit_records_and_creates_nothing(self, env: Any) -> None:
         report = AuditReport()
         env.make()(mode=ExecutionMode.AUDIT, audit=report).run()
         assert _calls(env) == []
-        assert not env.out.exists()
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"] and _kept(env) == []
         assert sorted(Path(e.source).name for e in report.entries()) == ["kof97.png", "sf2.png"]
 
     def test_images_at_once_follow_upscale_parallel(self, env: Any) -> None:
         assert env.make(parallel=1)().threads == 1
         assert env.make(parallel=2)().threads == 2
-
-
-class TestOutputFolder:
-    """A saída não pode ser a entrada nem ficar acima dela (achado no Steam Deck do dono)."""
-
-    @pytest.mark.parametrize("where", ["same", "parent"])
-    def test_output_containing_the_input_is_an_error(self, env: Any, where: str) -> None:
-        src = env.src
-        up = env.make(output=src if where == "same" else src.parent)()
-        up.run()
-        assert up.get_stats().get("error") == 1
-        assert _calls(env) == []

@@ -13,7 +13,6 @@ Foco em:
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -109,7 +108,6 @@ class TestCommandConstruction:
                     "codec": "libx264",
                     "crf": 23,
                     "smart_skip": True,
-                    "delete_original": False,
                     "extensions": [".mp4"],
                     "preset": "fast",
                 }
@@ -217,14 +215,14 @@ class TestExecutionModes:
         assert entry.action == "optimize_video"
         assert entry.step == "VideoOptimizer"
 
-    def test_audit_marks_delete_when_configured(self, config_factory, tmp_path):
+    def test_audit_marks_the_original_as_replaced(self, config_factory, tmp_path):
+        """No lugar (WO-005): o original sempre sai da pasta (vai para os originais)."""
         config_factory(
             {
                 "videos": {
                     "codec": "libx265",
                     "crf": 28,
                     "smart_skip": True,
-                    "delete_original": True,
                     "extensions": [".mp4"],
                     "preset": "fast",
                 }
@@ -284,51 +282,6 @@ class TestRunEarlyReturn:
         opt = VideoOptimizer()
         opt.run()
         assert opt.get_stats() == {}
-
-
-# ---------------------------------------------------------------------------
-# delete_original após conversão bem-sucedida
-# ---------------------------------------------------------------------------
-
-
-class TestDeleteOriginalAfterSuccess:
-    def test_delete_original_removes_source_on_success(self, programs, config_factory, tmp_path):
-        config_factory(
-            {
-                "videos": {
-                    "codec": "libx265",
-                    "crf": 28,
-                    "smart_skip": True,
-                    "delete_original": True,
-                    "extensions": [".avi"],
-                    "preset": "fast",
-                }
-            }
-        )
-        from emupipeline.steps.step_optimize import VideoOptimizer
-
-        opt = VideoOptimizer()
-
-        programs.on("ffprobe", out="mpeg4\n")
-
-        original = tmp_path / "game.avi"
-        original.write_bytes(b"A" * 200)
-        dummy_out = tmp_path / "game.mp4"
-        dummy_out.write_bytes(b"X" * 200)
-
-        from contextlib import nullcontext
-
-        with (
-            patch(
-                "emupipeline.steps.step_optimize.atomic_write",
-                side_effect=lambda p, **kw: nullcontext(dummy_out),
-            ),
-            patch("emupipeline.steps.step_optimize.verify.video", return_value=_OK),
-        ):
-            result = opt.process_file(original)
-
-        assert result == "optimized"
-        assert not original.exists()
 
 
 # ---------------------------------------------------------------------------
@@ -402,21 +355,20 @@ class TestFileDetails:
         (videos / "intro.mkv").write_bytes(b"B" * 500)
         config_factory(
             {
-                "paths": {"videos_dir": str(videos)},
-                "videos": {"extensions": [".mkv"], "delete_original": False},
+                "paths": {"videos": str(videos)},
+                "videos": {"extensions": [".mkv"]},
             }
         )
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         opt = VideoOptimizer()
 
-        def fake_write(path, **kw):
-            path.write_bytes(b"X" * out_size)
-            return nullcontext(path)
+        def fake_ffmpeg(src, tmp):
+            tmp.write_bytes(b"X" * out_size)
 
         with (
             patch("emupipeline.core.exec.subprocess.run", side_effect=_probe_by_name),
-            patch("emupipeline.steps.step_optimize.atomic_write", side_effect=fake_write),
+            patch.object(opt, "_run_ffmpeg", side_effect=fake_ffmpeg),
             patch("emupipeline.steps.step_optimize.verify.video", return_value=_OK),
             patch.object(opt.logger, "info") as info,
             patch.object(opt.logger, "warning") as warning,
@@ -467,7 +419,7 @@ class TestVerifyBeforeReplace:
     """A saída só toma o lugar do original depois de conferida (WO-001 T3b)."""
 
     def _run_one(self, config_factory, tmp_path, name: str, verdict):
-        config_factory({"videos": {"delete_original": True}})
+        config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         folder = tmp_path / "videos"
@@ -500,3 +452,5 @@ class TestVerifyBeforeReplace:
         assert result == "optimized"
         assert (folder / "game.mp4").read_bytes() == b"CORTADO"
         assert not src.exists()
+        (kept,) = folder.glob(".emupipeline-original/*/files/game.avi")
+        assert kept.read_bytes() == b"ORIGINAL" * 100

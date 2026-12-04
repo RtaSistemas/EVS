@@ -28,6 +28,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from emupipeline.core import done
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
@@ -47,9 +48,10 @@ from emupipeline.core.progress import (
     stat_label,
     write_file_report,
 )
+from emupipeline.core.transaction import atomic_write
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from emupipeline.core.dat_manager import DatMaster
     from emupipeline.core.run_context import RunContext
@@ -197,6 +199,39 @@ class BaseProcessor(ABC):
             with self._stats_lock:
                 self.trashed_bytes += size
         return held
+
+    # ------------------------------------------------------------------
+    # Trabalho no lugar (EVS-WO-005): uma pasta por mídia
+    # ------------------------------------------------------------------
+
+    def replace_in_place(
+        self, src: Path, dest: Path, write: Callable[[Path], object], *, reason: str
+    ) -> None:
+        """
+        Grava `dest` por `write(tmp)` e guarda o anterior na pasta de originais.
+
+        `dest` pode ser o próprio `src` ou ele com outra extensão (sf2.png →
+        sf2.webp); nesse caso `src` também é guardado. Se `write` levantar, nada
+        muda. Conferir a saída (decodificar) é dentro de `write`.
+        """
+        with atomic_write(
+            dest, discard_existing=lambda old: self.discard(old, reason=reason)
+        ) as tmp:
+            write(tmp)
+        if dest != src and (src.exists() or src.is_symlink()):
+            self.discard(src, reason=reason)
+
+    def _step_id(self) -> str:
+        meta = getattr(type(self), "meta", None)
+        return getattr(meta, "id", None) or self.name.lower()
+
+    def already_done(self, path: Path, key: str) -> bool:
+        """`path` já é um resultado deste step com estas configurações (core.done)?"""
+        return done.is_done(Path(self.config.base_dir), self._step_id(), path, key)
+
+    def mark_done(self, path: Path, key: str) -> None:
+        """Registra `path` como resultado deste step (a próxima execução pula)."""
+        done.mark_done(Path(self.config.base_dir), self._step_id(), path, key)
 
     # ------------------------------------------------------------------
     # Envio para processos filhos (ExecutorType.PROCESS)
@@ -475,8 +510,7 @@ class BaseProcessor(ABC):
         reports_raw = self.config.get("paths", "output_reports")
         if not reports_raw:
             return
-        meta = getattr(type(self), "meta", None)
-        step_id = getattr(meta, "id", None) or self.name.lower()
+        step_id = self._step_id()
         path = Path(str(reports_raw)) / f"{step_id}-{time.strftime('%Y%m%d-%H%M%S')}.csv"
         try:
             write_file_report(path, records, self.stat_labels)

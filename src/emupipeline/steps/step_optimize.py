@@ -24,7 +24,7 @@ from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import atomic_write, remove_stale_partials
+from emupipeline.core.transaction import remove_stale_partials
 from emupipeline.tools.locate import binary_or_name
 
 if TYPE_CHECKING:
@@ -64,7 +64,6 @@ class VideoOptimizer(BaseProcessor):
         self.crf = getattr(vid, "crf", 28)
         self.preset = getattr(vid, "preset", "fast")
         self.smart_skip = getattr(vid, "smart_skip", True)
-        self.delete_original = getattr(vid, "delete_original", True)
         self._extensions: set[str] = set(
             getattr(vid, "extensions", [".mp4", ".avi", ".mkv", ".mov", ".webm"])
         )
@@ -93,7 +92,7 @@ class VideoOptimizer(BaseProcessor):
 
     def run(self, **kwargs: Any) -> None:
         videos_dir = self._resolve_dir(
-            self.config.get("paths", "videos_dir"), "Diretório de vídeos"
+            self.config.get("paths", "videos"), "Pasta de vídeos (paths.videos)"
         )
         if videos_dir is None:
             return
@@ -115,7 +114,7 @@ class VideoOptimizer(BaseProcessor):
                 source=str(file_path),
                 dest=str(final_out),
                 reason=f"→ {self.codec} crf={self.crf}",
-                would_delete=self.delete_original and file_path != final_out,
+                would_delete=True,
             )
 
         if self._mode == ExecutionMode.DRY_RUN:
@@ -134,10 +133,8 @@ class VideoOptimizer(BaseProcessor):
             before = file_path.stat().st_size
             start = time.monotonic()
             reason = f"reencodado para {_CODEC_PRETTY.get(self.codec, self.codec)}"
-            # .mp4 de origem: a saída tem o mesmo nome; o antigo vai para a pasta de originais.
-            with atomic_write(
-                final_out, discard_existing=lambda old: self.discard(old, reason=reason)
-            ) as tmp:
+
+            def write(tmp: Path) -> None:
                 self._run_ffmpeg(file_path, tmp)
                 # ffmpeg pode sair com 0 e gerar arquivo vazio. Sem esta checagem,
                 # um .mp4 seria trocado por 0 bytes.
@@ -147,18 +144,12 @@ class VideoOptimizer(BaseProcessor):
                 checked = verify.video(tmp, file_path)
                 if not checked:
                     raise RuntimeError(f"a saída não passou na conferência: {checked}")
+
+            # No lugar (WO-005): o vídeo anterior (mesmo .mp4, ou o .avi/.mkv) vai para
+            # .emupipeline-original só depois de o novo passar na conferência.
+            self.replace_in_place(file_path, final_out, write, reason=reason)
             after = final_out.stat().st_size
             self._report_done(file_path, before, after, current, time.monotonic() - start)
-
-            # Deleção SEPARADA e APÓS commit bem-sucedido
-            if (
-                self.delete_original
-                and file_path != final_out
-                and final_out.exists()
-                and final_out.stat().st_size > 0
-            ):
-                self.discard(file_path, reason=reason)
-
             return "optimized"
 
         except subprocess.TimeoutExpired:

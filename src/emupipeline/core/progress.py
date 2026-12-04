@@ -99,7 +99,6 @@ STAT_LABELS: dict[str, str] = {
     "bios_excluded": "BIOS excluídas",
     "blacklisted": "na lista de exclusão",
     "directories_analyzed": "pastas analisadas",
-    "not_confirmed": "mantidos — falta a confirmação DELETAR",
     "invalid_webp": "mantidos — o WebP não decodifica",
     "verify_failed": "mantidos — a saída não passou na verificação",
     "reverified_bad": "refeitos — o destino existente falhou na conferência",

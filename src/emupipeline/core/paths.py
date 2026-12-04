@@ -88,20 +88,3 @@ def walk_files(
             path = Path(dirpath) / name
             if not name.startswith(".") and path.is_file():
                 yield path
-
-
-def output_problem(src: Path, out: Path, *, key: str) -> str | None:
-    """
-    O problema de uma pasta de saída que é a entrada ou fica acima dela, ou None.
-
-    O step ignora tudo que está dentro da saída (para não reprocessar o próprio
-    resultado); se a entrada fica dentro da saída, toda imagem seria ignorada.
-    """
-    src, out = Path(src).resolve(), Path(out).resolve()
-    if not src.is_relative_to(out):
-        return None
-    return (
-        f"{key} ({out}) contém a pasta de entrada ({src}): toda imagem "
-        "seria tratada como saída e ignorada. Use uma pasta separada, ex.: "
-        f"{src.parent / (src.name + '_saida')}"
-    )

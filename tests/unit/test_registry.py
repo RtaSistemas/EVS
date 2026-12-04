@@ -91,9 +91,9 @@ class TestAutodiscover:
 
     def test_partial_registry_still_discovers_all_steps(self, monkeypatch):
         """Um step importado direto não pode impedir a descoberta dos outros."""
-        from emupipeline.steps.step_clean import OriginalCleaner
+        from emupipeline.steps.step_convert import WebPConverter
 
-        monkeypatch.setattr(registry_module, "_REGISTRY", {"clean_originals": OriginalCleaner})
+        monkeypatch.setattr(registry_module, "_REGISTRY", {"convert_webp": WebPConverter})
         monkeypatch.setattr(registry_module, "_discovered", False)
         with patch.object(importlib, "import_module") as mock_import:
             registry_module.autodiscover()

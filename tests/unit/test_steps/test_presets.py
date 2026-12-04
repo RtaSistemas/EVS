@@ -1,4 +1,4 @@
-"""Step image_presets (EVS-WO-003 T9): saída separada por padrão; substituir vai pela lixeira."""
+"""Step image_presets (EVS-WO-003 T9; no lugar pela EVS-WO-005): o anterior vai para os originais."""
 
 from __future__ import annotations
 
@@ -14,26 +14,14 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 @pytest.fixture
 def preset_env(tmp_project: Path, config_factory: Any, fake_magick: Any, programs: Any) -> Any:
-    src = tmp_project / "output" / "images"
+    src = tmp_project / "output" / "images"  # paths.images
     (src / "arcade").mkdir(parents=True, exist_ok=True)
     png = (FIXTURES / "valid.png").read_bytes()
-    (src / "sf2.png").write_bytes(png)
-    (src / "arcade" / "kof97.png").write_bytes(png)
-    out = tmp_project / "output" / "images_presets"
+    (src / "sf2.png").write_bytes(png + b"sf2")  # conteúdos diferentes (core.done)
+    (src / "arcade" / "kof97.png").write_bytes(png + b"kof97")
 
     def make(**apply: Any) -> Any:
-        config_factory(
-            {
-                "imaging": {
-                    "apply": {
-                        "preset": "nitidez_suave",
-                        "folder": str(src),
-                        "output_dir": str(out),
-                        **apply,
-                    }
-                }
-            }
-        )
+        config_factory({"imaging": {"apply": {"preset": "nitidez_suave", **apply}}})
         from emupipeline.steps.step_presets import ImagePresets
 
         return ImagePresets
@@ -42,31 +30,33 @@ def preset_env(tmp_project: Path, config_factory: Any, fake_magick: Any, program
         pass
 
     e = Env()
-    e.make, e.src, e.out, e.programs, e.magick = make, src, out, programs, fake_magick  # type: ignore[attr-defined]  # — atributos do objeto de teste
+    e.make, e.src, e.programs, e.magick = make, src, programs, fake_magick  # type: ignore[attr-defined]  # — atributos do objeto de teste
     return e
 
 
+def _visible(env: Any) -> dict[str, bytes]:
+    return {
+        p.relative_to(env.src).as_posix(): p.read_bytes()
+        for p in env.src.rglob("*")
+        if p.is_file() and ".emupipeline-original" not in p.parts
+    }
+
+
+def _kept(env: Any) -> list[str]:
+    return sorted(p.name for p in env.src.rglob(".emupipeline-original/*/files/*"))
+
+
 class TestStep:
-    def test_output_goes_to_a_separate_folder_by_default(self, preset_env: Any) -> None:
-        before = {p.name: p.read_bytes() for p in preset_env.src.rglob("*.png")}
-        preset_env.make()().run()
-        assert sorted(
-            p.relative_to(preset_env.out).as_posix()
-            for p in preset_env.out.rglob("*")
-            if p.is_file()
-        ) == ["arcade/kof97.png", "sf2.png"]
-        assert {p.name: p.read_bytes() for p in preset_env.src.rglob("*.png")} == before
+    def test_preset_is_applied_in_place(self, preset_env: Any) -> None:
+        step = preset_env.make()()
+        step.run()
+        assert sorted(_visible(preset_env)) == ["arcade/kof97.png", "sf2.png"]
+        assert _kept(preset_env) == ["kof97.png", "sf2.png"]
+        assert step.get_stats()["applied"] == 2
         cmd = next(c for c in preset_env.programs.called("magick") if "-unsharp" in c)
         assert cmd[-1].startswith("png:")
 
-    def test_replace_source_sends_the_original_to_the_trash(self, preset_env: Any) -> None:
-        step = preset_env.make(replace_source=True)()
-        step.run()
-        assert step.get_stats()["applied"] == 2
-        assert step.trashed_bytes > 0
-        assert not preset_env.out.exists()
-
-    def test_output_that_does_not_decode_keeps_everything(self, preset_env: Any) -> None:
+    def test_output_that_does_not_decode_changes_nothing(self, preset_env: Any) -> None:
         truncated = (FIXTURES / "truncated.webp").read_bytes()
 
         def broken(cmd: list[str]) -> Any:
@@ -75,29 +65,44 @@ class TestStep:
                 return None
             return preset_env.magick(cmd)
 
+        before = _visible(preset_env)
         preset_env.programs.on("magick", broken)
-        before = {p.name: p.read_bytes() for p in preset_env.src.rglob("*.png")}
-        step = preset_env.make(replace_source=True)()
+        step = preset_env.make()()
         step.run()
         assert step.get_stats().get("error") == 2
-        assert {p.name: p.read_bytes() for p in preset_env.src.rglob("*.png")} == before
+        assert _visible(preset_env) == before and _kept(preset_env) == []
         assert step.trashed_bytes == 0
 
+
+class TestNotTwice:
+    """EVS-WO-005 T2: o mesmo preset não é aplicado duas vezes na mesma imagem."""
+
+    def test_second_run_does_nothing(self, preset_env: Any) -> None:
+        preset_env.make()().run()
+        calls = len(preset_env.programs.called("magick"))
+        step = preset_env.make()()
+        step.run()
+        assert step.get_stats()["already_done"] == 2
+        assert len(preset_env.programs.called("magick")) == calls
+
+    def test_other_preset_runs(self, preset_env: Any) -> None:
+        preset_env.make()().run()
+        step = preset_env.make(preset="nitidez_forte")()
+        step.run()
+        assert step.get_stats()["applied"] == 2
+
+
+class TestModes:
     @pytest.mark.parametrize("mode", [ExecutionMode.DRY_RUN, ExecutionMode.AUDIT])
     def test_safe_modes(self, preset_env: Any, mode: ExecutionMode) -> None:
+        before = _visible(preset_env)
         report = AuditReport()
-        preset_env.make(replace_source=True)(mode=mode, audit=report).run()
+        preset_env.make()(mode=mode, audit=report).run()
         assert preset_env.programs.called("magick") == []
-        assert not preset_env.out.exists()
+        assert _visible(preset_env) == before and _kept(preset_env) == []
         if mode == ExecutionMode.AUDIT:
             assert len(report.entries()) == 2
 
-
-@pytest.mark.parametrize("where", ["same", "parent"])
-def test_output_containing_the_input_is_an_error(preset_env: Any, where: str) -> None:
-    """A saída não pode ser a entrada nem ficar acima dela: tudo seria ignorado."""
-    src = preset_env.src
-    step = preset_env.make(output_dir=str(src if where == "same" else src.parent))()
-    step.run()
-    assert step.get_stats().get("error") == 1
-    assert preset_env.programs.called("magick") == []
+    def test_normal_mode_writes(self, preset_env: Any) -> None:
+        preset_env.make()(mode=ExecutionMode.NORMAL).run()
+        assert _kept(preset_env)

@@ -4,7 +4,7 @@ Testes de integração — smoke tests do pipeline completo.
 Estes testes verificam que os steps se integram corretamente:
   - DatSplitter lê → escreve DATs por driver
   - ImageOrganizer lê DAT + imagens → organiza
-  - WebPConverter + OriginalCleaner são independentes
+  - WebPConverter converte no lugar e guarda o original
   - Pipeline completo não crasha com fixtures mínimas
 
 Programas externos (ffmpeg, igir, upscayl, magick) são sempre simulados.
@@ -216,60 +216,26 @@ class TestImageOrganizerIntegration:
 
 
 # ---------------------------------------------------------------------------
-# Smoke test: WebPConverter → OriginalCleaner (responsabilidades separadas)
+# Smoke test: WebPConverter no lugar (EVS-WO-005: não há mais step de limpeza)
 # ---------------------------------------------------------------------------
 
 
-class TestConvertCleanSeparation:
-    def test_converter_does_not_delete(self, full_project, config_factory):
-        """WebPConverter nunca apaga o original — isso é responsabilidade do OriginalCleaner."""
-        config_factory(
-            {
-                "webp": {
-                    "quality": 85,
-                    "delete_original": False,
-                    "source_extensions": [".png", ".jpg"],
-                }
-            }
-        )
-
-        imgs_dir = full_project / "source" / "images"
+class TestConvertInPlace:
+    def test_png_becomes_webp_and_the_png_is_kept(self, full_project, config_factory, fake_magick):
+        """O WebP fica na pasta; o PNG vai para .emupipeline-original (restaurável)."""
+        config_factory()
+        out_imgs = full_project / "output" / "images"  # paths.images
+        out_imgs.mkdir(parents=True, exist_ok=True)
+        fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+        (out_imgs / "sf2.png").write_bytes((fixtures / "valid.png").read_bytes())
 
         from emupipeline.steps.step_convert import WebPConverter
 
-        conv = WebPConverter()
-        conv._source_dir = imgs_dir
-        conv.run()
+        WebPConverter().run()
 
-        # Original deve existir ainda
-        assert (imgs_dir / "sf2.png").exists()
-
-    def test_cleaner_only_deletes_if_webp_exists(self, full_project, config_factory):
-        """OriginalCleaner só apaga PNG se houver WebP correspondente."""
-        config_factory()
-        # OriginalCleaner lê paths.output_imgs (não source/images)
-        out_imgs = full_project / "output" / "images"
-        out_imgs.mkdir(parents=True, exist_ok=True)
-
-        # PNG com WebP de verdade — vai para a lixeira (o Clean decodifica o WebP)
-        fixtures = Path(__file__).resolve().parents[1] / "fixtures"
-        (out_imgs / "sf2.png").write_bytes(b"PNG_DATA" * 20)
-        (out_imgs / "sf2.webp").write_bytes((fixtures / "valid.webp").read_bytes())
-        # PNG sem WebP correspondente — deve ser preservado
-        (out_imgs / "kof97.jpg").write_bytes(b"JPG_DATA" * 20)
-
-        from emupipeline.steps.step_clean import OriginalCleaner
-
-        cleaner = OriginalCleaner()
-
-        with (
-            patch("builtins.input", return_value="DELETAR"),
-            patch("sys.stdin.isatty", return_value=True),
-        ):
-            cleaner.run()
-
+        assert (out_imgs / "sf2.webp").is_file()
         assert not (out_imgs / "sf2.png").exists()
-        assert (out_imgs / "kof97.jpg").exists()
+        assert list(out_imgs.glob(".emupipeline-original/*/files/sf2.png"))
 
 
 # ---------------------------------------------------------------------------

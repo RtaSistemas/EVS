@@ -89,22 +89,22 @@ class TestConfigValidation:
     def test_input_outside_base_is_allowed(self, config_factory, tmp_path_factory) -> None:
         """Vídeos ou ROMs fora do base_dir continuam válidos (E18)."""
         outside = tmp_path_factory.mktemp("hd-externo")
-        cfg = config_factory({"paths": {"videos_dir": str(outside)}})
-        assert cfg.get("paths", "videos_dir") == outside.resolve()
+        cfg = config_factory({"paths": {"videos": str(outside)}})
+        assert cfg.get("paths", "videos") == outside.resolve()
 
     @pytest.mark.parametrize("bad", ["/", "~"])
     def test_input_root_or_home_refused(self, config_factory, bad: str) -> None:
-        with pytest.raises(SystemExit, match="paths.videos_dir"):
-            config_factory({"paths": {"videos_dir": bad}})
+        with pytest.raises(SystemExit, match="paths.videos"):
+            config_factory({"paths": {"videos": bad}})
 
     def test_example_config_loads(self, monkeypatch, tmp_path: Path) -> None:
-        """O config.yaml.example (com videos_dir fora do base_dir) carrega."""
+        """O config.yaml.example (com paths.videos fora do base_dir) carrega."""
         from emupipeline.core import config as cfg_module
 
         example = Path(__file__).resolve().parents[2] / "config.yaml.example"
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(example))
         loader = cfg_module.load_config()
-        assert loader.get("paths", "videos_dir") is not None
+        assert loader.get("paths", "videos") is not None
         assert loader.notes == ()  # o exemplo já está na versão atual do formato
 
 
@@ -158,9 +158,9 @@ class TestEmptyPath:
     @pytest.mark.parametrize(
         "override",
         [
-            {"imaging": {"triage": {"folder": ""}}},
-            {"imaging": {"apply": {"folder": "  "}}},
-            {"paths": {"output_imgs": ""}},
+            {"paths": {"images_inbox": ""}},
+            {"upscale": {"models_dir": "  "}},
+            {"paths": {"images": ""}},
         ],
     )
     def test_empty_path_is_refused(self, config_factory, override: dict) -> None:
@@ -168,8 +168,8 @@ class TestEmptyPath:
             config_factory(override)
 
     def test_null_means_the_default(self, config_factory) -> None:
-        cfg = config_factory({"imaging": {"triage": {"folder": None}}})
-        assert cfg.schema.imaging.triage.folder is None
+        cfg = config_factory({"paths": {"images_inbox": None}})
+        assert cfg.schema.paths.images_inbox is None
 
 
 class TestWalkFiles:
@@ -216,31 +216,6 @@ class TestWalkFiles:
         from emupipeline.core.paths import walk_files
 
         assert list(walk_files(tmp_path / "nao_existe")) == []
-
-
-class TestSeparateOutput:
-    """Saída que contém a entrada: o step ignoraria toda imagem (EVS-WO-004, achado do dono)."""
-
-    @pytest.mark.parametrize("rel", ["", ".."])
-    def test_output_containing_the_input(self, tmp_path: Path, rel: str) -> None:
-        from emupipeline.core.paths import output_problem
-
-        src = tmp_path / "media" / "covers"
-        src.mkdir(parents=True)
-        out = (src / rel).resolve()
-        assert output_problem(src, out, key="paths.upscale_output") == (
-            f"paths.upscale_output ({out}) contém a pasta de entrada ({src}): toda imagem "
-            "seria tratada como saída e ignorada. Use uma pasta separada, ex.: "
-            f"{src.parent / (src.name + '_saida')}"
-        )
-
-    @pytest.mark.parametrize("out", ["covers/upscaled", "outra"])
-    def test_separate_or_inside_is_fine(self, tmp_path: Path, out: str) -> None:
-        from emupipeline.core.paths import output_problem
-
-        src = tmp_path / "covers"
-        src.mkdir()
-        assert output_problem(src, tmp_path / out, key="k") is None
 
 
 class TestWalkDepth:

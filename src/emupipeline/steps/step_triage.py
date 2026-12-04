@@ -54,13 +54,13 @@ class ImageTriage(BaseProcessor):
         super().__init__("ImageTriage", mode=mode, audit=audit)
         cfg = self.config.get("imaging").triage
         self._thresholds = triage.Thresholds.from_config(cfg)
-        self._folder = cfg.folder or self.config.get("paths", "input_imgs")
+        self._folder = self.config.get("paths", "images")
         self._base = Path(self.config.base_dir)
         self._results: dict[Path, tuple[imaging.ImageStats, int, list[str]]] = {}
         self._lock = threading.Lock()
 
     def run(self, **kwargs: Any) -> None:
-        folder = self._resolve_dir(self._folder, "Pasta de imagens (imaging.triage.folder)")
+        folder = self._resolve_dir(self._folder, "Pasta de imagens (paths.images)")
         if folder is None:
             return
         files = self.scan(folder, extensions=EXTS)

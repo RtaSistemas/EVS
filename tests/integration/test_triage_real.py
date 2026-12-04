@@ -40,7 +40,7 @@ LABELS: dict[str, tuple[list[str], str]] = {
 def test_calibration_set(tmp_project: Path, config_factory: Any) -> None:
     folder = tmp_project / "calibracao"
     folder.mkdir()
-    config_factory({"imaging": {"triage": {"folder": str(folder)}}})
+    config_factory({"paths": {"images": str(folder)}})
     for name, (cmd, _) in LABELS.items():
         r = imaging.run_magick([*cmd, f"png:{folder / name}"])
         assert r.returncode == 0, r.stderr

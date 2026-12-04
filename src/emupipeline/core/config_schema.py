@@ -36,6 +36,45 @@ MOVED_BINARY_KEYS: dict[tuple[str, str], str] = {
 }
 
 
+# Schema 5 (EVS-WO-005): uma pasta por mídia, trabalho no lugar.
+RENAMED_V5: dict[tuple[str, ...], str] = {
+    ("paths", "output_imgs"): "paths.images",
+    ("paths", "input_imgs"): "paths.images_inbox",
+    ("paths", "videos_dir"): "paths.videos",
+}
+REMOVED_V5: dict[tuple[str, ...], str] = {
+    ("paths", "upscale_input"): "o upscale trabalha em paths.images",
+    ("paths", "upscale_output"): "o upscale grava no lugar (original em .emupipeline-original)",
+    ("imaging", "apply", "folder"): "os presets trabalham em paths.images",
+    ("imaging", "apply", "output_dir"): "os presets gravam no lugar",
+    ("imaging", "apply", "replace_source"): "os presets sempre gravam no lugar",
+    ("imaging", "normalize", "folder"): "normalizar trabalha em paths.images",
+    ("imaging", "normalize", "output_dir"): "normalizar grava no lugar",
+    ("imaging", "triage", "folder"): "a triagem lê paths.images",
+    ("webp", "delete_original"): "o original sempre fica em .emupipeline-original",
+    ("videos", "delete_original"): "o original sempre fica em .emupipeline-original",
+}
+
+
+def _dig(data: Any, keys: tuple[str, ...]) -> Any:
+    """O dicionário que guarda a última chave de `keys`, ou None."""
+    for key in keys[:-1]:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def _refuse_v4_keys(data: Any) -> Any:
+    for keys, new in RENAMED_V5.items():
+        holder = _dig(data, keys)
+        if holder is not None and keys[-1] in holder:
+            raise ValueError(f"{'.'.join(keys)} não existe mais; use {new} (EVS-WO-005)")
+    for keys, why in REMOVED_V5.items():
+        holder = _dig(data, keys)
+        if holder is not None and keys[-1] in holder:
+            raise ValueError(f"{'.'.join(keys)} não existe mais: {why} (EVS-WO-005)")
+    return data
+
+
 def _refuse_moved(data: Any, section: str) -> Any:
     if isinstance(data, dict):
         for (sec, key), tool in MOVED_BINARY_KEYS.items():
@@ -67,16 +106,15 @@ class PathsConfig(BaseModel):
     dat_file: ExpandedPath
     catver_ini: ExpandedPath | None = None
     input_roms: ExpandedPath
-    input_imgs: ExpandedPath
     output_roms: ExpandedPath
-    output_imgs: ExpandedPath
+    # Uma pasta por mídia (EVS-WO-005): os steps de imagem e vídeo trabalham no lugar.
+    images: ExpandedPath  # a biblioteca de imagens (ex.: downloaded_media do ES-DE)
+    images_inbox: ExpandedPath | None = None  # imagens soltas para o step 5 organizar
+    videos: ExpandedPath | None = None
     output_xml: ExpandedPath
     output_dats: ExpandedPath
     output_reports: ExpandedPath
     output_logs: ExpandedPath
-    videos_dir: ExpandedPath | None = None
-    upscale_input: ExpandedPath | None = None
-    upscale_output: ExpandedPath | None = None
     catalog_db: ExpandedPath | None = None
 
     @model_validator(mode="before")
@@ -116,7 +154,6 @@ class ImagesConfig(BaseModel):
 
 class WebpConfig(BaseModel):
     quality: Quality = 85
-    delete_original: bool = True
     source_extensions: list[str] = Field(default=[".png", ".jpg", ".jpeg", ".bmp"])
 
 
@@ -127,7 +164,6 @@ class VideosConfig(BaseModel):
         default="fast",
         pattern="^(ultrafast|superfast|veryfast|faster|fast|medium|slow|slower|veryslow)$",
     )
-    delete_original: bool = True
     smart_skip: bool = True
     extensions: list[str] = Field(default=[".mp4", ".avi", ".mkv", ".mov", ".webm"])
 
@@ -269,7 +305,6 @@ class ImagingLimits(BaseModel):
 class TriageConfig(BaseModel):
     """Triagem (step image_triage). Padrões medidos num conjunto sintético (D12)."""
 
-    folder: ExpandedPath | None = None  # vazio: paths.input_imgs
     min_long_side: int = Field(default=640, ge=1)  # "small" abaixo disto
     blank_stddev: float = Field(default=0.02, ge=0)  # "blank" abaixo disto
     blur_sharpness: float = Field(default=0.005, ge=0)  # "blurry" abaixo disto
@@ -282,10 +317,6 @@ class ApplyConfig(BaseModel):
     """Step image_presets: qual preset aplicar e onde."""
 
     preset: str = "nitidez_suave"
-    folder: ExpandedPath | None = None  # vazio: paths.output_imgs
-    output_dir: ExpandedPath | None = None  # vazio: <base_dir>/output/images_presets
-    # true: substitui a imagem original (a antiga vai para a pasta de originais). Padrão: não.
-    replace_source: bool = False
 
 
 class NormalizeConfig(BaseModel):
@@ -293,8 +324,6 @@ class NormalizeConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
     device: Literal["deck", "tv"] = "deck"
-    folder: ExpandedPath | None = None  # vazio: paths.output_imgs
-    output_dir: ExpandedPath | None = None  # vazio: <base_dir>/output/images_<device>
     # nome da pasta de mídia → preset (usa <preset>_<device> quando existe).
     # Pasta fora do mapa: a imagem não é tocada.
     profiles: dict[str, str] = Field(
@@ -379,6 +408,11 @@ class ConfigSchema(BaseModel):
     tools: dict[str, ToolOverride] = Field(default_factory=dict)
     imaging: ImagingConfig = Field(default_factory=ImagingConfig)
     model_config = {"populate_by_name": True}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _v4_keys(cls, data: Any) -> Any:
+        return _refuse_v4_keys(data)
 
     @model_validator(mode="after")
     def _known_post_preset(self) -> ConfigSchema:

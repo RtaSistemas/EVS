@@ -28,7 +28,6 @@ from emupipeline.core.pipeline import StepRun, sort_steps
 MAX_EVENTS = 5000
 
 # Palavra que o usuário deve digitar para liberar o step de limpeza.
-DELETE_CONFIRMATION = "DELETAR"
 
 MODES: dict[str, ExecutionMode] = {
     "normal": ExecutionMode.NORMAL,
@@ -208,7 +207,6 @@ class JobManager:
         *,
         stop_on_error: bool = True,
         threads: int | None = None,
-        confirm: str = "",
         wait: bool = False,
     ) -> Job:
         """
@@ -232,16 +230,6 @@ class JobManager:
         if unknown:
             raise JobRequestError(f"Step desconhecido: {', '.join(unknown)}.")
 
-        if (
-            "clean_originals" in step_ids
-            and mode == "normal"
-            and confirm.strip() != DELETE_CONFIRMATION
-        ):
-            raise JobRequestError(
-                f"O step 'Limpar originais' apaga arquivos. "
-                f"Digite {DELETE_CONFIRMATION} para confirmar."
-            )
-
         classes = sort_steps([registry[s] for s in step_ids])
         job = Job(
             id=uuid.uuid4().hex[:12],
@@ -261,7 +249,7 @@ class JobManager:
             self._cancel.clear()
             self._thread = threading.Thread(
                 target=self._run,
-                args=(job, classes, confirm.strip() == DELETE_CONFIRMATION),
+                args=(job, classes),
                 name=f"emupipeline-job-{job.id}",
                 daemon=True,
             )
@@ -301,7 +289,7 @@ class JobManager:
     def _publish_job(self, job: Job) -> None:
         self.events.publish("job", job=job.to_dict())
 
-    def _run(self, job: Job, classes: list[Any], confirmed: bool) -> None:
+    def _run(self, job: Job, classes: list[Any]) -> None:
         from emupipeline.core.logger import add_global_handler, remove_global_handler, setup_logger
         from emupipeline.core.pipeline import Pipeline
 
@@ -313,7 +301,6 @@ class JobManager:
             MODES[job.mode],
             stop_on_error=job.stop_on_error,
             threads=job.threads,
-            confirmed=confirmed,
             cancel=self._cancel,
             on_step=lambda step: self._publish_step(job, step),
             on_progress=lambda step: self._publish_progress(job, step),

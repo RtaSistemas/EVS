@@ -8,7 +8,6 @@ const $ = (sel) => document.querySelector(sel);
 
 const state = {
   steps: [],            // metadados vindos de /api/steps
-  confirmWord: "DELETAR",
   job: null,            // última execução conhecida
   running: false,
   lastSeq: 0,
@@ -204,7 +203,6 @@ async function openFolder(key) {
 async function loadSteps() {
   const data = await api("/api/steps");
   state.steps = data.steps;
-  state.confirmWord = data.delete_confirmation || "DELETAR";
   const prefs = loadPrefs();
   const selected = new Set(prefs.selected || state.steps.filter((s) => s.in_pipeline).map((s) => s.id));
 
@@ -277,14 +275,13 @@ function refreshRunButton() {
 
 /* ── execução ───────────────────────────────────────────────────── */
 
-function buildPayload(confirm = "") {
+function buildPayload() {
   const threads = parseInt($("#opt-threads").value, 10);
   return {
     steps: selectedSteps(),
     mode: currentMode(),
     stop_on_error: $("#opt-errors").value === "stop",
     threads: Number.isFinite(threads) ? threads : null,
-    confirm,
   };
 }
 
@@ -320,19 +317,13 @@ function openConfirm(payload) {
       list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), w));
     }
   }
-  const needsWord = payload.steps.includes("clean_originals");
-  const input = $("#confirm-input");
-  input.value = "";
-  $("#confirm-delete").classList.toggle("hidden", !needsWord);
   const ok = $("#btn-confirm-ok");
-  ok.disabled = needsWord;
-  input.oninput = () => { ok.disabled = needsWord && input.value.trim() !== state.confirmWord; };
   ok.onclick = () => {
     closeConfirm();
-    startRun({ ...payload, confirm: needsWord ? input.value.trim() : "" });
+    startRun(payload);
   };
   $("#confirm-overlay").classList.remove("hidden");
-  (needsWord ? input : $("#btn-confirm-cancel")).focus();
+  $("#btn-confirm-cancel").focus();
 }
 
 function closeConfirm() {

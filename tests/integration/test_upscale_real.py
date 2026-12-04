@@ -30,11 +30,10 @@ def models() -> Path:
 def test_real_upscale_doubles_and_sharpens(
     models: Path, tmp_project: Path, config_factory: Any
 ) -> None:
-    src = tmp_project / "source" / "images"
-    out = tmp_project / "output" / "images_upscaled"
+    src = tmp_project / "output" / "images"  # paths.images: no lugar (WO-005)
+    src.mkdir(parents=True, exist_ok=True)
     config_factory(
         {
-            "paths": {"upscale_input": str(src), "upscale_output": str(out)},
             "upscale": {
                 "model": "realesrgan-x4plus",
                 "models_dir": str(models),
@@ -51,22 +50,22 @@ def test_real_upscale_doubles_and_sharpens(
     up.run()
 
     assert up.get_stats().get("upscaled") == 1, up.get_stats()
-    result = out / "g.webp"
+    result = src / "g.webp"
     assert imaging.decode_check(result)
     info = imaging.identify(result)
     assert (info.format, info.width, info.height) == ("WEBP", 48, 48)
-    assert not [p.name for p in out.iterdir() if p.name.startswith(".")]  # sem .raw
+    hidden = [p.name for p in src.iterdir() if p.name.startswith(".")]
+    assert hidden == [".emupipeline-original"]  # o PNG anterior; nenhum .raw sobrou
 
 
 def test_route_keeps_pixel_art_colors_exactly(
     models: Path, tmp_project: Path, config_factory: Any
 ) -> None:
     """Sprite 32x32 ampliado 4x pela rota: nenhuma cor nova (a rede neural criaria)."""
-    src = tmp_project / "source" / "images"
-    out = tmp_project / "output" / "images_upscaled"
+    src = tmp_project / "output" / "images"  # paths.images: no lugar (WO-005)
+    src.mkdir(parents=True, exist_ok=True)
     config_factory(
         {
-            "paths": {"upscale_input": str(src), "upscale_output": str(out)},
             "upscale": {
                 "models_dir": str(models),
                 "scale": 4,
@@ -87,7 +86,8 @@ def test_route_keeps_pixel_art_colors_exactly(
     up = Upscaler()
     up.run()
     assert up.get_stats().get("nearest_scaled") == 1, up.get_stats()
-    result = out / "sprite.png"
+    result = src / "sprite.png"
+    (kept,) = src.glob(".emupipeline-original/*/files/sprite.png")
     info = imaging.identify(result)
     assert (info.width, info.height) == (128, 128)
 
@@ -95,4 +95,4 @@ def test_route_keeps_pixel_art_colors_exactly(
         r = imaging.run_magick(["identify", "-format", "%k", imaging.file_arg(path)])
         return r.stdout.strip()
 
-    assert colors(result) == colors(sprite) == "3"
+    assert colors(result) == colors(kept) == "3"

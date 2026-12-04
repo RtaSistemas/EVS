@@ -111,16 +111,13 @@ def test_normalize_logo_comes_out_trimmed_with_alpha(tmp_path: Path, config_fact
          "-draw", "rectangle 320,100 399,179",
          "-quality", "95", f"jpg:{logo}"]
     )  # fmt: skip
-    out = tmp_path / "out"
-    config_factory(
-        {"imaging": {"normalize": {"folder": str(tmp_path / "imgs"), "output_dir": str(out)}}}
-    )
+    config_factory({"paths": {"images": str(tmp_path / "imgs")}})
     from emupipeline.steps.step_normalize import ImageNormalize
 
     step = ImageNormalize()
     step.run()
     assert step.get_stats()["normalized"] == 1
-    result = out / "snes" / "marquees" / "mario.png"
+    result = src / "mario.png"  # no lugar; o JPEG foi para .emupipeline-original
     info = imaging.identify(result)
     assert (info.format, info.width, info.height) == ("PNG", 200, 80)  # só o logo sobrou
     corners = imaging.run_magick(

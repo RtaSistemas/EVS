@@ -149,10 +149,8 @@
         </div>
         <div class="preview-form">
           <select id="pv-folder" aria-label="Pasta">
-            <option value="output_imgs">Imagens organizadas</option>
-            <option value="input_imgs">Imagens de entrada</option>
-            <option value="upscale_input">Entrada do upscale</option>
-            <option value="upscale_output">Saída do upscale</option>
+            <option value="images">Imagens</option>
+            <option value="images_inbox">Caixa de entrada</option>
           </select>
           <select id="pv-image" aria-label="Imagem"></select>
           <select id="pv-preset" aria-label="Preset"></select>
@@ -185,10 +183,6 @@
     <div id="confirm-title" class="modal-title danger">Executar de verdade?</div>
     <p class="modal-text">Neste modo os arquivos mudam. Confira os avisos:</p>
     <ul id="confirm-list" class="warn-list"></ul>
-    <div id="confirm-delete" class="field hidden">
-      <label for="confirm-input">Digite <strong>DELETAR</strong> para liberar a limpeza</label>
-      <input id="confirm-input" type="text" autocomplete="off" spellcheck="false">
-    </div>
     <div class="modal-actions">
       <button id="btn-confirm-cancel" class="btn-secondary" type="button">Voltar</button>
       <button id="btn-confirm-ok" class="btn-danger" type="button">Executar</button>

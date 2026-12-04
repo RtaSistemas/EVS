@@ -53,9 +53,9 @@ class KpiReporter(WholeRunStep):
         targets = {
             "ROMs (entrada)": self.config.get("paths", "input_roms"),
             "ROMs (saída)": self.config.get("paths", "output_roms"),
-            "Imagens (entrada)": self.config.get("paths", "input_imgs"),
-            "Imagens (saída)": self.config.get("paths", "output_imgs"),
-            "Vídeos": self.config.get("paths", "videos_dir"),
+            "Imagens (caixa de entrada)": self.config.get("paths", "images_inbox"),
+            "Imagens": self.config.get("paths", "images"),
+            "Vídeos": self.config.get("paths", "videos"),
         }
 
         rows: list[tuple[str, int, float]] = []

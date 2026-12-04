@@ -397,3 +397,90 @@ class TestUpscaleSchema4:
     def test_old_keys_refused_in_schema_4(self, config_factory):
         with pytest.raises(SystemExit, match="post_process"):
             config_factory({"upscale": {"post_process": True}})
+
+
+class TestOneFolderPerMedia:
+    """Schema 5: uma pasta por mídia (EVS-WO-005 T1)."""
+
+    def _v4(self, config_factory, tmp_path: Path, **sections) -> Path:
+        cfg = config_factory()
+        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 4
+        for key in ("images", "images_inbox", "videos"):
+            raw["paths"].pop(key, None)
+        raw["paths"].update(
+            {
+                "input_imgs": str(tmp_path / "inbox"),
+                "output_imgs": str(tmp_path / "media"),
+                "videos_dir": str(tmp_path / "videos"),
+                "upscale_input": str(tmp_path / "media" / "psp"),
+                "upscale_output": str(tmp_path / "media_up"),
+            }
+        )
+        for section, values in sections.items():
+            raw.setdefault(section, {}).update(values)
+        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
+        return cfg.path
+
+    def test_paths_are_merged(self, config_factory, tmp_path):
+        import emupipeline.core.config as m
+
+        loaded = m.load_config(self._v4(config_factory, tmp_path))
+        p = loaded.schema.paths
+        assert (p.images, p.images_inbox, p.videos) == (
+            tmp_path / "media", tmp_path / "inbox", tmp_path / "videos"
+        )  # fmt: skip
+        notes = " ".join(loaded.notes)
+        for old in ("paths.output_imgs → paths.images", "paths.input_imgs → paths.images_inbox",
+                    "paths.videos_dir → paths.videos", "paths.upscale_input",
+                    "paths.upscale_output"):  # fmt: skip
+            assert old in notes, old
+
+    def test_same_inbox_and_library_means_no_inbox(self, config_factory, tmp_path):
+        import emupipeline.core.config as m
+
+        path = self._v4(config_factory, tmp_path)
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw["paths"]["input_imgs"] = raw["paths"]["output_imgs"]
+        path.write_text(yaml.dump(raw), encoding="utf-8")
+        assert m.load_config(path).schema.paths.images_inbox is None
+
+    def test_output_folders_and_delete_flags_are_dropped(self, config_factory, tmp_path):
+        import emupipeline.core.config as m
+
+        path = self._v4(
+            config_factory,
+            tmp_path,
+            imaging={
+                "apply": {"preset": "nitidez_suave", "folder": "/a", "output_dir": "/b",
+                          "replace_source": True},
+                "normalize": {"device": "tv", "folder": "/c", "output_dir": "/d"},
+                "triage": {"folder": "/e"},
+            },
+            webp={"delete_original": False},
+            videos={"delete_original": False},
+        )  # fmt: skip
+        loaded = m.load_config(path)
+        assert loaded.schema.imaging.normalize.device == "tv"
+        notes = " ".join(loaded.notes)
+        for old in ("imaging.apply.output_dir", "imaging.normalize.output_dir",
+                    "imaging.triage.folder", "webp.delete_original",
+                    "videos.delete_original"):  # fmt: skip
+            assert old in notes, old
+
+    @pytest.mark.parametrize(
+        ("section", "values", "message"),
+        [
+            ("paths", {"output_imgs": "/x"}, "paths.output_imgs não existe mais; use paths.images"),
+            ("paths", {"upscale_input": "/x"}, "paths.upscale_input não existe mais"),
+            (
+                "imaging",
+                {"apply": {"output_dir": "/x"}},
+                "imaging.apply.output_dir não existe mais",
+            ),
+            ("videos", {"delete_original": True}, "videos.delete_original não existe mais"),
+        ],
+    )
+    def test_old_key_in_a_v5_config_is_refused(self, config_factory, section, values, message):
+        with pytest.raises(SystemExit, match=message):
+            config_factory({section: values})

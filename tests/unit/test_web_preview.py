@@ -30,7 +30,7 @@ def setup(config_factory: Any, tmp_project: Path, fake_magick: Any) -> Any:
 
 
 def _preview(client: Any, **body: Any) -> Any:
-    payload = {"folder": "output_imgs", "image": "arcade/sf2.png", "preset": "nitidez_suave"}
+    payload = {"folder": "images", "image": "arcade/sf2.png", "preset": "nitidez_suave"}
     return client.post("/api/imaging/preview", json={**payload, **body})
 
 
@@ -39,7 +39,7 @@ class TestLists:
         client, _, _ = setup
         names = client.get("/api/imaging/presets").json()["presets"]
         assert "nitidez_suave" in names and "scan_antigo" in names
-        images = client.get("/api/imaging/images", params={"folder": "output_imgs"}).json()
+        images = client.get("/api/imaging/images", params={"folder": "images"}).json()
         assert images["images"] == ["arcade/sf2.png"]
 
     def test_unknown_folder_key(self, setup: Any) -> None:

@@ -19,7 +19,7 @@ from emupipeline.core import imaging, presets
 from emupipeline.core.hashing import text_sha256
 from emupipeline.core.paths import UnsafePathError, ensure_within, walk_files
 
-FOLDER_KEYS = ("output_imgs", "input_imgs", "upscale_input", "upscale_output")
+FOLDER_KEYS = ("images", "images_inbox")
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 CACHE_FILES = 40
 LIST_LIMIT = 500

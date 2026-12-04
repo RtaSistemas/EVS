@@ -1,13 +1,11 @@
 """
-Step 16 — Normalizar imagens para o frontend (EVS-WO-003 T12).
+Step 16 — Normalizar imagens para o frontend (EVS-WO-003 T12; no lugar pela EVS-WO-005).
 
 Cada pasta de mídia (covers, marquees, screenshots…) tem um preset, no tamanho
-do aparelho (`imaging.normalize.device`: deck ou tv). A saída vai para outra
-pasta, com a mesma árvore; as originais nunca mudam. Pasta fora do mapa
-(`imaging.normalize.profiles`) não é tocada. Preset com transparência sai em PNG.
-
-Numa nova execução, saída mais nova que a fonte é pulada; saída velha é
-refeita e a anterior vai para a pasta de originais.
+do aparelho (`imaging.normalize.device`: deck ou tv). Trabalha em `paths.images`,
+no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
+(`imaging.normalize.profiles`) não é tocada. Preset com transparência grava PNG
+(sf2.jpg → sf2.png). O registro `core.done` evita normalizar de novo.
 """
 
 from __future__ import annotations
@@ -15,13 +13,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from emupipeline.core import imaging, presets
+from emupipeline.core import done, imaging, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.paths import output_problem
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import atomic_write
 
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 _FORMAT = {".jpg": "jpeg", ".jpeg": "jpeg"}
@@ -36,10 +32,11 @@ class ImageNormalize(BaseProcessor):
         group="Imagens",
         description="Capas, logos e telas no tamanho do aparelho (deck ou tv).",
         pipeline_order=999,
+        destructive=True,
     )
     default_stat_labels = {
         "normalized": "normalizadas",
-        "up_to_date": "já em dia",
+        "up_to_date": "já normalizadas",
         "no_profile": "sem perfil (não tocadas)",
     }
 
@@ -52,35 +49,27 @@ class ImageNormalize(BaseProcessor):
         cfg = self.config.get("imaging").normalize
         self._device = cfg.device
         self._profiles = {k.lower(): v for k, v in cfg.profiles.items()}
-        self._folder = cfg.folder or self.config.get("paths", "output_imgs")
-        self._out = Path(
-            str(cfg.output_dir or Path(self.config.base_dir) / "output" / f"images_{cfg.device}")
-        )
         self._src = Path()
-        self._chains: dict[str, tuple[str, presets.Chain]] = {}
+        self._chains: dict[str, tuple[str, presets.Chain, str]] = {}
 
     def run(self, **kwargs: Any) -> None:
-        folder = self._resolve_dir(self._folder, "Pasta de imagens (imaging.normalize.folder)")
+        folder = self._resolve_dir(
+            self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
+        )
         if folder is None:
             return
         self._src = folder.resolve()
         names = {*presets.BUILTIN, *self.config.get("imaging").presets}
         for media, preset in self._profiles.items():
             name = presets.for_device(preset, self._device, names) or preset
-            self._chains[media] = (name, presets.resolve(name))
-        out = self._out.resolve()
-        problem = output_problem(self._src, out, key="imaging.normalize.output_dir")
-        if problem:
-            self.logger.error(problem)
-            self.update_stat("error")
-            return
-        files = [
-            f for f in self.scan(self._src, extensions=EXTS) if not f.resolve().is_relative_to(out)
-        ]
-        self.logger.info(f"Normalizar ({self._device}): {len(files)} imagem(ns), saída em {out}")
+            chain = presets.resolve(name)
+            key = done.settings_key({"preset": name, "args": chain.args()})
+            self._chains[media] = (name, chain, key)
+        files = self.scan(self._src, extensions=EXTS)
+        self.logger.info(f"Normalizar ({self._device}): {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
 
-    def _profile(self, rel: Path) -> tuple[str, presets.Chain] | None:
+    def _profile(self, rel: Path) -> tuple[str, presets.Chain, str] | None:
         """O preset da pasta de mídia mais próxima do arquivo."""
         for part in reversed(rel.parent.parts):
             if part.lower() in self._chains:
@@ -88,35 +77,36 @@ class ImageNormalize(BaseProcessor):
         return None
 
     def process_file(self, file_path: Path) -> str:
-        rel = file_path.resolve().relative_to(self._src)
-        profile = self._profile(rel)
+        profile = self._profile(file_path.resolve().relative_to(self._src))
         if profile is None:
             return "no_profile"
-        name, chain = profile
-        alpha = any(op == "transparent" for op, _ in chain.steps)
-        suffix = ".png" if alpha else file_path.suffix.lower()
-        dest = (self._out / rel).with_suffix(suffix)
-        if dest.exists() and dest.stat().st_mtime >= file_path.stat().st_mtime:
+        name, chain, key = profile
+        if self.already_done(file_path, key):
             return "up_to_date"
+        alpha = any(op == "transparent" for op, _ in chain.steps)
+        dest = file_path.with_suffix(".png") if alpha else file_path
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
-                action="normalize", source=str(file_path), dest=str(dest), reason=name
-            )
+                action="normalize", source=str(file_path), dest=str(dest), reason=name,
+                would_delete=True,
+            )  # fmt: skip
         if self._mode == ExecutionMode.DRY_RUN:
             return "dry_run"
 
-        fmt = _FORMAT.get(suffix, suffix.lstrip("."))
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        fmt = _FORMAT.get(dest.suffix.lower(), dest.suffix.lstrip(".").lower())
+
+        def write(tmp: Path) -> None:
+            imaging.apply(file_path.absolute(), tmp.absolute(), chain, fmt=fmt, parallel=True)
+            checked = imaging.decode_check(tmp.absolute(), parallel=True)
+            if not checked:
+                raise imaging.ImagingError(f"saída não decodifica: {checked}")
+
+        before = file_path.stat().st_size
         try:
-            with atomic_write(
-                dest, discard_existing=lambda old: self.discard(old, reason=f"normalizar {name}")
-            ) as tmp:
-                imaging.apply(file_path.absolute(), tmp.absolute(), chain, fmt=fmt, parallel=True)
-                checked = imaging.decode_check(tmp.absolute(), parallel=True)
-                if not checked:
-                    raise imaging.ImagingError(f"saída não decodifica: {checked}")
+            self.replace_in_place(file_path, dest, write, reason=f"normalizar {name}")
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.note(before=file_path.stat().st_size, after=dest.stat().st_size, detail=name)
+        self.mark_done(dest, key)
+        self.note(before=before, after=dest.stat().st_size, detail=name)
         return "normalized"
