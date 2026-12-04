@@ -284,10 +284,13 @@ class NormalizeConfig(BaseModel):
     # Pasta fora do mapa: a imagem não é tocada.
     profiles: dict[str, str] = Field(
         default_factory=lambda: {
+            # Pastas de imagem do ES-DE (docs/DECISIONS.md D16). miximages fica de
+            # fora: o próprio ES-DE gera (Offline generator).
             "covers": "normalizar_capa",
-            "box2dfront": "normalizar_capa",
+            "backcovers": "normalizar_capa",
+            "3dboxes": "normalizar_capa",
+            "physicalmedia": "normalizar_capa",
             "marquees": "normalizar_logo",
-            "wheel": "normalizar_logo",
             "screenshots": "normalizar_tela",
             "titlescreens": "normalizar_tela",
         }

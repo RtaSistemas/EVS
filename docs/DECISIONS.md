@@ -124,6 +124,21 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** Teste de mutação nos módulos de segurança (EVS-WO-003 T15).
 
+## D16. Frontend ES-DE: o que ele já faz e o que ele aceita (estudo T12/T13)
+
+- **Fatos (com fonte).**
+  - Imagens aceitas: só `.jpg`, `.png` e `.webp` (WebP desde a 3.4.0, 2025-11). AVIF e JPEG XL não aparecem na documentação. Extensão em minúsculas. ([USERGUIDE, "Manually copying game media files"](https://gitlab.com/es-de/emulationstation-de/-/blob/master/USERGUIDE.md), [CHANGELOG 3.4.0](https://gitlab.com/es-de/emulationstation-de/-/blob/master/CHANGELOG.md))
+  - Miximage: o ES-DE tem gerador **offline** próprio ("Offline generator"), que compõe screenshot, marquee, capa e mídia física em 640x480, 1280x960 (recomendado) ou 1920x1440, em PNG ou WebP, para a coleção inteira, sem scraper. Precisa de um screenshot por jogo. ([USERGUIDE, "Miximage settings"](https://gitlab.com/es-de/emulationstation-de/-/blob/master/USERGUIDE.md), [FAQ](https://gitlab.com/es-de/emulationstation-de/-/blob/master/FAQ.md))
+  - Pastas ocultas: `ShowHiddenFiles` vem **ligado** por padrão (`mBoolMap["ShowHiddenFiles"] = {true, true};` em [`es-core/src/Settings.cpp`](https://gitlab.com/es-de/emulationstation-de/-/blob/master/es-core/src/Settings.cpp)); só com ele desligado `populateFolder()` pula nomes com ponto ([`es-app/src/SystemData.cpp`](https://gitlab.com/es-de/emulationstation-de/-/blob/master/es-app/src/SystemData.cpp)).
+  - Pastas de mídia por sistema: 3dboxes, backcovers, covers, custom, fanart, manuals, marquees, miximages, physicalmedia, screenshots, titlescreens, videos. Nenhum limite de resolução documentado.
+- **Decisão.**
+  - **Sem saída AVIF**: o frontend não lê. Saída de imagem: WebP (conversão) e PNG quando há transparência (normalizar logo).
+  - **Sem step de composição (miximage)**: o especialista já existe e é o próprio ES-DE (D13). O EmuPipeline entrega as peças limpas (`image_normalize`) e o ES-DE compõe.
+  - **Pasta oculta não esconde nada no ES-DE padrão.** Uma pasta `.emupipeline-*` dentro da pasta de ROMs aparece no frontend se tiver arquivos com extensão de jogo. Por isso a lixeira não deve ficar dentro da árvore de ROMs quando há alternativa (raiz do volume ou `base_dir`); o último recurso da lixeira (pasta do próprio arquivo) e a ideia de `.emupipeline-original` ao lado das ROMs ficam com o dono decidir (pendente da WO-002).
+- **Data.** 2026-12.
+- **Reabrir se.** O ES-DE passar a ler AVIF/JPEG XL, ou mudar o padrão de `ShowHiddenFiles`.
+- **Testes.** `tests/unit/test_steps/test_normalize.py` (logo em PNG); `tests/integration/test_presets_real.py::test_normalize_logo_comes_out_trimmed_with_alpha`.
+
 ---
 
 ## Valores fixados

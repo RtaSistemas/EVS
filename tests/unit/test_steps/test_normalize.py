@@ -69,6 +69,13 @@ class TestProfiles:
         cmd = _cmd_for(norm_env, "covers")
         assert cmd[cmd.index("-resize") + 1] == box
 
+    def test_every_es_de_image_folder_has_a_default_profile(self, config_factory: Any) -> None:
+        """Pastas de imagem do ES-DE (D16), menos miximages (o ES-DE gera) e fanart/custom."""
+        cfg = config_factory()
+        profiles = cfg.get("imaging").normalize.profiles
+        assert set(profiles) == {"3dboxes", "backcovers", "covers", "marquees", "physicalmedia",
+                                 "screenshots", "titlescreens"}  # fmt: skip
+
     def test_user_profile_overrides_the_folder_map(self, norm_env: Any) -> None:
         norm_env.make(profiles={"fanart": "nitidez_suave"})().run()
         made = {p.name for p in norm_env.out.rglob("*") if p.is_file()}
