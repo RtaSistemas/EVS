@@ -91,7 +91,8 @@ class TestPolicyAndLimits:
         msl.write_text('<?xml version="1.0"?><image><read filename="xc:red"/></image>')
         r = imaging.run_magick([f"msl:{msl}", f"png:{tmp_path / 'o.png'}"])
         assert r.returncode != 0
-        assert "not authorized" in r.stderr.lower() or "notauthorized" in r.stderr.lower()
+        # "not authorized" ou "not allowed by the security policy", conforme o build.
+        assert "security policy" in r.stderr.lower() or "notauthorized" in r.stderr.lower()
         assert not (tmp_path / "o.png").exists()
 
     def test_url_is_refused(self, tmp_path: Path) -> None:
