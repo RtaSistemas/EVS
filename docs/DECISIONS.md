@@ -139,6 +139,23 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Reabrir se.** O ES-DE passar a ler AVIF/JPEG XL, ou mudar o padrão de `ShowHiddenFiles`.
 - **Testes.** `tests/unit/test_steps/test_normalize.py` (logo em PNG); `tests/integration/test_presets_real.py::test_normalize_logo_comes_out_trimmed_with_alpha`.
 
+## D17. Título aproximado: fica o `difflib` (medido, T14)
+
+- **Medição.** `scripts/bench_fuzzy.py` sobre o `-listxml` do MAME 0.283 (23.347 títulos). A calibração tem 1.822 nomes estragados de propósito (erro de digitação, "II"→"2", sem subtítulo, sem "the", palavra a mais), gerados do próprio DAT com semente fixa; o rótulo é o título original. Limiar 0,80.
+
+  | Avaliador | Acerto | Sem resposta | Mediana por busca |
+  |---|---|---|---|
+  | `difflib` (atual: pré-filtro por bigramas + `SequenceMatcher`) | 1586 (87,0%) | 183 | 24,4 ms |
+  | `rapidfuzz.fuzz.ratio` no mesmo pré-filtro | 1587 (87,1%) | 182 | 23,5 ms |
+  | `rapidfuzz.process.extractOne` sem pré-filtro | 1626 (89,2%) | 134 | 2,2 ms |
+
+- **Decisão.** Fica o `difflib`; `rapidfuzz` não entra.
+  - Só a nota trocada: classifica igual (1 caso diferente em 1.822), mas o tempo quase não muda, porque quem pesa é o pré-filtro em Python. Uma dependência compilada nova por ~4% não se paga.
+  - `extractOne`: 11× mais rápido e +2,2 pontos de acerto, mas **não classifica igual**. Ganha 49 casos e perde 9 que o `difflib` acertava, quase todos de máquinas irmãs com número parecido (`dendy classic ii` → `dendy classic 1`, `atari 800xl rev` → `atari 800xe`, `hidden catch iii` → `hidden catch 2`). No organize, isso dá ao arquivo o nome de outro jogo. A regra da WO-003 T14 só permitia trocar sem perder classificação.
+- **Data.** 2026-12.
+- **Reabrir se.** O tempo do organize virar problema (24 ms por arquivo sem match exato), ou uma nota que trate números como tokens fechar as 9 perdas. Rode o script de novo e compare.
+- **Testes.** `tests/unit/test_dat_manager.py` (busca aproximada).
+
 ---
 
 ## Valores fixados
