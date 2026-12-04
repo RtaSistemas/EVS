@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from emupipeline.core import imaging
+from emupipeline.core import imaging, presets, triage
 from emupipeline.core.context import reverify_requested
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -105,7 +105,12 @@ class Upscaler(BaseProcessor):
         pipeline_order=999,
         destructive=True,
     )
-    default_stat_labels = {"upscaled": "ampliadas"}
+    default_stat_labels = {
+        "upscaled": "ampliadas (rede neural)",
+        "nearest_scaled": "pixel art (vizinho mais próximo)",
+        "skipped_blank": "puladas — vazias",
+        "skipped_large_enough": "puladas — já grandes",
+    }
 
     def __init__(
         self,
@@ -120,8 +125,11 @@ class Upscaler(BaseProcessor):
         self._tile = int(getattr(up, "tile", 0))
         self._gpu = str(getattr(up, "gpu_id", "auto"))
         self._jobs = str(getattr(up, "threads", "1:2:2"))
-        self._post = bool(getattr(up, "post_process", True))
-        self._unsharp = str(getattr(up, "unsharp", "0x1.0+1.0+0.02"))
+        self._post_name = getattr(up, "post_preset", None)
+        self._route = bool(getattr(up, "route", False))
+        self._post: presets.Chain | None = None
+        self._pixel = presets.parse([{"nearest_scale": {"factor": self._scale}}])
+        self._thresholds = triage.Thresholds.from_config(self.config.get("imaging").triage)
         self._parallel = int(getattr(up, "parallel", 1))
         configured = getattr(up, "models_dir", None)
         self._models_dir: Path | None = Path(configured) if configured else None
@@ -175,6 +183,7 @@ class Upscaler(BaseProcessor):
             return
         if not (self._check_tool() and self._check_model()):
             return
+        self._post = presets.resolve(self._post_name) if self._post_name else None
         self._src, self._out = src.resolve(), Path(str(out)).resolve()
         self._reverify = reverify_requested() and self._mode == ExecutionMode.NORMAL
         files = [
@@ -187,7 +196,9 @@ class Upscaler(BaseProcessor):
             return
         self.logger.info(
             f"Upscale de {len(files)} imagem(ns): {self._model}, saída x{self._scale}, "
-            f"{self._fmt}" + (f", nitidez {self._unsharp}" if self._post else "")
+            f"{self._fmt}"
+            + (f", depois {self._post_name}" if self._post else "")
+            + (", rota pela triagem" if self._route else "")
         )
         self.run_parallel(files)
 
@@ -221,7 +232,33 @@ class Upscaler(BaseProcessor):
         self.discard(dest, reason=f"falhou na conferência: {checked}")
         return None
 
-    def process_file(self, file_path: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
+    def _route_for(self, file_path: Path) -> str:
+        """neural | nearest | skipped_blank | skipped_large_enough (pela triagem, com cache)."""
+        stats, _, _ = triage.facts(file_path, Path(self.config.base_dir), parallel=True)
+        classes = triage.classify(stats, self._thresholds)
+        if "blank" in classes:
+            return "skipped_blank"
+        if max(stats.width, stats.height) >= self._thresholds.min_long_side:
+            return "skipped_large_enough"
+        return "nearest" if "pixel_art" in classes else "neural"
+
+    def _nearest(self, file_path: Path, dest: Path) -> str:
+        """Pixel art: ampliação inteira por vizinho mais próximo (a rede neural borra sprites)."""
+        try:
+            with atomic_write(dest) as tmp:
+                imaging.apply(
+                    file_path.absolute(), tmp.absolute(), self._pixel, fmt=self._fmt, parallel=True
+                )
+                checked = imaging.decode_check(tmp.absolute(), parallel=True)
+                if not checked:
+                    raise imaging.ImagingError(f"saída não decodifica: {checked}")
+        except (imaging.ImagingError, OSError) as exc:
+            self.logger.error(f"{file_path.name}: {exc}")
+            return "error"
+        self.note(after=dest.stat().st_size, detail=f"vizinho mais próximo x{self._scale}")
+        return "nearest_scaled"
+
+    def process_file(self, file_path: Path) -> str:
         dest = (self._out / file_path.resolve().relative_to(self._src)).with_suffix(f".{self._fmt}")
         if dest.exists():
             skipped = self._existing(dest)
@@ -239,7 +276,17 @@ class Upscaler(BaseProcessor):
             self.logger.debug(f"[DRY] Ampliaria: {file_path.name}")
             return "dry_run"
 
+        route = self._route_for(file_path) if self._route else "neural"
+        if route.startswith("skipped"):
+            return route
+
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if route == "nearest":
+            return self._nearest(file_path, dest)
+        return self._neural(file_path, dest)
+
+    def _neural(self, file_path: Path, dest: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
+        """upscayl-bin → preset (opcional) → decodifica → destino."""
         raw = dest.with_name(f".{dest.stem}.raw.{self._fmt}")
         try:
             result = run_program(self._command(file_path, raw), timeout=TIMEOUT_S)
@@ -253,8 +300,8 @@ class Upscaler(BaseProcessor):
                 self.logger.error(f"{file_path.name}: upscayl-bin não gravou a saída ({said})")
                 return "error"
             with atomic_write(dest) as tmp:
-                if self._post:
-                    imaging.unsharp(raw, tmp.absolute(), self._unsharp, parallel=True)
+                if self._post is not None:
+                    imaging.apply(raw, tmp.absolute(), self._post, fmt=self._fmt, parallel=True)
                 else:
                     shutil.copyfile(raw, tmp)
                 checked = imaging.decode_check(tmp.absolute(), parallel=True)

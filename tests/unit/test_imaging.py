@@ -171,28 +171,6 @@ class TestToWebp:
             imaging.to_webp(tmp_path / "a.png", tmp_path / "o", quality=80)
 
 
-class TestUnsharp:
-    def test_spec_is_validated_before_magick(
-        self, magick: Path, programs: Any, tmp_path: Path
-    ) -> None:
-        with pytest.raises(ValueError, match="unsharp"):
-            imaging.unsharp(tmp_path / "a.png", tmp_path / "b", "0x1;rm -rf /")
-        assert programs.calls == []
-
-    def test_writes_dest_in_the_source_format(
-        self, magick: Path, programs: Any, tmp_path: Path
-    ) -> None:
-        src, dest = tmp_path / "a.png", tmp_path / "a.tmp"
-        imaging.unsharp(src, dest, "0x1.0+1.0+0.02")
-        cmd = programs.called("magick")[-1]
-        assert cmd[1:] == [str(src), "-unsharp", "0x1.0+1.0+0.02", f"png:{dest}"]
-
-    def test_failure_raises(self, magick: Path, programs: Any, tmp_path: Path) -> None:
-        programs.on("magick", lambda cmd: (1, "", "boom"))
-        with pytest.raises(imaging.ImagingError, match="boom"):
-            imaging.unsharp(tmp_path / "a.png", tmp_path / "b", "0x1")
-
-
 def test_no_pillow_import_during_image_checks(magick: Path, programs: Any, tmp_path: Path) -> None:
     """A verificação de imagem não depende do Pillow (WO-003 T5)."""
     from emupipeline.core import verify

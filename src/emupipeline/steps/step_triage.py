@@ -20,7 +20,6 @@ from typing import Any
 
 from emupipeline.core import imaging, triage
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.hashing import file_sha256
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -78,17 +77,8 @@ class ImageTriage(BaseProcessor):
         if self._mode == ExecutionMode.DRY_RUN:
             return "dry_run"
         try:
-            sha = file_sha256(file_path)
-            magick = imaging.version()
-            cached = triage.cache_get(self._base, sha, magick)
-            if cached is None:
-                path = file_path.absolute()
-                stats = imaging.measure(path, parallel=True)
-                dhash = imaging.dhash(path, parallel=True)
-                triage.cache_put(self._base, sha, magick, stats, dhash)
-                status = "measured"
-            else:
-                (stats, dhash), status = cached, "cached"
+            stats, dhash, cached = triage.facts(file_path, self._base, parallel=True)
+            status = "cached" if cached else "measured"
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"

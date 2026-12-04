@@ -29,7 +29,7 @@ import yaml
 from emupipeline.core.config_schema import ConfigSchema, load_and_validate
 
 # Versão do formato do config.yaml. Um arquivo mais novo que o código é recusado.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _migrate_0_to_1(raw: dict[str, Any]) -> str:
@@ -115,8 +115,32 @@ def _migrate_2_to_3(raw: dict[str, Any]) -> str:
     return "config na versão 2, lido como versão 3: " + "; ".join(notes)
 
 
+def _migrate_3_to_4(raw: dict[str, Any]) -> str:
+    """Nitidez do upscale vira preset: upscale.post_preset (EVS-WO-003 T10)."""
+    raw["schema_version"] = 4
+    up = raw.get("upscale")
+    if not isinstance(up, dict) or not ({"post_process", "unsharp"} & set(up)):
+        return "config na versão 3, lido como versão 4 (nada a mudar)"
+    enabled = up.pop("post_process", True)
+    spec = str(up.pop("unsharp", "0x1.0+1.0+0.02"))
+    if not enabled:
+        up["post_preset"] = None
+        return "upscale.post_process false → upscale.post_preset vazio"
+    numbers = [float(x) for x in spec.replace("x", "+").split("+")]
+    radius, sigma, amount, threshold = (numbers + [1.0, 0.02][len(numbers) - 2 :])[:4]
+    if (radius, sigma, amount, threshold) == (0, 1.0, 1.0, 0.02):
+        up["post_preset"] = "nitidez_upscale"
+        return "upscale.unsharp (padrão) → upscale.post_preset nitidez_upscale"
+    imaging = raw.setdefault("imaging", {})
+    imaging.setdefault("presets", {})["upscale_unsharp"] = [
+        {"unsharp": {"radius": radius, "sigma": sigma, "amount": amount, "threshold": threshold}}
+    ]
+    up["post_preset"] = "upscale_unsharp"
+    return f"upscale.unsharp {spec} → imaging.presets.upscale_unsharp (upscale.post_preset)"
+
+
 # versão de origem → migração para a seguinte (só em memória; o arquivo não muda)
-_MIGRATIONS = {0: _migrate_0_to_1, 1: _migrate_1_to_2, 2: _migrate_2_to_3}
+_MIGRATIONS = {0: _migrate_0_to_1, 1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4}
 
 
 class AppConfig:

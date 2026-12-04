@@ -34,9 +34,6 @@ POLICY_DIR = Path(__file__).with_name("magick")
 INSTALL_HINT = "Instale com: emupipeline tools install imagemagick"
 TIMEOUT_S = 300
 
-# "0x1.0+1.0+0.02": raio x sigma [+ quantidade [+ limiar]] (sintaxe do -unsharp).
-_UNSHARP = re.compile(r"^\d+(\.\d+)?x\d+(\.\d+)?(\+\d+(\.\d+)?){0,2}$")
-
 
 class ImagingError(RuntimeError):
     """O ImageMagick não está disponível ou não conseguiu processar a imagem."""
@@ -178,18 +175,6 @@ def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> N
             file_arg(dest, fmt="webp"),
         ],
         parallel=parallel,
-    )
-    if result.returncode != 0:
-        raise ImagingError(_error(result))
-
-
-def unsharp(src: Path, dest: Path, spec: str, *, parallel: bool = False) -> None:
-    """Grava em `dest` a imagem `src` com `-unsharp <spec>` (mesmo formato de `src`)."""
-    if not _UNSHARP.match(spec):
-        raise ValueError(f"unsharp inválido: {spec!r} (formato: RxSIGMA[+QUANT[+LIMIAR]])")
-    fmt = src.suffix.lstrip(".").lower() or "png"
-    result = run_magick(
-        [file_arg(src), "-unsharp", spec, file_arg(dest, fmt=fmt)], parallel=parallel
     )
     if result.returncode != 0:
         raise ImagingError(_error(result))

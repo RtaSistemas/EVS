@@ -11,7 +11,7 @@
 
 # Versão do formato deste arquivo. Não mude à mão: o programa lê versões
 # antigas (convertendo só em memória) e recusa versões mais novas que ele.
-schema_version: 3
+schema_version: 4
 
 # ---------------------------------------------------------------------------
 # GLOBAL — configurações gerais do pipeline
@@ -250,9 +250,14 @@ upscale:
   threads: "1:2:2" # carga:processamento:gravação
   parallel: 1      # imagens ao mesmo tempo (uma GPU trabalha melhor com 1)
 
-  # Nitidez depois da ampliação (ImageMagick -unsharp): RAIOxSIGMA+QUANT+LIMIAR
-  post_process: true
-  unsharp: "0x1.0+1.0+0.02"
+  # Preset aplicado depois da ampliação (ver imaging.presets). Vazio: nenhum.
+  post_preset: "nitidez_upscale"
+
+  # Rota pela triagem: mede cada imagem antes e
+  #   - pula as vazias e as que já são grandes (imaging.triage.min_long_side);
+  #   - amplia pixel art por vizinho mais próximo (a rede neural borra sprites).
+  # Recomendado: true. Desligado por padrão para não mudar o que já funciona.
+  route: false
 
 # ---------------------------------------------------------------------------
 # COMPARE — step_compare

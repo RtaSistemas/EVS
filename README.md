@@ -432,13 +432,14 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | `upscale.tile` | `0` (automatic). A smaller number, for example `128`, uses less video memory. |
 | `upscale.gpu_id` | `auto`, or the number of the GPU. |
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
-| `upscale.post_process` | If `true`, ImageMagick sharpens each result (`upscale.unsharp`). |
+| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#image-presets). |
+| `upscale.route` | `true`: measure each picture first. Skip empty pictures and pictures that are already large. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `false`. |
 
 How the step works with each picture:
 
 1. It checks that the model files exist. (The program itself accepts a wrong model name and reports success.)
 2. It runs `upscayl-bin` on one picture.
-3. It sharpens the result with ImageMagick.
+3. It runs the `post_preset` on the result (ImageMagick).
 4. It reads the whole result. Only a result that reads without errors goes to `paths.upscale_output`.
 
 If the program is missing, the step stops with the command that installs it. To find the best `model` and `tile` for your GPU, see [the benchmark](#upscale-benchmark).

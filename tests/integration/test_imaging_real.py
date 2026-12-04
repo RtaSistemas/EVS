@@ -81,7 +81,9 @@ class TestConvert:
     def test_unsharp_output_decodes(self, tmp_path: Path) -> None:
         src = _copy("valid.png", tmp_path / "a.png")
         out = tmp_path / "b.tmp"
-        imaging.unsharp(src, out, "0x1.0+1.0+0.02")
+        from emupipeline.core import presets
+
+        imaging.apply(src, out, presets.resolve("nitidez_upscale"), fmt="png")
         assert imaging.decode_check(out)
 
 

@@ -39,7 +39,7 @@ def test_real_upscale_doubles_and_sharpens(
                 "model": "realesrgan-x4plus",
                 "models_dir": str(models),
                 "scale": 2,
-                "post_process": True,
+                "post_preset": "nitidez_upscale",
             },
         }
     )
@@ -56,3 +56,43 @@ def test_real_upscale_doubles_and_sharpens(
     info = imaging.identify(result)
     assert (info.format, info.width, info.height) == ("WEBP", 48, 48)
     assert not [p.name for p in out.iterdir() if p.name.startswith(".")]  # sem .raw
+
+
+def test_route_keeps_pixel_art_colors_exactly(
+    models: Path, tmp_project: Path, config_factory: Any
+) -> None:
+    """Sprite 32x32 ampliado 4x pela rota: nenhuma cor nova (a rede neural criaria)."""
+    src = tmp_project / "source" / "images"
+    out = tmp_project / "output" / "images_upscaled"
+    config_factory(
+        {
+            "paths": {"upscale_input": str(src), "upscale_output": str(out)},
+            "upscale": {
+                "models_dir": str(models),
+                "scale": 4,
+                "route": True,
+                "post_preset": None,
+                "output_format": "png",
+            },
+        }
+    )
+    sprite = src / "sprite.png"
+    imaging.run_magick(
+        ["-size", "32x32", "xc:white", "-fill", "blue", "-draw", "rectangle 4,4 15,15",
+         "-fill", "red", "-draw", "rectangle 18,8 28,26", f"png:{sprite}"]
+    )  # fmt: skip
+
+    from emupipeline.steps.step_upscale import Upscaler
+
+    up = Upscaler()
+    up.run()
+    assert up.get_stats().get("nearest_scaled") == 1, up.get_stats()
+    result = out / "sprite.png"
+    info = imaging.identify(result)
+    assert (info.width, info.height) == (128, 128)
+
+    def colors(path: Path) -> str:
+        r = imaging.run_magick(["identify", "-format", "%k", imaging.file_arg(path)])
+        return r.stdout.strip()
+
+    assert colors(result) == colors(sprite) == "3"

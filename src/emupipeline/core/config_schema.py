@@ -125,7 +125,7 @@ class VideosConfig(BaseModel):
     extensions: list[str] = Field(default=[".mp4", ".avi", ".mkv", ".mov", ".webm"])
 
 
-_OLD_UPSCALE_KEYS = ("engine", "workers", "noise", "recursive")
+_OLD_UPSCALE_KEYS = ("engine", "workers", "noise", "recursive", "post_process", "unsharp")
 
 
 class UpscaleConfig(BaseModel):
@@ -139,7 +139,8 @@ class UpscaleConfig(BaseModel):
             if old:
                 raise ValueError(
                     f"upscale.{', upscale.'.join(old)} não existe mais: o upscaler é um só "
-                    "(upscayl-bin); escolha o modelo em upscale.model (EVS-WO-003)"
+                    "(upscayl-bin; modelo em upscale.model) e a nitidez é um preset "
+                    "(upscale.post_preset) (EVS-WO-003)"
                 )
         return data
 
@@ -155,11 +156,11 @@ class UpscaleConfig(BaseModel):
     gpu_id: str = Field(default="auto", pattern=r"^(auto|\d+(,\d+)*)$")
     threads: str = Field(default="1:2:2", pattern=r"^\d+:\d+(,\d+)*:\d+$")  # carga:proc:grava
     parallel: int = Field(default=1, ge=1, le=4)  # imagens ao mesmo tempo (uma GPU: 1)
-    post_process: bool = True
-    # Sintaxe do -unsharp do ImageMagick: RAIOxSIGMA[+QUANTIDADE[+LIMIAR]]
-    unsharp: str = Field(
-        default="0x1.0+1.0+0.02", pattern=r"^\d+(\.\d+)?x\d+(\.\d+)?(\+\d+(\.\d+)?){0,2}$"
-    )
+    # Preset aplicado depois da ampliação (imaging.presets ou embutido). Vazio: nenhum.
+    post_preset: str | None = "nitidez_upscale"
+    # true: mede cada imagem (triagem) antes: pula vazias e as já grandes
+    # (imaging.triage.min_long_side) e amplia pixel art por vizinho mais próximo.
+    route: bool = False
 
     @field_validator("tile")
     @classmethod
@@ -329,6 +330,15 @@ class ConfigSchema(BaseModel):
     tools: dict[str, ToolOverride] = Field(default_factory=dict)
     imaging: ImagingConfig = Field(default_factory=ImagingConfig)
     model_config = {"populate_by_name": True}
+
+    @model_validator(mode="after")
+    def _known_post_preset(self) -> ConfigSchema:
+        from emupipeline.core.presets import BUILTIN
+
+        name = self.upscale.post_preset
+        if name is not None and name not in {*BUILTIN, *self.imaging.presets}:
+            raise ValueError(f"upscale.post_preset {name!r} não existe")
+        return self
 
     @field_validator("tools")
     @classmethod

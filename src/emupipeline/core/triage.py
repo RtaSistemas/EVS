@@ -103,3 +103,23 @@ def cache_put(base_dir: Path, sha256: str, magick: str, s: ImageStats, dhash: in
                 f"{dhash:016x}",
             ),
         )
+
+
+def facts(path: Path, base_dir: Path, *, parallel: bool = False) -> tuple[ImageStats, int, bool]:
+    """
+    Medidas e dHash de `path`, do cache quando o conteúdo já foi medido.
+
+    Devolve (medidas, dhash, veio_do_cache). Usado pela triagem e pela rota do upscale.
+    """
+    from emupipeline.core import imaging
+    from emupipeline.core.hashing import file_sha256
+
+    sha = file_sha256(path)
+    magick = imaging.version()
+    cached = cache_get(base_dir, sha, magick)
+    if cached is not None:
+        return cached[0], cached[1], True
+    stats = imaging.measure(path.absolute(), parallel=parallel)
+    dhash = imaging.dhash(path.absolute(), parallel=parallel)
+    cache_put(base_dir, sha, magick, stats, dhash)
+    return stats, dhash, False

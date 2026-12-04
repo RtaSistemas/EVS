@@ -80,7 +80,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
-            "schema_version": 3,
+            "schema_version": 4,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",
@@ -136,7 +136,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "model": "realesrgan-x4plus",
                 "scale": 2,
                 "output_format": "webp",
-                "post_process": False,
+                "post_preset": None,
             },
             "compare": {"output_dir": "output/common_files", "copy_common": False},
             "compress": {

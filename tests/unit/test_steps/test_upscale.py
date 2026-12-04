@@ -101,7 +101,7 @@ class TestCommand:
         assert "-g" not in _calls(env)[0]
 
     def test_output_tree_mirrors_input_and_skips_dot_folders(self, env: Any) -> None:
-        up = env.make(post_process=False)()
+        up = env.make(post_preset=None)()
         up.run()
         assert sorted(p.relative_to(env.out).as_posix() for p in env.out.rglob("*.webp")) == [
             "arcade/kof97.webp",
@@ -129,7 +129,7 @@ class TestTrustNothingFromTheTool:
             return (0, "🙌 Upscayled Successfully!", "")
 
         env.programs.on("upscayl-bin", garbage)
-        up = env.make(post_process=False)()
+        up = env.make(post_preset=None)()
         up.run()
         assert up.get_stats().get("error") == 2
         assert not [p for p in env.out.rglob("*") if p.is_file()]
@@ -206,7 +206,7 @@ class TestExistingOutputs:
         env.out.mkdir(parents=True)
         broken = env.out / "sf2.webp"
         broken.write_bytes((FIXTURES / "truncated.webp").read_bytes())
-        up = env.make(post_process=False)()
+        up = env.make(post_preset=None)()
         with run_overrides(reverify=True):
             up.run()
         assert sorted(Path(c[c.index("-i") + 1]).name for c in _calls(env)) == [
@@ -218,25 +218,80 @@ class TestExistingOutputs:
 
 
 class TestSharpen:
-    def test_sharpen_happens_before_the_output_exists(self, env: Any) -> None:
-        up = env.make(post_process=True, unsharp="0x1.5+0.7+0.01")()
+    def test_post_preset_runs_before_the_output_exists(self, env: Any) -> None:
+        up = env.make(post_preset="nitidez_forte")()
         up.run()
         sharpen = [c for c in env.programs.called("magick") if "-unsharp" in c]
         assert len(sharpen) == 2
-        assert sharpen[0][sharpen[0].index("-unsharp") + 1] == "0x1.5+0.7+0.01"
+        assert sharpen[0][sharpen[0].index("-unsharp") + 1] == "0x1.2+1.5+0.01"
         assert all(c[-1].startswith("webp:") for c in sharpen)
         assert sorted(p.name for p in env.out.rglob("*") if p.is_file()) == [
             "kof97.webp",
             "sf2.webp",
         ]
 
-    def test_without_post_process_no_magick_sharpen(self, env: Any) -> None:
-        env.make(post_process=False)().run()
+    def test_no_post_preset_no_sharpen(self, env: Any) -> None:
+        env.make(post_preset=None)().run()
         assert not [c for c in env.programs.called("magick") if "-unsharp" in c]
 
-    def test_invalid_spec_is_refused_at_config_load(self, config_factory: Any) -> None:
-        with pytest.raises(SystemExit, match="unsharp"):
-            config_factory({"upscale": {"unsharp": "0x1; rm -rf /"}})
+    def test_unknown_post_preset_is_refused_at_config_load(self, config_factory: Any) -> None:
+        with pytest.raises(SystemExit, match="post_preset"):
+            config_factory({"upscale": {"post_preset": "nao_existe"}})
+
+
+class TestRoute:
+    """upscale.route: a triagem decide o que cada imagem precisa (WO-003 T10)."""
+
+    def _measures(self, env: Any, sizes: dict[str, tuple[int, int, int, str, str]]) -> None:
+        """nome → (largura, altura, cores, desvio, nitidez) que o magick simulado responde."""
+        # Conteúdos diferentes: o cache da triagem é por conteúdo (iguais = mesma medida).
+        (env.src / "arcade" / "kof97.png").write_bytes(PNG + b"kof97")
+
+        def answer(cmd: list[str]) -> Any:
+            if cmd[1] == "-version":
+                return (0, "Version: ImageMagick 7.1.2-35", "")
+            name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
+            w, h, colors, sd, sharp = sizes.get(name, (320, 240, 5000, "0.2", "0.03"))
+            if cmd[1] == "identify":
+                return (0, f"PNG {w} {h} {colors} 0.5 {sd}\n", "")
+            if "-compare" in cmd:
+                return (0, sharp, "")
+            if cmd[-1] == "gray:-":
+                return (0, bytes(range(9)) * 8, b"")
+            return env.magick(cmd)
+
+        env.programs.on("magick", answer)
+
+    def test_route_off_upscales_everything(self, env: Any) -> None:
+        self._measures(env, {"sf2.png": (1920, 1080, 5000, "0.2", "0.03")})
+        env.make(post_preset=None)().run()
+        assert len(_calls(env)) == 2
+
+    def test_large_and_blank_are_skipped(self, env: Any) -> None:
+        self._measures(
+            env,
+            {
+                "sf2.png": (1920, 1080, 5000, "0.2", "0.03"),
+                "kof97.png": (320, 240, 1, "0.0", "0.0"),
+            },
+        )
+        up = env.make(post_preset=None, route=True)()
+        up.run()
+        assert _calls(env) == []
+        stats = up.get_stats()
+        assert (stats["skipped_large_enough"], stats["skipped_blank"]) == (1, 1)
+
+    def test_pixel_art_is_scaled_by_nearest_neighbour(self, env: Any) -> None:
+        self._measures(env, {"sf2.png": (320, 224, 40, "0.3", "0.12")})
+        up = env.make(post_preset=None, route=True, scale=3)()
+        up.run()
+        called = [Path(c[c.index("-i") + 1]).name for c in _calls(env)]
+        assert called == ["kof97.png"]  # só a imagem comum vai para a rede neural
+        scale = [c for c in env.programs.called("magick") if "-scale" in c]
+        assert len(scale) == 1 and scale[0][scale[0].index("-scale") + 1] == "300%"
+        assert "point" in scale[0]
+        assert up.get_stats()["nearest_scaled"] == 1
+        assert (env.out / "sf2.webp").is_file()
 
 
 class TestModes:

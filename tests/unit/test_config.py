@@ -358,3 +358,42 @@ class TestUpscaleSchema3:
     def test_invalid_values_refused(self, config_factory, key, value):
         with pytest.raises(SystemExit, match=key):
             config_factory({"upscale": {key: value}})
+
+
+class TestUpscaleSchema4:
+    """Nitidez do upscale só por preset: upscale.post_preset (EVS-WO-003 T10)."""
+
+    def _v3(self, config_factory, upscale: dict) -> Path:
+        cfg = config_factory()
+        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 3
+        raw["upscale"] = upscale
+        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
+        return cfg.path
+
+    @pytest.mark.parametrize(
+        ("old", "preset", "custom"),
+        [
+            ({"post_process": True}, "nitidez_upscale", None),
+            ({"post_process": True, "unsharp": "0x1.0+1.0+0.02"}, "nitidez_upscale", None),
+            ({"post_process": False, "unsharp": "0x2+1"}, None, None),
+            (
+                {"post_process": True, "unsharp": "0x1.5+0.7+0.01"},
+                "upscale_unsharp",
+                "0x1.5+0.7+0.01",
+            ),
+        ],
+    )
+    def test_unsharp_becomes_a_preset(self, config_factory, old, preset, custom):
+        import emupipeline.core.config as m
+        from emupipeline.core.presets import parse
+
+        loaded = m.load_config(self._v3(config_factory, old))
+        assert loaded.schema.upscale.post_preset == preset
+        if custom:
+            spec = loaded.schema.imaging.presets["upscale_unsharp"]
+            assert parse(spec).args() == ["-unsharp", custom]
+
+    def test_old_keys_refused_in_schema_4(self, config_factory):
+        with pytest.raises(SystemExit, match="post_process"):
+            config_factory({"upscale": {"post_process": True}})
