@@ -221,3 +221,49 @@ class TestGlobalHandlers:
         logger_mod.remove_global_handler(handler)
         logger_mod.remove_global_handler(handler)  # não levanta
         assert handler not in logger_mod._global_handlers
+
+
+class TestResetLoggers:
+    """reset_loggers fecha os arquivos de log e o próximo setup relê o config (WO-001 T6)."""
+
+    def test_log_follows_new_config_after_reset(self, config_factory, tmp_project):
+        from emupipeline.core.logger import reset_loggers, setup_logger
+
+        config_factory()
+        log = setup_logger("ResetProbe")
+        log.info("primeiro")
+        first = tmp_project / "output" / "logs" / "pipeline.log"
+        assert "primeiro" in first.read_text(encoding="utf-8")
+
+        new_logs = tmp_project / "outros-logs"
+        config_factory({"paths": {"output_logs": str(new_logs)}})
+        reset_loggers()
+        setup_logger("ResetProbe").info("segundo")
+        assert "segundo" in (new_logs / "pipeline.log").read_text(encoding="utf-8")
+        assert "segundo" not in first.read_text(encoding="utf-8")
+
+    def test_global_handlers_survive_plain_reset(self, config_factory):
+        import logging
+
+        from emupipeline.core.logger import (
+            add_global_handler,
+            remove_global_handler,
+            reset_loggers,
+            setup_logger,
+        )
+
+        config_factory()
+        seen: list[str] = []
+
+        class H(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                seen.append(record.getMessage())
+
+        h = H()
+        add_global_handler(h)
+        try:
+            reset_loggers()
+            setup_logger("ResetProbe2").info("oi")
+        finally:
+            remove_global_handler(h)
+        assert seen == ["oi"]

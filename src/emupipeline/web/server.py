@@ -230,6 +230,10 @@ def create_app(
             cfg.reload()
         except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
             return JSONResponse({"detail": str(exc).strip()}, status_code=500)
+        # O log passa a ir para a pasta do config novo (paths.output_logs).
+        from emupipeline.core.logger import reset_loggers
+
+        reset_loggers()
         return JSONResponse({"reloaded": True, "config_path": str(cfg.path)})
 
     @app.get("/api/steps")

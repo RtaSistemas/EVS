@@ -188,8 +188,101 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
     return _make
 
 
+_MINIMAL_CONFIG = """\
+global:
+  base_dir: "{base}"
+  threads: 2
+paths:
+  dat_file: "dats/test.dat"
+  input_roms: "source/roms"
+  input_imgs: "source/images"
+  output_roms: "output/roms"
+  output_imgs: "output/images"
+  output_xml: "output/gamelist.xml"
+  output_dats: "output/dats"
+  output_reports: "output/reports"
+  output_logs: "output/logs"
+"""
+
+
+_SESSION_ENV: dict[str, str | None] = {}
+_SESSION_CWD: list[str] = []
+
+
+def _fake_machine(root: Path) -> dict[str, str]:
+    """Cria home, XDG, pasta atual e config mínimo em `root`; devolve o ambiente."""
+    for sub in ("home", "cwd", "base", "xdg/config", "xdg/data", "xdg/cache", "xdg/state"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    cfg_file = root / "config.yaml"
+    cfg_file.write_text(_MINIMAL_CONFIG.format(base=root / "base"), encoding="utf-8")
+    return {
+        "HOME": str(root / "home"),
+        "XDG_CONFIG_HOME": str(root / "xdg" / "config"),
+        "XDG_DATA_HOME": str(root / "xdg" / "data"),
+        "XDG_CACHE_HOME": str(root / "xdg" / "cache"),
+        "XDG_STATE_HOME": str(root / "xdg" / "state"),
+        "EMUPIPELINE_CONFIG": str(cfg_file),
+        "EMUPIPELINE_TOOLS_ROOTS": str(root / "no-tools"),
+    }
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """
+    Isola a sessão antes da coleta (WO-001 T6).
+
+    Módulos que criam logger ao serem importados leem o config.yaml durante a
+    coleta, antes de qualquer fixture. Sem isto, o log ia para as pastas do
+    config.yaml da pasta atual (o real, na máquina de quem desenvolve).
+    """
+    import os
+    import tempfile
+    from pathlib import Path
+
+    root = Path(tempfile.mkdtemp(prefix="emupipeline-tests-"))
+    for key, value in _fake_machine(root).items():
+        _SESSION_ENV.setdefault(key, os.environ.get(key))
+        os.environ[key] = value
+    _SESSION_CWD.append(str(Path.cwd()))
+    os.chdir(root / "cwd")
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Devolve o ambiente e a pasta atual da sessão."""
+    import os
+
+    for key, value in _SESSION_ENV.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    _SESSION_ENV.clear()
+    if _SESSION_CWD:
+        os.chdir(_SESSION_CWD.pop())
+
+
 @pytest.fixture(autouse=True)
-def _isolated_tool_roots(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
-    """Ferramentas gerenciadas da máquina não interferem nos testes."""
-    root = tmp_path_factory.mktemp("tool-roots")
-    monkeypatch.setenv("EMUPIPELINE_TOOLS_ROOTS", str(root / "none"))
+def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+    """
+    Nenhum teste enxerga a máquina real (WO-001 T6).
+
+    - EMUPIPELINE_CONFIG aponta para um config mínimo numa pasta temporária;
+    - HOME e XDG_* apontam para pastas temporárias;
+    - a pasta atual é temporária (o loader lê ./config.yaml);
+    - o singleton do config e os handlers de log são refeitos antes e depois;
+    - ferramentas gerenciadas da máquina não são encontradas.
+    """
+    root = tmp_path_factory.mktemp("machine")
+    for key, value in _fake_machine(root).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.chdir(root / "cwd")
+
+    # Importar só agora: o módulo de config carrega o config.yaml na importação.
+    import emupipeline.core.config as cfg_module
+    from emupipeline.core.logger import reset_loggers
+
+    reset_loggers(clear_global=True)
+    cfg_module.ConfigLoader._instance = None
+    cfg_module.cfg = cfg_module.ConfigLoader()
+    yield
+    reset_loggers(clear_global=True)
+    cfg_module.ConfigLoader._instance = None

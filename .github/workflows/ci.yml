@@ -61,7 +61,7 @@ jobs:
         run: uv sync --frozen --extra dev
       - name: Run tests
         run: |
-          uv run --frozen pytest tests/unit/ tests/e2e/ \
+          uv run --frozen pytest tests/unit/ tests/e2e/ tests/test_isolation_guard.py \
             --cov=src/emupipeline \
             --cov-report=xml \
             --cov-report=term-missing \

@@ -89,6 +89,30 @@ def remove_global_handler(handler: logging.Handler) -> None:
         logging.getLogger(name).removeHandler(handler)
 
 
+def reset_loggers(*, clear_global: bool = False) -> None:
+    """
+    Desfaz os handlers de console e de arquivo criados por `setup_logger`.
+
+    O próximo `setup_logger(name)` lê o config de novo (ex.: depois de
+    recarregar o config.yaml, ou entre testes). Arquivos de log são fechados.
+    """
+    for name in list(_configured):
+        logger = logging.getLogger(name)
+        for handler in list(logger.handlers):
+            if handler in _global_handlers:
+                continue
+            logger.removeHandler(handler)
+            handler.close()
+    _configured.clear()
+    if clear_global:
+        for name in list(logging.root.manager.loggerDict):
+            lg = logging.getLogger(name)
+            for handler in list(lg.handlers):
+                if handler in _global_handlers:
+                    lg.removeHandler(handler)
+        _global_handlers.clear()
+
+
 def setup_logger(name: str) -> logging.Logger:
     logger = logging.getLogger(name)
     if name in _configured:

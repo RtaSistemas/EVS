@@ -586,13 +586,13 @@ flowchart TD
     C -- No --> ERR["Error: file not found"]
     B -- No --> D{"Is there config.yaml in<br/>the current folder?"}
     D -- Yes --> L
-    D -- No --> E{"Is there config.yaml in<br/>the project root?"}
-    E -- Yes --> L
-    E -- No --> ERR
+    D -- No --> ERR
     L --> V{"Is Pydantic installed?"}
     V -- Yes --> F["Full check of all values"]
     V -- No --> G["Basic check only"]
 ```
+
+The program does not look for `config.yaml` in the folder where the program is installed. Put the file in the folder where you start the program, or give its path with `--config` or `EMUPIPELINE_CONFIG`.
 
 If a value is wrong, the program shows the field name, the value, and the reason. It then stops before any work starts.
 

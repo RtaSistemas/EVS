@@ -47,10 +47,9 @@ class ConfigLoader:
                 return p
             raise FileNotFoundError(f"EMUPIPELINE_CONFIG aponta para arquivo inexistente: {p}")
 
-        candidates = [
-            Path.cwd() / "config.yaml",
-            Path(__file__).resolve().parent.parent.parent.parent / "config.yaml",
-        ]
+        # Só a pasta atual. Antes havia também a raiz do repositório, o que fazia
+        # a suíte de testes ler o config.yaml real do desenvolvedor (WO-001 T6).
+        candidates = [Path.cwd() / "config.yaml"]
         for c in candidates:
             if c.exists():
                 return c
