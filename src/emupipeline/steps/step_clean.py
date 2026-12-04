@@ -135,6 +135,10 @@ class OriginalCleaner(BaseProcessor):
                 reason=f"WebP existe: {webp.name}",
                 would_delete=True,
             )
+        # T5: apagar exige a confirmação do chamador, também por esta via.
+        if not self._confirmed:
+            self.logger.warning(f"Sem confirmação 'DELETAR': {file_path.name} mantido.")
+            return "not_confirmed"
         try:
             file_path.unlink()
             return "deleted"

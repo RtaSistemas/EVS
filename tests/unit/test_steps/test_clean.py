@@ -309,9 +309,40 @@ class TestProcessFile:
 
         from emupipeline.steps.step_clean import OriginalCleaner
 
-        result = OriginalCleaner().process_file(png)
+        # Apagar exige confirmação também em process_file (WO-001 T5).
+        result = OriginalCleaner(confirmed=True).process_file(png)
         assert result == "deleted"
         assert not png.exists()
+
+    def test_normal_without_confirmation_keeps_file(self, config_factory, tmp_project):
+        config_factory()
+        out = self._setup(tmp_project)
+        png = out / "sf2.png"
+        _make_png(png)
+        _make_webp(out / "sf2.webp")
+
+        from emupipeline.steps.step_clean import OriginalCleaner
+
+        result = OriginalCleaner(mode=ExecutionMode.NORMAL, confirmed=False).process_file(png)
+        assert result == "not_confirmed"
+        assert png.exists()
+
+    def test_run_parallel_without_confirmation_keeps_files(self, config_factory, tmp_project):
+        config_factory()
+        out = self._setup(tmp_project)
+        pngs = []
+        for name in ("sf2", "kof97"):
+            png = out / f"{name}.png"
+            _make_png(png)
+            _make_webp(out / f"{name}.webp")
+            pngs.append(png)
+
+        from emupipeline.steps.step_clean import OriginalCleaner
+
+        cleaner = OriginalCleaner(mode=ExecutionMode.NORMAL, confirmed=False)
+        cleaner.run_parallel(pngs, threads=2)
+        assert cleaner.get_stats() == {"not_confirmed": 2}
+        assert all(p.exists() for p in pngs)
 
     def test_audit_returns_audit_recorded(self, config_factory, tmp_project):
         config_factory()

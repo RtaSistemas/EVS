@@ -340,7 +340,7 @@ class TestOriginalCleanerProcessFile:
         assert audit.entries()[0].action == "delete_original"
 
     def test_normal_deletes_original(self, config_factory, tmp_project):
-        """Em NORMAL com WebP válido, process_file deleta o original."""
+        """Em NORMAL, confirmado e com WebP válido, process_file deleta o original (T5)."""
         config_factory()
         from emupipeline.steps.step_clean import OriginalCleaner
 
@@ -350,7 +350,7 @@ class TestOriginalCleanerProcessFile:
         png.write_bytes(b"x" * 100)
         (imgs / "sf2.webp").write_bytes(b"w" * 100)
 
-        cleaner = OriginalCleaner(mode=ExecutionMode.NORMAL)
+        cleaner = OriginalCleaner(mode=ExecutionMode.NORMAL, confirmed=True)
         result = cleaner.process_file(png)
         assert result == "deleted"
         assert not png.exists()
