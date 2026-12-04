@@ -24,6 +24,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Games/Entertainment",
     "Topic :: Utilities",
 ]
@@ -48,6 +50,8 @@ dev        = [
     "mypy>=1.10",
     "pre-commit>=3.7",
     "types-PyYAML",
+    # Versão exata: o binário de release é gerado com ela (fica no uv.lock).
+    "pyinstaller==6.22.3",
 ]
 
 # ===========================================================================
