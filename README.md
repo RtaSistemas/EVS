@@ -665,7 +665,7 @@ The colors and fonts come from the box3d Control Center.
 
 ### API
 
-The server has a small JSON API. Open `http://127.0.0.1:8765/api/docs` to see all endpoints.
+The server has a small JSON API. Its description is at `http://127.0.0.1:8765/api/openapi.json`.
 
 ---
 

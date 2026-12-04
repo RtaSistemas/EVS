@@ -41,6 +41,7 @@ from emupipeline.web.runner import (
     JobManager,
     JobRequestError,
 )
+from emupipeline.web.security import SecurityMiddleware
 from emupipeline.web.tools_jobs import ToolJobError, ToolJobs
 
 if TYPE_CHECKING:
@@ -160,13 +161,17 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     app = FastAPI(
         title="EmuPipeline Control Center",
         version=_app_version(),
-        docs_url="/api/docs",
+        # Sem Swagger UI: ele carrega scripts de uma CDN, o que a CSP proíbe (T15).
+        docs_url=None,
+        openapi_url="/api/openapi.json",
         redoc_url=None,
     )
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost", "[::1]", "testserver"],
     )
+    # Por fora de tudo: Origin (CSRF) e CSP/nosniff em toda resposta (WO-001 T15).
+    app.add_middleware(SecurityMiddleware)
     jobs = manager or JobManager()
     app.state.jobs = jobs
     # Ligado quando o servidor vai parar: fecha os fluxos SSE, que senão

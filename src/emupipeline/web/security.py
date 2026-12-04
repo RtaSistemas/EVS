@@ -1,0 +1,117 @@
+"""
+Proteções do painel web (EVS-WO-001, T15).
+
+O painel escuta só em 127.0.0.1 e o TrustedHostMiddleware já barra DNS rebinding.
+Falta uma página qualquer, aberta no mesmo navegador, mandar um POST para o
+painel (ex.: /api/cancel, que não tem corpo e por isso passa sem preflight). E
+faltam cabeçalhos que impedem o painel de carregar código de fora.
+
+`SecurityMiddleware` (ASGI puro, por fora de tudo):
+
+- recusa com 403 todo pedido que não seja GET/HEAD/OPTIONS cujo `Origin` não
+  seja o próprio painel (mesma origem do `Host`) nem um endereço local na mesma
+  porta. Sem `Origin` (terminal, curl) o pedido passa;
+- põe CSP, nosniff e Referrer-Policy em toda resposta, inclusive erros 500.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, MutableMapping
+
+    Scope = MutableMapping[str, Any]
+    Message = MutableMapping[str, Any]
+    Receive = Callable[[], Awaitable[Message]]
+    Send = Callable[[Message], Awaitable[None]]
+    ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+# Tudo do próprio painel: sem CDN, sem fontes externas, sem estilos ou scripts inline.
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; "
+    "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'self'"
+)
+SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
+    (b"content-security-policy", CSP.encode()),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-frame-options", b"DENY"),
+]
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+
+
+def _header(scope: Scope, name: bytes) -> str | None:
+    for key, value in scope.get("headers", []):
+        if key.lower() == name:
+            return bytes(value).decode("latin-1")
+    return None
+
+
+def origin_allowed(origin: str | None, host: str | None, port: int | None) -> bool:
+    """True se o pedido vem do próprio painel (ou não diz de onde vem)."""
+    if origin is None:
+        return True  # terminal, curl, testes: não é um navegador em outra página
+    allowed = {f"http://{name}:{port}" for name in LOOPBACK_NAMES} if port else set()
+    if host:
+        allowed.add(f"http://{host}")  # mesma origem (ex.: painel aberto pelo IP da rede)
+    return origin in allowed
+
+
+class SecurityMiddleware:
+    """Checagem de Origin e cabeçalhos de segurança, para HTTP."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = str(scope.get("method", "GET")).upper()
+        if method not in SAFE_METHODS:
+            server = scope.get("server") or (None, None)
+            if not origin_allowed(_header(scope, b"origin"), _header(scope, b"host"), server[1]):
+                await _json(send, 403, {"detail": "Pedido de outra origem recusado."})
+                return
+
+        started = False
+
+        async def send_with_headers(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                headers = [
+                    (k, v)
+                    for k, v in message.get("headers", [])
+                    if k.lower() not in {name for name, _ in SECURITY_HEADERS}
+                ]
+                message["headers"] = headers + SECURITY_HEADERS
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            if started:
+                raise
+            await _json(send, 500, {"detail": "Erro interno do painel."})
+
+
+async def _json(send: Send, status: int, body: dict[str, Any]) -> None:
+    payload = json.dumps(body).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(payload)).encode()),
+                *SECURITY_HEADERS,
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": payload})

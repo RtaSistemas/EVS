@@ -1,3 +1,11 @@
+/* Fontes embutidas (SIL OFL, ver fonts/LICENSE-*.txt): o painel funciona offline
+   e não chama servidores de fora (CSP font-src 'self'). */
+@font-face { font-family: "Exo 2"; font-weight: 300; font-display: swap; src: url("fonts/exo-2-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Exo 2"; font-weight: 400; font-display: swap; src: url("fonts/exo-2-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Exo 2"; font-weight: 600; font-display: swap; src: url("fonts/exo-2-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Exo 2"; font-weight: 700; font-display: swap; src: url("fonts/exo-2-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Share Tech Mono"; font-weight: 400; font-display: swap; src: url("fonts/share-tech-mono-latin-400-normal.woff2") format("woff2"); }
+
 /* ============================================================
    EmuPipeline Control Center — style.css
    Paleta e tipografia herdadas do Box3D Control Center.
@@ -331,6 +339,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .progress-track { height: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 20px; overflow: hidden; margin-bottom: .75rem; }
 .progress-fill {
+  width: 0;
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   border-radius: 20px;

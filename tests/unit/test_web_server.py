@@ -6,7 +6,8 @@ Usam o TestClient do FastAPI. Pulados se o extra [web] não estiver instalado.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -21,9 +22,6 @@ from emupipeline.web.runner import (  # noqa: E402 — importorskip antes do imp
     JobManager,
 )
 from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -270,3 +268,63 @@ class TestUiSyntax:
         app_js = Path(__file__).parents[2] / "src" / "emupipeline" / "web" / "ui" / "app.js"
         r = subprocess.run([node, "--check", str(app_js)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+
+
+class TestOriginAndHeaders:
+    """WO-001 T15: Origin (CSRF) e cabeçalhos de segurança."""
+
+    def test_post_from_other_origin_is_refused(self, client) -> None:
+        r = client.post("/api/cancel", headers={"Origin": "https://evil.example"})
+        assert r.status_code == 403
+        assert r.headers["content-security-policy"].startswith("default-src 'self'")
+
+    def test_post_from_loopback_origin_is_allowed(self, client) -> None:
+        r = client.post("/api/cancel", headers={"Origin": "http://testserver"})
+        assert r.status_code == 200
+
+    def test_post_without_origin_is_allowed(self, client) -> None:
+        assert client.post("/api/cancel").status_code == 200
+
+    def test_origin_rules(self) -> None:
+        from emupipeline.web.security import origin_allowed
+
+        assert origin_allowed(None, "127.0.0.1:8765", 8765)
+        assert origin_allowed("http://127.0.0.1:8765", "127.0.0.1:8765", 8765)
+        assert origin_allowed("http://localhost:8765", "127.0.0.1:8765", 8765)
+        assert origin_allowed("http://[::1]:8765", "127.0.0.1:8765", 8765)
+        assert origin_allowed("http://192.168.0.9:8765", "192.168.0.9:8765", 8765)
+        assert not origin_allowed("http://127.0.0.1:9999", "127.0.0.1:8765", 8765)
+        assert not origin_allowed("https://evil.example", "127.0.0.1:8765", 8765)
+        assert not origin_allowed("null", "127.0.0.1:8765", 8765)
+
+    @pytest.mark.parametrize("path", ["/", "/api/info", "/nao-existe"])
+    def test_headers_on_every_response(self, client, path: str) -> None:
+        r = client.get(path)
+        csp = r.headers["content-security-policy"]
+        assert "default-src 'self'" in csp
+        assert "unsafe-inline" not in csp
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["referrer-policy"] == "no-referrer"
+
+    def test_headers_on_500(self, client) -> None:
+        async def boom(request) -> None:
+            raise RuntimeError("falha interna")
+
+        from starlette.routing import Route
+
+        # Antes do StaticFiles montado em "/", senão ele responde 404.
+        client.app.router.routes.insert(0, Route("/api/boom", boom))
+        r = client.get("/api/boom")
+        assert r.status_code == 500
+        assert "default-src 'self'" in r.headers["content-security-policy"]
+        assert "falha interna" not in r.text  # nada de detalhes internos
+
+    def test_ui_has_no_external_or_inline_resources(self) -> None:
+        ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
+        html = (ui / "index.html").read_text(encoding="utf-8")
+        js = (ui / "app.js").read_text(encoding="utf-8")
+        assert "googleapis" not in html and "gstatic" not in html
+        assert 'style="' not in html
+        assert "<script>" not in html  # só <script src=…>
+        assert 'setAttribute("style"' not in js
+        assert (ui / "fonts" / "exo-2-latin-400-normal.woff2").exists()
