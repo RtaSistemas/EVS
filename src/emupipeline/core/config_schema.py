@@ -147,6 +147,9 @@ if _PYDANTIC:
         )
         rvz_level: int = Field(default=5, ge=1, le=9)
         psp_format: str = Field(default="cso", pattern="^(cso|zso)$")
+        # basic: cabeçalho do CSO/ZSO; full: descomprime e compara com a origem (lento).
+        # CHD e RVZ são sempre conferidos pela própria ferramenta (verify).
+        verify_level: str = Field(default="basic", pattern="^(basic|full)$")
 
     class CatalogConfig(BaseModel):
         full_hash_max_mb: int = Field(default=1024, ge=0)

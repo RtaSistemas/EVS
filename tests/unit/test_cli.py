@@ -53,3 +53,29 @@ class TestRemovedTui:
             _main("--tui")
         assert exc.value.code == 2
         assert "--web" in capsys.readouterr().out
+
+
+class TestReverifyFlag:
+    def test_reverify_reaches_pipeline(self, config_factory, monkeypatch) -> None:
+        import sys
+        from unittest.mock import patch
+
+        import pytest
+
+        from emupipeline import cli
+
+        config_factory()
+        seen: list[bool] = []
+
+        def fake_run(self, **kw) -> None:
+            from emupipeline.core.context import reverify_requested
+
+            seen.append(reverify_requested())
+
+        from emupipeline.core.registry import get_by_menu_number
+
+        cls = get_by_menu_number(10)
+        monkeypatch.setattr(sys, "argv", ["emupipeline", "--step", "10", "--reverify"])
+        with patch.object(cls, "run", fake_run), pytest.raises(SystemExit):
+            cli.main()
+        assert seen == [True]

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 _threads: ContextVar[int | None] = ContextVar("emupipeline_threads", default=None)
+_reverify: ContextVar[bool] = ContextVar("emupipeline_reverify", default=False)
 
 
 def threads_override() -> int | None:
@@ -29,11 +30,18 @@ def threads_override() -> int | None:
     return _threads.get()
 
 
+def reverify_requested() -> bool:
+    """True com `--reverify`: destinos existentes são conferidos e refeitos se falharem."""
+    return _reverify.get()
+
+
 @contextmanager
-def run_overrides(*, threads: int | None = None) -> Iterator[None]:
+def run_overrides(*, threads: int | None = None, reverify: bool = False) -> Iterator[None]:
     """Aplica valores só para esta execução e os desfaz no fim."""
     token = _threads.set(threads)
+    token_rv = _reverify.set(reverify)
     try:
         yield
     finally:
+        _reverify.reset(token_rv)
         _threads.reset(token)

@@ -360,3 +360,54 @@ class TestOriginalCleanerProcessFile:
         result = cleaner.process_file(png)
         assert result == "deleted"
         assert not png.exists()
+
+
+class TestReverify:
+    """--reverify: WebP existente que não decodifica vai para a lixeira e é refeito (T3c)."""
+
+    def test_corrupt_webp_is_redone(self, config_factory, tmp_project):
+        pytest.importorskip("PIL")
+        from unittest.mock import patch
+
+        from emupipeline.core.context import run_overrides
+        from emupipeline.core.processor import ExecutorType
+        from emupipeline.core.verify import image
+
+        config_factory()
+        from emupipeline.steps.step_convert import WebPConverter
+
+        imgs = tmp_project / "output" / "images"
+        imgs.mkdir(parents=True, exist_ok=True)
+        (imgs / "sf2.png").write_bytes((_FIXTURES / "valid.png").read_bytes())
+        (imgs / "sf2.webp").write_bytes((_FIXTURES / "truncated.webp").read_bytes())
+        (imgs / "kof97.png").write_bytes((_FIXTURES / "valid.png").read_bytes())
+        (imgs / "kof97.webp").write_bytes(_VALID_WEBP)
+
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        with (
+            patch.object(WebPConverter, "_executor_type", ExecutorType.THREAD),
+            run_overrides(reverify=True),
+        ):
+            conv.run()
+        stats = conv.get_stats()
+        assert stats.get("converted") == 1
+        assert stats.get("skipped_exists") == 1
+        assert image(imgs / "sf2.webp")
+        assert conv.trashed_bytes == 60  # o WebP truncado está na lixeira
+
+    def test_without_flag_existing_webp_is_skipped(self, config_factory, tmp_project):
+        from unittest.mock import patch
+
+        from emupipeline.core.processor import ExecutorType
+
+        config_factory()
+        from emupipeline.steps.step_convert import WebPConverter
+
+        imgs = tmp_project / "output" / "images"
+        imgs.mkdir(parents=True, exist_ok=True)
+        (imgs / "sf2.png").write_bytes((_FIXTURES / "valid.png").read_bytes())
+        (imgs / "sf2.webp").write_bytes((_FIXTURES / "truncated.webp").read_bytes())
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        with patch.object(WebPConverter, "_executor_type", ExecutorType.THREAD):
+            conv.run()
+        assert conv.get_stats() == {"skipped_exists": 1}

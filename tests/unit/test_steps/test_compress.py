@@ -9,16 +9,25 @@ delete_original, output_dir separado, helpers _build_cmd e _delete_originals.
 from __future__ import annotations
 
 import subprocess
-from typing import TYPE_CHECKING
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 # Binário real que existe mas não faz nada útil (para testes de shutil.which)
 _REAL_BIN = "/usr/bin/true"
+
+
+def _tool_writes_output(cmd, **kw):
+    """Ferramenta simulada que grava a saída (o argumento depois de -o)."""
+    Path(cmd[cmd.index("-o") + 1]).write_bytes(b"COMPRIMIDO" * 10)
+    return MagicMock(returncode=0, stderr="")
+
+
+def _verified(*a, **kw):
+    from emupipeline.core.verify import Verified
+
+    return Verified("simulado")
 
 
 def _make_iso(path: Path) -> None:
@@ -300,11 +309,33 @@ class TestNormalMode:
         return ps1_dir
 
     def test_success_increments_compressed_stat(self, config_factory, tmp_project):
-        self._setup_ps1(config_factory, tmp_project)
+        ps1 = self._setup_ps1(config_factory, tmp_project)
         from emupipeline.steps.step_compress import RomCompressor
 
         rc = RomCompressor()
 
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            rc.run()
+
+        assert rc.get_stats().get("compressed", 0) == 1
+        assert (ps1 / "game.chd").read_bytes() == b"COMPRIMIDO" * 10
+        assert not list(ps1.glob("*.partial.*"))
+
+    def test_exit_zero_without_output_is_error(self, config_factory, tmp_project):
+        """E4: código 0 sem arquivo de saída é erro, e o original fica (WO-001 T3b).
+
+        Antes este cenário contava como "compressed" (e apagava o original com
+        delete_original); o teste antigo afirmava esse comportamento.
+        """
+        ps1 = self._setup_ps1(config_factory, tmp_project)
+        config_factory({"compress": {"delete_original": True}})
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
@@ -313,8 +344,71 @@ class TestNormalMode:
             ),
         ):
             rc.run()
+        assert rc.get_stats() == {"error": 1}
+        assert (ps1 / "game.iso").exists()
+        assert not (ps1 / "game.chd").exists()
 
-        assert rc.get_stats().get("compressed", 0) >= 1
+    def test_failed_verification_keeps_original_and_removes_partial(
+        self, config_factory, tmp_project
+    ):
+        from emupipeline.core.verify import Failed
+
+        ps1 = self._setup_ps1(config_factory, tmp_project)
+        config_factory({"compress": {"delete_original": True}})
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch(
+                "emupipeline.steps.step_compress.verify.disc_image",
+                return_value=Failed("hash do CHD não confere"),
+            ),
+        ):
+            rc.run()
+        assert rc.get_stats() == {"error": 1}
+        assert (ps1 / "game.iso").exists()
+        assert not (ps1 / "game.chd").exists()
+        assert not list(ps1.glob("*.partial.*"))
+
+    def test_tool_writes_partial_with_final_extension(self, config_factory, tmp_project):
+        self._setup_ps1(config_factory, tmp_project)
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output
+            ) as run,
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            rc.run()
+        cmd = run.call_args[0][0]
+        assert cmd[cmd.index("-o") + 1].endswith("game.partial.chd")
+
+    def test_stale_partial_from_crash_is_redone(self, config_factory, tmp_project):
+        import os
+        import time
+
+        ps1 = self._setup_ps1(config_factory, tmp_project)
+        stale = ps1 / "game.partial.chd"
+        stale.write_bytes(b"pela metade")
+        old = time.time() - 7200
+        os.utime(stale, (old, old))
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            rc.run()
+        assert rc.get_stats().get("compressed") == 1
+        assert (ps1 / "game.chd").read_bytes() == b"COMPRIMIDO" * 10
+        assert not stale.exists()
 
     def test_failure_increments_error_stat(self, config_factory, tmp_project):
         self._setup_ps1(config_factory, tmp_project)
@@ -453,14 +547,12 @@ class TestDeleteOriginal:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch(
-                "emupipeline.core.processor.subprocess.run",
-                return_value=MagicMock(returncode=0, stderr=""),
-            ),
+            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
         ):
             rc.run()
 
-        assert not iso.exists()
+        assert not iso.exists()  # foi para a lixeira (WO-001 T2)
 
     def test_delete_original_false_keeps_iso(self, config_factory, tmp_project):
         config_factory({"compress": {"delete_original": False}})
@@ -581,13 +673,15 @@ class TestBuildCmd:
         assert str(src) in cmd
         assert str(dest) in cmd
 
-    def test_zso_cmd_uses_zst_flag(self, config_factory, tmp_path):
+    def test_zso_cmd_uses_format_flag(self, config_factory, tmp_path):
+        """maxcso não tem --zst (o teste antigo afirmava o comando quebrado)."""
         rc = self._rc(config_factory)
         src = tmp_path / "game.iso"
         dest = tmp_path / "game.zso"
         cmd = rc._build_cmd("cso", src, dest, "maxcso", "zstd", 5, "zso")
         assert cmd is not None
-        assert "--zst" in cmd
+        assert "--format=zso" in cmd
+        assert "--zst" not in cmd
 
     def test_unknown_format_returns_none(self, config_factory, tmp_path):
         rc = self._rc(config_factory)
@@ -683,6 +777,7 @@ class TestFileDetails:
         with (
             patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN),
             patch.object(rc, "_compress", side_effect=fake_compress),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
         ):
             rc.run()
 

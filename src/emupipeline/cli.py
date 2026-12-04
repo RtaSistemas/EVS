@@ -86,6 +86,7 @@ def _run_step_by_number(
     mode: ExecutionMode,
     audit: AuditReport | None = None,
     threads: int | None = None,
+    reverify: bool = False,
 ) -> PipelineResult | None:
     """Roda um step pelo número do menu."""
     from emupipeline.core.pipeline import Pipeline
@@ -95,7 +96,7 @@ def _run_step_by_number(
     if cls is None:
         print(f"  Step '{number}' não encontrado.")
         return None
-    result = Pipeline([cls], mode, audit=audit, threads=threads).run()
+    result = Pipeline([cls], mode, audit=audit, threads=threads, reverify=reverify).run()
     _print_result(result)
     return result
 
@@ -107,6 +108,7 @@ def _run_pipeline(
     stop_on_error: bool = True,
     skip_steps: set[int] | None = None,
     threads: int | None = None,
+    reverify: bool = False,
 ) -> PipelineResult:
     """Pipeline automático sem perguntas (para --pipeline, scripts e testes)."""
     from emupipeline.core.execution_mode import ExecutionMode as _EM
@@ -121,6 +123,7 @@ def _run_pipeline(
         audit=audit,
         stop_on_error=stop_on_error,
         threads=threads,
+        reverify=reverify,
         dat=dat,
     ).run()
 
@@ -242,6 +245,11 @@ def parse_args() -> argparse.Namespace:
         help="Sobrescreve global.threads do config em tempo de execução",
     )
     parser.add_argument(
+        "--reverify",
+        action="store_true",
+        help="Confere destinos que já existem (CHD/RVZ/CSO/WebP) e refaz os que falharem",
+    )
+    parser.add_argument(
         "--skip",
         metavar="NUM[,NUM...]",
         help="Números de menu dos steps a pular no pipeline (ex: 3,7)",
@@ -352,12 +360,17 @@ def main() -> None:
             skip = {int(n) for n in args.skip.split(",") if n.strip()} if args.skip else None
             stop = not args.continue_on_error
             result = _run_pipeline(
-                mode=mode, audit=audit, stop_on_error=stop, skip_steps=skip, threads=threads
+                mode=mode,
+                audit=audit,
+                stop_on_error=stop,
+                skip_steps=skip,
+                threads=threads,
+                reverify=args.reverify,
             )
             _print_result(result)
             raise SystemExit(0 if result.status == "done" else 1)
         elif args.step is not None:
-            step_result = _run_step_by_number(args.step, mode, audit, threads)
+            step_result = _run_step_by_number(args.step, mode, audit, threads, args.reverify)
             raise SystemExit(0 if step_result is not None and step_result.status == "done" else 1)
         else:
             interactive_menu(mode, audit, threads)

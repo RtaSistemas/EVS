@@ -11,6 +11,7 @@ import pytest
 
 from emupipeline.core import trash as trash_mod
 from emupipeline.core.trash import Trash, TrashError, list_runs, purge, restore, sha256_of
+from emupipeline.core.verify import Verified
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -271,6 +272,10 @@ class TestStepsUseTrash:
         with (
             patch("emupipeline.steps.step_compress.binary_path", return_value="/usr/bin/true"),
             patch.object(rc, "_compress", side_effect=fake_compress),
+            patch(
+                "emupipeline.steps.step_compress.verify.disc_image",
+                return_value=Verified(),
+            ),
         ):
             rc.run()
         assert not bin_.exists() and not cue.exists()
@@ -301,6 +306,7 @@ class TestStepsUseTrash:
                 return_value=MagicMock(stdout="h264\n", returncode=0),
             ),
             patch("emupipeline.steps.step_optimize.subprocess.Popen", side_effect=fake_ffmpeg),
+            patch("emupipeline.steps.step_optimize.verify.video", return_value=Verified()),
         ):
             opt.run()
         assert opt.get_stats().get("optimized") == 1

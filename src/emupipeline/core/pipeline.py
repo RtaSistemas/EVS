@@ -172,6 +172,7 @@ class Pipeline:
         audit: AuditReport | None = None,
         stop_on_error: bool = True,
         threads: int | None = None,
+        reverify: bool = False,
         confirmed: bool = False,
         dat: Any = None,
         cancel: threading.Event | None = None,
@@ -186,6 +187,7 @@ class Pipeline:
         self.audit = audit if audit is not None or mode != ExecutionMode.AUDIT else AuditReport()
         self.stop_on_error = stop_on_error
         self.threads = threads
+        self.reverify = reverify
         self.confirmed = confirmed
         self.dat = dat
         self.cancel = cancel or threading.Event()
@@ -222,7 +224,7 @@ class Pipeline:
         collector = MetricsCollector(run_id=self.context.run_id)
         stopped = False  # parou por erro (não pelo usuário)
         try:
-            with run_overrides(threads=self.threads):
+            with run_overrides(threads=self.threads, reverify=self.reverify):
                 for cls, step in zip(self.classes, self.steps, strict=True):
                     if stopped or self.cancel.is_set():
                         step.state = "cancelled"

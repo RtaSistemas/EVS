@@ -166,3 +166,28 @@ def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
         raise
     if old is not None:
         shutil.rmtree(old, ignore_errors=True)
+
+
+def remove_stale_partials(root: Path, *, max_age_s: float = 3600.0) -> int:
+    """
+    Apaga arquivos temporários deste programa que sobraram de um processo morto.
+
+    Só nomes que o próprio programa cria: `.tmp_*` (atomic_write) e
+    `*.partial.*` (escrita em duas fases). Um arquivo modificado há menos de
+    `max_age_s` pode ser de outra execução em andamento e fica.
+    """
+    import time
+
+    if not root.is_dir():
+        return 0
+    now = time.time()
+    removed = 0
+    for pattern in (".tmp_*", "*.partial.*"):
+        for p in root.rglob(pattern):
+            try:
+                if p.is_file() and now - p.stat().st_mtime > max_age_s:
+                    p.unlink()
+                    removed += 1
+            except OSError:
+                continue
+    return removed

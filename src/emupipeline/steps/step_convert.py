@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.core import verify
+from emupipeline.core.context import reverify_requested
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor, ExecutorType
 from emupipeline.core.progress import size_change
@@ -53,6 +55,7 @@ class WebPConverter(BaseProcessor):
             self.config.get("webp", "source_extensions") or [".png", ".jpg", ".jpeg", ".bmp"]
         )
         self._source_dir: Path | None = None
+        self._reverify = False
 
     def run(self, **kwargs: Any) -> None:
         source_dir = self._resolve_dir(
@@ -61,6 +64,8 @@ class WebPConverter(BaseProcessor):
         if source_dir is None:
             return
         self._source_dir = source_dir
+        # Lido aqui (processo principal): os workers deste step são processos.
+        self._reverify = reverify_requested() and self._mode == ExecutionMode.NORMAL
         files = self.scan(self._source_dir, extensions=self._src_exts)
         self.run_parallel(files)
 
@@ -68,8 +73,16 @@ class WebPConverter(BaseProcessor):
         dest = file_path.with_suffix(".webp")
 
         if dest.exists():
-            self.note(detail=f"já existe {dest.name}")
-            return "skipped_exists"
+            if not self._reverify:
+                self.note(detail=f"já existe {dest.name}")
+                return "skipped_exists"
+            checked = verify.image(dest)
+            if checked:
+                self.note(detail=f"conferido: {checked}")
+                return "skipped_exists"
+            # --reverify: o WebP existente não decodifica; vai para a lixeira e é refeito.
+            self.logger.warning(f"{dest.name} falhou na conferência ({checked}); refazendo.")
+            self.discard(dest, reason=f"falhou na conferência: {checked}")
 
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(

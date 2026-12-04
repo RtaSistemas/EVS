@@ -19,6 +19,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.verify import Failed, Verified
+
+# A conferência do vídeo (ffprobe) tem testes próprios em test_verify.py.
+_OK = Verified("simulado")
 
 
 @pytest.fixture
@@ -356,9 +360,12 @@ class TestDeleteOriginalAfterSuccess:
 
         from contextlib import nullcontext
 
-        with patch(
-            "emupipeline.steps.step_optimize.atomic_write",
-            side_effect=lambda p, **kw: nullcontext(dummy_out),
+        with (
+            patch(
+                "emupipeline.steps.step_optimize.atomic_write",
+                side_effect=lambda p, **kw: nullcontext(dummy_out),
+            ),
+            patch("emupipeline.steps.step_optimize.verify.video", return_value=_OK),
         ):
             result = opt.process_file(original)
 
@@ -458,6 +465,7 @@ class TestFileDetails:
             patch("emupipeline.steps.step_optimize.subprocess.run", side_effect=_probe_by_name),
             patch("emupipeline.steps.step_optimize.subprocess.Popen", return_value=proc),
             patch("emupipeline.steps.step_optimize.atomic_write", side_effect=fake_write),
+            patch("emupipeline.steps.step_optimize.verify.video", return_value=_OK),
             patch.object(opt.logger, "info") as info,
             patch.object(opt.logger, "warning") as warning,
         ):
@@ -501,3 +509,51 @@ class TestFileDetails:
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         assert VideoOptimizer().stat_label("skipped_codec") == "pulados — já estão em H.264"
+
+
+class TestVerifyBeforeReplace:
+    """A saída só toma o lugar do original depois de conferida (WO-001 T3b)."""
+
+    def _run_one(self, config_factory, tmp_path, name: str, verdict):
+        config_factory({"videos": {"delete_original": True}})
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        folder = tmp_path / "videos"
+        folder.mkdir()
+        src = folder / name
+        src.write_bytes(b"ORIGINAL" * 100)
+        opt = VideoOptimizer()
+        proc = MagicMock(returncode=0, pid=1)
+
+        def fake_ffmpeg(cmd, **kw):
+            from pathlib import Path
+
+            Path(cmd[-1]).write_bytes(b"CORTADO")
+            proc.communicate.return_value = (b"", b"")
+            return proc
+
+        with (
+            patch(
+                "emupipeline.steps.step_optimize.subprocess.run",
+                return_value=MagicMock(stdout="h264\n", returncode=0),
+            ),
+            patch("emupipeline.steps.step_optimize.subprocess.Popen", side_effect=fake_ffmpeg),
+            patch("emupipeline.steps.step_optimize.verify.video", return_value=verdict),
+        ):
+            result = opt.process_file(src)
+        return result, src, folder
+
+    @pytest.mark.parametrize("name", ["game.avi", "game.mp4"])
+    def test_failed_verification_keeps_original(self, config_factory, tmp_path, name):
+        result, src, folder = self._run_one(
+            config_factory, tmp_path, name, Failed("duração 3.0 s; a origem tem 60.0 s")
+        )
+        assert result == "error"
+        assert src.read_bytes() == b"ORIGINAL" * 100
+        assert [p.name for p in folder.iterdir()] == [name]
+
+    def test_verified_output_replaces(self, config_factory, tmp_path):
+        result, src, folder = self._run_one(config_factory, tmp_path, "game.avi", _OK)
+        assert result == "optimized"
+        assert (folder / "game.mp4").read_bytes() == b"CORTADO"
+        assert not src.exists()

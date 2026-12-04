@@ -19,12 +19,13 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.core import verify
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import atomic_write
+from emupipeline.core.transaction import atomic_write, remove_stale_partials
 from emupipeline.tools.locate import binary_or_name
 
 if TYPE_CHECKING:
@@ -96,6 +97,12 @@ class VideoOptimizer(BaseProcessor):
         )
         if videos_dir is None:
             return
+        if self._mode == ExecutionMode.NORMAL:
+            n = remove_stale_partials(videos_dir)
+            if n:
+                self.logger.info(
+                    f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s)."
+                )
         files = self.scan(videos_dir, extensions=self._extensions)
         self.run_parallel(files, threads=self._python_workers)
 
@@ -136,6 +143,10 @@ class VideoOptimizer(BaseProcessor):
                 # um .mp4 seria trocado por 0 bytes.
                 if tmp.stat().st_size == 0:
                     raise RuntimeError("ffmpeg terminou sem erro, mas gerou um arquivo vazio")
+                # D2: confere o vídeo novo antes de ele tomar o lugar de qualquer coisa.
+                checked = verify.video(tmp, file_path)
+                if not checked:
+                    raise RuntimeError(f"a saída não passou na conferência: {checked}")
             after = final_out.stat().st_size
             self._report_done(file_path, before, after, current, time.monotonic() - start)
 

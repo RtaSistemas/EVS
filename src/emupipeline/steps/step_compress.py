@@ -31,11 +31,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+from emupipeline.core import verify
+from emupipeline.core.context import reverify_requested
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.transaction import remove_stale_partials
 from emupipeline.core.trash import TrashError
 from emupipeline.tools.locate import binary_path
 
@@ -92,6 +95,8 @@ class RomCompressor(WholeRunStep):
         rvz_compression = str(getattr(compress_cfg, "rvz_compression", "zstd"))
         rvz_level = int(getattr(compress_cfg, "rvz_level", 5))
         psp_format = str(getattr(compress_cfg, "psp_format", "cso"))
+        verify_level = str(getattr(compress_cfg, "verify_level", "basic"))
+        reverify = reverify_requested()
 
         input_roms = self._resolve_dir(self.config.get("paths", "input_roms"), "Diretório de ROMs")
         if input_roms is None:
@@ -136,7 +141,8 @@ class RomCompressor(WholeRunStep):
                 if rom_file.suffix.lower() == ".bin" and rom_file.with_suffix(".cue").exists():
                     continue
 
-                dest = (out_base / rom_file.relative_to(sys_dir)).with_suffix(f".{fmt}")
+                ext = "zso" if fmt == "cso" and psp_format == "zso" else fmt
+                dest = (out_base / rom_file.relative_to(sys_dir)).with_suffix(f".{ext}")
                 work.append((rom_file, dest, fmt, system_name))
 
         if not work:
@@ -147,11 +153,27 @@ class RomCompressor(WholeRunStep):
         # 2) Processa uma ROM por vez (cada ferramenta já usa vários núcleos)
         if self._metrics is not None:
             self._metrics.files_total = len(work)
+        if self._mode == ExecutionMode.NORMAL:
+            # Parciais de um processo morto (só os deste programa e com mais de 1 h).
+            for folder in sorted({d.parent for _, d, _, _ in work}):
+                n = remove_stale_partials(folder)
+                if n:
+                    self.logger.info(
+                        f"{n} arquivo(s) parcial(is) antigo(s) removido(s) de {folder}"
+                    )
         tracker = self.begin_files(len(work))
         for rom_file, dest, fmt, system_name in work:
             if dest.exists():
-                self.record_file(rom_file, "skipped_exists", detail=str(dest))
-                continue
+                if not (reverify and self._mode == ExecutionMode.NORMAL):
+                    self.record_file(rom_file, "skipped_exists", detail=str(dest))
+                    continue
+                checked = verify.disc_image(fmt, dest, rom_file, level=verify_level)
+                if checked:
+                    self.record_file(rom_file, "skipped_exists", detail=f"conferido: {checked}")
+                    continue
+                self.logger.warning(f"{dest.name} falhou na conferência ({checked}); refazendo.")
+                self.discard(dest, reason=f"falhou na conferência: {checked}")
+                self.update_stat("reverified_bad")
 
             if self._mode == ExecutionMode.AUDIT:
                 self._audit_record(
@@ -175,35 +197,57 @@ class RomCompressor(WholeRunStep):
             tracker.start(str(rom_file))
             before = sum(f.stat().st_size for f in self._companions(rom_file))
             start = time.monotonic()
+            # Duas fases (T3): escreve em game.partial.chd, confere, e só então troca.
+            # A extensão final fica no fim: as ferramentas escolhem o formato por ela.
+            partial = dest.with_name(f"{dest.stem}.partial{dest.suffix}")
+            partial.unlink(missing_ok=True)
             success = self._compress(
                 fmt=fmt,
                 src=rom_file,
-                dest=dest,
+                dest=partial,
                 bin_path=available[fmt],  # type: ignore[arg-type]
                 rvz_compression=rvz_compression,
                 rvz_level=rvz_level,
                 psp_format=psp_format,
             )
+            failure = self._check_output(success, fmt, partial, rom_file, verify_level)
             seconds = time.monotonic() - start
-
-            if success:
-                after = dest.stat().st_size if dest.exists() else None
-                change = size_change(before, after) if after is not None else f"→ {dest.name}"
-                self.logger.info(f"{rom_file.name}: {change} em {human_duration(seconds)}")
-                self.record_file(
-                    rom_file,
-                    "compressed",
-                    seconds=seconds,
-                    before=before,
-                    after=after,
-                    detail=f"→ {dest.name}",
-                )
-                if delete_original:
-                    self._delete_originals(rom_file, dest)
-            else:
-                self.record_file(rom_file, "error", seconds=seconds, detail=f"falhou → {fmt}")
+            if failure is not None:
+                partial.unlink(missing_ok=True)
+                self.logger.error(f"{rom_file.name}: {failure}. O original foi mantido.")
+                self.record_file(rom_file, "error", seconds=seconds, detail=failure)
+                continue
+            partial.replace(dest)
+            after = dest.stat().st_size
+            self.logger.info(
+                f"{rom_file.name}: {size_change(before, after)} em {human_duration(seconds)}"
+            )
+            self.record_file(
+                rom_file,
+                "compressed",
+                seconds=seconds,
+                before=before,
+                after=after,
+                detail=f"→ {dest.name}",
+            )
+            # D2: o original só vai para a lixeira depois da conferência acima.
+            if delete_original:
+                self._delete_originals(rom_file, dest)
 
         self.end_files()
+
+    def _check_output(
+        self, success: bool, fmt: str, partial: Path, src: Path, level: str
+    ) -> str | None:
+        """None se a saída parcial está boa; senão, o motivo (o original fica)."""
+        if not success:
+            return f"a compressão para {fmt.upper()} falhou"
+        if not partial.exists() or partial.stat().st_size == 0:
+            return "a ferramenta terminou sem erro, mas não gerou o arquivo"
+        checked = verify.disc_image(fmt, partial, src, level=level)
+        if not checked:
+            return f"a saída não passou na conferência: {checked}"
+        return None
 
     # ------------------------------------------------------------------
     # Helpers
@@ -265,7 +309,7 @@ class RomCompressor(WholeRunStep):
 
         if fmt == "cso":
             if psp_format == "zso":
-                return [bin_path, "--zst", str(src), "-o", str(dest)]
+                return [bin_path, "--format=zso", str(src), "-o", str(dest)]
             return [bin_path, str(src), "-o", str(dest)]
 
         self.logger.error(f"Formato de compressão desconhecido: {fmt}")
