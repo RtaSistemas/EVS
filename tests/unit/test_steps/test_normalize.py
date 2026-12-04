@@ -146,3 +146,13 @@ class TestModes:
     def test_normal_mode_writes(self, norm_env: Any) -> None:
         norm_env.make()(mode=ExecutionMode.NORMAL).run()
         assert norm_env.out.exists()
+
+
+@pytest.mark.parametrize("where", ["same", "parent"])
+def test_output_containing_the_input_is_an_error(norm_env: Any, where: str) -> None:
+    """A saída não pode ser a entrada nem ficar acima dela: tudo seria ignorado."""
+    src = norm_env.src
+    step = norm_env.make(output_dir=str(src if where == "same" else src.parent))()
+    step.run()
+    assert step.get_stats().get("error") == 1
+    assert norm_env.programs.called("magick") == []

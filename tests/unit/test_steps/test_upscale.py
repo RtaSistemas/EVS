@@ -44,14 +44,14 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
     (src / ".emupipeline-original" / "lixo.png").write_bytes(PNG)
     out = tmp_project / "output" / "images_upscaled"
 
-    def make(**upscale: Any) -> Any:
+    def make(output: Path | None = None, **upscale: Any) -> Any:
         # route=False: estes testes conferem o comando do upscayl; a rota (padrão
         # ligado, WO-004 T3) tem a classe dela, que pede route=True.
         settings = {"models_dir": str(models), "route": False, **upscale}
         config_factory(
             {
                 "tools": {"upscayl": {"path": str(exe)}},
-                "paths": {"upscale_input": str(src), "upscale_output": str(out)},
+                "paths": {"upscale_input": str(src), "upscale_output": str(output or out)},
                 "upscale": settings,
             }
         )
@@ -316,3 +316,15 @@ class TestModes:
     def test_images_at_once_follow_upscale_parallel(self, env: Any) -> None:
         assert env.make(parallel=1)().threads == 1
         assert env.make(parallel=2)().threads == 2
+
+
+class TestOutputFolder:
+    """A saída não pode ser a entrada nem ficar acima dela (achado no Steam Deck do dono)."""
+
+    @pytest.mark.parametrize("where", ["same", "parent"])
+    def test_output_containing_the_input_is_an_error(self, env: Any, where: str) -> None:
+        src = env.src
+        up = env.make(output=src if where == "same" else src.parent)()
+        up.run()
+        assert up.get_stats().get("error") == 1
+        assert _calls(env) == []

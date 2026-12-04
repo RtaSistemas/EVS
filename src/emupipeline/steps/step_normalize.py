@@ -17,6 +17,7 @@ from typing import Any
 
 from emupipeline.core import imaging, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import output_problem
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -68,6 +69,11 @@ class ImageNormalize(BaseProcessor):
             name = presets.for_device(preset, self._device, names) or preset
             self._chains[media] = (name, presets.resolve(name))
         out = self._out.resolve()
+        problem = output_problem(self._src, out, key="imaging.normalize.output_dir")
+        if problem:
+            self.logger.error(problem)
+            self.update_stat("error")
+            return
         files = [
             f for f in self.scan(self._src, extensions=EXTS) if not f.resolve().is_relative_to(out)
         ]

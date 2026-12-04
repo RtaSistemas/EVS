@@ -23,6 +23,7 @@ from emupipeline.core import imaging, presets, triage
 from emupipeline.core.context import reverify_requested
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import output_problem
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -186,6 +187,11 @@ class Upscaler(BaseProcessor):
         self._post = presets.resolve(self._post_name) if self._post_name else None
         self._src, self._out = src.resolve(), Path(str(out)).resolve()
         self._reverify = reverify_requested() and self._mode == ExecutionMode.NORMAL
+        problem = output_problem(self._src, self._out, key="paths.upscale_output")
+        if problem:
+            self.logger.error(problem)
+            self.update_stat("error")
+            return
         files = [
             f
             for f in self.scan(self._src, extensions=IMAGE_EXTS)

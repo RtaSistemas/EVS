@@ -91,3 +91,13 @@ class TestStep:
         assert not preset_env.out.exists()
         if mode == ExecutionMode.AUDIT:
             assert len(report.entries()) == 2
+
+
+@pytest.mark.parametrize("where", ["same", "parent"])
+def test_output_containing_the_input_is_an_error(preset_env: Any, where: str) -> None:
+    """A saída não pode ser a entrada nem ficar acima dela: tudo seria ignorado."""
+    src = preset_env.src
+    step = preset_env.make(output_dir=str(src if where == "same" else src.parent))()
+    step.run()
+    assert step.get_stats().get("error") == 1
+    assert preset_env.programs.called("magick") == []

@@ -14,6 +14,7 @@ from typing import Any
 
 from emupipeline.core import imaging, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.paths import output_problem
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -58,6 +59,11 @@ class ImagePresets(BaseProcessor):
             return
         self._src = folder.resolve()
         self._chain = presets.resolve(self._name)
+        problem = output_problem(self._src, self._out, key="imaging.apply.output_dir")
+        if problem:
+            self.logger.error(problem)
+            self.update_stat("error")
+            return
         files = [
             f
             for f in self.scan(self._src, extensions=EXTS)

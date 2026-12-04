@@ -216,3 +216,28 @@ class TestWalkFiles:
         from emupipeline.core.paths import walk_files
 
         assert list(walk_files(tmp_path / "nao_existe")) == []
+
+
+class TestSeparateOutput:
+    """Saída que contém a entrada: o step ignoraria toda imagem (EVS-WO-004, achado do dono)."""
+
+    @pytest.mark.parametrize("rel", ["", ".."])
+    def test_output_containing_the_input(self, tmp_path: Path, rel: str) -> None:
+        from emupipeline.core.paths import output_problem
+
+        src = tmp_path / "media" / "covers"
+        src.mkdir(parents=True)
+        out = (src / rel).resolve()
+        assert output_problem(src, out, key="paths.upscale_output") == (
+            f"paths.upscale_output ({out}) contém a pasta de entrada ({src}): toda imagem "
+            "seria tratada como saída e ignorada. Use uma pasta separada, ex.: "
+            f"{src.parent / (src.name + '_saida')}"
+        )
+
+    @pytest.mark.parametrize("out", ["covers/upscaled", "outra"])
+    def test_separate_or_inside_is_fine(self, tmp_path: Path, out: str) -> None:
+        from emupipeline.core.paths import output_problem
+
+        src = tmp_path / "covers"
+        src.mkdir()
+        assert output_problem(src, tmp_path / out, key="k") is None
