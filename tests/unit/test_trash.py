@@ -10,7 +10,8 @@ from unittest.mock import patch
 import pytest
 
 from emupipeline.core import trash as trash_mod
-from emupipeline.core.trash import Trash, TrashError, list_runs, purge, restore, sha256_of
+from emupipeline.core.hashing import file_sha256
+from emupipeline.core.trash import Trash, TrashError, list_runs, purge, restore
 from emupipeline.core.verify import Verified
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -34,14 +35,14 @@ class TestDiscard:
     def test_moves_into_base_trash_and_records(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         src = _file(base / "images" / "sf2.png")
-        digest = sha256_of(src)
+        digest = file_sha256(src)
         t = Trash(base, "20261204-010101-aaaaaa")
 
         held = t.discard(src, step="Clean", reason="convertido")
 
         assert not src.exists()
         assert held == base / ".emupipeline-trash" / t.run_id / "files" / "images" / "sf2.png"
-        assert held is not None and sha256_of(held) == digest
+        assert held is not None and file_sha256(held) == digest
         (entry,) = _manifest(base / ".emupipeline-trash" / t.run_id)
         assert entry["source"] == str(src)
         assert entry["sha256"] == digest
@@ -122,7 +123,7 @@ class TestRestore:
     def test_restores_byte_identical(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         srcs = [_file(base / "imgs" / f"{n}.png", n.encode() * 50) for n in ("a", "b")]
-        digests = [sha256_of(p) for p in srcs]
+        digests = [file_sha256(p) for p in srcs]
         t = Trash(base, "r1")
         for p in srcs:
             t.discard(p, step="s", reason="x")
@@ -130,7 +131,7 @@ class TestRestore:
         res = restore(base, "r1")
 
         assert sorted(res.restored) == sorted(str(p) for p in srcs)
-        assert [sha256_of(p) for p in srcs] == digests
+        assert [file_sha256(p) for p in srcs] == digests
         assert restore(base, "r1").already == res.restored  # segunda vez: nada a fazer
 
     def test_dry_run_moves_nothing(self, tmp_path: Path) -> None:
@@ -249,11 +250,11 @@ class TestStepsUseTrash:
         out = tmp_project / "output" / "images"
         png = _file(out / "sf2.png", b"PNG" * 40)
         _file(out / "sf2.webp", _VALID_WEBP)
-        digest = sha256_of(png)
+        digest = file_sha256(png)
         OriginalCleaner(confirmed=True).run()
         assert not png.exists()
         assert self._restore_all(tmp_project) == [str(png)]
-        assert sha256_of(png) == digest
+        assert file_sha256(png) == digest
 
     def test_compress_cue_and_bin(self, config_factory, tmp_project: Path) -> None:
         config_factory({"compress": {"delete_original": True}})
@@ -262,7 +263,7 @@ class TestStepsUseTrash:
         ps1 = tmp_project / "source" / "roms" / "ps1"
         bin_ = _file(ps1 / "game.bin", b"B" * 3000)
         cue = _file(ps1 / "game.cue", b'FILE "game.bin" BINARY\n')
-        digests = {p: sha256_of(p) for p in (bin_, cue)}
+        digests = {p: file_sha256(p) for p in (bin_, cue)}
         rc = RomCompressor()
 
         def fake_compress(fmt, src, dest, **kw):
@@ -281,31 +282,24 @@ class TestStepsUseTrash:
         assert not bin_.exists() and not cue.exists()
         assert rc.trashed_bytes == 3000 + len(b'FILE "game.bin" BINARY\n')
         self._restore_all(tmp_project)
-        assert {p: sha256_of(p) for p in (bin_, cue)} == digests
+        assert {p: file_sha256(p) for p in (bin_, cue)} == digests
 
     def _optimize(self, config_factory, tmp_project: Path, name: str) -> tuple[Path, str]:
-        from unittest.mock import MagicMock
+        from tests.conftest import FakePrograms
 
         videos = tmp_project / "source" / "videos"
         src = _file(videos / name, b"VIDEO-ORIGINAL" * 100)
-        digest = sha256_of(src)
+        digest = file_sha256(src)
         config_factory({"videos": {"delete_original": True, "extensions": [".mkv", ".mp4"]}})
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         opt = VideoOptimizer()
-        proc = MagicMock(returncode=0, pid=1)
-        proc.communicate.return_value = (b"", b"")
-
-        def fake_ffmpeg(cmd, **kw):
-            Path(cmd[-1]).write_bytes(b"NOVO" * 50)
-            return proc
+        programs = FakePrograms()
+        programs.on("ffprobe", out="h264\n")
+        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"NOVO" * 50) and None)
 
         with (
-            patch(
-                "emupipeline.steps.step_optimize.subprocess.run",
-                return_value=MagicMock(stdout="h264\n", returncode=0),
-            ),
-            patch("emupipeline.steps.step_optimize.subprocess.Popen", side_effect=fake_ffmpeg),
+            patch("emupipeline.core.exec.subprocess.run", programs),
             patch("emupipeline.steps.step_optimize.verify.video", return_value=Verified()),
         ):
             opt.run()
@@ -317,7 +311,7 @@ class TestStepsUseTrash:
         assert not src.exists()
         assert src.with_suffix(".mp4").read_bytes() == b"NOVO" * 50
         self._restore_all(tmp_project)
-        assert sha256_of(src) == digest
+        assert file_sha256(src) == digest
 
     def test_optimize_mp4_in_place_keeps_original_in_trash(
         self, config_factory, tmp_project: Path
@@ -328,7 +322,7 @@ class TestStepsUseTrash:
         res = restore(tmp_project, info.run_id)
         assert res.conflicts == [str(src)]  # não sobrescreve sem pedir
         res = restore(tmp_project, info.run_id, replace_existing=True)
-        assert sha256_of(src) == digest
+        assert file_sha256(src) == digest
 
     def test_organize_overwrite(self, config_factory, tmp_project: Path, sample_dat: Path) -> None:
         config_factory({"images": {"overwrite": True, "organization_mode": "flat"}})
@@ -339,13 +333,13 @@ class TestStepsUseTrash:
         org._dat = DatMaster(sample_dat)
         out = tmp_project / "output" / "images"
         old = _file(out / "sf2.png", b"IMAGEM-ANTIGA")
-        digest = sha256_of(old)
+        digest = file_sha256(old)
         src = _file(tmp_project / "source" / "images" / "sf2.png", b"IMAGEM-NOVA")
         assert org._match_and_place(src, out) == "copied"
         assert old.read_bytes() == b"IMAGEM-NOVA"
         (info,) = list_runs(tmp_project)
         restore(tmp_project, info.run_id, replace_existing=True)
-        assert sha256_of(old) == digest
+        assert file_sha256(old) == digest
 
 
 # ---------------------------------------------------------------------------

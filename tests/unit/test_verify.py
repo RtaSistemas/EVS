@@ -42,7 +42,7 @@ class TestImage:
 
 class TestVideo:
     def _run(self, *results: MagicMock):
-        return patch("emupipeline.core.verify.subprocess.run", side_effect=list(results))
+        return patch("emupipeline.core.exec.subprocess.run", side_effect=list(results))
 
     def test_same_duration(self, tmp_path: Path) -> None:
         with self._run(_proc(out="video\n"), _proc(out="60.4\n"), _proc(out="60.0\n")):
@@ -72,11 +72,11 @@ class TestVideo:
 class TestDiscImages:
     @pytest.mark.parametrize(("fmt", "tool"), [("chd", "chdman"), ("rvz", "dolphin-tool")])
     def test_tool_verify(self, tmp_path: Path, fmt: str, tool: str) -> None:
-        with patch("emupipeline.core.verify.subprocess.run", return_value=_proc()) as run:
+        with patch("emupipeline.core.exec.subprocess.run", return_value=_proc()) as run:
             assert verify.disc_image(fmt, tmp_path / f"g.{fmt}")
         cmd = run.call_args[0][0]
         assert cmd[0].endswith(tool) and cmd[1:3] == ["verify", "-i"]
-        with patch("emupipeline.core.verify.subprocess.run", return_value=_proc(1, err="bad")):
+        with patch("emupipeline.core.exec.subprocess.run", return_value=_proc(1, err="bad")):
             assert not verify.disc_image(fmt, tmp_path / f"g.{fmt}")
 
     def test_cso_basic_header(self, tmp_path: Path) -> None:
@@ -97,14 +97,14 @@ class TestDiscImages:
             shutil.copy(src, cmd[-1])
             return _proc()
 
-        with patch("emupipeline.core.verify.subprocess.run", side_effect=decompress):
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=decompress):
             assert verify.cso(out, src, level="full")
 
         def wrong(cmd, **kw):
             Path(cmd[-1]).write_bytes(b"outra coisa")
             return _proc()
 
-        with patch("emupipeline.core.verify.subprocess.run", side_effect=wrong):
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=wrong):
             assert not verify.cso(out, src, level="full")
         assert not list(tmp_path.glob(".verify_*"))  # temporário removido
 
@@ -117,12 +117,12 @@ class TestRemainingBranches:
 
     def test_output_without_duration_fails(self, tmp_path: Path) -> None:
         run = [_proc(out="video\n"), _proc(out="N/A\n"), _proc(out="60.0\n")]
-        with patch("emupipeline.core.verify.subprocess.run", side_effect=run):
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=run):
             result = verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
         assert result == verify.Failed("a saída não informa a duração")
 
     def test_tool_that_does_not_run(self, tmp_path: Path) -> None:
-        with patch("emupipeline.core.verify.subprocess.run", side_effect=OSError("sem chdman")):
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=OSError("sem chdman")):
             result = verify.chd(tmp_path / "g.chd")
         assert not result and "não rodou" in str(result)
 
@@ -145,7 +145,7 @@ class TestRemainingBranches:
         src.write_bytes(b"ISO")
         out = tmp_path / "g.cso"
         out.write_bytes(b"CISO" + b"\0" * 100)
-        with patch("emupipeline.core.verify.subprocess.run", side_effect=OSError("x")):
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=OSError("x")):
             assert "não rodou" in str(verify.cso(out, src, level="full"))
-        with patch("emupipeline.core.verify.subprocess.run", return_value=_proc(2, err="ruim")):
+        with patch("emupipeline.core.exec.subprocess.run", return_value=_proc(2, err="ruim")):
             assert "ruim" in str(verify.cso(out, src, level="full"))

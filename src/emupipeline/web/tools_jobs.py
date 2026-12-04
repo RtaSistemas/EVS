@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.core.exec import lines as output_lines
 from emupipeline.tools.manifest import get_tool
 from emupipeline.tools.prefix import privilege_helper, resolve_prefix
 
@@ -156,18 +156,12 @@ class ToolJobs:
             )
         code = -1
         try:
-            proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-            )
-            if proc.stdout is None:
-                raise RuntimeError("estado interno inválido: proc.stdout é None")
-            for line in proc.stdout:
-                self._relay(line)
-            code = proc.wait()
+            with output_lines(cmd) as proc:
+                if proc.stdout is None:
+                    raise RuntimeError("estado interno inválido: proc.stdout é None")
+                for line in proc.stdout:
+                    self._relay(line)
+            code = proc.returncode
         except OSError as exc:
             self.events.publish(
                 "tool",

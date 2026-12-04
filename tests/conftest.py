@@ -10,13 +10,11 @@ Design:
 from __future__ import annotations
 
 import textwrap
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -205,6 +203,47 @@ paths:
 
 _SESSION_ENV: dict[str, str | None] = {}
 _SESSION_CWD: list[str] = []
+
+
+class FakePrograms:
+    """
+    Programas externos simulados no único ponto de execução (core.exec).
+
+    `on("ffmpeg", handler)`: handler(cmd) devolve (código, stdout, stderr) ou None
+    (= código 0, saída vazia); pode levantar (ex.: TimeoutExpired). Programa sem
+    handler: código 0, saída vazia. `calls` guarda cada comando.
+    """
+
+    def __init__(self) -> None:
+        self.handlers: dict[str, Any] = {}
+        self.calls: list[list[str]] = []
+
+    def on(self, name: str, handler: Any = None, *, out: str = "", rc: int = 0) -> None:
+        self.handlers[name] = handler if handler is not None else (lambda cmd: (rc, out, ""))
+
+    def called(self, name: str) -> list[list[str]]:
+        return [c for c in self.calls if Path(c[0]).name == name]
+
+    def __call__(self, cmd: list[str], **kw: Any) -> Any:
+        import subprocess
+
+        cmd = [str(c) for c in cmd]
+        self.calls.append(cmd)
+        handler = self.handlers.get(Path(cmd[0]).name)
+        result = handler(cmd) if handler is not None else None
+        rc, out, err = result if result is not None else (0, "", "")
+        if kw.get("text") is False:
+            out = out.encode() if isinstance(out, str) else out
+            err = err.encode() if isinstance(err, str) else err
+        return subprocess.CompletedProcess(cmd, rc, out, err)
+
+
+@pytest.fixture
+def programs(monkeypatch: pytest.MonkeyPatch) -> FakePrograms:
+    """Simula os programas externos (ver FakePrograms)."""
+    fake = FakePrograms()
+    monkeypatch.setattr("emupipeline.core.exec.subprocess.run", fake)
+    return fake
 
 
 def _fake_machine(root: Path) -> dict[str, str]:

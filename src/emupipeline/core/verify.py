@@ -17,12 +17,13 @@ Nunca levanta exceção: qualquer problema vira `Failed`.
 
 from __future__ import annotations
 
-import hashlib
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from emupipeline.core.exec import run as run_program
+from emupipeline.core.hashing import file_sha256
 from emupipeline.tools.locate import binary_or_name
 
 TOOL_TIMEOUT_S = 3600
@@ -53,7 +54,7 @@ Result = Verified | Failed
 
 
 def _run(cmd: list[str], timeout: float = TOOL_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603 — argumentos em lista, sem shell
+    return run_program(cmd, timeout=timeout)
 
 
 def _tail(text: str, n: int = 200) -> str:
@@ -183,14 +184,6 @@ def rvz(path: Path) -> Result:
     return _tool_verify("dolphin-tool", path)
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
     """
     CSO/ZSO. `basic`: cabeçalho e tamanho. `full`: descomprime para um arquivo
@@ -218,7 +211,7 @@ def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Resu
             return Failed(f"maxcso não rodou: {exc}")
         if r.returncode != 0 or not raw.exists():
             return Failed(f"maxcso --decompress: {_tail(r.stderr) or r.returncode}")
-        if _sha256(raw) != _sha256(source):
+        if file_sha256(raw) != file_sha256(source):
             return Failed("conteúdo descomprimido diferente da origem")
     return Verified("descomprimido = origem (SHA-256)")
 

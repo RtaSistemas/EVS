@@ -100,6 +100,28 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Reabrir se.** O estado local precisar ser compartilhado entre máquinas.
 - **Testes.** `tests/conventions/test_rules.py::test_no_pickle_in_the_package`; `tests/unit/test_dat_manager.py`.
 
+## D13. Uma ferramenta por função, sem fallback
+
+- **Decisão.** Para cada função do projeto, um especialista. Nenhuma segunda ferramenta para a mesma função e nenhum caminho alternativo quando o especialista falta: o step para e diz como instalar. "Dois formatos, dois especialistas" (chdman para CHD, maxcso para CSO) não é duplicidade.
+- **Por quê.** Definição do dono (EVS-WO-003): o melhor e mais otimizado para cada tarefa. Um fallback faz um trabalho pior sem avisar direito e dobra o que precisa ser testado.
+- **Data.** 2026-12.
+- **Reabrir se.** Uma função precisar de duas ferramentas para entradas diferentes que nenhuma cobre sozinha (aí são duas funções).
+- **Testes.** `tests/conventions/test_single_source.py`.
+
+## D14. Uma implementação por função
+
+- **Decisão.** Hash de arquivo (`core/hashing.py`), execução de programa (`core/exec.py`), tamanho legível (`core/progress.human_size`), busca de programa (`tools/locate.py`) existem num lugar só.
+- **Por quê.** Havia 5 cópias do SHA-256, 3 da formatação de tamanho e 9 chamadas diretas de `subprocess`, cada uma com seu timeout e seu tratamento de erro.
+- **Data.** 2026-12.
+- **Testes.** `tests/conventions/test_single_source.py`.
+
+## D15. Todo teste nasce vermelho
+
+- **Decisão.** Um teste novo ou reescrito é rodado antes da mudança e precisa falhar pelo motivo que descreve. O commit registra a falha. Ao reescrever um teste existente, planta-se o defeito no código para provar que ele é pego.
+- **Por quê.** Um teste que nunca falhou não prova nada. Exemplo real: ao trocar o `Popen` do ffmpeg pelo `core.exec`, o teste "código de saída diferente de zero vira erro" continuou passando, mas por outro motivo (a saída vazia), não pelo código de saída.
+- **Data.** 2026-12.
+- **Testes.** Teste de mutação nos módulos de segurança (EVS-WO-003 T15).
+
 ---
 
 ## Valores fixados

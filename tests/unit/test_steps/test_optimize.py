@@ -8,18 +8,20 @@ Foco em:
   - atomic_write — arquivo corrompido não substitui o original
   - dry-run e audit-mode
   - controle de oversubscription (python_workers = threads // 2)
-  - timeout de processo com killpg
+  - timeout do ffmpeg vira erro do arquivo (o processo é morto em core.exec)
 """
 
 from __future__ import annotations
 
 from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.verify import Failed, Verified
+from tests.conftest import FakePrograms
 
 # A conferência do vídeo (ffprobe) tem testes próprios em test_verify.py.
 _OK = Verified("simulado")
@@ -48,7 +50,7 @@ def optimizer_audit(config_factory):
 
 
 class TestSmartSkip:
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
+    @patch("emupipeline.core.exec.subprocess.run")
     def test_skips_file_already_in_target_codec(self, mock_run, optimizer, tmp_path):
         """Arquivo já em hevc deve ser pulado sem chamar ffmpeg."""
         mock_run.return_value = MagicMock(stdout="hevc\n", returncode=0)
@@ -63,56 +65,26 @@ class TestSmartSkip:
         assert mock_run.call_count == 1
         assert "ffprobe" in str(mock_run.call_args)
 
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
-    def test_does_not_skip_different_codec(self, mock_run, optimizer, tmp_path):
+    def test_does_not_skip_different_codec(self, programs, optimizer, tmp_path):
         """Arquivo em mpeg4 deve ser processado."""
-        mock_run.return_value = MagicMock(stdout="mpeg4\n", returncode=0)
-
+        programs.on("ffprobe", out="mpeg4\n")
         video = tmp_path / "game.avi"
         video.write_bytes(b"X" * 100)
-        dummy_out = tmp_path / ".tmp_game.mp4"
-        dummy_out.write_bytes(b"X" * 100)
 
-        with patch("emupipeline.steps.step_optimize.subprocess.Popen") as mock_popen:
-            mock_proc = MagicMock()
-            mock_proc.communicate.return_value = (b"", b"")
-            mock_proc.returncode = 0
-            mock_proc.pid = 9999
-            mock_popen.return_value = mock_proc
+        optimizer.process_file(video)
 
-            with patch(
-                "emupipeline.steps.step_optimize.atomic_write",
-                side_effect=lambda p, **kw: nullcontext(dummy_out),
-            ):
-                optimizer.process_file(video)
+        assert programs.called("ffmpeg"), "ffmpeg deve ser chamado para arquivo não-hevc"
 
-        assert mock_popen.called, "ffmpeg deve ser chamado para arquivo não-hevc"
-
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
-    def test_smart_skip_disabled_always_processes(self, mock_run, optimizer, tmp_path):
+    def test_smart_skip_disabled_always_processes(self, programs, optimizer, tmp_path):
         """Com smart_skip=False, processa mesmo se já estiver no codec correto."""
         optimizer.smart_skip = False
-        mock_run.return_value = MagicMock(stdout="hevc\n", returncode=0)
-
+        programs.on("ffprobe", out="hevc\n")
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
-        dummy_out = tmp_path / ".tmp_game_out.mp4"
-        dummy_out.write_bytes(b"X" * 100)
 
-        with patch("emupipeline.steps.step_optimize.subprocess.Popen") as mock_popen:
-            mock_proc = MagicMock()
-            mock_proc.communicate.return_value = (b"", b"")
-            mock_proc.returncode = 0
-            mock_proc.pid = 9999
-            mock_popen.return_value = mock_proc
+        optimizer.process_file(video)
 
-            with patch(
-                "emupipeline.steps.step_optimize.atomic_write",
-                side_effect=lambda p, **kw: nullcontext(dummy_out),
-            ):
-                optimizer.process_file(video)
-
-        assert mock_popen.called
+        assert programs.called("ffmpeg")
 
 
 # ---------------------------------------------------------------------------
@@ -171,20 +143,11 @@ class TestCommandConstruction:
 
 
 class TestAtomicWrite:
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
-    @patch("emupipeline.steps.step_optimize.subprocess.Popen")
     @pytest.mark.parametrize("name", ["game.avi", "game.mp4"])
-    def test_zero_byte_output_not_committed(
-        self, mock_popen, mock_ffprobe, optimizer, tmp_path, name
-    ):
+    def test_zero_byte_output_not_committed(self, programs, optimizer, tmp_path, name):
         """ffmpeg sai com 0 mas não escreve nada: o original fica intacto."""
-        mock_ffprobe.return_value = MagicMock(stdout="mpeg4\n", returncode=0)
-
-        mock_proc = MagicMock()
-        mock_proc.communicate.return_value = (b"", b"")
-        mock_proc.returncode = 0
-        mock_proc.pid = 9999
-        mock_popen.return_value = mock_proc  # não escreve no arquivo temporário
+        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffmpeg")  # código 0, nenhum arquivo escrito
 
         folder = tmp_path / "videos"
         folder.mkdir()
@@ -197,23 +160,27 @@ class TestAtomicWrite:
         assert original.read_bytes() == b"original_content"
         assert [p.name for p in folder.iterdir()] == [name]  # sem .mp4 vazio nem .tmp
 
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
-    @patch("emupipeline.steps.step_optimize.subprocess.Popen")
-    def test_ffmpeg_nonzero_return_is_error(self, mock_popen, mock_ffprobe, optimizer, tmp_path):
+    def test_ffmpeg_nonzero_return_is_error(self, programs, optimizer, tmp_path):
         """Returncode != 0 do ffmpeg deve resultar em 'error'."""
-        mock_ffprobe.return_value = MagicMock(stdout="mpeg4\n", returncode=0)
+        programs.on("ffprobe", out="mpeg4\n")
 
-        mock_proc = MagicMock()
-        mock_proc.communicate.return_value = (b"", b"ffmpeg error message")
-        mock_proc.returncode = 1
-        mock_proc.pid = 9999
-        mock_popen.return_value = mock_proc
+        def broken(cmd):
+            Path(cmd[-1]).write_bytes(b"meio arquivo")  # escreve algo, mas falha
+            return (1, "", "ffmpeg error message")
 
-        video = tmp_path / "broken.avi"
+        programs.on("ffmpeg", broken)
+
+        folder = tmp_path / "videos"
+        folder.mkdir()
+        video = folder / "broken.avi"
         video.write_bytes(b"data")
 
-        result = optimizer.process_file(video)
+        with patch.object(optimizer.logger, "error") as error:
+            result = optimizer.process_file(video)
         assert result == "error"
+        assert "ffmpeg falhou (1): ffmpeg error message" in error.call_args.args[0]
+        assert video.read_bytes() == b"data"
+        assert sorted(p.name for p in folder.iterdir()) == ["broken.avi"]
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +198,7 @@ class TestExecutionModes:
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
 
-        with patch("emupipeline.steps.step_optimize.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             result = opt.process_file(video)
 
         assert result == "dry_run"
@@ -302,9 +269,9 @@ class TestRunEarlyReturn:
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         opt = VideoOptimizer()
-        with patch("emupipeline.steps.step_optimize.subprocess.Popen") as mock_popen:
+        with patch("emupipeline.core.exec.subprocess.run") as run:
             opt.run()
-            mock_popen.assert_not_called()
+            run.assert_not_called()
 
     def test_run_missing_videos_dir_stat_empty(self, config_factory, tmp_project):
         import shutil
@@ -325,11 +292,7 @@ class TestRunEarlyReturn:
 
 
 class TestDeleteOriginalAfterSuccess:
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
-    @patch("emupipeline.steps.step_optimize.subprocess.Popen")
-    def test_delete_original_removes_source_on_success(
-        self, mock_popen, mock_ffprobe, config_factory, tmp_path
-    ):
+    def test_delete_original_removes_source_on_success(self, programs, config_factory, tmp_path):
         config_factory(
             {
                 "videos": {
@@ -346,12 +309,7 @@ class TestDeleteOriginalAfterSuccess:
 
         opt = VideoOptimizer()
 
-        mock_ffprobe.return_value = MagicMock(stdout="mpeg4\n", returncode=0)
-        mock_proc = MagicMock()
-        mock_proc.communicate.return_value = (b"", b"")
-        mock_proc.returncode = 0
-        mock_proc.pid = 9999
-        mock_popen.return_value = mock_proc
+        programs.on("ffprobe", out="mpeg4\n")
 
         original = tmp_path / "game.avi"
         original.write_bytes(b"A" * 200)
@@ -388,9 +346,7 @@ class TestProbeCodec:
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
 
-        with patch(
-            "emupipeline.steps.step_optimize.subprocess.run", side_effect=OSError("no ffprobe")
-        ):
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=OSError("no ffprobe")):
             result = opt._probe_codec(video)
 
         assert result is None
@@ -402,32 +358,28 @@ class TestProbeCodec:
 
 
 class TestRunFfmpegTimeout:
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
-    def test_timeout_kills_process_group(self, mock_ffprobe, config_factory, tmp_path):
-        mock_ffprobe.return_value = MagicMock(stdout="mpeg4\n", returncode=0)
-        config_factory()
-        import signal
+    def test_timeout_is_an_error_and_keeps_the_original(self, programs, config_factory, tmp_path):
+        """O core.exec mata o ffmpeg no timeout; o step conta erro e não toca no original."""
         import subprocess as sp
 
+        config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         opt = VideoOptimizer()
+        programs.on("ffprobe", out="mpeg4\n")
 
-        mock_proc = MagicMock()
-        mock_proc.pid = 12345
-        mock_proc.communicate.side_effect = sp.TimeoutExpired("ffmpeg", 3600)
+        def hang(cmd):
+            raise sp.TimeoutExpired(cmd, 3600)
 
-        with (
-            patch("emupipeline.steps.step_optimize.subprocess.Popen", return_value=mock_proc),
-            patch("emupipeline.steps.step_optimize.os.killpg") as mock_killpg,
-            patch("emupipeline.steps.step_optimize.os.getpgid", return_value=12345),
-        ):
-            video = tmp_path / "game.avi"
-            video.write_bytes(b"X" * 100)
+        programs.on("ffmpeg", hang)
+        video = tmp_path / "game.avi"
+        video.write_bytes(b"X" * 100)
+        with patch.object(opt.logger, "error") as error:
             result = opt.process_file(video)
 
         assert result == "error"
-        mock_killpg.assert_called_once_with(12345, signal.SIGKILL)
+        assert "Timeout ao processar: game.avi" in error.call_args.args[0]
+        assert video.read_bytes() == b"X" * 100
 
 
 # ---------------------------------------------------------------------------
@@ -436,7 +388,10 @@ class TestRunFfmpegTimeout:
 
 
 def _probe_by_name(cmd, **kw):
-    return MagicMock(stdout="hevc\n" if "intro" in cmd[-1] else "h264\n", returncode=0)
+    """ffprobe: intro já está em hevc; ffmpeg: sucesso (a escrita é simulada)."""
+    if "ffprobe" in cmd[0]:
+        return MagicMock(stdout="hevc\n" if "intro" in cmd[-1] else "h264\n", returncode=0)
+    return MagicMock(stdout=b"", stderr=b"", returncode=0)
 
 
 class TestFileDetails:
@@ -459,11 +414,8 @@ class TestFileDetails:
             path.write_bytes(b"X" * out_size)
             return nullcontext(path)
 
-        proc = MagicMock(returncode=0, pid=1)
-        proc.communicate.return_value = (b"", b"")
         with (
-            patch("emupipeline.steps.step_optimize.subprocess.run", side_effect=_probe_by_name),
-            patch("emupipeline.steps.step_optimize.subprocess.Popen", return_value=proc),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_probe_by_name),
             patch("emupipeline.steps.step_optimize.atomic_write", side_effect=fake_write),
             patch("emupipeline.steps.step_optimize.verify.video", return_value=_OK),
             patch.object(opt.logger, "info") as info,
@@ -523,21 +475,12 @@ class TestVerifyBeforeReplace:
         src = folder / name
         src.write_bytes(b"ORIGINAL" * 100)
         opt = VideoOptimizer()
-        proc = MagicMock(returncode=0, pid=1)
-
-        def fake_ffmpeg(cmd, **kw):
-            from pathlib import Path
-
-            Path(cmd[-1]).write_bytes(b"CORTADO")
-            proc.communicate.return_value = (b"", b"")
-            return proc
+        programs = FakePrograms()
+        programs.on("ffprobe", out="h264\n")
+        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"CORTADO") and None)
 
         with (
-            patch(
-                "emupipeline.steps.step_optimize.subprocess.run",
-                return_value=MagicMock(stdout="h264\n", returncode=0),
-            ),
-            patch("emupipeline.steps.step_optimize.subprocess.Popen", side_effect=fake_ffmpeg),
+            patch("emupipeline.core.exec.subprocess.run", programs),
             patch("emupipeline.steps.step_optimize.verify.video", return_value=verdict),
         ):
             result = opt.process_file(src)

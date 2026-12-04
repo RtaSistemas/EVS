@@ -284,9 +284,9 @@ class TestConvertCleanSeparation:
 
 
 class TestFullPipelineSmoke:
-    @patch("emupipeline.core.processor.subprocess.run")
-    @patch("emupipeline.steps.step_optimize.subprocess.run")
-    @patch("emupipeline.steps.step_optimize.subprocess.Popen")
+    @patch("emupipeline.core.exec.subprocess.run")
+    @patch("emupipeline.core.exec.subprocess.run")
+    @patch("emupipeline.core.exec.subprocess.Popen")
     def test_pipeline_completes_without_crash(
         self, mock_popen, mock_opt_run, mock_igir_run, full_project, sample_dat, config_factory
     ):

@@ -13,13 +13,12 @@ Mudanças v5:
 
 from __future__ import annotations
 
-import os
-import signal
 import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core import verify
+from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.progress import human_duration, size_change
@@ -189,7 +188,7 @@ class VideoOptimizer(BaseProcessor):
 
     def _probe_codec(self, path: Path) -> str | None:
         try:
-            r = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
+            r = run_program(
                 [
                     binary_or_name("ffprobe"),
                     "-v",
@@ -202,8 +201,6 @@ class VideoOptimizer(BaseProcessor):
                     "default=noprint_wrappers=1:nokey=1",
                     str(path),
                 ],
-                capture_output=True,
-                text=True,
                 timeout=30,
             )
             return r.stdout.strip() or None
@@ -230,23 +227,8 @@ class VideoOptimizer(BaseProcessor):
         ]
         self.logger.debug(f"ffmpeg: {' '.join(cmd)}")
 
-        proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
-            cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            start_new_session=True,  # grupo de processo separado
-        )
-        try:
-            _, stderr = proc.communicate(timeout=3600)
-        except subprocess.TimeoutExpired:
-            # Mata todo o grupo de processo (evita zombies)
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                self.logger.debug(f"Processo ffmpeg {proc.pid} já terminou antes do SIGKILL")
-            proc.wait()
-            raise
-
-        if proc.returncode != 0:
-            err_msg = (stderr or b"").decode(errors="replace")[-300:]
-            raise RuntimeError(f"ffmpeg falhou ({proc.returncode}): {err_msg}")
+        # No timeout o ffmpeg é morto e TimeoutExpired sobe (core.exec).
+        result = run_program(cmd, timeout=3600, text=False)
+        if result.returncode != 0:
+            err_msg = (result.stderr or b"").decode(errors="replace")[-300:]
+            raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {err_msg}")

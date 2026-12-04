@@ -28,6 +28,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
 from emupipeline.core.metrics import StepMetrics
@@ -577,13 +578,7 @@ class BaseProcessor(ABC):
         """
         for attempt in range(retries + 1):
             try:
-                result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
-                    cmd,
-                    timeout=timeout,
-                    text=True,
-                    capture_output=True,
-                    check=False,
-                )
+                result = run_program(cmd, timeout=timeout)
                 if result.returncode == 0:
                     return True
                 self.logger.error(

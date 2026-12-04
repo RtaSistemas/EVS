@@ -21,6 +21,7 @@ from pathlib import Path
 
 from emupipeline.core import dat_cache
 from emupipeline.core.dat_parser import DatParseError, DatRom, iter_dat, read_header
+from emupipeline.core.hashing import file_sha256
 from emupipeline.core.logger import setup_logger
 
 log = setup_logger("DatMaster")
@@ -157,7 +158,7 @@ class DatMaster:
         legacy = self.dat_path.with_suffix(".pickle")
         if legacy.exists():
             log.info(f"Cache antigo ignorado (nunca é aberto); pode apagar: {legacy}")
-        self.sha256 = dat_cache.file_sha256(self.dat_path)
+        self.sha256 = file_sha256(self.dat_path)
         try:
             self.header_version = read_header(self.dat_path).version
         except DatParseError:

@@ -1,0 +1,94 @@
+"""core/exec.py: o único lugar que inicia programas externos (EVS-WO-003 D14)."""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+import sys
+from typing import TYPE_CHECKING
+from unittest.mock import patch
+
+import pytest
+
+from emupipeline.core import exec as ex
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+PY = sys.executable
+
+
+class TestRun:
+    def test_captures_text_and_code(self) -> None:
+        r = ex.run(
+            [PY, "-c", "import sys; print('oi'); sys.stderr.write('erro'); sys.exit(3)"], timeout=30
+        )
+        assert (r.returncode, r.stdout.strip(), r.stderr) == (3, "oi", "erro")
+
+    def test_bytes_mode(self) -> None:
+        r = ex.run(
+            [PY, "-c", "import sys; sys.stderr.buffer.write(b'\\xff')"], timeout=30, text=False
+        )
+        assert r.stderr == b"\xff"
+
+    def test_cwd_and_env(self, tmp_path: Path) -> None:
+        r = ex.run(
+            [PY, "-c", "import os; print(os.getcwd()); print(os.environ['EVS_X'])"],
+            timeout=30,
+            cwd=tmp_path,
+            env={"EVS_X": "42"},
+        )
+        cwd, value = r.stdout.split()
+        assert (cwd, value) == (str(tmp_path), "42")
+
+    def test_env_is_added_to_the_current_environment(self, monkeypatch) -> None:
+        monkeypatch.setenv("EVS_KEEP", "sim")
+        r = ex.run(
+            [PY, "-c", "import os; print(os.environ['EVS_KEEP'])"], timeout=30, env={"EVS_X": "1"}
+        )
+        assert r.stdout.strip() == "sim"
+
+    def test_timeout_raises_and_kills(self) -> None:
+        with pytest.raises(subprocess.TimeoutExpired):
+            ex.run([PY, "-c", "import time; time.sleep(30)"], timeout=0.5)
+
+    def test_missing_program_raises_oserror(self) -> None:
+        with pytest.raises(OSError):
+            ex.run(["/nao/existe/programa"], timeout=5)
+
+    def test_command_is_logged_at_debug(self, caplog) -> None:
+        logger = logging.getLogger("emupipeline.exec")
+        logger.propagate = True
+        with caplog.at_level(logging.DEBUG, logger="emupipeline.exec"):
+            ex.run([PY, "-c", "pass"], timeout=30)
+        assert any("-c pass" in r.getMessage() for r in caplog.records)
+
+    def test_never_uses_a_shell(self) -> None:
+        with patch("emupipeline.core.exec.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "", "")
+            ex.run(["echo", "$HOME; rm -rf /"], timeout=5)
+        assert run.call_args.kwargs.get("shell", False) is False
+        assert run.call_args.args[0] == ["echo", "$HOME; rm -rf /"]
+
+
+class TestLines:
+    def test_yields_each_line_then_code(self) -> None:
+        with ex.lines([PY, "-c", "print('a'); print('b'); import sys; sys.exit(2)"]) as proc:
+            got = [line.strip() for line in proc.stdout]
+        assert got == ["a", "b"]
+        assert proc.returncode == 2
+
+    def test_stderr_goes_to_the_same_stream(self) -> None:
+        with ex.lines([PY, "-c", "import sys; sys.stderr.write('e\\n')"]) as proc:
+            got = [line.strip() for line in proc.stdout]
+        assert got == ["e"]
+
+
+class TestSpawn:
+    def test_detached_and_not_waited(self) -> None:
+        with patch("emupipeline.core.exec.subprocess.Popen") as popen:
+            ex.spawn(["xdg-open", "pasta"])
+        kwargs = popen.call_args.kwargs
+        assert kwargs["start_new_session"] is True
+        assert kwargs["stdin"] is subprocess.DEVNULL
+        assert kwargs["stdout"] is subprocess.DEVNULL

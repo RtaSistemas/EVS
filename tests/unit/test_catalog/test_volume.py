@@ -28,24 +28,24 @@ class TestVolumeInfo:
             ]
         }
         with (
-            patch.object(vol.shutil, "which", return_value="/usr/bin/findmnt"),
-            patch.object(vol.subprocess, "run", return_value=_findmnt(payload)),
+            patch.object(vol, "binary_path", return_value="/usr/bin/findmnt"),
+            patch("emupipeline.core.exec.subprocess.run", return_value=_findmnt(payload)),
         ):
             info = volume_info(tmp_path)
         assert info == VolumeInfo("1234-ABCD", "SD", "exfat", Path("/run/media/deck/SD"))
 
     def test_without_findmnt(self, tmp_path: Path) -> None:
-        with patch.object(vol.shutil, "which", return_value=None):
+        with patch.object(vol, "binary_path", return_value=None):
             assert volume_info(tmp_path) == VolumeInfo(None, None, None, None)
 
     def test_findmnt_failure(self, tmp_path: Path) -> None:
         with (
-            patch.object(vol.shutil, "which", return_value="findmnt"),
-            patch.object(vol.subprocess, "run", return_value=_findmnt({}, code=1)),
+            patch.object(vol, "binary_path", return_value="findmnt"),
+            patch("emupipeline.core.exec.subprocess.run", return_value=_findmnt({}, code=1)),
         ):
             assert volume_info(tmp_path).uuid is None
         with (
-            patch.object(vol.shutil, "which", return_value="findmnt"),
+            patch.object(vol, "binary_path", return_value="findmnt"),
             patch.object(
                 vol.subprocess, "run", side_effect=subprocess.TimeoutExpired("findmnt", 1)
             ),

@@ -50,7 +50,7 @@ class TestUnknownSystem:
         rc = RomCompressor()
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+            patch("emupipeline.core.exec.subprocess.run") as mock_run,
         ):
             rc.run()
             mock_run.assert_not_called()
@@ -88,7 +88,7 @@ class TestBinaryNotFound:
 
         with (
             patch("shutil.which", side_effect=mock_which),
-            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+            patch("emupipeline.core.exec.subprocess.run") as mock_run,
         ):
             rc.run()
             mock_run.assert_not_called()
@@ -130,7 +130,7 @@ class TestAlreadyCompressed:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+            patch("emupipeline.core.exec.subprocess.run") as mock_run,
         ):
             rc.run()
             mock_run.assert_not_called()
@@ -156,7 +156,7 @@ class TestDryRunMode:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+            patch("emupipeline.core.exec.subprocess.run") as mock_run,
         ):
             rc.run()
             mock_run.assert_not_called()
@@ -225,7 +225,7 @@ class TestAuditMode:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+            patch("emupipeline.core.exec.subprocess.run") as mock_run,
         ):
             rc.run()
             mock_run.assert_not_called()
@@ -289,7 +289,7 @@ class TestAuditMode:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run") as mock_run,
+            patch("emupipeline.core.exec.subprocess.run") as mock_run,
         ):
             rc.run()  # não deve levantar exceção
             mock_run.assert_not_called()
@@ -316,7 +316,7 @@ class TestNormalMode:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output),
             patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
         ):
             rc.run()
@@ -339,7 +339,7 @@ class TestNormalMode:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 return_value=MagicMock(returncode=0, stderr=""),
             ),
         ):
@@ -360,7 +360,7 @@ class TestNormalMode:
         rc = RomCompressor()
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output),
             patch(
                 "emupipeline.steps.step_compress.verify.disc_image",
                 return_value=Failed("hash do CHD não confere"),
@@ -379,9 +379,7 @@ class TestNormalMode:
         rc = RomCompressor()
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch(
-                "emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output
-            ) as run,
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output) as run,
             patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
         ):
             rc.run()
@@ -402,7 +400,7 @@ class TestNormalMode:
         rc = RomCompressor()
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output),
             patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
         ):
             rc.run()
@@ -419,7 +417,7 @@ class TestNormalMode:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 return_value=MagicMock(returncode=1, stderr="error detail"),
             ),
         ):
@@ -436,7 +434,7 @@ class TestNormalMode:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 side_effect=subprocess.TimeoutExpired("chdman", 3600),
             ),
         ):
@@ -453,7 +451,7 @@ class TestNormalMode:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 return_value=MagicMock(returncode=0, stderr=""),
             ) as mock_run,
         ):
@@ -476,7 +474,7 @@ class TestNormalMode:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 return_value=MagicMock(returncode=0, stderr=""),
             ) as mock_run,
         ):
@@ -521,7 +519,7 @@ class TestNormalMode:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run", side_effect=mock_run),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=mock_run),
         ):
             rc.run()
 
@@ -547,7 +545,7 @@ class TestDeleteOriginal:
 
         with (
             patch("shutil.which", return_value=_REAL_BIN),
-            patch("emupipeline.core.processor.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output),
             patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
         ):
             rc.run()
@@ -568,7 +566,7 @@ class TestDeleteOriginal:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 return_value=MagicMock(returncode=0, stderr=""),
             ),
         ):
@@ -590,7 +588,7 @@ class TestDeleteOriginal:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 return_value=MagicMock(returncode=1, stderr="fail"),
             ),
         ):
@@ -619,7 +617,7 @@ class TestSeparateOutputDir:
         with (
             patch("shutil.which", return_value=_REAL_BIN),
             patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 return_value=MagicMock(returncode=0, stderr=""),
             ) as mock_run,
         ):

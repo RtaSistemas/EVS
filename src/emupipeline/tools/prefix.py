@@ -17,11 +17,10 @@ Onde instalar: sistema (/opt) ou usuário (~/.local).
 from __future__ import annotations
 
 import os
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from emupipeline.tools.locate import SYSTEM_BIN, SYSTEM_ROOT, user_bin, user_root
+from emupipeline.tools.locate import SYSTEM_BIN, SYSTEM_ROOT, binary_path, user_bin, user_root
 
 OS_RELEASE = Path("/etc/os-release")
 
@@ -126,7 +125,7 @@ def privilege_helper() -> str | None:
     Programa para ganhar root na interface gráfica: `pkexec` (janela de senha do
     sistema). None se não existir.
     """
-    return shutil.which("pkexec")
+    return binary_path("pkexec")
 
 
 def bin_dir_in_path(bin_dir: Path) -> bool:

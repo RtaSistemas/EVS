@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from emupipeline.core.execution_mode import ExecutionMode
-from emupipeline.core.trash import list_runs, restore, sha256_of
+from emupipeline.core.hashing import file_sha256
+from emupipeline.core.trash import list_runs, restore
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,7 +31,7 @@ def _iso(path: Path, sectors: int = 600) -> Path:
 def test_chd_round_trip_with_chdman_verify(config_factory, tmp_project: Path) -> None:
     config_factory({"compress": {"delete_original": True}})
     iso = _iso(tmp_project / "source" / "roms" / "ps2" / "game.iso")
-    digest = sha256_of(iso)
+    digest = file_sha256(iso)
     from emupipeline.steps.step_compress import RomCompressor
 
     rc = RomCompressor(mode=ExecutionMode.NORMAL)
@@ -44,7 +45,7 @@ def test_chd_round_trip_with_chdman_verify(config_factory, tmp_project: Path) ->
 
     (run,) = list_runs(tmp_project)
     restore(tmp_project, run.run_id)
-    assert sha256_of(iso) == digest
+    assert file_sha256(iso) == digest
 
 
 @pytest.mark.integration

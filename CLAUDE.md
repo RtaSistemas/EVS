@@ -84,6 +84,17 @@ tests/
 
 Decisões de projeto (lixeira, verificação, pins, YAML × SQLite…): `docs/DECISIONS.md`.
 
+## Princípios (EVS-WO-003)
+
+| Princípio | Teste |
+|---|---|
+| **Uma ferramenta por função, sem fallback (D13).** Cada função tem um especialista (imagem: ImageMagick; upscale: upscayl-bin; vídeo: ffmpeg; CHD: chdman…). Faltou o especialista: o step para com a instrução de instalação; nunca faz uma versão pior do trabalho. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
+| **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`. | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate` |
+| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. | revisão + teste de mutação nos módulos de segurança (WO-003 T15) |
+
+Nos testes, programas externos são simulados num ponto só: o fixture `programs`
+(`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.
+
 ## Regras de arquitetura (fase A)
 
 - **Programas externos:** nunca `shutil.which("x")` nem `"ffmpeg"` fixo num step.

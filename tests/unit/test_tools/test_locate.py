@@ -138,7 +138,7 @@ class TestVersionAndStatus:
     def test_read_version_and_cache(self, tmp_path: Path) -> None:
         exe = _exe(tmp_path / "ffmpeg")
         run = MagicMock(return_value=MagicMock(stdout="ffmpeg version n8.1-foo", stderr=""))
-        with patch.object(loc.subprocess, "run", run):
+        with patch("emupipeline.core.exec.subprocess.run", run):
             assert loc.read_version(get_tool("ffmpeg"), exe) == "8.1"
             assert loc.read_version(get_tool("ffmpeg"), exe) == "8.1"
         assert run.call_count == 1
@@ -146,7 +146,7 @@ class TestVersionAndStatus:
     def test_read_version_failures(self, tmp_path: Path) -> None:
         assert loc.read_version(get_tool("igir"), tmp_path / "missing") is None
         exe = _exe(tmp_path / "igir")
-        with patch.object(loc.subprocess, "run", side_effect=OSError("boom")):
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=OSError("boom")):
             assert loc.read_version(get_tool("igir"), exe) is None
 
     @pytest.mark.parametrize(

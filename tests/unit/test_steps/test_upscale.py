@@ -47,7 +47,7 @@ class TestBinaryNotFound:
 
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             upscaler.run()
             mock_run.assert_not_called()
 
@@ -96,7 +96,7 @@ class TestNoImages:
 
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             upscaler.run()
             mock_run.assert_not_called()
 
@@ -146,7 +146,7 @@ class TestDryRun:
 
         upscaler = Upscaler(mode=ExecutionMode.DRY_RUN)
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             upscaler.run()
             mock_run.assert_not_called()
 
@@ -201,7 +201,7 @@ class TestSuccessfulUpscale:
 
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             upscaler.run()
 
@@ -230,7 +230,7 @@ class TestSuccessfulUpscale:
 
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             upscaler.run()
 
@@ -258,7 +258,7 @@ class TestSuccessfulUpscale:
 
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             upscaler.run()
 
@@ -284,7 +284,7 @@ class TestSuccessfulUpscale:
 
         upscaler = Upscaler()
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             upscaler.run()
 
@@ -322,7 +322,7 @@ class TestUpscalerError:
         upscaler = Upscaler()
 
         with patch(
-            "emupipeline.core.processor.subprocess.run",
+            "emupipeline.core.exec.subprocess.run",
             return_value=MagicMock(returncode=1, stderr=""),
         ):
             upscaler.run()
@@ -351,7 +351,7 @@ class TestUpscalerError:
 
         # Não deve levantar exceção com returncode != 0
         with patch(
-            "emupipeline.core.processor.subprocess.run",
+            "emupipeline.core.exec.subprocess.run",
             return_value=MagicMock(returncode=1, stderr=""),
         ):
             upscaler.run()
@@ -390,9 +390,7 @@ class TestPillowPostProcess:
 
         with (
             patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
-            patch(
-                "emupipeline.core.processor.subprocess.run", return_value=MagicMock(returncode=0)
-            ),
+            patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)),
         ):
             upscaler.run()
 
@@ -406,9 +404,7 @@ class TestPillowPostProcess:
 
         with (
             patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
-            patch(
-                "emupipeline.core.processor.subprocess.run", return_value=MagicMock(returncode=0)
-            ),
+            patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)),
         ):
             upscaler.run()
 
@@ -488,9 +484,7 @@ class TestPillowPostProcess:
 
         upscaler = Upscaler()
 
-        with patch(
-            "emupipeline.core.processor.subprocess.run", return_value=MagicMock(returncode=0)
-        ):
+        with patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)):
             upscaler.run()
 
         assert "post_processed" in upscaler.get_stats()
@@ -562,7 +556,7 @@ class TestAuditMode:
 
         upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=audit)
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             upscaler.run()
             mock_run.assert_not_called()
 
@@ -588,6 +582,6 @@ class TestAuditMode:
 
         upscaler = Upscaler(mode=ExecutionMode.AUDIT, audit=None)
 
-        with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
             upscaler.run()  # não deve levantar exceção
             mock_run.assert_not_called()

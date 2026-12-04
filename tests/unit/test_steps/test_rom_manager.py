@@ -25,7 +25,7 @@ class TestIgirNotFound:
 
         with patch("shutil.which", return_value=None):
             rm = RomManager()
-            with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+            with patch("emupipeline.core.exec.subprocess.run") as mock_run:
                 rm.run()
                 mock_run.assert_not_called()
 
@@ -52,7 +52,7 @@ class TestIgirDisabled:
 
         with patch("shutil.which", return_value="/usr/bin/igir"):
             rm = RomManager()
-            with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+            with patch("emupipeline.core.exec.subprocess.run") as mock_run:
                 rm.run()
                 mock_run.assert_not_called()
 
@@ -78,7 +78,7 @@ class TestDryRunMode:
 
         with patch("shutil.which", return_value="/usr/bin/igir"):
             rm = RomManager(mode=ExecutionMode.DRY_RUN)
-            with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+            with patch("emupipeline.core.exec.subprocess.run") as mock_run:
                 rm.run()
                 mock_run.assert_not_called()
 
@@ -106,7 +106,7 @@ class TestAuditMode:
             from emupipeline.steps.step_rom_manager import RomManager
 
             rm = RomManager(mode=ExecutionMode.AUDIT, audit=audit)
-            with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+            with patch("emupipeline.core.exec.subprocess.run") as mock_run:
                 rm.run()
                 mock_run.assert_not_called()
 
@@ -121,7 +121,7 @@ class TestAuditMode:
             from emupipeline.steps.step_rom_manager import RomManager
 
             rm = RomManager(mode=ExecutionMode.AUDIT, audit=audit)
-            with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+            with patch("emupipeline.core.exec.subprocess.run") as mock_run:
                 rm.run()
                 mock_run.assert_not_called()
 
@@ -132,7 +132,7 @@ class TestAuditMode:
             from emupipeline.steps.step_rom_manager import RomManager
 
             rm = RomManager(mode=ExecutionMode.AUDIT, audit=None)
-            with patch("emupipeline.core.processor.subprocess.run") as mock_run:
+            with patch("emupipeline.core.exec.subprocess.run") as mock_run:
                 rm.run()  # não deve levantar exceção
                 mock_run.assert_not_called()
 
@@ -153,7 +153,7 @@ class TestNormalMode:
             mock_result.returncode = returncode
             mock_result.stderr = ""
             with patch(
-                "emupipeline.core.processor.subprocess.run", return_value=mock_result
+                "emupipeline.core.exec.subprocess.run", return_value=mock_result
             ) as mock_run:
                 rm.run()
                 return rm, mock_run
@@ -178,7 +178,7 @@ class TestNormalMode:
             rm = RomManager()
             mock_result = MagicMock(returncode=0, stderr="")
             with patch(
-                "emupipeline.core.processor.subprocess.run", return_value=mock_result
+                "emupipeline.core.exec.subprocess.run", return_value=mock_result
             ) as mock_run:
                 rm.run()
 
@@ -193,7 +193,7 @@ class TestNormalMode:
             rm = RomManager()
             mock_result = MagicMock(returncode=0, stderr="")
             with patch(
-                "emupipeline.core.processor.subprocess.run", return_value=mock_result
+                "emupipeline.core.exec.subprocess.run", return_value=mock_result
             ) as mock_run:
                 rm.run()
 
@@ -207,7 +207,7 @@ class TestNormalMode:
         with patch("shutil.which", return_value="/usr/bin/igir"):
             rm = RomManager()
             with patch(
-                "emupipeline.core.processor.subprocess.run",
+                "emupipeline.core.exec.subprocess.run",
                 side_effect=subprocess.TimeoutExpired("igir", 7200),
             ):
                 rm.run()
@@ -222,7 +222,7 @@ class TestNormalMode:
         with patch("shutil.which", return_value="/usr/bin/igir"):
             rm = RomManager()
             with patch(
-                "emupipeline.core.processor.subprocess.run", side_effect=FileNotFoundError("igir")
+                "emupipeline.core.exec.subprocess.run", side_effect=FileNotFoundError("igir")
             ):
                 rm.run()
 
@@ -240,7 +240,7 @@ class TestNormalMode:
             rm = RomManager()
             mock_result = MagicMock(returncode=0, stderr="")
             with patch(
-                "emupipeline.core.processor.subprocess.run", return_value=mock_result
+                "emupipeline.core.exec.subprocess.run", return_value=mock_result
             ) as mock_run:
                 rm.run()
 

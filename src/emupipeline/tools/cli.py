@@ -26,8 +26,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from emupipeline.core.progress import human_size
 from emupipeline.tools.installer import Installer, InstallError, Plan
-from emupipeline.tools.locate import all_status, tool_status
+from emupipeline.tools.locate import all_status, binary_path, tool_status
 from emupipeline.tools.manifest import TOOLS, get_tool
 from emupipeline.tools.prefix import (
     bin_dir_in_path,
@@ -60,14 +61,9 @@ def short_path(path: Path | str | None, width: int = 56) -> str:
     return text
 
 
-def _human(n: float | None) -> str:
-    if not n:
-        return "?"
-    for unit in ("B", "KB", "MB", "GB"):
-        if n < 1024:
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} TB"
+def _size(n: float | None) -> str:
+    """Tamanho legível; '?' quando a fonte não informou."""
+    return human_size(n) if n else "?"
 
 
 class _Out:
@@ -86,7 +82,7 @@ class _Out:
             done, total = event.get("done", 0), event.get("total") or 0
             pct = f"{100 * done / total:5.1f}%" if total else "     "
             if sys.stdout.isatty():
-                print(f"\r  ↓ {event['tool']}: {pct} {_human(done)}", end="", flush=True)
+                print(f"\r  ↓ {event['tool']}: {pct} {_size(done)}", end="", flush=True)
                 self._progress_shown = True
             return
         if self._progress_shown:
@@ -193,7 +189,7 @@ def status_dict(st: Any) -> dict[str, Any]:
 
 
 def _root_hint(args: argparse.Namespace, prefix_root: Path) -> str:
-    exe = shutil.which("emupipeline") or f"{sys.executable} -m emupipeline"
+    exe = binary_path("emupipeline") or f"{sys.executable} -m emupipeline"
     tools = " ".join(args.tools) if getattr(args, "tools", None) else "--missing"
     return (
         f"O destino {prefix_root} precisa de root. Rode:\n"
@@ -229,7 +225,7 @@ def _print_plans(out: _Out, plans: list[Plan]) -> None:
         out.text(f"\n  {plan.tool.label} {r.version}  ({state})")
         out.text(f"    origem : {r.url}")
         out.text(
-            f"    tamanho: {_human(r.size)}   checksum: "
+            f"    tamanho: {_size(r.size)}   checksum: "
             f"{'sim' if (r.checksum or r.checksum_url) else 'não publicado'}"
         )
         out.text(f"    destino: {plan.dest}")
@@ -385,7 +381,7 @@ def doctor_report() -> list[tuple[str, str, str]]:
             else "ausente — o instalador extrai o AppImage, então não faz falta",
         )
     )
-    vk = shutil.which("vulkaninfo")
+    vk = binary_path("vulkaninfo")
     rows.append(
         (
             "Vulkan (upscale)",
@@ -398,7 +394,7 @@ def doctor_report() -> list[tuple[str, str, str]]:
     while not probe.exists() and probe.parent != probe:
         probe = probe.parent
     free = shutil.disk_usage(probe).free
-    rows.append(("Espaço livre", "ok" if free > 1024**3 else "aviso", f"{_human(free)} em {probe}"))
+    rows.append(("Espaço livre", "ok" if free > 1024**3 else "aviso", f"{_size(free)} em {probe}"))
     rows.append(
         (
             "GITHUB_TOKEN",

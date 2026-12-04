@@ -15,7 +15,6 @@ quem pudesse escrever ao lado do DAT rodaria o que quisesse. Aqui só há dados.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 import time
@@ -49,15 +48,6 @@ CREATE TABLE IF NOT EXISTS dat_game (
 """
 
 _ROM_FIELDS = ("name", "size", "crc32", "sha1", "md5", "kind", "status", "merge")
-
-
-def file_sha256(path: Path) -> str:
-    """SHA-256 do conteúdo inteiro (blocos de 1 MB)."""
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _connect(db: Path) -> sqlite3.Connection:

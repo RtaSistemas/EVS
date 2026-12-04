@@ -12,10 +12,12 @@ pelo caminho absoluto.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from emupipeline.core.exec import run as run_program
+from emupipeline.tools.locate import binary_path
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,16 +48,12 @@ class VolumeInfo:
 
 def volume_info(path: Path) -> VolumeInfo:
     """Lê UUID, rótulo, tipo e ponto de montagem do disco de `path`. Nunca levanta."""
-    findmnt = shutil.which("findmnt")
+    findmnt = binary_path("findmnt")
     if findmnt is None:
         return VolumeInfo(None, None, None, None)
     try:
-        result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
-            [findmnt, "-J", "-T", str(path), "-o", "TARGET,UUID,LABEL,FSTYPE"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
+        result = run_program(
+            [findmnt, "-J", "-T", str(path), "-o", "TARGET,UUID,LABEL,FSTYPE"], timeout=10
         )
         data = json.loads(result.stdout) if result.returncode == 0 else {}
         fs = (data.get("filesystems") or [{}])[0]

@@ -20,18 +20,18 @@ para achar o mesmo arquivo em dois lugares, mas não casa com um DAT.
 
 from __future__ import annotations
 
-import hashlib
 import struct
 import subprocess
 import zipfile
-import zlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+
+from emupipeline.core.exec import run as run_program
+from emupipeline.core.hashing import crc32_sha1, quick_fingerprint
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-CHUNK = 1024 * 1024
 QUICK_SPAN = 1024 * 1024
 
 ARCHIVE_EXTS = frozenset({".zip", ".7z"})
@@ -241,33 +241,19 @@ def _hash_file(path: Path, *, quick: bool) -> FileReport:
     """CRC32 + SHA1 do arquivo inteiro, ou impressão digital rápida."""
     size = path.stat().st_size
     if quick and size > 2 * QUICK_SPAN:
-        h = hashlib.sha1(usedforsecurity=False)
-        h.update(str(size).encode())
-        with path.open("rb") as fh:
-            head = fh.read(QUICK_SPAN)
-            fh.seek(-QUICK_SPAN, 2)
-            tail = fh.read(QUICK_SPAN)
-        h.update(head)
-        h.update(tail)
+        fingerprint, hashed = quick_fingerprint(path, span=QUICK_SPAN)
         return FileReport(
             kind="raw",
-            fingerprint=h.hexdigest(),
+            fingerprint=fingerprint,
             hash_quality="quick",
-            hashed_bytes=len(head) + len(tail),
+            hashed_bytes=hashed,
         )
 
-    sha1 = hashlib.sha1(usedforsecurity=False)
-    crc = 0
-    read = 0
-    with path.open("rb") as fh:
-        while chunk := fh.read(CHUNK):
-            sha1.update(chunk)
-            crc = zlib.crc32(chunk, crc)
-            read += len(chunk)
+    crc, sha1, read = crc32_sha1(path)
     return FileReport(
         kind="raw",
-        crc32=f"{crc & 0xFFFFFFFF:08x}",
-        sha1=sha1.hexdigest(),
+        crc32=crc,
+        sha1=sha1,
         hash_quality="full",
         hashed_bytes=read,
     )
@@ -303,13 +289,7 @@ def _read_7z(path: Path) -> FileReport:
     if binary is None:
         return FileReport(kind="archive", error="7-Zip não instalado (7z/7zz)")
     try:
-        result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
-            [binary, "l", "-slt", "-ba", str(path)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        result = run_program([binary, "l", "-slt", "-ba", str(path)], timeout=120)
     except subprocess.TimeoutExpired:
         return FileReport(kind="archive", error="7z demorou demais para listar")
     if result.returncode != 0:

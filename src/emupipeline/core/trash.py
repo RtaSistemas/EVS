@@ -22,7 +22,6 @@ Regras (decisão D1):
 from __future__ import annotations
 
 import errno
-import hashlib
 import json
 import os
 import shutil
@@ -33,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core import state
+from emupipeline.core.hashing import file_sha256
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -46,15 +46,6 @@ _manifest_lock = threading.Lock()
 
 class TrashError(RuntimeError):
     """O descarte não pôde ser feito; o arquivo de origem não foi alterado."""
-
-
-def sha256_of(path: Path) -> str:
-    """SHA-256 do conteúdo (leitura em blocos de 1 MB)."""
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def volume_root(path: Path) -> Path:
@@ -165,7 +156,7 @@ class Trash:
         if not path.is_file() and not path.is_symlink():
             raise TrashError(f"Não é um arquivo: {path}")
         size = path.lstat().st_size
-        digest = sha256_of(path) if path.is_file() else ""
+        digest = file_sha256(path) if path.is_file() else ""
         root, anchor = self.root_for(path)
         run_dir = root / self.run_id
         trash_path: Path | None = None
@@ -337,7 +328,7 @@ def restore(  # noqa: C901 — função longa já existente; dividir pede testes
             if not held.exists():
                 result.already.append(str(source))
                 continue
-            if e.get("sha256") and sha256_of(held) != e["sha256"]:
+            if e.get("sha256") and file_sha256(held) != e["sha256"]:
                 result.corrupt.append(str(source))
                 continue
             if source.exists() or source.is_symlink():

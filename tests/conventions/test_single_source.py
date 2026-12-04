@@ -1,0 +1,117 @@
+"""
+Uma ferramenta por função e uma implementação por função (EVS-WO-003, D13/D14).
+
+Cada teste lê o código com `ast` e falha apontando arquivo e linha. Para mudar
+uma regra daqui, mude primeiro a decisão em docs/DECISIONS.md.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "src" / "emupipeline"
+
+
+def _py(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.rglob("*.py") if "__pycache__" not in p.parts)
+
+
+def _rel(path: Path) -> str:
+    return str(path.relative_to(ROOT))
+
+
+def _attr_calls(module: str, names: set[str], *, allowed: set[str]) -> list[str]:
+    """Chamadas `module.name(...)` fora dos arquivos permitidos."""
+    bad = []
+    for path in _py(SRC):
+        rel = _rel(path)
+        if rel in allowed:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == module
+                and node.func.attr in names
+            ):
+                bad.append(f"{rel}:{node.lineno} {module}.{node.func.attr}")
+    return bad
+
+
+def test_file_hashes_only_in_core_hashing() -> None:
+    bad = _attr_calls(
+        "hashlib",
+        {"sha256", "sha1", "md5", "sha512", "new", "file_digest"},
+        allowed={"src/emupipeline/core/hashing.py"},
+    )
+    assert not bad, f"Use emupipeline.core.hashing (D14): {bad}"
+
+
+def test_external_programs_only_through_core_exec() -> None:
+    bad = _attr_calls(
+        "subprocess",
+        {"run", "Popen", "call", "check_call", "check_output"},
+        allowed={"src/emupipeline/core/exec.py"},
+    )
+    assert not bad, f"Use emupipeline.core.exec (D14): {bad}"
+
+
+def test_which_only_in_tools_locate() -> None:
+    bad = _attr_calls("shutil", {"which"}, allowed={"src/emupipeline/tools/locate.py"})
+    assert not bad, f"Use tools.locate.binary_path (D14): {bad}"
+
+
+def test_human_size_only_in_core_progress() -> None:
+    pattern = re.compile(r"^_?human(_size)?$|^_fmt_size$")
+    bad = []
+    for path in _py(SRC):
+        if _rel(path) == "src/emupipeline/core/progress.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.FunctionDef) and pattern.match(node.name):
+                bad.append(f"{_rel(path)}:{node.lineno} def {node.name}")
+    assert not bad, f"Use core.progress.human_size (D14): {bad}"
+
+
+# O único "except ImportError" aceito: avisar que o extra [web] não está instalado.
+# Não é fallback: o comando para com a instrução de instalação.
+ALLOW_IMPORT_ERROR = {"src/emupipeline/cli.py"}
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="vermelho até a WO-003 T2 (pydantic) e T5 (Pillow); strict: passar antes quebra o CI",
+)
+def test_no_optional_fallbacks() -> None:
+    bad = []
+    for path in _py(SRC):
+        rel = _rel(path)
+        if rel in ALLOW_IMPORT_ERROR:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ExceptHandler) and node.type is not None:
+                names = [
+                    n.id
+                    for n in ast.walk(node.type)
+                    if isinstance(n, ast.Name) and n.id in ("ImportError", "ModuleNotFoundError")
+                ]
+                if names:
+                    bad.append(f"{rel}:{node.lineno} except {names[0]}")
+    assert not bad, f"Sem caminho alternativo quando falta uma dependência (D13): {bad}"
+
+
+def test_open_folder_uses_only_xdg_open() -> None:
+    bad = []
+    for path in _py(SRC):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.List) and node.elts:
+                first = node.elts[0]
+                if isinstance(first, ast.Constant) and first.value == "open":
+                    bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"macOS está fora do escopo; só xdg-open (D13): {bad}"

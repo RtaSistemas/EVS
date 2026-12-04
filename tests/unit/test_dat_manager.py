@@ -228,7 +228,7 @@ class TestDatMasterCache:
         assert len(DatMaster(sample_dat).rom_map) > 0
 
     def test_identity(self, sample_dat):
-        from emupipeline.core.dat_cache import file_sha256
+        from emupipeline.core.hashing import file_sha256
 
         ident = DatMaster(sample_dat).identity
         assert ident["file"] == sample_dat.name

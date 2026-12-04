@@ -24,6 +24,7 @@ def _proc(lines: list[str], code: int = 0) -> MagicMock:
     proc = MagicMock()
     proc.stdout = io.StringIO("".join(line + "\n" for line in lines))
     proc.wait.return_value = code
+    proc.returncode = code
     return proc
 
 
@@ -92,7 +93,7 @@ class TestToolJobs:
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
-            patch.object(tj.subprocess, "Popen", return_value=_proc(lines)),
+            patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc(lines)),
         ):
             jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
@@ -110,7 +111,7 @@ class TestToolJobs:
             patch.object(Prefix, "needs_root", new=True),
             patch.object(tj.os, "geteuid", return_value=1000),
             patch.object(tj, "privilege_helper", return_value="/usr/bin/pkexec"),
-            patch.object(tj.subprocess, "Popen", return_value=_proc([], code=126)),
+            patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([], code=126)),
         ):
             jobs.start("install", ["ffmpeg"], "system")
             jobs.wait(5)
@@ -121,7 +122,7 @@ class TestToolJobs:
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
-            patch.object(tj.subprocess, "Popen", side_effect=OSError("sem python")),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
         ):
             jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
@@ -148,7 +149,7 @@ class TestEndpoints:
         assert {e["tool"] for e in data["errors"]} == {"wine", "nope"}
 
     def test_run_and_busy(self, client: Any) -> None:
-        with patch.object(tj.subprocess, "Popen", return_value=_proc([])):
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])):
             r = client.post("/api/tools/run", json={"tools": ["chdman"], "prefix": "user"})
             assert r.status_code == 202
             client.tool_jobs.wait(5)

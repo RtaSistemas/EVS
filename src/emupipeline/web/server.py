@@ -21,8 +21,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import platform
-import subprocess
 import threading
 import time
 import webbrowser
@@ -35,6 +33,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from emupipeline.core.exec import spawn
+from emupipeline.tools.locate import binary_or_name
 from emupipeline.web.runner import (
     DELETE_CONFIRMATION,
     JobBusyError,
@@ -499,12 +499,8 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if target is None or not target.is_dir():
             return JSONResponse({"opened": False, "detail": "A pasta não existe."})
         try:
-            if platform.system() == "Windows":
-                os.startfile(str(target))  # type: ignore[attr-defined]  # noqa: S606 — só existe no Windows; caminho de pasta conhecida
-            elif platform.system() == "Darwin":
-                subprocess.Popen(["open", str(target)])  # noqa: S603, S607 — pasta conhecida, argumentos em lista
-            else:
-                subprocess.Popen(["xdg-open", str(target)])  # noqa: S603, S607 — pasta conhecida, argumentos em lista
+            # Só Linux (escopo do projeto): xdg-open, sem alternativa (D13).
+            spawn([binary_or_name("xdg-open"), str(target)])
         except OSError as exc:
             return JSONResponse({"opened": False, "detail": str(exc)})
         return JSONResponse({"opened": True, "path": str(target)})

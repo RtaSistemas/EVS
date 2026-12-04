@@ -221,22 +221,22 @@ class TestReports:
         assert r.status_code == 400
 
     def test_open_folder_opens_known_folder(self, client, tmp_project: Path) -> None:
-        with (
-            patch("emupipeline.web.server.subprocess.Popen") as popen,
-            patch("emupipeline.web.server.platform.system", return_value="Linux"),
-        ):
+        with patch("emupipeline.core.exec.subprocess.Popen") as popen:
             r = client.post("/api/open-folder", json={"key": "output_reports"})
         assert r.json()["opened"] is True
-        popen.assert_called_once_with(["xdg-open", str(tmp_project / "output" / "reports")])
+        (cmd,) = popen.call_args.args
+        assert Path(cmd[0]).name == "xdg-open"
+        assert cmd[1:] == [str(tmp_project / "output" / "reports")]
+        assert popen.call_args.kwargs["start_new_session"] is True
 
     def test_open_folder_for_file_opens_its_parent(self, client, tmp_project: Path) -> None:
-        with (
-            patch("emupipeline.web.server.subprocess.Popen") as popen,
-            patch("emupipeline.web.server.platform.system", return_value="Linux"),
-        ):
+        with patch("emupipeline.core.exec.subprocess.Popen") as popen:
             r = client.post("/api/open-folder", json={"key": "output_xml"})
         assert r.json()["opened"] is True
-        popen.assert_called_once_with(["xdg-open", str(tmp_project / "output")])
+        (cmd,) = popen.call_args.args
+        assert Path(cmd[0]).name == "xdg-open"
+        assert cmd[1:] == [str(tmp_project / "output")]
+        assert popen.call_args.kwargs["start_new_session"] is True
 
 
 # ---------------------------------------------------------------------------

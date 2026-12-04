@@ -21,7 +21,6 @@ Extração segura: caminhos absolutos, "..", e links para fora da pasta são rec
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 import shutil
@@ -37,6 +36,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.core.exec import run as run_program
+from emupipeline.core.hashing import file_digest, file_sha256
 from emupipeline.tools.locate import INSTALLED_FILE, LOCK_FILE, read_installed, read_version
 from emupipeline.tools.manifest import ToolSpec, get_tool
 from emupipeline.tools.sources import (
@@ -341,15 +342,10 @@ class Installer:
             lock = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         except (OSError, ValueError):
             lock = {}
-        h = hashlib.sha256()
-        if archive.exists():
-            with archive.open("rb") as fh:
-                while chunk := fh.read(1024 * 1024):
-                    h.update(chunk)
         lock[tool_id] = {
             "version": rel.version,
             "url": rel.url,
-            "sha256": h.hexdigest() if archive.exists() else None,
+            "sha256": file_sha256(archive) if archive.exists() else None,
             "verified": rel.checksum is not None or rel.checksum_url is not None,
             "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
@@ -380,11 +376,7 @@ class Installer:
             )
             return
         algo, expected = checksum
-        h = hashlib.new(algo)
-        with archive.open("rb") as fh:
-            while chunk := fh.read(1024 * 1024):
-                h.update(chunk)
-        if h.hexdigest() != expected:
+        if file_digest(archive, algo) != expected:
             archive.unlink(missing_ok=True)
             raise InstallError(
                 f"Checksum não confere para {rel.filename} ({algo}). O arquivo foi apagado. "
@@ -407,13 +399,7 @@ class Installer:
         shutil.copy2(archive, target)
         target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         try:
-            result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
-                [str(target), "--appimage-extract"],
-                cwd=dest,
-                capture_output=True,
-                timeout=600,
-                check=False,
-            )
+            result = run_program([str(target), "--appimage-extract"], cwd=dest, timeout=600)
             extracted = dest / "squashfs-root" / "AppRun"
             if result.returncode == 0 and extracted.exists():
                 target.unlink()

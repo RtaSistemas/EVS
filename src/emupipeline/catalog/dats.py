@@ -9,12 +9,12 @@ Regras:
 
 from __future__ import annotations
 
-import hashlib
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from emupipeline.core.dat_parser import iter_dat, read_header
+from emupipeline.core.hashing import file_sha256
 
 if TYPE_CHECKING:
     import sqlite3
@@ -32,14 +32,6 @@ class DatImport:
     status: str  # imported | replaced | unchanged
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while chunk := fh.read(1024 * 1024):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def import_dat(conn: sqlite3.Connection, path: Path, *, system: str | None = None) -> DatImport:
     """
     Importa um DAT XML.
@@ -49,7 +41,7 @@ def import_dat(conn: sqlite3.Connection, path: Path, *, system: str | None = Non
         FileNotFoundError: o arquivo não existe.
     """
     header = read_header(path)
-    digest = _sha256(path)
+    digest = file_sha256(path)
     old = conn.execute(
         "SELECT id, sha256, games, roms FROM dat WHERE name = ?", (header.name,)
     ).fetchone()

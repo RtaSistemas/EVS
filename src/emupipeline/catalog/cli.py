@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from emupipeline.catalog.identify import DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_EXTS
+from emupipeline.core.progress import human_size
 
 
 @dataclass
@@ -57,14 +58,6 @@ def _settings(db_arg: str | None) -> _Settings:
         (e if e.startswith(".") else f".{e}").lower() for e in extra_exts
     }
     return settings
-
-
-def _human(n: float) -> str:
-    for unit in ("B", "KB", "MB", "GB"):
-        if abs(n) < 1024:
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} TB"
 
 
 def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = None) -> str:
@@ -169,14 +162,14 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
     if report.volume_key:
         print(f"  Volume      : {report.volume_key}")
     print(
-        f"  Arquivos    : {report.seen} ({_human(report.total_bytes)})  ignorados: {report.ignored}"
+        f"  Arquivos    : {report.seen} ({human_size(report.total_bytes)})  ignorados: {report.ignored}"
     )
     if not report.dry_run:
         print(
             f"  Novos {report.new} · alterados {report.changed} · sem mudança "
             f"{report.unchanged} · removidos {report.removed}"
         )
-        print(f"  Lidos       : {_human(report.hashed_bytes)} em {elapsed:.1f}s")
+        print(f"  Lidos       : {human_size(report.hashed_bytes)} em {elapsed:.1f}s")
     if report.by_system:
         print()
         print(
@@ -211,7 +204,7 @@ def cmd_devices(args: argparse.Namespace, settings: _Settings) -> int:
                     r.root,
                     r.label or "—",
                     r.files,
-                    _human(r.bytes),
+                    human_size(r.bytes),
                     (
                         time.strftime("%Y-%m-%d %H:%M", time.localtime(r.last_scan))
                         if r.last_scan
@@ -261,7 +254,7 @@ def cmd_status(args: argparse.Namespace, settings: _Settings) -> int:
                 s.device,
                 s.system,
                 s.files,
-                _human(s.bytes),
+                human_size(s.bytes),
                 s.units,
                 s.identified,
                 s.unidentified,

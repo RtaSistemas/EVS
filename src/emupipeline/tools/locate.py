@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from emupipeline.core.exec import run as run_program
 from emupipeline.tools.manifest import TOOLS, Binary, ToolSpec, get_tool, tool_for_binary
 
 SYSTEM_ROOT = Path("/opt/emupipeline/tools")
@@ -193,13 +194,7 @@ def read_version(tool: ToolSpec, path: Path) -> str | None:
             return _version_cache[key]
     version: str | None = None
     try:
-        result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
-            [str(path), *tool.version_args],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
+        result = run_program([str(path), *tool.version_args], timeout=15)
         match = re.search(tool.version_regex, (result.stdout or "") + (result.stderr or ""))
         version = match.group(1) if match else None
     except (OSError, subprocess.TimeoutExpired, ValueError):

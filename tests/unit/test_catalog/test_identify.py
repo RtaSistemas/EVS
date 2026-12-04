@@ -86,7 +86,7 @@ class Test7z:
         done = MagicMock(returncode=0, stdout=self.LISTING, stderr="")
         with (
             patch.object(ident, "seven_zip_binary", return_value="/usr/bin/7z"),
-            patch.object(ident.subprocess, "run", return_value=done) as run,
+            patch("emupipeline.core.exec.subprocess.run", return_value=done) as run,
         ):
             r = identify(f, full_hash_max_bytes=BIG)
         assert run.call_args[0][0][:4] == ["/usr/bin/7z", "l", "-slt", "-ba"]
@@ -106,12 +106,15 @@ class Test7z:
         failed = MagicMock(returncode=2, stdout="", stderr="ERROR: bad archive")
         with (
             patch.object(ident, "seven_zip_binary", return_value="7z"),
-            patch.object(ident.subprocess, "run", return_value=failed),
+            patch("emupipeline.core.exec.subprocess.run", return_value=failed),
         ):
             assert "bad archive" in (identify(f, full_hash_max_bytes=BIG).error or "")
         with (
             patch.object(ident, "seven_zip_binary", return_value="7z"),
-            patch.object(ident.subprocess, "run", side_effect=subprocess.TimeoutExpired("7z", 1)),
+            patch(
+                "emupipeline.core.exec.subprocess.run",
+                side_effect=subprocess.TimeoutExpired("7z", 1),
+            ),
         ):
             assert "demorou" in (identify(f, full_hash_max_bytes=BIG).error or "")
 
