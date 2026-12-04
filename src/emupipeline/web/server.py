@@ -133,6 +133,7 @@ class ToolsRequest(BaseModel):
     tools: list[str] = Field(default_factory=list, max_length=20)
     prefix: Literal["auto", "user", "system"] = "auto"
     force: bool = False
+    latest: bool = False  # versão mais nova, não testada (o padrão é a testada)
 
 
 class OpenFolderRequest(BaseModel):
@@ -350,7 +351,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         from emupipeline.tools.sources import SourceError
 
         prefix = resolve_prefix(payload.prefix)
-        installer = Installer(prefix)
+        installer = Installer(prefix, latest=payload.latest)
         plans, errors = [], []
         for tool_id in payload.tools:
             try:
@@ -367,7 +368,9 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if jobs.running:
             return JSONResponse({"detail": "Espere a execução de steps terminar."}, status_code=409)
         try:
-            job = tool_jobs.start(payload.action, payload.tools, payload.prefix, payload.force)
+            job = tool_jobs.start(
+                payload.action, payload.tools, payload.prefix, payload.force, payload.latest
+            )
         except ToolJobError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=400)
         except RuntimeError as exc:

@@ -49,6 +49,25 @@ class Source:
 
 
 @dataclass(frozen=True, slots=True)
+class Pin:
+    """
+    Versão testada de uma ferramenta, com o SHA-256 do arquivo (WO-001 T9, D4).
+
+    `emupipeline tools install` usa esta versão por padrão; `--latest` busca a
+    mais nova. Os hashes foram calculados dos arquivos baixados (ver PINNED_AT).
+    """
+
+    version: str
+    url: str
+    filename: str
+    sha256: str
+
+
+# Quando os hashes abaixo foram conferidos (download + sha256sum).
+PINNED_AT = "2026-12-04"
+
+
+@dataclass(frozen=True, slots=True)
 class ToolSpec:
     """Uma ferramenta externa."""
 
@@ -66,6 +85,7 @@ class ToolSpec:
     legacy_paths: tuple[str, ...] = ()  # instalações manuais conhecidas
     config_override: tuple[str, str] | None = None  # (seção, chave) com caminho ou nome
     slim: bool = False  # instala só os executáveis (e a licença), não o pacote inteiro
+    pinned: Pin | None = None  # versão testada (só x86_64; em outra arquitetura: None)
     notes: str = ""
 
     @property
@@ -92,7 +112,66 @@ def _arch_words() -> tuple[str, str, str]:
     return "linux64", "x64", "x64"
 
 
+_NPM = "https://registry.npmjs.org/@emmercm"
+_GH = "https://github.com"
+
+# Versões testadas para x86_64, com o SHA-256 do arquivo baixado. Sem pin aqui:
+# ffmpeg (BtbN só publica builds diários "latest"), ImageMagick (a página só lista
+# a versão atual) e igir (nome do arquivo da release não conferido). Para esses
+# vale a versão mais nova, e só se a fonte publicar checksum (D4).
+PINS_X64: dict[str, Pin] = {
+    "chdman": Pin(
+        "0.289.0",
+        f"{_NPM}/chdman-linux-x64/-/chdman-linux-x64-0.289.0.tgz",
+        "chdman-linux-x64-0.289.0.tgz",
+        "aafad6be5d6fe078de3bcba38d9923273c37e193b83bd5c222974d7900ea41ff",
+    ),
+    "dolphin-tool": Pin(
+        "0.2606.2",
+        f"{_NPM}/dolphin-tool-linux-x64/-/dolphin-tool-linux-x64-0.2606.2.tgz",
+        "dolphin-tool-linux-x64-0.2606.2.tgz",
+        "b7b62d146878f2553d7656303857e38ae745ffd496ba854c762fbd83472c9d60",
+    ),
+    "maxcso": Pin(
+        "0.1130.16",
+        f"{_NPM}/maxcso-linux-x64/-/maxcso-linux-x64-0.1130.16.tgz",
+        "maxcso-linux-x64-0.1130.16.tgz",
+        "259510ba508ce2d1f11a3c84b94f350eb41c03d78dc1361f3ee094ac16511c95",
+    ),
+    "7zip": Pin(
+        "2501",
+        f"{_GH}/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz",
+        "7z2501-linux-x64.tar.xz",
+        "4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4",
+    ),
+    "waifu2x": Pin(
+        "20220728",
+        f"{_GH}/nihui/waifu2x-ncnn-vulkan/releases/download/20220728/"
+        "waifu2x-ncnn-vulkan-20220728-ubuntu.zip",
+        "waifu2x-ncnn-vulkan-20220728-ubuntu.zip",
+        "f2244412aeaf474d58e262f636737abca24ee24cd632d86eb8f0a4c4f9649aaa",
+    ),
+    "realesrgan": Pin(
+        "20220424",
+        f"{_GH}/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
+        "realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
+        "realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
+        "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96",
+    ),
+}
+
+
 def _tools() -> tuple[ToolSpec, ...]:
+    """Ferramentas com o pin da arquitetura atual (só x86_64 tem pins)."""
+    from dataclasses import replace
+
+    tools = _base_tools()
+    if machine_arch() != "x86_64":
+        return tools
+    return tuple(replace(t, pinned=PINS_X64.get(t.id)) for t in tools)
+
+
+def _base_tools() -> tuple[ToolSpec, ...]:
     btbn, npm_arch, sz_arch = _arch_words()
     im_arch = machine_arch()
     return (

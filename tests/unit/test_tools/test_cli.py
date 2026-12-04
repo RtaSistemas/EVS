@@ -178,3 +178,68 @@ class TestDispatch:
         with patch.object(tools_cli, "main", return_value=0) as main, pytest.raises(SystemExit):
             cli.main()
         main.assert_called_once_with(["check"])
+
+
+class TestPinnedFlags:
+    """--latest / --allow-unverified e a coluna "Testada" (WO-001 T9)."""
+
+    def test_flags_reach_the_installer(self, monkeypatch) -> None:
+        from unittest.mock import patch
+
+        from emupipeline.tools import cli as tools_cli
+
+        seen: dict = {}
+
+        class FakeInstaller:
+            def __init__(self, prefix, **kw):
+                seen.update(kw)
+
+            def plan(self, tool_id):
+                raise tools_cli.SourceError("parar aqui")
+
+        with patch.object(tools_cli, "Installer", FakeInstaller):
+            tools_cli.main(
+                ["install", "chdman", "--prefix", "user", "--latest", "--allow-unverified", "--yes"]
+            )
+        assert seen["latest"] is True
+        assert seen["allow_unverified"] is True
+
+    def test_doctor_shows_tested_versions(self, capsys) -> None:
+        from emupipeline.tools import cli as tools_cli
+
+        tools_cli.main(["doctor"])
+        out = capsys.readouterr().out
+        assert "testada:" in out
+        assert "sem versão fixa" in out  # ffmpeg/igir/ImageMagick
+
+    def test_status_dict_reports_untested(self) -> None:
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from emupipeline.tools import cli as tools_cli
+        from emupipeline.tools.manifest import Pin, get_tool
+
+        tool = replace(get_tool("chdman"), pinned=Pin("1.0", "https://x/c.tgz", "c.tgz", "0" * 64))
+        st = SimpleNamespace(
+            tool=tool,
+            found=True,
+            version="2.0",
+            version_ok=True,
+            origin="managed",
+            path=None,
+            managed_version="2.0",
+            binaries={},
+        )
+        d = tools_cli.status_dict(st)
+        assert d["pinned_version"] == "1.0"
+        assert d["untested"] is True
+
+
+class TestPanelNeverAllowsUnverified:
+    def test_build_command(self) -> None:
+        from emupipeline.web.runner import EventLog
+        from emupipeline.web.tools_jobs import ToolJobs
+
+        cmd, _ = ToolJobs(EventLog()).build_command("install", ["chdman"], "user", latest=True)
+        assert "--latest" in cmd
+        assert "--allow-unverified" not in cmd

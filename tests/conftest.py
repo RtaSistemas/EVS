@@ -276,6 +276,14 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
         monkeypatch.setenv(key, value)
     monkeypatch.chdir(root / "cwd")
 
+    # Sem rede nos testes: quem precisa de download simula o urlopen no próprio teste.
+    import urllib.request
+
+    def _no_network(*args: object, **kwargs: object) -> None:
+        raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", _no_network)
+
     # Importar só agora: o módulo de config carrega o config.yaml na importação.
     import emupipeline.core.config as cfg_module
     from emupipeline.core.logger import reset_loggers

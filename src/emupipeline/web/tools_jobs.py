@@ -50,7 +50,7 @@ class ToolJobs:
         return self._thread is not None and self._thread.is_alive()
 
     def build_command(
-        self, action: str, tools: list[str], prefix: str, force: bool = False
+        self, action: str, tools: list[str], prefix: str, force: bool = False, latest: bool = False
     ) -> tuple[list[str], bool]:
         """
         Comando a executar e se ele vai pedir senha.
@@ -84,6 +84,9 @@ class ToolJobs:
             cmd.append("--yes")
         if force and action != "remove":
             cmd.append("--force")
+        # O painel pode pedir a versão mais nova, mas nunca --allow-unverified (só terminal).
+        if latest and action != "remove":
+            cmd.append("--latest")
 
         elevate = target.needs_root and os.geteuid() != 0
         if elevate:
@@ -98,7 +101,12 @@ class ToolJobs:
         return cmd, elevate
 
     def start(
-        self, action: str, tools: list[str], prefix: str = "auto", force: bool = False
+        self,
+        action: str,
+        tools: list[str],
+        prefix: str = "auto",
+        force: bool = False,
+        latest: bool = False,
     ) -> dict[str, Any]:
         """
         Inicia a instalação em segundo plano.
@@ -107,7 +115,7 @@ class ToolJobs:
             ToolJobError: pedido inválido.
             RuntimeError: já existe uma instalação em andamento.
         """
-        cmd, elevate = self.build_command(action, tools, prefix, force)
+        cmd, elevate = self.build_command(action, tools, prefix, force, latest)
         with self._lock:
             if self.running:
                 raise RuntimeError("Já existe uma instalação em andamento.")

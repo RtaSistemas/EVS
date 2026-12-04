@@ -816,7 +816,7 @@ async function requestPlan(action) {
   box.classList.remove("hidden");
   box.replaceChildren(el("div", { class: "muted", text: "Consultando a versão mais nova…" }));
   try {
-    const data = await api("/api/tools/plan", { method: "POST", body: { action, tools, prefix: currentPrefix() } });
+    const data = await api("/api/tools/plan", { method: "POST", body: { action, tools, prefix: currentPrefix(), latest: $("#tools-latest").checked } });
     const needsPassword = data.prefix.needs_root && !toolsState.data.prefix.is_root;
     toolsState.plan = { action, plans: data.plans, needsPassword };
     box.replaceChildren(el("div", { class: "card-title", text: "▸ Plano — confira antes de instalar" }));
@@ -853,7 +853,7 @@ async function runTools(action, tools) {
     $("#tools-bars").replaceChildren();
     $("#tools-log").replaceChildren();
     toolsState.bars.clear();
-    await api("/api/tools/run", { method: "POST", body: { action, tools, prefix: currentPrefix() } });
+    await api("/api/tools/run", { method: "POST", body: { action, tools, prefix: currentPrefix(), latest: $("#tools-latest").checked } });
     $("#tools-progress").classList.remove("hidden");
     toolsState.busy = true;
     resetPlan();

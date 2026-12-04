@@ -137,12 +137,24 @@ def cmd_check(args: argparse.Namespace) -> int:
             if st.path
             else "—"
         )
-        rows.append([st.tool.id, state, st.version or "—", where, ", ".join(st.tool.used_by)])
-    print(_table(["Ferramenta", "Estado", "Versão", "Onde", "Usada por"], rows))
+        rows.append(
+            [st.tool.id, state, st.version or "—", _tested(st), where, ", ".join(st.tool.used_by)]
+        )
+    print(_table(["Ferramenta", "Estado", "Versão", "Testada", "Onde", "Usada por"], rows))
     missing = [st.tool.id for st in statuses if not st.found and st.tool.installable]
     if missing:
         print("\nPara instalar o que falta: emupipeline tools install --missing")
     return 0
+
+
+def _tested(st: Any) -> str:
+    """Versão testada (pin) e se a instalada é outra."""
+    pin = st.tool.pinned
+    if pin is None:
+        return "—"
+    if st.managed_version and st.managed_version != pin.version:
+        return f"{pin.version} (instalada não testada)"
+    return str(pin.version)
 
 
 def status_dict(st: Any) -> dict[str, Any]:
@@ -163,6 +175,10 @@ def status_dict(st: Any) -> dict[str, Any]:
         "used_by": list(tool.used_by),
         "needed_by": list(tool.needed_by),
         "installable": tool.installable,
+        "pinned_version": tool.pinned.version if tool.pinned else None,
+        "untested": bool(
+            tool.pinned and st.managed_version and st.managed_version != tool.pinned.version
+        ),
         "notes": tool.notes,
         "package_hint": tool.packages.get(family) or tool.packages.get("any"),
         "binaries": {
@@ -227,7 +243,12 @@ def _print_plans(out: _Out, plans: list[Plan]) -> None:
 def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
     out = _Out(args.json)
     prefix = resolve_prefix(args.prefix)
-    installer = Installer(prefix, on_event=out.event)
+    installer = Installer(
+        prefix,
+        on_event=out.event,
+        latest=bool(getattr(args, "latest", False)),
+        allow_unverified=bool(getattr(args, "allow_unverified", False)),
+    )
 
     if update_only and not args.tools:
         ids = list(installer.installed()["tools"])
@@ -399,6 +420,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     icon = {"ok": "✓", "info": "·", "aviso": "⚠", "falta": "✗", "root": "🔒"}
     for item, state, detail in rows:
         print(f"  {icon.get(state, '?')} {item:<28} {detail}")
+    print("\n  Versões (testada = fixada no manifesto, com SHA-256):")
+    for st in all_status():
+        pinned = st.tool.pinned
+        installed = st.managed_version or "—"
+        untested = bool(pinned and st.managed_version and st.managed_version != pinned.version)
+        flag = "  ⚠ não testada" if untested else ""
+        pin = pinned.version if pinned else "sem versão fixa"
+        print(f"    {st.tool.id:<14} testada: {pin:<16} instalada: {installed}{flag}")
     return 0
 
 
@@ -431,6 +460,16 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dry-run", action="store_true", help="Só mostra o plano")
         p.add_argument("--yes", "-y", action="store_true", help="Não pergunta")
         p.add_argument("--force", action="store_true", help="Reinstala mesmo na mesma versão")
+        p.add_argument(
+            "--latest",
+            action="store_true",
+            help="Versão mais nova da fonte, não testada (padrão: a versão testada)",
+        )
+        p.add_argument(
+            "--allow-unverified",
+            action="store_true",
+            help="Aceita arquivo sem checksum publicado (só use se confiar na fonte)",
+        )
         p.add_argument("--json", action="store_true")
         p.set_defaults(
             func=cmd_install if name == "install" else (lambda a: cmd_install(a, update_only=True))

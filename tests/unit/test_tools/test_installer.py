@@ -67,10 +67,15 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
     """Instalador cujo download devolve `payload` e cuja fonte é `release`."""
 
     def _make(release: Release, payload: bytes, events: list[Any] | None = None) -> Installer:
+        # Estes testes cobrem a mecânica (baixar, conferir, extrair, ligar). A escolha
+        # de versão (pin x mais nova) e a recusa sem checksum têm testes próprios
+        # em TestPinnedVersions (WO-001 T9).
         installer = Installer(
             prefix,
             downloads=tmp_path / "cache",
             on_event=(events.append if events is not None else None),
+            latest=True,
+            allow_unverified=True,
         )
         patcher_open = patch.object(
             inst_mod.urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
@@ -284,7 +289,7 @@ class TestFailures:
             patch.object(inst_mod, "latest_release", side_effect=SourceError("API fora")),
             pytest.raises(InstallError, match="API fora"),
         ):
-            Installer(prefix).install("chdman")
+            Installer(prefix, latest=True).install("chdman")
 
     def test_no_permission(self, prefix: Prefix) -> None:
         rel = Release("chdman", "1.0", "https://e.org/c.tgz", "c.tgz", "npm")
@@ -303,3 +308,91 @@ class TestFailures:
         assert _safe("1.2.3") == "1.2.3"
         assert _safe("../x y") == "x_y"
         assert _safe("..") == "latest"
+
+
+class TestPinnedVersions:
+    """D4: por padrão a versão testada; sem checksum, só com autorização (WO-001 T9)."""
+
+    def _installer(self, prefix, tmp_path, payload, **kw):
+        installer = Installer(prefix, downloads=tmp_path / "cache", **kw)
+        return installer, patch.object(
+            inst_mod.urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+        )
+
+    def _pinned_tool(self, payload: bytes):
+        from dataclasses import replace
+
+        from emupipeline.tools.manifest import Pin, get_tool
+
+        base = get_tool("chdman")
+        pin = Pin(
+            "9.9",
+            "https://example.invalid/chdman.tgz",
+            "chdman.tgz",
+            hashlib.sha256(payload).hexdigest(),
+        )
+        return replace(base, pinned=pin)
+
+    def test_default_install_uses_the_pin(self, prefix, tmp_path) -> None:
+        payload = _tar({"package/chdman": b"#!/bin/sh\necho chdman 0.9\n"}, gz=True)
+        tool = self._pinned_tool(payload)
+        installer, net = self._installer(prefix, tmp_path, payload)
+        with (
+            net,
+            patch.object(inst_mod, "get_tool", return_value=tool),
+            patch.object(inst_mod, "latest_release", side_effect=AssertionError("não chamar")),
+        ):
+            plan = installer.plan("chdman")
+        assert plan.release.version == "9.9"
+        assert plan.release.checksum == ("sha256", tool.pinned.sha256)
+
+    def test_pin_hash_mismatch_is_refused_and_staging_removed(self, prefix, tmp_path) -> None:
+        payload = _tar({"package/chdman": b"x"}, gz=True)
+        tool = self._pinned_tool(b"outro conteudo")
+        installer, net = self._installer(prefix, tmp_path, payload)
+        with (
+            net,
+            patch.object(inst_mod, "get_tool", return_value=tool),
+            pytest.raises(InstallError, match="Checksum não confere"),
+        ):
+            installer.install("chdman")
+        assert not (prefix.root / "chdman").exists() or not any(
+            p.name.startswith(".staging-") for p in (prefix.root / "chdman").iterdir()
+        )
+        assert not list((tmp_path / "cache").glob("*.tgz"))
+
+    def test_latest_without_published_checksum_is_refused(self, prefix, tmp_path) -> None:
+        payload = _tar({"package/chdman": b"x"}, gz=True)
+        rel = _rel("chdman", "npm", "c.tgz", payload, algo=None)
+        installer, net = self._installer(prefix, tmp_path, payload, latest=True)
+        with (
+            net,
+            patch.object(inst_mod, "latest_release", return_value=rel),
+            pytest.raises(InstallError, match="allow-unverified"),
+        ):
+            installer.install("chdman")
+
+    def test_allow_unverified_installs_and_writes_lock(self, prefix, tmp_path) -> None:
+        import json
+
+        payload = _tar({"package/chdman": b"#!/bin/sh\necho chdman 0.9\n"}, gz=True)
+        rel = _rel("chdman", "npm", "c.tgz", payload, algo=None)
+        installer, net = self._installer(
+            prefix, tmp_path, payload, latest=True, allow_unverified=True
+        )
+        with net, patch.object(inst_mod, "latest_release", return_value=rel):
+            installer.install("chdman")
+        lock = json.loads((prefix.root / "tools.lock.json").read_text(encoding="utf-8"))
+        assert lock["chdman"]["sha256"] == hashlib.sha256(payload).hexdigest()
+        assert lock["chdman"]["verified"] is False
+
+    def test_manifest_pins_are_well_formed(self) -> None:
+        import re
+
+        from emupipeline.tools.manifest import PINS_X64, TOOLS
+
+        ids = {t.id for t in TOOLS}
+        for tool_id, pin in PINS_X64.items():
+            assert tool_id in ids
+            assert re.fullmatch(r"[0-9a-f]{64}", pin.sha256), tool_id
+            assert pin.url.startswith("https://") and pin.url.endswith(pin.filename)

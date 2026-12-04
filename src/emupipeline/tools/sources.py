@@ -208,6 +208,22 @@ def _html_index(tool: ToolSpec, src: Source) -> Release:
     )
 
 
+def pinned_release(tool: ToolSpec) -> Release | None:
+    """O arquivo da versão testada (manifesto), ou None se a ferramenta não tem pin."""
+    pin = tool.pinned
+    if pin is None or tool.source is None:
+        return None
+    return Release(
+        tool_id=tool.id,
+        version=pin.version,
+        url=pin.url,
+        filename=pin.filename,
+        format=tool.source.format,
+        checksum=("sha256", pin.sha256),
+        note="versão testada (pin do manifesto)",
+    )
+
+
 def latest_release(tool: ToolSpec) -> Release:
     """
     Versão mais nova da ferramenta e o arquivo a baixar.

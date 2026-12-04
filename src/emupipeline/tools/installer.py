@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from emupipeline.tools.locate import INSTALLED_FILE, read_installed, read_version
+from emupipeline.tools.locate import INSTALLED_FILE, LOCK_FILE, read_installed, read_version
 from emupipeline.tools.manifest import ToolSpec, get_tool
 from emupipeline.tools.sources import (
     TIMEOUT,
@@ -47,6 +47,7 @@ from emupipeline.tools.sources import (
     checksum_from_list,
     fetch_text,
     latest_release,
+    pinned_release,
 )
 
 if TYPE_CHECKING:
@@ -123,10 +124,16 @@ class Installer:
         *,
         on_event: Callable[[Event], None] | None = None,
         downloads: Path | None = None,
+        latest: bool = False,
+        allow_unverified: bool = False,
     ) -> None:
         self.prefix = prefix
         self.on_event = on_event
         self.downloads = downloads or cache_dir()
+        # D4: por padrão, a versão testada do manifesto. `latest` busca a mais nova.
+        self.latest = latest
+        # Sem checksum publicado só com autorização explícita (só pelo terminal).
+        self.allow_unverified = allow_unverified
 
     # ── eventos ───────────────────────────────────────────────────────────
 
@@ -159,6 +166,8 @@ class Installer:
             SourceError: sem fonte ou fonte fora do ar.
         """
         tool = get_tool(tool_id)
+        if release is None and not self.latest:
+            release = pinned_release(tool)
         release = release or latest_release(tool)
         entry = self.installed()["tools"].get(tool.id)
         plan = Plan(
@@ -259,7 +268,9 @@ class Installer:
             "checksum": f"{rel.checksum[0]}:{rel.checksum[1]}" if rel.checksum else None,
             "detected_version": detected,
             "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "pinned": tool.pinned is not None and rel.version == tool.pinned.version,
         }
+        self._write_lock(tool.id, rel, archive)
         self._save_installed(data)
         self._emit(
             "done",
@@ -323,6 +334,29 @@ class Installer:
         self._emit("progress", tool=rel.tool_id, phase="download", done=done, total=done)
         return dest
 
+    def _write_lock(self, tool_id: str, rel: Release, archive: Path) -> None:
+        """tools.lock.json: o SHA-256 do que foi instalado (para conferir depois)."""
+        path = self.prefix.root / LOCK_FILE
+        try:
+            lock = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        except (OSError, ValueError):
+            lock = {}
+        h = hashlib.sha256()
+        if archive.exists():
+            with archive.open("rb") as fh:
+                while chunk := fh.read(1024 * 1024):
+                    h.update(chunk)
+        lock[tool_id] = {
+            "version": rel.version,
+            "url": rel.url,
+            "sha256": h.hexdigest() if archive.exists() else None,
+            "verified": rel.checksum is not None or rel.checksum_url is not None,
+            "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        }
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(lock, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
     def _verify(self, rel: Release, archive: Path) -> None:
         checksum = rel.checksum
         if checksum is None and rel.checksum_url:
@@ -334,8 +368,15 @@ class Installer:
                 raise InstallError(f"{rel.filename} não está na lista de checksums publicada.")
             checksum = ("sha256", expected)
         if checksum is None:
+            if not self.allow_unverified:
+                archive.unlink(missing_ok=True)
+                raise InstallError(
+                    f"{rel.filename}: a fonte não publica checksum e esta versão não é a "
+                    "testada. Recusei instalar. No terminal, use --allow-unverified para "
+                    "aceitar mesmo assim, ou instale pelo gerenciador do sistema."
+                )
             self._log(
-                rel.tool_id, "A fonte não publica checksum; conferido só pelo HTTPS.", "WARNING"
+                rel.tool_id, "Sem checksum publicado: instalado com --allow-unverified.", "WARNING"
             )
             return
         algo, expected = checksum

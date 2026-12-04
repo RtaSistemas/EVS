@@ -29,6 +29,7 @@ from emupipeline.tools.manifest import TOOLS, Binary, ToolSpec, get_tool, tool_f
 SYSTEM_ROOT = Path("/opt/emupipeline/tools")
 SYSTEM_BIN = Path("/usr/local/bin")
 INSTALLED_FILE = "installed.json"
+LOCK_FILE = "tools.lock.json"  # SHA-256 do que foi instalado (WO-001 T9)
 ROOTS_ENV = "EMUPIPELINE_TOOLS_ROOTS"  # lista separada por ":" (testes e casos especiais)
 
 
