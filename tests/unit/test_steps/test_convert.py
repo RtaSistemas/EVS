@@ -6,12 +6,18 @@ Foco em: atomic_write, integridade, ExecutionMode, separação de deleção.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.steps.step_convert import WebPConverter
+
+_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+
+# WebP de verdade (o Clean decodifica antes de descartar o original — WO-001 T3).
+_VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
 
 
 class TestWebPConverter:
@@ -157,7 +163,7 @@ class TestOriginalCleanerRun:
         imgs.mkdir(parents=True, exist_ok=True)
         png = imgs / "sf2.png"
         png.write_bytes(b"x" * 100)
-        (imgs / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.NORMAL)
         with (
@@ -210,7 +216,7 @@ class TestOriginalCleaner:
         imgs_dir = tmp_project / "output" / "images"
         imgs_dir.mkdir(parents=True, exist_ok=True)
         (imgs_dir / "sf2.png").write_bytes(b"x" * 100)
-        (imgs_dir / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs_dir / "sf2.webp").write_bytes(_VALID_WEBP)
 
         audit = AuditReport()
         cleaner = OriginalCleaner(mode=ExecutionMode.AUDIT, audit=audit)
@@ -226,7 +232,7 @@ class TestOriginalCleaner:
         imgs_dir.mkdir(parents=True, exist_ok=True)
         png = imgs_dir / "sf2.png"
         png.write_bytes(b"x" * 100)
-        (imgs_dir / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs_dir / "sf2.webp").write_bytes(_VALID_WEBP)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.DRY_RUN)
         cleaner.run()
@@ -241,7 +247,7 @@ class TestOriginalCleaner:
         imgs_dir = tmp_project / "output" / "images"
         imgs_dir.mkdir(parents=True, exist_ok=True)
         (imgs_dir / "sf2.png").write_bytes(b"x" * 100)
-        (imgs_dir / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs_dir / "sf2.webp").write_bytes(_VALID_WEBP)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.AUDIT, audit=None)
         cleaner.run()  # não deve lançar exceção
@@ -258,7 +264,7 @@ class TestOriginalCleaner:
         imgs_dir.mkdir(parents=True, exist_ok=True)
         png = imgs_dir / "sf2.png"
         png.write_bytes(b"x" * 100)
-        (imgs_dir / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs_dir / "sf2.webp").write_bytes(_VALID_WEBP)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.NORMAL)
         with patch("sys.stdin.isatty", return_value=False):
@@ -299,7 +305,7 @@ class TestOriginalCleanerProcessFile:
         imgs.mkdir(parents=True, exist_ok=True)
         png = imgs / "sf2.png"
         png.write_bytes(b"x" * 100)
-        (imgs / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.DRY_RUN)
         result = cleaner.process_file(png)
@@ -315,7 +321,7 @@ class TestOriginalCleanerProcessFile:
         imgs.mkdir(parents=True, exist_ok=True)
         png = imgs / "sf2.png"
         png.write_bytes(b"x" * 100)
-        (imgs / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.AUDIT, audit=None)
         result = cleaner.process_file(png)
@@ -330,7 +336,7 @@ class TestOriginalCleanerProcessFile:
         imgs.mkdir(parents=True, exist_ok=True)
         png = imgs / "sf2.png"
         png.write_bytes(b"x" * 100)
-        (imgs / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP)
 
         audit = AuditReport()
         cleaner = OriginalCleaner(mode=ExecutionMode.AUDIT, audit=audit)
@@ -348,7 +354,7 @@ class TestOriginalCleanerProcessFile:
         imgs.mkdir(parents=True, exist_ok=True)
         png = imgs / "sf2.png"
         png.write_bytes(b"x" * 100)
-        (imgs / "sf2.webp").write_bytes(b"w" * 100)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP)
 
         cleaner = OriginalCleaner(mode=ExecutionMode.NORMAL, confirmed=True)
         result = cleaner.process_file(png)

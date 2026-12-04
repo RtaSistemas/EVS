@@ -12,6 +12,11 @@ import pytest
 from emupipeline.core import trash as trash_mod
 from emupipeline.core.trash import Trash, TrashError, list_runs, purge, restore, sha256_of
 
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+
+# WebP de verdade (o Clean decodifica antes de descartar o original — WO-001 T3).
+_VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
+
 
 def _file(path: Path, data: bytes = b"conteudo original") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -242,7 +247,7 @@ class TestStepsUseTrash:
 
         out = tmp_project / "output" / "images"
         png = _file(out / "sf2.png", b"PNG" * 40)
-        _file(out / "sf2.webp", b"WEBP" * 30)
+        _file(out / "sf2.webp", _VALID_WEBP)
         digest = sha256_of(png)
         OriginalCleaner(confirmed=True).run()
         assert not png.exists()

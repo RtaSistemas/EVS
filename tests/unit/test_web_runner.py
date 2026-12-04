@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -21,8 +22,10 @@ from emupipeline.web.runner import (
     JobRequestError,
 )
 
-if TYPE_CHECKING:
-    from pathlib import Path
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+
+# WebP de verdade (o Clean decodifica antes de descartar o original — WO-001 T3).
+_VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
 
 
 def _types(manager: JobManager) -> list[str]:
@@ -203,7 +206,7 @@ class TestRun:
         config_factory()
         out = tmp_project / "output" / "images"
         (out / "sf2.png").write_bytes(b"PNG" * 30)
-        (out / "sf2.webp").write_bytes(b"WEBP" * 30)
+        (out / "sf2.webp").write_bytes(_VALID_WEBP)
 
         with patch("sys.stdin.isatty", return_value=False):
             job = JobManager().start(

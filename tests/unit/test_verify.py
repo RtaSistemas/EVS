@@ -1,0 +1,112 @@
+"""Testes de core/verify.py (WO-001 T3). Ferramentas externas sempre mockadas."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from emupipeline.core import verify
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+
+
+def _proc(rc: int = 0, out: str = "", err: str = "") -> MagicMock:
+    return MagicMock(returncode=rc, stdout=out, stderr=err)
+
+
+class TestImage:
+    @pytest.mark.parametrize("name", ["valid.png", "valid.webp"])
+    def test_valid(self, name: str) -> None:
+        pytest.importorskip("PIL")
+        assert verify.image(FIXTURES / name)
+
+    def test_truncated_webp_fails_although_size_passes(self) -> None:
+        pytest.importorskip("PIL")
+        from emupipeline.core.utils import MIN_WEBP_BYTES, is_valid_webp
+
+        bad = FIXTURES / "truncated.webp"
+        assert bad.stat().st_size >= MIN_WEBP_BYTES
+        assert is_valid_webp(bad)  # o teste antigo (só tamanho) aprovava
+        result = verify.image(bad)
+        assert not result
+        assert isinstance(result, verify.Failed)
+
+    def test_without_pillow(self) -> None:
+        with patch.dict("sys.modules", {"PIL": None, "PIL.Image": None}):
+            assert verify.image(FIXTURES / "valid.png") == verify.Failed(verify.PILLOW_MISSING)
+            assert verify.pillow_available() is False
+
+
+class TestVideo:
+    def _run(self, *results: MagicMock):
+        return patch("emupipeline.core.verify.subprocess.run", side_effect=list(results))
+
+    def test_same_duration(self, tmp_path: Path) -> None:
+        with self._run(_proc(out="video\n"), _proc(out="60.4\n"), _proc(out="60.0\n")):
+            assert verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
+
+    def test_shorter_output_fails(self, tmp_path: Path) -> None:
+        with self._run(_proc(out="video\n"), _proc(out="12.0\n"), _proc(out="60.0\n")):
+            result = verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
+        assert not result
+        assert "12.0" in str(result)
+
+    def test_no_video_stream(self, tmp_path: Path) -> None:
+        with self._run(_proc(out="")):
+            assert not verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
+
+    def test_source_without_duration_needs_only_stream(self, tmp_path: Path) -> None:
+        with self._run(_proc(out="video\n"), _proc(out="12.0\n"), _proc(out="N/A\n")):
+            assert verify.video(tmp_path / "new.mp4", tmp_path / "old.webm")
+
+    def test_ffprobe_error(self, tmp_path: Path) -> None:
+        with self._run(_proc(out="video\n"), _proc(rc=1, err="moov atom not found")):
+            result = verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
+        assert not result
+        assert "moov atom" in str(result)
+
+
+class TestDiscImages:
+    @pytest.mark.parametrize(("fmt", "tool"), [("chd", "chdman"), ("rvz", "dolphin-tool")])
+    def test_tool_verify(self, tmp_path: Path, fmt: str, tool: str) -> None:
+        with patch("emupipeline.core.verify.subprocess.run", return_value=_proc()) as run:
+            assert verify.disc_image(fmt, tmp_path / f"g.{fmt}")
+        cmd = run.call_args[0][0]
+        assert cmd[0].endswith(tool) and cmd[1:3] == ["verify", "-i"]
+        with patch("emupipeline.core.verify.subprocess.run", return_value=_proc(1, err="bad")):
+            assert not verify.disc_image(fmt, tmp_path / f"g.{fmt}")
+
+    def test_cso_basic_header(self, tmp_path: Path) -> None:
+        good = tmp_path / "g.cso"
+        good.write_bytes(b"CISO" + b"\0" * 100)
+        assert verify.cso(good)
+        bad = tmp_path / "b.cso"
+        bad.write_bytes(b"XXXX" + b"\0" * 100)
+        assert not verify.cso(bad)
+
+    def test_cso_full_compares_content(self, tmp_path: Path) -> None:
+        src = tmp_path / "g.iso"
+        src.write_bytes(b"ISO" * 1000)
+        out = tmp_path / "g.cso"
+        out.write_bytes(b"CISO" + b"\0" * 100)
+
+        def decompress(cmd, **kw):
+            shutil.copy(src, cmd[-1])
+            return _proc()
+
+        with patch("emupipeline.core.verify.subprocess.run", side_effect=decompress):
+            assert verify.cso(out, src, level="full")
+
+        def wrong(cmd, **kw):
+            Path(cmd[-1]).write_bytes(b"outra coisa")
+            return _proc()
+
+        with patch("emupipeline.core.verify.subprocess.run", side_effect=wrong):
+            assert not verify.cso(out, src, level="full")
+        assert not list(tmp_path.glob(".verify_*"))  # temporário removido
+
+    def test_unknown_format(self, tmp_path: Path) -> None:
+        assert not verify.disc_image("7z", tmp_path / "x.7z")

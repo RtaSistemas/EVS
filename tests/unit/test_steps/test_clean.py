@@ -8,13 +8,17 @@ process_file() individual, _find_candidates().
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
-if TYPE_CHECKING:
-    from pathlib import Path
+_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+
+# WebP de verdade (o Clean decodifica antes de descartar o original — WO-001 T3).
+_VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
 
 
 def _make_png(path: Path, size: int = 40) -> None:
@@ -22,8 +26,8 @@ def _make_png(path: Path, size: int = 40) -> None:
 
 
 def _make_webp(path: Path, size: int = 40) -> None:
-    """WebP válido = mais de 50 bytes."""
-    path.write_bytes(b"WEBP" * size)
+    """WebP de verdade: o Clean decodifica antes de descartar o original (WO-001 T3)."""
+    path.write_bytes(_VALID_WEBP)
 
 
 # ---------------------------------------------------------------------------
@@ -398,4 +402,39 @@ class TestConfirmedByCaller:
         from emupipeline.steps.step_clean import OriginalCleaner
 
         OriginalCleaner(mode=ExecutionMode.DRY_RUN, confirmed=True).run()
+        assert png.exists()
+
+
+class TestVerifyBeforeDiscard:
+    """O original só sai se o WebP decodifica (WO-001 T3a)."""
+
+    def test_truncated_webp_keeps_png(self, config_factory, tmp_project):
+        pytest.importorskip("PIL")
+        config_factory()
+        out = tmp_project / "output" / "images"
+        out.mkdir(parents=True, exist_ok=True)
+        png = out / "sf2.png"
+        png.write_bytes((_FIXTURES / "valid.png").read_bytes())
+        (out / "sf2.webp").write_bytes((_FIXTURES / "truncated.webp").read_bytes())
+        from emupipeline.steps.step_clean import OriginalCleaner
+
+        cleaner = OriginalCleaner(confirmed=True)
+        cleaner.run()
+        assert png.exists()
+        assert cleaner.get_stats() == {"invalid_webp": 1}
+        assert OriginalCleaner(confirmed=True).process_file(png) == "invalid_webp"
+        assert png.exists()
+
+    def test_without_pillow_refuses_to_run(self, config_factory, tmp_project):
+        config_factory()
+        out = tmp_project / "output" / "images"
+        out.mkdir(parents=True, exist_ok=True)
+        png = out / "sf2.png"
+        _make_png(png)
+        _make_webp(out / "sf2.webp")
+        from emupipeline.steps.step_clean import OriginalCleaner
+
+        cleaner = OriginalCleaner(confirmed=True)
+        with patch("emupipeline.core.verify.pillow_available", return_value=False):
+            cleaner.run()
         assert png.exists()

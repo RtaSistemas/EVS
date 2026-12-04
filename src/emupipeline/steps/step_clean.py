@@ -17,6 +17,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core import verify
 from emupipeline.core.trash import TrashError
 from emupipeline.core.utils import is_valid_webp
 
@@ -65,7 +66,10 @@ class OriginalCleaner(BaseProcessor):
 
         self.logger.info(f"Encontrados {len(candidates)} arquivo(s) com WebP correspondente.")
         self.logger.info(f"Diretório: {source_dir}")
-        self.logger.warning("Esta operação é IRREVERSÍVEL.")
+        if self.context.trash.delete_mode == "permanent":
+            self.logger.warning("safety.delete_mode = permanent: esta operação é IRREVERSÍVEL.")
+        else:
+            self.logger.info("Os originais vão para a lixeira (emupipeline trash restore desfaz).")
 
         if self._mode == ExecutionMode.DRY_RUN:
             self.logger.info(f"[DRY-RUN] Deletaria {len(candidates)} arquivo(s).")
@@ -97,7 +101,16 @@ class OriginalCleaner(BaseProcessor):
                 self.logger.warning("Operação cancelada.")
                 return
 
+        # D2: o original só sai depois que o WebP decodifica de verdade.
+        if not verify.pillow_available():
+            self.logger.error(f"{verify.PILLOW_MISSING}: sem ele não dá para conferir os WebP.")
+            return
         for orig, webp in candidates:
+            checked = verify.image(webp)
+            if not checked:
+                self.logger.warning(f"{orig.name} mantido: {webp.name} — {checked}")
+                self.update_stat("invalid_webp")
+                continue
             try:
                 self.discard(orig, reason=f"convertido para {webp.name}")
                 self.update_stat("deleted")
@@ -140,6 +153,11 @@ class OriginalCleaner(BaseProcessor):
         if not self._confirmed:
             self.logger.warning(f"Sem confirmação 'DELETAR': {file_path.name} mantido.")
             return "not_confirmed"
+        checked = verify.image(webp)
+        if not checked:
+            self.logger.warning(f"{file_path.name} mantido: {webp.name} — {checked}")
+            self.note(detail=str(checked))
+            return "invalid_webp"
         try:
             self.discard(file_path, reason=f"convertido para {webp.name}")
             return "deleted"
