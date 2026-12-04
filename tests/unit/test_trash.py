@@ -421,7 +421,8 @@ class TestRemainingBranches:
         from emupipeline.core import trash as trash_mod
 
         base = tmp_path / "base"
-        src = _file(base / "a.png")
+        # Numa subpasta: a lixeira de reserva (pasta do arquivo) não pode ser a do base_dir.
+        src = _file(base / "sub" / "a.png")
         real = trash_mod._device
 
         def device(path: Path) -> int:
