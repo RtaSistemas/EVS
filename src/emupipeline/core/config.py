@@ -237,7 +237,8 @@ def load_config(path: Path | None = None) -> AppConfig:
     base = Path(base_dir_raw).expanduser().resolve()
     paths_raw = raw.get("paths", {})
     for key, val in paths_raw.items():
-        if isinstance(val, str) and not val.startswith("/") and not val.startswith("~"):
+        # Vazio fica como está: o schema recusa (base / "" seria o próprio base_dir).
+        if isinstance(val, str) and val.strip() and not val.startswith(("/", "~")):
             paths_raw[key] = str(base / val)
 
     raw.pop("schema_version", None)

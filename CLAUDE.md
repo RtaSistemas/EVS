@@ -25,6 +25,9 @@ ruff check src/ tests/
 
 # Type checker (só src/, não tests/)
 mypy src/emupipeline/
+
+# Teste de mutação dos módulos de segurança (~2 min; meta: zero sobreviventes)
+.github/scripts/mutation_gate.sh
 ```
 
 ## Arquitetura
@@ -47,6 +50,9 @@ src/emupipeline/
 │   ├── state.py            estado local em SQLite (.emupipeline/state.db)
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
 │   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
+│   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
+│   ├── presets.py          registro fechado de operações + presets embutidos (D8, D20)
+│   ├── triage.py           classes (small/blank/blurry/pixel_art) e duplicatas (D10–D12)
 │   ├── hashing.py          hash de arquivo (único lugar)
 │   ├── exec.py             programa externo (único lugar): run, lines, spawn
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
@@ -70,19 +76,26 @@ src/emupipeline/
 │   └── cli.py              subcomandos (despachado por cli.main quando argv[1] == "catalog")
 ├── trash/cli.py    emupipeline trash list | restore | purge
 ├── steps/
-│   └── step_*.py           Cada step herda BaseProcessor + usa @register
+│   ├── step_*.py           Cada step herda BaseProcessor + usa @register
+│   ├── step_upscale.py     upscayl-bin (único upscaler) + rota pela triagem (D18, D19)
+│   ├── step_presets.py     aplica um preset numa pasta (saída separada, D9)
+│   ├── step_triage.py      triagem: só relata (CSV + HTML, D11)
+│   └── step_normalize.py   capas/logos/telas no tamanho do aparelho (deck/tv, D16)
+├── upscale_bench.py  emupipeline upscale-bench: tempo e erro de cada modelo
 └── web/            painel web (emupipeline --web), extra [web]
     ├── runner.py           JobManager: roda steps em thread, publica eventos (sem FastAPI)
     ├── server.py           FastAPI: /api/* + SSE em /api/events + arquivos de ui/
     ├── tools_jobs.py       roda `python -m emupipeline tools … --json` (com pkexec p/ /opt)
     ├── security.py         checagem de Origin + CSP e cabeçalhos em toda resposta
+    ├── preview.py          prévia antes/depois de um preset (só pastas do config, cache limitado)
     └── ui/                 index.html, app.js, style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
 ├── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
-├── conventions/    regras deste arquivo checadas por AST (test_rules.py)
+├── conventions/    regras deste arquivo checadas por AST (test_rules.py, test_single_source.py)
 └── test_isolation_guard.py   a suíte não toca o config real do desenvolvedor
+scripts/bench_fuzzy.py  benchmark difflib × rapidfuzz (D17)
 ```
 
 Decisões de projeto (lixeira, verificação, pins, YAML × SQLite…): `docs/DECISIONS.md`.
@@ -93,7 +106,7 @@ Decisões de projeto (lixeira, verificação, pins, YAML × SQLite…): `docs/DE
 |---|---|
 | **Uma ferramenta por função, sem fallback (D13).** Cada função tem um especialista (imagem: ImageMagick; upscale: upscayl-bin; vídeo: ffmpeg; CHD: chdman…). Faltou o especialista: o step para com a instrução de instalação; nunca faz uma versão pior do trabalho. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
 | **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`. | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate` |
-| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. | revisão + teste de mutação nos módulos de segurança (WO-003 T15) |
+| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, presets, verify, imaging, hashing, exec, run_context); `test_rules.py::test_suppressions_have_a_reason` |
 
 Nos testes, programas externos são simulados num ponto só: o fixture `programs`
 (`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.
@@ -146,7 +159,8 @@ Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
 - Um arquivo de teste por módulo: `step_convert.py` → `test_convert.py`
 - Classes agrupadas por comportamento: `TestSmartSkip`, `TestDryRun`, `TestAuditMode`
 - Usar fixtures do `conftest.py`: `tmp_project`, `sample_dat`, `config_factory`
-- **Sempre mockar subprocess** — nunca chamar ffmpeg/igir/waifu2x em testes unitários
+- **Sempre mockar subprocess** — nunca chamar ffmpeg/igir/upscayl/magick em testes unitários
+  (fixtures `programs` e `fake_magick`; o real fica em `tests/integration/`)
 - Todo step destrutivo (`StepMeta(destructive=True)`) deve ter testes para os 3 modos:
   NORMAL, DRY_RUN, AUDIT (`test_rules.py::test_destructive_step_tested_in_three_modes`)
 - Cobertura: meta geral no `pyproject.toml`; metas por arquivo em
@@ -377,3 +391,4 @@ Tipos válidos: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`
 - [ ] `.github/scripts/coverage_gates.sh` — metas por arquivo
 - [ ] `ruff check src/ tests/` — sem erros
 - [ ] `mypy src/emupipeline/` — sem erros de tipo
+- [ ] Mudou um módulo de segurança? `.github/scripts/mutation_gate.sh` — zero sobreviventes

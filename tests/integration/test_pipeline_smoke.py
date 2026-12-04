@@ -7,8 +7,7 @@ Estes testes verificam que os steps se integram corretamente:
   - WebPConverter + OriginalCleaner são independentes
   - Pipeline completo não crasha com fixtures mínimas
 
-Subprocess externo (ffmpeg, igir, waifu2x) é sempre mockado.
-Pillow é mockado quando ausente.
+Programas externos (ffmpeg, igir, upscayl, magick) são sempre simulados.
 
 Marcador: @pytest.mark.integration
 """

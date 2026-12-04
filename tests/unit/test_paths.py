@@ -150,3 +150,23 @@ class TestRefusalMessage:
     def test_default_key_is_caminho(self, tmp_path: Path) -> None:
         assert self._refusal(lambda: ensure_not_root(Path("/"))).key == "caminho"
         assert self._refusal(lambda: ensure_within(tmp_path, tmp_path)).key == "caminho"
+
+
+class TestEmptyPath:
+    """Caminho vazio no config virava a pasta atual (achado no T16)."""
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            {"imaging": {"triage": {"folder": ""}}},
+            {"imaging": {"apply": {"folder": "  "}}},
+            {"paths": {"output_imgs": ""}},
+        ],
+    )
+    def test_empty_path_is_refused(self, config_factory, override: dict) -> None:
+        with pytest.raises(SystemExit, match="caminho vazio"):
+            config_factory(override)
+
+    def test_null_means_the_default(self, config_factory) -> None:
+        cfg = config_factory({"imaging": {"triage": {"folder": None}}})
+        assert cfg.schema.imaging.triage.folder is None

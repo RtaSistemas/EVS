@@ -9,6 +9,42 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🧰 Um especialista por função — ordem de serviço EVS-WO-003
+
+Princípios D13 (uma ferramenta por função, sem reserva), D14 (uma implementação por função) e D15 (todo teste nasce vermelho), em [`docs/DECISIONS.md`](docs/DECISIONS.md). Uma linha por tarefa:
+
+- **T0 — Regras escritas e cobradas.** `tests/conventions/test_single_source.py`: hash, programa externo, `which`, tamanho legível e `magick` num lugar só; sem `import` opcional com reserva; só `xdg-open`.
+- **T1 — Módulos únicos.** `core/hashing.py` e `core/exec.py` substituem 5 cópias de hash e 7 chamadas soltas de `subprocess`.
+- **T2 — pydantic obrigatório.** Sai a validação de reserva.
+- **T3 — Caminho de programa só em `tools.<id>.path`** (schema 2, migração automática; a chave antiga é recusada com o nome da nova).
+- **T4 — ImageMagick, o único motor de imagem.** AppImage 7.1.2-35 fixado com SHA-256; política própria (só os formatos usados, sem URL/script) e limites (`imaging.limits`). `decode_check` reprova também aviso: um JPEG truncado só gera aviso e sai com código 0.
+- **T5 — Pillow removido** do produto, dos testes e do lock.
+- **T6 — Um upscaler: `upscayl-bin`** com os modelos do Real-ESRGAN fixados; `upscale.model` e `upscale.models_dir` (modelos NCNN próprios). Saem waifu2x e o binário original do Real-ESRGAN. O binário devolve 0 mesmo com modelo errado: o step confere o modelo antes e decodifica a saída depois.
+- **T7 — `emupipeline upscale-bench`:** tempo e erro (RMSE) de cada modelo e tile na sua GPU.
+- **T8 — Triagem de imagens (step 15, só relata):** pequenas, vazias, borradas, pixel art e duplicatas; CSV e HTML; medidas em cache no `state.db`.
+- **T9 — Presets de imagem (step 13):** operações fechadas e validadas, presets embutidos e próprios (`imaging.presets`); saída em outra pasta por padrão.
+- **T10 — Rota do upscale pela triagem** (`upscale.route`): pula vazia e grande, amplia pixel art por vizinho mais próximo; nitidez pós-upscale vira preset (`upscale.post_preset`, schema 4).
+- **T11 — Prévia antes/depois** de um preset no painel.
+- **T12 — Normalizar para o ES-DE (step 16)** em tamanho de Deck ou TV; presets de restauração **refeitos por medição** — os antigos pioravam todas as imagens de teste (D20).
+- **T13 — Estudo do ES-DE (D16):** sem AVIF (o ES-DE não lê), sem step de miximage (o ES-DE já gera), pasta oculta não some no ES-DE padrão.
+- **T14 — Título aproximado medido (D17):** fica o `difflib`; o `rapidfuzz` era 11× mais rápido, mas errava 9 casos que o `difflib` acertava.
+- **T15 — Teste de mutação** (`mutmut`) em oito módulos de segurança, meta de zero sobreviventes (job semanal). Na primeira rodada sobreviviam 370 de 1.231 mutantes, em módulos com 100% de cobertura.
+- **T16 — Documentação:** `CLAUDE.md`, `docs/DECISIONS.md` (D7–D20), README (seções 7.14–7.16, modelos NCNN), `config.yaml.example` com a seção `imaging`.
+
+### 🐞 Defeitos achados pelos testes desta ordem
+
+- `verify`: stderr e stdout de chdman/dolphin-tool eram colados sem separador na mensagem; nível de verificação desconhecido virava `basic` em silêncio.
+- Config: caminho vazio (`""`) virava a pasta atual (ou o `base_dir`, em `paths`); agora é recusado ao carregar.
+- dHash: erro sem stderr dizia só `dHash: `.
+
+### ⚠️ Mudanças incompatíveis (WO-003)
+
+- Em `upscale`, saíram `engine`, `workers`, `noise`, `recursive`, `post_process` e `unsharp`. A migração (schemas 3 e 4) converte: `engine` → `model`, `workers` → `threads`, `unsharp` → um preset em `imaging.presets` usado por `post_preset`. Chave antiga num config já migrado é recusada com o nome da nova.
+- `tools.waifu2x` e `tools.realesrgan` são removidos pela migração.
+- `paths.bin_*` e `compress.*_bin` foram para `tools.<id>.path`.
+- Pillow e waifu2x não são mais usados nem instalados.
+- Caminho vazio no config é erro (antes virava a pasta atual).
+
 ### 🛡️ Segurança dos arquivos do usuário — ordem de serviço EVS-WO-001
 
 Decisões em [`docs/DECISIONS.md`](docs/DECISIONS.md). Uma linha por tarefa:
@@ -35,7 +71,7 @@ Decisões em [`docs/DECISIONS.md`](docs/DECISIONS.md). Uma linha por tarefa:
 
 ### ⚠️ Mudanças incompatíveis
 
-- Python mínimo passa a ser **3.11** (Pillow 13 não suporta 3.10, que chegou ao fim da vida).
+- Python mínimo passa a ser **3.11** (o 3.10 chegou ao fim da vida).
 - `ConfigLoader` foi removido. Use `get_config()` / `load_config()`.
 - O cache de DAT em pickle não é mais lido (é refeito uma vez, em SQLite).
 - `tools install` sem versão fixa (ffmpeg, ImageMagick, igir) pede `--latest` e, sem checksum, `--allow-unverified`.

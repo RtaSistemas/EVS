@@ -68,8 +68,6 @@ class RomValidator(WholeRunStep):
         self.update_stat("extras", len(extras))
 
         reports_dir = self.config.get("paths", "output_reports")
-        if not reports_dir:
-            return
 
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():

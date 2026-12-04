@@ -102,6 +102,57 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Reabrir se.** O estado local precisar ser compartilhado entre máquinas.
 - **Testes.** `tests/conventions/test_rules.py::test_no_pickle_in_the_package`; `tests/unit/test_dat_manager.py`.
 
+## D7. ImageMagick é o único motor de imagem
+
+- **Decisão.** Toda operação de imagem (converter, decodificar para conferir, medir, filtrar, redimensionar, recortar) passa por `core/imaging.py`, que chama o ImageMagick 7 fixado (AppImage `7.1.2-35`, SHA-256 no manifesto). O Pillow saiu do produto e dos testes. Substitui a D7 da WO-002, que mantinha o Pillow na conversão.
+- **Por quê.** É o conjunto mais completo: gestão de cor (lcms), processamento em 16 bits HDRI, comparação perceptual, deskew, trim com tolerância, denoise, AVIF. O Pillow cobre uma parte. Uma ferramenta por função (D13).
+- **Evidência.** O AppImage roda sem FUSE quando extraído; o `libwebp` embutido diz `1.2.2`, mas a seção `.text` é idêntica à do Ubuntu `1.2.2-2ubuntu0.22.04.2`, que tem a correção da CVE-2023-4863 (conferido no T4). Achado no T4: um JPEG truncado só gera **aviso** e sai com código 0, mesmo com `-regard-warnings`; por isso `decode_check` reprova qualquer texto no stderr.
+- **Data.** 2026-12.
+- **Reabrir se.** For preciso JPEG XL (o AppImage não traz).
+- **Testes.** `tests/conventions/test_single_source.py::test_no_pillow_anywhere`, `::test_magick_only_in_core_imaging`; `tests/integration/test_imaging_real.py`.
+
+## D8. Preset é uma lista fechada de operações validadas
+
+- **Decisão.** Um preset (embutido ou do config) é uma lista de operações de um registro fechado (`core/presets.py`), cada uma com parâmetros tipados e com faixa. É o código que monta os argumentos do `magick`; nenhum texto do usuário chega a ele. Todo `magick` roda com `core/magick/policy.xml` (só PNG, JPEG, GIF, BMP, WebP, HEIC/AVIF; nada de URL, MSL, MVG, PS, PDF, SVG, TXT; `@arquivo` negado) e com os limites de `imaging.limits`.
+- **Por quê.** O ImageMagick lê scripts e URLs; um argumento livre vindo do config abriria essa porta.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_presets.py::TestNoUserStringReachesMagick` (todas as operações em todos os limites); `tests/integration/test_imaging_real.py` (política nega MSL/URL).
+
+## D9. Saída de imagem vai para outra pasta; a original não muda
+
+- **Decisão.** `image_presets` e `image_normalize` gravam numa pasta separada, com a mesma árvore. Substituir a original é opção (`imaging.apply.replace_source: true`), e aí a nova versão é decodificada inteira antes e a antiga vai para a lixeira (D1, D2).
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_steps/test_presets.py`, `tests/unit/test_steps/test_normalize.py`.
+
+## D10. Medidas de imagem ficam em cache no `state.db`
+
+- **Decisão.** A triagem guarda as medidas (`image_facts`) pela chave SHA-256 do conteúdo **e** versão do ImageMagick. Arquivo mudado é medido de novo; arquivo movido, não; ImageMagick novo mede tudo de novo.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_triage.py::TestStep::test_second_run_uses_the_cache`, `::test_changed_file_is_measured_again`.
+
+## D11. A triagem só relata
+
+- **Decisão.** `image_triage` nunca apaga, move ou esconde imagem: gera `triagem-<data>.csv` e `.html` e o usuário decide. A única ação automática que usa a triagem é a rota do upscale (`upscale.route`, desligada por padrão): pula vazia e grande, amplia pixel art por vizinho mais próximo.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_triage.py::TestStep::test_images_are_never_changed`.
+
+## D12. Limites da triagem: valores do config, medidos
+
+- **Decisão.** Cada limite é uma chave de `imaging.triage`. Padrões:
+
+  | Chave | Padrão | Classe |
+  |---|---|---|
+  | `min_long_side` | 640 | `small` abaixo |
+  | `blank_stddev` | 0,02 | `blank` abaixo (desvio do brilho) |
+  | `blur_sharpness` | 0,005 | `blurry` abaixo |
+  | `pixel_art_max_colors` / `pixel_art_min_sharpness` | 256 / 0,05 | `pixel_art`: poucas cores **e** bordas duras |
+  | `dhash_distance` | 6 | duplicatas até esta distância (de 64 bits) |
+
+- **Como foi medido.** Conjunto sintético gerado na hora pelo próprio teste (nada de arte de jogo no repositório), cada imagem com a classe esperada. Nitidez = RMSE entre a imagem (cinza, até 512 px) e ela mesma borrada `0x2`. A primeira tentativa (variância do Laplaciano no build HDRI) deu valores sem sentido e foi descartada.
+- **Data.** 2026-12.
+- **Reabrir se.** Imagens reais caírem na classe errada: acrescente o caso ao conjunto e ajuste.
+- **Testes.** `tests/integration/test_triage_real.py::test_calibration_set`.
+
 ## D13. Uma ferramenta por função, sem fallback
 
 - **Decisão.** Para cada função do projeto, um especialista. Nenhuma segunda ferramenta para a mesma função e nenhum caminho alternativo quando o especialista falta: o step para e diz como instalar. "Dois formatos, dois especialistas" (chdman para CHD, maxcso para CSO) não é duplicidade.
@@ -122,7 +173,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Decisão.** Um teste novo ou reescrito é rodado antes da mudança e precisa falhar pelo motivo que descreve. O commit registra a falha. Ao reescrever um teste existente, planta-se o defeito no código para provar que ele é pego.
 - **Por quê.** Um teste que nunca falhou não prova nada. Exemplo real: ao trocar o `Popen` do ffmpeg pelo `core.exec`, o teste "código de saída diferente de zero vira erro" continuou passando, mas por outro motivo (a saída vazia), não pelo código de saída.
 - **Data.** 2026-12.
-- **Testes.** Teste de mutação nos módulos de segurança (EVS-WO-003 T15).
+- **Testes.** Teste de mutação (`mutmut`) nos oito módulos de segurança, meta de zero sobreviventes: `.github/scripts/mutation_gate.sh`, job `.github/workflows/mutation.yml`. Na primeira rodada (T15) sobreviviam 370 de 1.231 mutantes, em módulos com 100% de cobertura de linha; três eram defeitos reais (ver CHANGELOG).
 
 ## D16. Frontend ES-DE: o que ele já faz e o que ele aceita (estudo T12/T13)
 
@@ -155,6 +206,53 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Reabrir se.** O tempo do organize virar problema (24 ms por arquivo sem match exato), ou uma nota que trate números como tokens fechar as 9 perdas. Rode o script de novo e compare.
 - **Testes.** `tests/unit/test_dat_manager.py` (busca aproximada).
+
+## D18. Um upscaler: `upscayl-bin` com modelos fixados
+
+- **Decisão.** O upscale neural usa só o `upscayl-bin` `20240601-103425` (fork mantido do `realesrgan-ncnn-vulkan`), SHA-256 no manifesto, com a pasta `models/` do Real-ESRGAN `20220424` (também fixada) instalada junto. `upscale.model` escolhe o modelo; `upscale.models_dir` aceita modelos NCNN do usuário. waifu2x e o binário original do Real-ESRGAN saíram; Real-CUGAN não entra (seria um segundo runtime para a mesma função).
+- **Por quê.** Um binário roda qualquer modelo NCNN da família ESRGAN; NCNN usa Vulkan, que funciona em AMD pelo Mesa RADV (BC-250, Steam Deck). Modelos em PyTorch (DAT, HAT, SwinIR) pedem ROCm, que não suporta esses chips.
+- **Evidência (T6).** O binário mente no código de saída: modelo desconhecido → código 0, "success" e saída lixo; entrada ruim → código 0 e nenhum arquivo. Por isso o step confere o modelo (linha mágica NCNN `7767517`) antes e decodifica a saída depois. Sem GPU → código 255. Roda no lavapipe (Vulkan em CPU), que é como o CI testa.
+- **Benchmark (máquina do CI).** `realesrgan-x4plus`: 4,66 s, RMSE 0,0487; `realesr-animevideov3-x2`: 0,94 s, RMSE 0,0580. Na máquina do dono: `emupipeline upscale-bench`.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_steps/test_upscale.py`; `tests/integration/test_upscale_real.py`.
+
+## D19. Pixel art cresce por vizinho mais próximo, não por rede neural
+
+- **Decisão.** Com `upscale.route: true`, imagem que a triagem chama de `pixel_art` é ampliada pelo ImageMagick (`-filter point -scale`), nunca pelo modelo.
+- **Por quê.** Ampliar pixel art é redimensionar por inteiro; um modelo neural borra o sprite e inventa cores.
+- **Data.** 2026-12.
+- **Testes.** `tests/integration/test_upscale_real.py` (sprite 32 px → 128 px com exatamente as mesmas 3 cores).
+
+## D20. Restauração: presets escolhidos pelo erro medido (T12)
+
+- **Decisão.** Os presets `scan_antigo`, `capa_desbotada` e `jpeg_ruim` usam contraste **por canal** (`contrast_stretch` com `per_channel`) e mediana 3x3. White-balance, auto-level conjunto, wavelet e deskew saíram deles.
+- **Evidência.** Erro RMSE contra a imagem limpa, em imagens estragadas de propósito:
+
+  | Preset | Estrago | Sem nada | Preset antigo | Preset novo |
+  |---|---|---|---|---|
+  | `capa_desbotada` | amarelada, sem contraste | 0,088 | 0,117 | 0,003 |
+  | `jpeg_ruim` | ruído gaussiano | 0,044 | 0,047 | 0,020 |
+  | `jpeg_ruim` | JPEG qualidade 8 | 0,040 | 0,045 | 0,036 |
+  | `scan_antigo` | desbotado + ruído | 0,110 | 0,124 | 0,059 |
+
+  Os presets antigos **pioravam** todas. O deskew gira ~0,2° uma imagem reta e aumenta a tela; quem tem scan torto acrescenta `deskew` num preset próprio.
+- **Data.** 2026-12.
+- **Testes.** `tests/integration/test_presets_real.py::test_restoration_gets_closer_to_the_clean_image`.
+
+## Outras escolhas de especialista (EVS-WO-003, seção 2)
+
+| Função | Especialista | Saiu | Teste |
+|---|---|---|---|
+| Validar o config | pydantic (dependência obrigatória) | validação básica de reserva | `test_single_source.py::test_no_optional_fallbacks` |
+| Abrir pasta | `xdg-open` | `open` | `test_single_source.py::test_open_folder_uses_only_xdg_open` |
+| Rodar programa externo | `core/exec.py` | 7 chamadas soltas | `test_single_source.py::test_external_programs_only_through_core_exec` |
+| Hash de arquivo | `core/hashing.py` | 5 cópias | `::test_file_hashes_only_in_core_hashing` |
+| Tamanho legível | `core/progress.human_size` | 2 cópias | `::test_human_size_only_in_core_progress` |
+| Caminho de programa no config | `tools.<id>.path` (schema 2) | 5 chaves espalhadas | `tests/unit/test_config.py` (migração) |
+| Índice de ZIP | `zipfile` (stdlib, no processo) | — | mais rápido que um 7-Zip por arquivo |
+| Índice de 7z | 7-Zip (`7zz`) | — | especialista do formato |
+| Extrair download no instalador | `zipfile`/`tarfile` | — | o instalador não pode depender do que ele instala |
+| Título aproximado | `difflib` | — | D17 |
 
 ---
 

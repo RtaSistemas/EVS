@@ -260,6 +260,60 @@ upscale:
   route: false
 
 # ---------------------------------------------------------------------------
+# IMAGING — ImageMagick, o único motor de imagem (docs/DECISIONS.md D7)
+# ---------------------------------------------------------------------------
+imaging:
+  # Limites de cada chamada do ImageMagick (uma imagem malformada não trava a máquina).
+  limits:
+    memory: "1GiB"
+    map: "2GiB"
+    disk: "4GiB"
+    time: 300          # segundos por chamada
+    width: 32000       # pixels
+    height: 32000
+    area: "256MP"
+
+  # Step 15 — triagem (só relata; nunca muda imagem). Padrões medidos (D12).
+  triage:
+    # folder: ~/Emulation/images   # sem a chave: paths.input_imgs
+    min_long_side: 640           # "small" abaixo disto
+    blank_stddev: 0.02           # "blank" abaixo disto
+    blur_sharpness: 0.005        # "blurry" abaixo disto
+    pixel_art_max_colors: 256
+    pixel_art_min_sharpness: 0.05
+    dhash_distance: 6            # duplicatas até esta distância (de 64)
+
+  # Presets próprios, além dos embutidos (README 7.15). Validados ao carregar.
+  presets: {}
+  #  minha_capa:
+  #    - {contrast_stretch: {per_channel: true}}
+  #    - {unsharp: {sigma: 0.8, amount: 0.8}}
+  #    - strip
+
+  # Step 13 — aplicar um preset numa pasta.
+  apply:
+    preset: nitidez_suave
+    # folder: …                  # sem a chave: paths.output_imgs
+    # output_dir: …              # sem a chave: <base_dir>/output/images_presets
+    replace_source: false        # true: substitui a original (a antiga vai para a lixeira)
+
+  # Step 16 — normalizar para o ES-DE (capas, logos, telas no tamanho do aparelho).
+  normalize:
+    device: deck                 # deck (1280x800) ou tv (1920x1080)
+    # folder: …                  # sem a chave: paths.output_imgs
+    # output_dir: …              # sem a chave: <base_dir>/output/images_<device>
+    # pasta de mídia → preset (usa <preset>_<device> quando existe). Pasta fora do
+    # mapa não é tocada. miximages fica de fora: o próprio ES-DE gera.
+    profiles:
+      covers: normalizar_capa
+      backcovers: normalizar_capa
+      3dboxes: normalizar_capa
+      physicalmedia: normalizar_capa
+      marquees: normalizar_logo
+      screenshots: normalizar_tela
+      titlescreens: normalizar_tela
+
+# ---------------------------------------------------------------------------
 # COMPARE — step_compare
 # ---------------------------------------------------------------------------
 compare:

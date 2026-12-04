@@ -87,13 +87,15 @@ class TestNormalMode:
         v.run()
         assert v.get_stats()["found"] >= 1
 
-    def test_no_reports_dir_skips_file(self, dat, config_factory, tmp_project):
-        """Sem paths.output_reports, o relatório não é gerado (sem crash)."""
-        config_factory({"paths": {"output_reports": ""}})
+    def test_report_goes_to_the_reports_folder(self, dat, config_factory, tmp_project):
+        """O relatório vai para paths.output_reports (antes, "" virava o base_dir)."""
+        reports = tmp_project / "relatorios"
+        config_factory({"paths": {"output_reports": str(reports)}})
         from emupipeline.steps.step_validate import RomValidator
 
-        v = RomValidator(dat=dat)
-        v.run()  # não deve levantar exceção
+        RomValidator(dat=dat).run()
+        assert list(reports.iterdir())  # o relatório está lá
+        assert {p.name for p in tmp_project.iterdir() if p.is_file()} == {"config.yaml"}
 
 
 # ---------------------------------------------------------------------------

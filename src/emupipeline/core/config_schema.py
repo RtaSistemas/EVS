@@ -12,7 +12,14 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
-from pydantic.functional_validators import AfterValidator
+from pydantic.functional_validators import AfterValidator, BeforeValidator
+
+
+def _refuse_blank(v: Any) -> Any:
+    # Path("") é a pasta atual: um campo "vazio" apontaria para onde o comando rodou.
+    if isinstance(v, str) and not v.strip():
+        raise ValueError("caminho vazio: apague a chave (ou use null) para o valor padrão")
+    return v
 
 
 def _expand_path(v: Any) -> Path:
@@ -42,7 +49,7 @@ def _refuse_moved(data: Any, section: str) -> Any:
 # ===========================================================================
 # SCHEMAS PYDANTIC
 # ===========================================================================
-ExpandedPath = Annotated[Path, AfterValidator(_expand_path)]
+ExpandedPath = Annotated[Path, BeforeValidator(_refuse_blank), AfterValidator(_expand_path)]
 CrfValue = Annotated[int, Field(ge=0, le=51)]
 FuzzyThresh = Annotated[float, Field(ge=0.0, le=1.0)]
 Quality = Annotated[int, Field(ge=1, le=100)]

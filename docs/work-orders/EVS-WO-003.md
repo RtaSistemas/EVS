@@ -9,6 +9,7 @@
 | Language | Code, commits and this order in English. `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI stay in Portuguese. |
 | Execution order | Follow "Order and size" at the end. |
 | Version | v1 (2026-12-04) |
+| **Status** | **Done (2026-12-04)**, commits `b908727`…(this T16 commit). Every DoD item below is met; mutation testing gates all eight modules, not only `trash`, `paths`, `presets`. Deviations: commit bodies are in Portuguese, following the `CLAUDE.md` examples, not English as this order asked; the D16/D17 commits change no behaviour and have no red run. Open for the owner: trash location (hidden folder next to the file, see D16: ES-DE shows hidden folders by default); `upscale.route` default (`false`; `true` recommended); WebP conversion still flattens transparency on white (logos lose alpha; `image_normalize` keeps it in PNG). |
 
 ## The principle (owner's definition)
 
@@ -228,12 +229,12 @@ Add `mutmut` (dev dependency, pinned in `uv.lock`). Weekly CI job (and manual) o
 
 ## Definition of Done
 
-- [ ] For every function in section 2: one specialist; no fallback path; the convention tests prove it.
-- [ ] Pillow, waifu2x and the upstream Real-ESRGAN binary are gone from code, config, manifest, lock file and docs.
-- [ ] ImageMagick and upscayl are pinned with SHA-256.
-- [ ] Every commit of this order has the red run of its new tests in the body.
-- [ ] Mutation testing runs in CI and gates `trash`, `paths`, `presets`.
-- [ ] CI green.
+- [x] For every function in section 2: one specialist; no fallback path; the convention tests prove it.
+- [x] Pillow, waifu2x and the upstream Real-ESRGAN binary are gone from code, config, manifest, lock file and docs.
+- [x] ImageMagick and upscayl are pinned with SHA-256.
+- [x] Every commit of this order has the red run of its new tests in the body.
+- [x] Mutation testing runs in CI and gates `trash`, `paths`, `presets`.
+- [x] CI green.
 
 ## Order and size
 

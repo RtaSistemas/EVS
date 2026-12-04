@@ -172,7 +172,7 @@ At this time, `ffmpeg` and `igir` do not have a fixed version. To install them, 
 | `dolphin-tool` | Compress ROMs (RVZ) | npm package `@emmercm/dolphin-tool-linux-*` (SHA-512 checked) |
 | `maxcso` | Compress ROMs (CSO) | npm package `@emmercm/maxcso-linux-*` (SHA-512 checked) |
 | `7zz` (7-Zip) | ROM catalog (`.7z` files) | 7-Zip releases on GitHub |
-| `magick` (ImageMagick 7) | Convert to WebP, Clean originals (check of each WebP), Upscale sharpening | AppImage from the ImageMagick releases on GitHub, fixed version, SHA-256 checked (extracted, so FUSE is not necessary) |
+| `magick` (ImageMagick 7) | Convert to WebP, Clean originals (check of each WebP), Upscale (post preset, pixel art), Image presets, Image triage, Normalize pictures, Preview | AppImage from the ImageMagick releases on GitHub, fixed version, SHA-256 checked (extracted, so FUSE is not necessary) |
 | `upscayl-bin` and its models | Upscale pictures | Upscayl NCNN releases on GitHub, fixed version; models from the Real-ESRGAN release, fixed version. Both SHA-256 checked. It needs Vulkan: a GPU (AMD, Intel, NVIDIA), or Mesa lavapipe on the CPU (slow). |
 | `wine`, `findmnt` | Port launchers, ROM catalog | Not downloaded. Install them with your package manager. |
 
@@ -264,7 +264,7 @@ Note: The environment check in this diagram runs when you choose **99** in the m
 
 ### Manual steps
 
-Five more steps are **not** in the automatic pipeline. You start them yourself, because they take long, need extra programs, or delete data.
+Eight more steps are **not** in the automatic pipeline. You start them yourself, because they take long, need extra programs, or delete data.
 
 ```mermaid
 flowchart LR
@@ -273,7 +273,10 @@ flowchart LR
         C["4. Compare folders<br/>find common files"]
         U["7. Upscale pictures<br/>neural network"]
         P["11. Port launchers<br/>make .desktop files"]
-        X["14. Clean originals<br/>DELETES files"]
+        R["13. Image presets<br/>sharpen, restore, logo"]
+        X["14. Clean originals<br/>removes originals to the trash"]
+        T["15. Image triage<br/>report only"]
+        N["16. Normalize pictures<br/>size for Deck or TV"
     end
 ```
 
@@ -323,10 +326,12 @@ Each step has a **menu number**. Use it with `--step N`.
 | 10 | KPI report | `kpi_report` | Yes (100) | No | Video & Metadata |
 | 11 | Port launchers | `ports_launchers` | No | No | Extras |
 | 12 | Compress ROMs | `compress_roms` | Yes (25) | No | ROMs & DATs |
+| 13 | Image presets | `image_presets` | No | No | Images |
 | 14 | Clean originals | `clean_originals` | No | No | Images |
+| 15 | Image triage | `image_triage` | No | No | Images |
+| 16 | Normalize pictures | `image_normalize` | No | No | Images |
 
 \* These steps read the DAT file themselves, from `paths.dat_file`.
-Menu number 13 is not in use.
 
 Run `emupipeline --list-steps` to see this table from your installed version.
 
@@ -432,7 +437,7 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | `upscale.tile` | `0` (automatic). A smaller number, for example `128`, uses less video memory. |
 | `upscale.gpu_id` | `auto`, or the number of the GPU. |
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
-| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#image-presets). |
+| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#715-image-presets-image_presets). |
 | `upscale.route` | `true`: measure each picture first. Skip empty pictures and pictures that are already large. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `false`. |
 
 How the step works with each picture:
@@ -443,6 +448,17 @@ How the step works with each picture:
 4. It reads the whole result. Only a result that reads without errors goes to `paths.upscale_output`.
 
 If the program is missing, the step stops with the command that installs it. To find the best `model` and `tile` for your GPU, see [the benchmark](#upscale-benchmark).
+
+#### Add your own NCNN model
+
+`upscayl-bin` runs every NCNN model of the ESRGAN family. To add one:
+
+1. Get the two files of the model: `<name>.param` and `<name>.bin`. (A model in PyTorch format, `.pth`, does not work. It must be converted to NCNN first.)
+2. Put both files in one folder, for example `~/Emulation/models/`.
+3. Set `upscale.models_dir: ~/Emulation/models` and `upscale.model: <name>`.
+4. Run the benchmark to compare it with the installed models.
+
+Before each run, the step checks that both files exist and that the `.param` file starts with the NCNN mark `7767517`.
 
 #### Upscale benchmark
 
@@ -526,17 +542,97 @@ Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` an
 
 ### 7.13 Clean originals (`clean_originals`) — manual
 
-> **This step deletes files. You cannot undo it.**
+> **This step removes files.** They go to the trash, and you can restore them (see [8.1](#81-recover-a-deleted-or-replaced-file-the-trash)) until you empty the trash.
 
-**Goal:** Delete PNG and JPG pictures after a good WebP version exists.
+**Goal:** Remove PNG and JPG pictures after a good WebP version exists.
 
-The step looks in `paths.output_imgs`. It deletes a picture only if a `.webp` file with the same name is in the same folder and is a valid file (more than 50 bytes). It asks you to type `DELETAR` before it deletes anything. It does not run without a terminal.
+The step looks in `paths.output_imgs`. It removes a picture only if a `.webp` file with the same name is in the same folder and ImageMagick reads the whole WebP without an error or a warning. It asks you to type `DELETAR` before it removes anything. In the Control Center, you type the same word.
 
 Before you run it, do this:
 
 1. Run `emupipeline --step 14 --dry-run` and read the list.
 2. Open some WebP files and check them.
 3. Make a backup if the pictures are important.
+
+### 7.14 Image triage (`image_triage`) — manual
+
+**Goal:** Find pictures that have a problem. **This step only reads.** It does not change, move, or delete a picture.
+
+The step measures each picture in `imaging.triage.folder` (default: `paths.input_imgs`) with ImageMagick and gives it zero or more classes:
+
+| Class | Meaning | Setting (default) |
+|---|---|---|
+| `small` | The long side is less than the limit. | `min_long_side` (640) |
+| `blank` | Almost one color. | `blank_stddev` (0.02) |
+| `blurry` | Almost no change when blurred. | `blur_sharpness` (0.005) |
+| `pixel_art` | Few colors and hard edges. | `pixel_art_max_colors` (256), `pixel_art_min_sharpness` (0.05) |
+| duplicate | Pictures that look the same (perceptual hash). | `dhash_distance` (6 of 64 bits) |
+
+The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews). You decide what to do with each picture.
+
+The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from a test set of generated pictures (`tests/integration/test_triage_real.py`).
+
+### 7.15 Image presets (`image_presets`) — manual
+
+**Goal:** Apply one preset (a list of ImageMagick operations) to a folder of pictures.
+
+| Setting | Meaning |
+|---|---|
+| `imaging.apply.preset` | The preset name. |
+| `imaging.apply.folder` | The pictures. Default: `paths.output_imgs`. |
+| `imaging.apply.output_dir` | Where the results go. Default: `output/images_presets`. **The originals do not change.** |
+| `imaging.apply.replace_source` | `true`: the result replaces the original, and the original goes to the trash. Default `false`. |
+
+Each result is read completely before it is kept. A result with an error is not kept.
+
+**Built-in presets:**
+
+| Preset | For |
+|---|---|
+| `nitidez_suave`, `nitidez_forte` | Light or strong sharpening. |
+| `nitidez_upscale` | Sharpening after an upscale (the default `upscale.post_preset`). |
+| `pixel_art` | Enlarge 2× by nearest neighbour. |
+| `logo_transparente` | Cut the white margin and make the white background transparent. |
+| `scan_antigo` | Old scan: cut the margin, remove noise, correct faded colors. |
+| `capa_desbotada` | Faded or yellow cover: correct each color channel. |
+| `jpeg_ruim` | Noise and JPEG blocks: median filter. |
+| `normalizar_capa_deck`/`_tv`, `normalizar_logo_deck`/`_tv`, `normalizar_tela_deck`/`_tv` | Used by step 16. |
+
+The restoration presets were chosen by measurement: on damaged test pictures, each one makes the error to the clean picture smaller (for example, a faded cover from 0.088 to 0.003). See `docs/DECISIONS.md` (D20).
+
+**Your own presets.** Add them in `imaging.presets`. Each item is an operation name, or a name with settings:
+
+```yaml
+imaging:
+  presets:
+    minha_capa:
+      - {contrast_stretch: {per_channel: true}}
+      - {unsharp: {sigma: 0.8, amount: 0.8}}
+      - strip
+```
+
+Operations: `unsharp`, `adaptive_sharpen`, `auto_level`, `auto_gamma`, `white_balance`, `despeckle`, `median`, `denoise`, `contrast_stretch`, `modulate`, `deskew`, `trim`, `transparent`, `resize`, `extent`, `nearest_scale`, `srgb`, `strip`. Each setting has a type and a range. EmuPipeline checks the presets when it reads the config and stops with the name of the wrong field. No text from the config goes to ImageMagick directly.
+
+**Preview.** In the Control Center, the **Prévia de preset** card shows one picture before and after a preset, side by side. The picture does not change. The preview files go to `<base_dir>/.cache/previews` (only the 40 newest files are kept).
+
+### 7.16 Normalize pictures (`image_normalize`) — manual
+
+**Goal:** Make covers, logos, and screenshots the correct size for your screen, for ES-DE.
+
+Each media folder of ES-DE has a preset. The step uses the variant for `imaging.normalize.device`:
+
+| Folder | Preset | `deck` (1280×800) | `tv` (1920×1080) |
+|---|---|---|---|
+| `covers`, `backcovers`, `3dboxes`, `physicalmedia` | `normalizar_capa` | fit in 512×512 | fit in 1024×1024 |
+| `marquees` | `normalizar_logo` | cut the margin, white → transparent, fit in 400×160 | fit in 800×320 |
+| `screenshots`, `titlescreens` | `normalizar_tela` | fit in 640×480 | fit in 1280×960 |
+
+- The results go to `imaging.normalize.output_dir` (default `output/images_<device>`), in the same folder tree. **The originals do not change.**
+- A logo is saved as PNG, because it has transparency.
+- A folder that is not in `imaging.normalize.profiles` is not touched. `miximages` is not in the list: ES-DE makes miximages itself (its offline generator).
+- A result that is newer than its source is skipped. An older result is made again, and the old result goes to the trash.
+
+To change the map, set `imaging.normalize.profiles` (folder name → preset name). Your own preset `<name>_deck`/`<name>_tv` is used for each device.
 
 ---
 

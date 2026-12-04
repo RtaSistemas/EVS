@@ -62,14 +62,17 @@ class TestNormalMode:
         kpi.run()
         assert kpi.get_stats().get("directories_analyzed", 0) >= 1
 
-    def test_no_reports_dir_skips_csv_without_crash(self, config_factory, tmp_project):
-        """Sem paths.output_reports configurado, não deve gravar CSV nem levantar exceção."""
-        config_factory({"paths": {"output_reports": ""}})
+    def test_csv_goes_to_the_reports_folder(self, config_factory, tmp_project):
+        """O CSV vai para paths.output_reports (antes, "" virava o base_dir em silêncio)."""
+        reports = tmp_project / "relatorios"
+        config_factory({"paths": {"output_reports": str(reports)}})
         (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
 
         from emupipeline.steps.step_kpi import KpiReporter
 
-        KpiReporter().run()  # não deve levantar exceção
+        KpiReporter().run()
+        assert (reports / "kpi.csv").is_file()
+        assert not (tmp_project / "kpi.csv").exists()
 
     def test_nonexistent_dirs_excluded_from_csv(self, config_factory, tmp_project):
         """Diretórios inexistentes não geram linha no CSV."""

@@ -86,16 +86,15 @@ class KpiReporter(WholeRunStep):
 
         # Salva CSV usando módulo csv para quoting correto
         reports_dir = self.config.get("paths", "output_reports")
-        if reports_dir:
-            Path(str(reports_dir)).mkdir(parents=True, exist_ok=True)
-            csv_path = Path(str(reports_dir)) / "kpi.csv"
-            buf = io.StringIO()
-            writer = csv.writer(buf)
-            writer.writerow(["local", "arquivos", "tamanho_mb"])
-            for label, count, mb in rows:
-                writer.writerow([label, count, f"{mb:.2f}"])
-            csv_path.write_text(buf.getvalue(), encoding="utf-8")
-            self.logger.info(f"KPI salvo em: {csv_path}")
+        Path(str(reports_dir)).mkdir(parents=True, exist_ok=True)
+        csv_path = Path(str(reports_dir)) / "kpi.csv"
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["local", "arquivos", "tamanho_mb"])
+        for label, count, mb in rows:
+            writer.writerow([label, count, f"{mb:.2f}"])
+        csv_path.write_text(buf.getvalue(), encoding="utf-8")
+        self.logger.info(f"KPI salvo em: {csv_path}")
 
         self.update_stat("directories_analyzed", len(rows))
         self._finish_step_metrics()
