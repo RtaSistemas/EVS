@@ -100,7 +100,7 @@ jobs:
         run: |
           ffmpeg -version | head -1
           chdman 2>&1 | head -1 || true
-          igir --version
+          npm ls -g igir --depth=0
       - name: Install (frozen)
         run: uv sync --frozen --extra dev
       - name: Run integration tests
@@ -122,7 +122,7 @@ jobs:
       - name: Build wheel and sdist
         run: uv build
       - name: Validate dist with twine
-        run: uvx twine@6.1.0 check dist/*
+        run: uvx twine@7.0.0 check dist/*   # 7.0+: metadata 2.5
       - name: Show dist contents
         run: ls -lh dist/
       - name: Upload dist artifacts
