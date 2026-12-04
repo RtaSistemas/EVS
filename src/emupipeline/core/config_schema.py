@@ -164,10 +164,20 @@ if _PYDANTIC:
         def normalize_extensions(cls, v: list[str]) -> list[str]:
             return [(e if e.startswith(".") else f".{e}").lower() for e in v]
 
+    class BreakerConfig(BaseModel):
+        # Para o lote quando tudo está falhando (codec ausente, binário errado…).
+        enabled: bool = True
+        max_consecutive_errors: int = Field(default=10, ge=1)
+        max_error_ratio: float = Field(default=0.20, gt=0.0, le=1.0)
+        min_errors: int = Field(default=3, ge=1)
+        # Ajuste por step, pelo id: {optimize_videos: {max_consecutive_errors: 5}}
+        steps: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
     class SafetyConfig(BaseModel):
         # trash: arquivos descartados vão para a lixeira (restauráveis).
         # permanent: apaga de vez (o manifesto ainda registra o que foi apagado).
         delete_mode: str = Field(default="trash", pattern="^(trash|permanent)$")
+        breaker: BreakerConfig = Field(default_factory=BreakerConfig)
 
     class PortsConfig(BaseModel):
         source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))

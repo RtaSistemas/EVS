@@ -344,3 +344,12 @@ safety:
   #        emupipeline trash purge --older-than <dias>
   # permanent: apaga de vez (o manifesto ainda registra o que foi apagado).
   delete_mode: trash
+
+  # Disjuntor: para o lote quando tudo está falhando (codec ausente, programa
+  # errado…). Conta só arquivos tentados (pulados não entram na taxa).
+  breaker:
+    enabled: true
+    max_consecutive_errors: 10   # erros seguidos
+    max_error_ratio: 0.20        # erros / arquivos tentados…
+    min_errors: 3                # …com pelo menos este número de erros
+    steps: {}                    # ajuste por step: {optimize_videos: {max_consecutive_errors: 5}}

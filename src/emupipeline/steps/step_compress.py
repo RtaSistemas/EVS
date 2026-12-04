@@ -163,6 +163,8 @@ class RomCompressor(WholeRunStep):
                     )
         tracker = self.begin_files(len(work))
         for rom_file, dest, fmt, system_name in work:
+            if tracker.tripped is not None:
+                break  # disjuntor (WO-001 T8): o motivo vai para o log em end_files()
             if dest.exists():
                 if not (reverify and self._mode == ExecutionMode.NORMAL):
                     self.record_file(rom_file, "skipped_exists", detail=str(dest))

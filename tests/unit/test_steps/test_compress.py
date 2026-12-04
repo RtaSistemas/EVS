@@ -810,3 +810,25 @@ class TestFileDetails:
             rc.run()
         assert snaps[-1]["counts"] == {"dry_run": 1, "skipped_exists": 1}
         assert rc.last_file_report is None
+
+
+class TestBreaker:
+    """O laço próprio do Compress também para quando tudo falha (WO-001 T8)."""
+
+    def test_stops_after_failures(self, config_factory, tmp_project):
+        config_factory()
+        ps1 = tmp_project / "source" / "roms" / "ps1"
+        ps1.mkdir()
+        for i in range(15):
+            _make_iso(ps1 / f"game{i:02}.iso")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+        with (
+            patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN),
+            patch.object(rc, "_compress", return_value=False) as compress,
+        ):
+            rc.run()
+        assert compress.call_count == 3  # 3 de 3 tentados falharam: parou
+        assert rc.get_stats() == {"error": 3}
+        assert rc.aborted_by_breaker is not None

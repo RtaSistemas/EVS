@@ -88,7 +88,8 @@ class TestBaseProcessorStats:
 
     def test_errors_do_not_crash_executor(self, config_factory, tmp_project):
         """Exceções em process_file são capturadas e contadas como 'error'."""
-        config_factory()
+        # Disjuntor desligado: aqui o assunto é a contagem, não parar o lote (T8).
+        config_factory({"safety": {"breaker": {"enabled": False}}})
         files = [tmp_project / f"f_{i}.png" for i in range(5)]
         for f in files:
             f.write_text("x")
@@ -317,3 +318,118 @@ class TestProgressAndFileReport:
 
         assert Labeled("L").stat_label("converted") == "viraram WebP"
         assert Labeled("L").stat_label("error") == "erros"
+
+
+class FlakyProcessor(BaseProcessor):
+    """Falha nos arquivos cujo nome começa com 'bad'; pula os 'skip'."""
+
+    def process_file(self, file_path: Path) -> str:
+        if file_path.stem.startswith("skip"):
+            return "skipped_exists"
+        if file_path.stem.startswith("bad"):
+            time.sleep(0.02)  # um arquivo de verdade leva tempo; os outros ficam na fila
+            return "error"
+        return "processed"
+
+
+class TestBreaker:
+    """Disjuntor do lote (WO-001 T8)."""
+
+    def _tracker(self, **limits):
+        from emupipeline.core.progress import BreakerLimits, ProgressTracker
+
+        snaps: list[dict] = []
+        t = ProgressTracker("S", 1000, sink=snaps.append, breaker=BreakerLimits(**limits))
+        return t, snaps
+
+    def test_ten_consecutive_errors_stop(self):
+        t, _ = self._tracker(max_error_ratio=1.0, min_errors=1000)
+        for i in range(9):
+            t.finish(f"e{i}", "error")
+        assert t.tripped is None
+        t.finish("e9", "error")
+        assert t.tripped is not None and "10 erros seguidos" in t.tripped
+
+    def test_two_errors_in_five_do_not_stop(self):
+        t, _ = self._tracker()
+        for status in ("processed", "error", "processed", "error", "processed"):
+            t.finish("f", status)
+        assert t.tripped is None
+
+    def test_three_errors_in_ten_stop(self):
+        t, _ = self._tracker()
+        statuses = ["processed"] * 7 + ["error"] * 3
+        for i, status in enumerate(statuses):
+            t.finish(f"f{i}", status)
+        assert t.tripped is not None and "3 erros em 10" in t.tripped
+
+    def test_skips_do_not_dilute_but_do_not_count(self):
+        """3 erros entre 100 pulados + 20 tentados = 15 %: segue."""
+        t, _ = self._tracker()
+        for i in range(100):
+            t.finish(f"s{i}", "skipped_codec")
+        for i in range(17):
+            t.finish(f"ok{i}", "processed")
+        for i in range(3):
+            t.finish(f"bad{i}", "error")
+        assert t.tripped is None
+
+    def test_triggering_file_reaches_the_panel(self):
+        t, snaps = self._tracker(max_consecutive_errors=3, min_errors=1000)
+        for name in ("a.mkv", "b.mkv", "c.mkv"):
+            t.finish(name, "error")
+        last = snaps[-1]
+        assert last["tripped"] is not None and "c.mkv" in last["tripped"]
+        assert last["done"] == 3
+
+    def test_disabled(self):
+        t, _ = self._tracker(enabled=False)
+        for i in range(50):
+            t.finish(f"e{i}", "error")
+        assert t.tripped is None
+
+    def test_run_parallel_stops_and_logs(self, config_factory, tmp_project):
+        config_factory({"safety": {"breaker": {"max_consecutive_errors": 5}}})
+        files = []
+        for i in range(40):
+            f = tmp_project / f"bad_{i:02}.png"
+            f.write_text("x")
+            files.append(f)
+        proc = FlakyProcessor("Flaky")
+        proc.run_parallel(files, threads=1)
+        assert proc.get_stats()["error"] < 40
+        assert proc.aborted_by_breaker is not None
+        assert proc.last_metrics is not None
+        assert proc.last_metrics.extra["aborted_by_breaker"] is True
+
+    def test_per_step_override(self, config_factory):
+        config_factory(
+            {"safety": {"breaker": {"steps": {"optimize_videos": {"max_consecutive_errors": 2}}}}}
+        )
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        assert VideoOptimizer()._breaker_limits().max_consecutive_errors == 2
+        assert FlakyProcessor("X")._breaker_limits().max_consecutive_errors == 10
+
+    def test_pipeline_marks_step_as_error(self, config_factory, tmp_project):
+        from unittest.mock import patch
+
+        from emupipeline.core.pipeline import Pipeline
+        from emupipeline.core.registry import get_step
+
+        config_factory()
+
+        def fake_run(self, **kw):
+            self.begin_files(20)
+            for i in range(20):
+                if self.breaker_tripped:
+                    break
+                self.record_file(tmp_project / f"v{i}.mkv", "error")
+            self.end_files()
+
+        with patch.object(get_step("optimize_videos"), "run", fake_run):
+            result = Pipeline([get_step("optimize_videos")], ExecutionMode.NORMAL).run()
+        step = result.steps[0]
+        assert step.state == "error"
+        assert step.error is not None and step.error.startswith("aborted_by_breaker:")
+        assert step.stats["error"] == 3  # 3 de 3 tentados

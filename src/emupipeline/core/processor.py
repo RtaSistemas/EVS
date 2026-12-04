@@ -35,6 +35,7 @@ from emupipeline.core.progress import (
     SIZE_AFTER,
     SIZE_BEFORE,
     SIZE_KEYS,
+    BreakerLimits,
     FileRecord,
     ProgressTracker,
     human_duration,
@@ -100,6 +101,8 @@ class BaseProcessor(ABC):
         self._context: RunContext | None = None
         # Bytes que este step mandou para a lixeira (o espaço ainda está ocupado).
         self.trashed_bytes = 0
+        # Motivo, se o disjuntor parou o último lote (WO-001 T8).
+        self.aborted_by_breaker: str | None = None
         self._tracker: ProgressTracker | None = None
         self._records: list[FileRecord] = []
         self._records_lock = threading.Lock()
@@ -264,8 +267,16 @@ class BaseProcessor(ABC):
                     if fut.running():
                         tracker.start(str(future_map[fut]))
                 for fut in done:
+                    if fut.cancelled():
+                        continue
                     status, seconds, info = fut.result()
                     self._finish_file(future_map[fut], status, seconds, info)
+                if tracker.tripped is not None:
+                    # Disjuntor: os que não começaram são cancelados; os que estão
+                    # rodando terminam e são contados normalmente.
+                    for fut in pending:
+                        fut.cancel()
+                    pending = {f for f in pending if not f.cancelled()}
                 tracker.tick()
 
         self.end_files()
@@ -314,9 +325,40 @@ class BaseProcessor(ABC):
         self.last_file_report = None
         self._files_started = time.monotonic()
         self._tracker = ProgressTracker(
-            self.name, total, logger=self.logger, labels=self.stat_labels
+            self.name,
+            total,
+            logger=self.logger,
+            labels=self.stat_labels,
+            breaker=self._breaker_limits(),
         )
+        self.aborted_by_breaker = None
         return self._tracker
+
+    def _breaker_limits(self) -> BreakerLimits:
+        """safety.breaker do config da execução, com o ajuste deste step (pelo id)."""
+        safety = getattr(self.context.config, "safety", None)
+        cfg = getattr(safety, "breaker", None)
+        if cfg is None:
+            return BreakerLimits()
+        values = {
+            "enabled": cfg.enabled,
+            "max_consecutive_errors": cfg.max_consecutive_errors,
+            "max_error_ratio": cfg.max_error_ratio,
+            "min_errors": cfg.min_errors,
+        }
+        meta = getattr(type(self), "meta", None)
+        values.update(cfg.steps.get(getattr(meta, "id", ""), {}))
+        return BreakerLimits(
+            max_consecutive_errors=int(values["max_consecutive_errors"]),
+            max_error_ratio=float(values["max_error_ratio"]),
+            min_errors=int(values["min_errors"]),
+            enabled=bool(values["enabled"]),
+        )
+
+    @property
+    def breaker_tripped(self) -> bool:
+        """True se o disjuntor parou o lote atual."""
+        return self._tracker is not None and self._tracker.tripped is not None
 
     def record_file(
         self,
@@ -358,6 +400,17 @@ class BaseProcessor(ABC):
     def end_files(self) -> None:
         """Fecha a contagem: métricas, resumo no log e relatório por arquivo."""
         elapsed = time.monotonic() - self._files_started
+        tripped = self._tracker.tripped if self._tracker is not None else None
+        if tripped is not None:
+            self.aborted_by_breaker = tripped
+            done = self._tracker.snapshot()["done"] if self._tracker is not None else 0
+            left = (self._tracker.total if self._tracker is not None else 0) - done
+            self.logger.error(
+                f"aborted_by_breaker: {tripped}. {left} arquivo(s) não foram processados "
+                "(ajuste em safety.breaker)."
+            )
+            if self._metrics is not None:
+                self._metrics.extra["aborted_by_breaker"] = True
         stats = self.get_stats()
         if self._metrics:
             self._metrics.files_processed = sum(

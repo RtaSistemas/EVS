@@ -456,7 +456,8 @@ function stepDetails(s) {
       chips.length ? el("div", { class: "tl-stats" }, chips) : null,
       p.current && p.current.length
         ? el("div", { class: "tl-current", title: p.current.join("\n") }, `agora: ${p.current.join(", ")}`)
-        : null);
+        : null,
+      p.tripped ? el("div", { class: "tl-error", text: `Disjuntor: ${p.tripped}` }) : null);
   }
   const chips = statChips(s.stats, s.labels);
   if (!chips.length && !s.savings && !s.file_report) return null;

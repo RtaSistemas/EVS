@@ -145,6 +145,8 @@ class ImageOrganizer(BaseProcessor):
         self._start_step_metrics(len(files))
         tracker = self.begin_files(len(files))
         for f, plan in plans:
+            if tracker.tripped is not None:
+                break  # disjuntor (WO-001 T8)
             if not isinstance(plan, _Candidate):
                 self.record_file(f, _STAT.get(plan, plan))
                 continue

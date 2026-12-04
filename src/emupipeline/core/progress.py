@@ -233,6 +233,34 @@ def write_file_report(
 
 
 # ---------------------------------------------------------------------------
+# Disjuntor (WO-001 T8)
+# ---------------------------------------------------------------------------
+
+# Resultados que não são uma tentativa de processar o arquivo (não entram na taxa).
+_NOT_ATTEMPTED = frozenset({"dry_run", "audit_recorded", "not_applicable"})
+
+
+@dataclass(frozen=True)
+class BreakerLimits:
+    """
+    Quando parar um lote em que tudo está falhando.
+
+    Para depois de `max_consecutive_errors` erros seguidos, ou quando os erros
+    chegam a `max_error_ratio` dos arquivos tentados (com pelo menos
+    `min_errors` erros). Pulados, simulados e auditados não contam como tentados.
+    """
+
+    max_consecutive_errors: int = 10
+    max_error_ratio: float = 0.20
+    min_errors: int = 3
+    enabled: bool = True
+
+
+def _attempted(status: str) -> bool:
+    return status not in _NOT_ATTEMPTED and not is_skip(status)
+
+
+# ---------------------------------------------------------------------------
 # Andamento
 # ---------------------------------------------------------------------------
 
@@ -256,6 +284,7 @@ class ProgressTracker:
         labels: Mapping[str, str] | None = None,
         sink_interval: float = SINK_INTERVAL_S,
         log_interval: float = LOG_INTERVAL_S,
+        breaker: BreakerLimits | None = None,
     ) -> None:
         self.step = step
         self.total = total
@@ -272,6 +301,12 @@ class ProgressTracker:
         self._last_sink = float("-inf")  # o primeiro aviso sai na hora
         self._last_log = self._started
         self._last_log_decile = 0
+        self._breaker = breaker
+        self._attempted = 0
+        self._errors = 0
+        self._consecutive = 0
+        # Motivo do disparo do disjuntor (None enquanto o lote segue).
+        self.tripped: str | None = None
 
     # ── eventos ────────────────────────────────────────────────────────────
 
@@ -281,12 +316,51 @@ class ProgressTracker:
             self._current.setdefault(name, time.monotonic())
 
     def finish(self, name: str, status: str) -> None:
-        """Um arquivo terminou com `status`."""
+        """
+        Um arquivo terminou com `status`.
+
+        O painel recebe o arquivo antes de o disjuntor ser avaliado: quem fez o
+        disjuntor disparar aparece no andamento.
+        """
         with self._lock:
             self._current.pop(name, None)
             self._done += 1
             self._counts[status] = self._counts.get(status, 0) + 1
+            if _attempted(status):
+                self._attempted += 1
+                if status == "error":
+                    self._errors += 1
+                    self._consecutive += 1
+                else:
+                    self._consecutive = 0
         self.tick(force=self._done >= self.total)
+        reason = self._check_breaker(name)
+        if reason is not None:
+            self.tick(force=True)  # avisa o painel do disparo
+
+    def _check_breaker(self, name: str) -> str | None:
+        b = self._breaker
+        if b is None or not b.enabled:
+            return None
+        with self._lock:
+            if self.tripped is not None:
+                return None
+            reason = None
+            if self._consecutive >= b.max_consecutive_errors:
+                reason = f"{self._consecutive} erros seguidos (limite {b.max_consecutive_errors})"
+            elif (
+                self._errors >= b.min_errors
+                and self._attempted
+                and self._errors / self._attempted >= b.max_error_ratio
+            ):
+                pct = self._errors * 100 / self._attempted
+                reason = (
+                    f"{self._errors} erros em {self._attempted} arquivos tentados "
+                    f"({pct:.0f}%, limite {b.max_error_ratio * 100:.0f}%)"
+                )
+            if reason is not None:
+                self.tripped = f"{reason}; último: {PurePath(name).name}"
+            return self.tripped
 
     def tick(self, force: bool = False) -> None:
         """Avisa o painel e escreve no log, se já passou tempo suficiente."""
@@ -340,6 +414,7 @@ class ProgressTracker:
             "current": [PurePath(name).name for name, _ in current],
             "elapsed_s": round(now - self._started, 1),
             "eta_s": None if eta is None else round(eta),
+            "tripped": self.tripped,
         }
 
     def _log_line_locked(self, now: float) -> str:
