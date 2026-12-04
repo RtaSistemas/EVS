@@ -13,6 +13,7 @@ Foco em:
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from emupipeline.core.execution_mode import ExecutionMode
@@ -289,7 +290,9 @@ class TestSuccessfulUpscale:
 
         assert mock_run.called
         cmd_str = str(mock_run.call_args[0][0])
-        assert _REAL_BIN in cmd_str
+        # O config resolve links simbólicos: em runners novos /usr/bin/false é um
+        # link para o coreutils em Rust. Compara com o caminho resolvido.
+        assert str(Path(_REAL_BIN).resolve()) in cmd_str
 
 
 # ---------------------------------------------------------------------------
