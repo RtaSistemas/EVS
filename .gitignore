@@ -93,3 +93,5 @@ Thumbs.db
 *.log
 .tmp_*/
 mutants/
+mutmut-results.txt
+mutmut-run.log

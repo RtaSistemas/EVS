@@ -197,3 +197,195 @@ class TestRmse:
         programs.on("magick", lambda cmd: (2, "", "compare: image widths or heights differ"))
         with pytest.raises(imaging.ImagingError, match="differ"):
             imaging.rmse(tmp_path / "a.png", tmp_path / "b.png")
+
+
+def _file(tmp_path: Path) -> Path:
+    return tmp_path / "a.png"
+
+
+class TestCommandContract:
+    """Comando exato, parallel, text e tempo-limite (mutantes de T15 sobreviviam)."""
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            (
+                lambda p, par: imaging.identify(p, parallel=par),
+                lambda p: ["identify", "-format", "%m %w %h\n", f"{p}[0]"],
+                (0, "PNG 10 20\n", ""),
+            ),
+            (
+                lambda p, par: imaging.decode_check(p, parallel=par),
+                lambda p: ["-regard-warnings", str(p), "-format", "%m %w %h\n", "-write",
+                           "info:-", "null:"],  # fmt: skip
+                (0, "PNG 10 20\n", ""),
+            ),
+            (
+                lambda p, par: imaging.to_webp(p, p.with_suffix(".o"), quality=85, parallel=par),
+                lambda p: [f"{p}[0]", "-background", "white", "-alpha", "remove", "-alpha", "off",
+                           "-quality", "85", "-define", "webp:method=4",
+                           f"webp:{p.with_suffix('.o')}"],  # fmt: skip
+                (0, "", ""),
+            ),
+            (
+                lambda p, par: imaging.dhash(p, parallel=par),
+                lambda p: [f"{p}[0]", "-colorspace", "gray", "-resize", "9x8!", "-depth", "8",
+                           "gray:-"],  # fmt: skip
+                (0, bytes(72), b""),
+            ),
+            (
+                lambda p, par: imaging.apply(
+                    p, p.with_suffix(".o"), __import__("emupipeline.core.presets").core.presets
+                    .parse(["strip"]), fmt="png", parallel=par),
+                lambda p: [f"{p}[0]", "-strip", f"png:{p.with_suffix('.o')}"],
+                (0, "", ""),
+            ),
+        ],
+    )  # fmt: skip
+    @pytest.mark.parametrize("parallel", [False, True])
+    def test_one_call(
+        self, magick: Path, programs: Any, tmp_path: Path, case: Any, parallel: bool
+    ) -> None:
+        call, args, answer = case
+        programs.on("magick", lambda cmd: answer)
+        p = _file(tmp_path)
+        call(p, parallel)
+        assert programs.calls[-1][1:] == args(p)
+        assert ("MAGICK_THREAD_LIMIT" in programs.envs[-1]) is parallel
+        kw = programs.kwargs[-1]
+        assert kw["timeout"] == imaging.TIMEOUT_S
+        assert kw["text"] is (args(p)[-1] != "gray:-")  # só os pixels crus vêm em bytes
+
+    def test_default_is_not_parallel(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        from emupipeline.core import presets
+
+        p = _file(tmp_path)
+        programs.on("magick", lambda cmd: (0, bytes(72), b"") if cmd[-1] == "gray:-"
+                    else (0, "PNG 1 1 1 0.5 0.1\n", ""))  # fmt: skip
+        imaging.identify(p)
+        imaging.decode_check(p)
+        imaging.to_webp(p, p, quality=1)
+        imaging.dhash(p)
+        imaging.apply(p, p, presets.parse(["strip"]), fmt="png")
+        assert all("MAGICK_THREAD_LIMIT" not in env for env in programs.envs)
+
+    @pytest.mark.parametrize("parallel", [False, True])
+    def test_measure_two_calls(
+        self, magick: Path, programs: Any, tmp_path: Path, parallel: bool
+    ) -> None:
+        p = _file(tmp_path)
+        programs.on("magick", lambda cmd: (0, "PNG 8 6 40 0.5 0.2\n", "") if cmd[1] == "identify"
+                    else (0, "0.03", ""))  # fmt: skip
+        stats = imaging.measure(p, parallel=parallel)
+        assert stats == imaging.ImageStats("PNG", 8, 6, 40, 0.5, 0.2, 0.03)
+        first, second = (c[1:] for c in programs.calls[-2:])
+        assert first == ["identify", "-format",
+                         "%m %w %h %k %[fx:mean] %[fx:standard_deviation]\n", f"{p}[0]"]  # fmt: skip
+        assert second == [f"{p}[0]", "-resize", "512x512>", "-colorspace", "gray", "(", "+clone",
+                          "-blur", "0x2", ")", "-metric", "RMSE", "-compare", "-format",
+                          "%[distortion]", "info:"]  # fmt: skip
+        assert [("MAGICK_THREAD_LIMIT" in e) for e in programs.envs[-2:]] == [parallel] * 2
+        if not parallel:
+            imaging.measure(p)
+            assert "MAGICK_THREAD_LIMIT" not in programs.envs[-1]
+
+    def test_size_limits_come_from_config(
+        self, tmp_path: Path, config_factory: Any, programs: Any
+    ) -> None:
+        exe = tmp_path / "magick"
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+        config_factory({"tools": {"imagemagick": {"path": str(exe)}},
+                        "imaging": {"limits": {"width": 1234, "height": 4321}}})  # fmt: skip
+        imaging.run_magick(["-version"])
+        env = programs.envs[-1]
+        assert (env["MAGICK_WIDTH_LIMIT"], env["MAGICK_HEIGHT_LIMIT"]) == ("1234", "4321")
+
+
+class TestExactResults:
+    """Mensagens, limites e casos de borda das respostas do magick."""
+
+    def test_missing_binary_message_has_the_reason(self, config_factory: Any) -> None:
+        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.run_magick(["-version"])
+        from emupipeline.tools.locate import tool_status
+
+        note = tool_status("imagemagick", with_version=False).binaries["magick"].note
+        assert note
+        assert str(info.value) == (
+            f"ImageMagick (magick) não encontrado. {note} {imaging.INSTALL_HINT}"
+        )
+
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ((1, "saida  em\nstdout", ""), "saida em stdout"),
+            ((3, "", ""), "magick saiu com código 3"),
+            ((1, "", "x" * 400), "x" * 300),
+        ],
+    )
+    def test_error_text(
+        self, magick: Path, programs: Any, tmp_path: Path, answer: Any, expected: str
+    ) -> None:
+        programs.on("magick", lambda cmd: answer)
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.identify(_file(tmp_path))
+        assert str(info.value) == expected
+
+    def test_decode_check_without_info_line(
+        self, magick: Path, programs: Any, tmp_path: Path
+    ) -> None:
+        programs.on("magick", lambda cmd: (0, "", ""))
+        assert imaging.decode_check(_file(tmp_path)) == Verified("? ?x?")
+
+    @pytest.mark.parametrize(("err", "value"), [("9 (1.5e-05)", 1.5e-05), ("9 (2E-03)", 2e-03)])
+    def test_rmse_exponent(
+        self, magick: Path, programs: Any, tmp_path: Path, err: str, value: float
+    ) -> None:
+        programs.on("magick", lambda cmd: (1, "", err))
+        assert imaging.rmse(_file(tmp_path), _file(tmp_path)) == pytest.approx(value)
+
+    def test_rmse_exit_two_is_an_error_even_with_a_number(
+        self, magick: Path, programs: Any, tmp_path: Path
+    ) -> None:
+        programs.on("magick", lambda cmd: (2, "", "falhou (0.5)"))
+        with pytest.raises(imaging.ImagingError, match=r"falhou \(0.5\)"):
+            imaging.rmse(_file(tmp_path), _file(tmp_path))
+
+    def test_dhash_equal_neighbours_are_zero_bits(
+        self, magick: Path, programs: Any, tmp_path: Path
+    ) -> None:
+        programs.on("magick", lambda cmd: (0, bytes([7]) * 72, b""))
+        assert imaging.dhash(_file(tmp_path)) == 0
+
+    @pytest.mark.parametrize(
+        ("err", "expected"),
+        [
+            (b"\xffruim", "dHash: �ruim"),
+            (b"e" * 300, "dHash: " + "e" * 200),
+            (b"", "dHash: o magick devolveu 10 bytes; esperava 72 (9x8 em cinza)"),
+        ],
+    )
+    def test_dhash_error_message(
+        self, magick: Path, programs: Any, tmp_path: Path, err: bytes, expected: str
+    ) -> None:
+        programs.on("magick", lambda cmd: (1, bytes(10), err))
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.dhash(_file(tmp_path))
+        assert str(info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("call", "out"),
+    [
+        (imaging.identify, "PNG 10 20\nPNG 10 20\n"),  # quadro a mais
+        (imaging.measure, "PNG 8 6 40 0.5 0.2\nPNG 8 6 40 0.5 0.2\n"),
+    ],
+)
+def test_extra_output_is_ignored(
+    magick: Path, programs: Any, tmp_path: Path, call: Any, out: str
+) -> None:
+    """Só a primeira linha conta: um quadro a mais não derruba a leitura."""
+    programs.on("magick", lambda cmd: (0, out, "") if cmd[1] == "identify" else (0, "0.1", ""))
+    assert call(_file(tmp_path)).width in (10, 8)

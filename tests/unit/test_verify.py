@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -150,3 +151,156 @@ class TestRemainingBranches:
             assert "não rodou" in str(verify.cso(out, src, level="full"))
         with patch("emupipeline.core.exec.subprocess.run", return_value=_proc(2, err="ruim")):
             assert "ruim" in str(verify.cso(out, src, level="full"))
+
+
+class _Recorder:
+    """subprocess.run simulado que guarda comando e tempo-limite de cada chamada."""
+
+    def __init__(self, *results: MagicMock, on_call: Any = None) -> None:
+        self.results = list(results)
+        self.on_call = on_call
+        self.calls: list[tuple[list[str], Any]] = []
+
+    def __call__(self, cmd: list[str], **kw: Any) -> MagicMock:
+        self.calls.append(([Path(cmd[0]).name, *cmd[1:]], kw.get("timeout")))
+        if self.on_call is not None:
+            self.on_call(cmd)
+        return self.results.pop(0) if self.results else _proc()
+
+
+def _with(rec: _Recorder) -> Any:
+    return patch("emupipeline.core.exec.subprocess.run", side_effect=rec)
+
+
+FFPROBE_STREAM = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                  "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1"]  # fmt: skip
+FFPROBE_DURATION = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                    "default=noprint_wrappers=1:nokey=1"]  # fmt: skip
+
+
+class TestToolContract:
+    """O comando exato e o tempo-limite de cada ferramenta (mutantes de T15 sobreviviam)."""
+
+    def test_video_commands_and_timeouts(self, tmp_path: Path) -> None:
+        new, old = tmp_path / "new.mp4", tmp_path / "old.mkv"
+        rec = _Recorder(_proc(out="video\n"), _proc(out="60.0\n"), _proc(out="60.0\n"))
+        with _with(rec):
+            assert verify.video(new, old) == verify.Verified("duração 60.0 s")
+        assert rec.calls == [
+            ([*FFPROBE_STREAM, str(new)], 120),
+            ([*FFPROBE_DURATION, str(new)], 120),
+            ([*FFPROBE_DURATION, str(old)], 120),
+        ]
+
+    @pytest.mark.parametrize(("fmt", "tool"), [("chd", "chdman"), ("rvz", "dolphin-tool")])
+    def test_disc_tool_command(self, tmp_path: Path, fmt: str, tool: str) -> None:
+        path = tmp_path / f"g.{fmt}"
+        rec = _Recorder(_proc())
+        with _with(rec):
+            assert verify.disc_image(fmt, path) == verify.Verified(f"{tool} verify ok")
+        assert rec.calls == [([tool, "verify", "-i", str(path)], verify.TOOL_TIMEOUT_S)]
+
+    def test_maxcso_command_and_temp_folder(self, tmp_path: Path) -> None:
+        src, out = tmp_path / "g.iso", tmp_path / "g.cso"
+        src.write_bytes(b"ISO" * 1000)
+        out.write_bytes(b"CISO" + b"\0" * 100)
+        rec = _Recorder(on_call=lambda cmd: shutil.copy(src, cmd[-1]))
+        with _with(rec):
+            assert verify.disc_image("cso", out, src, level="full") == verify.Verified(
+                "descomprimido = origem (SHA-256)"
+            )
+        ((cmd, timeout),) = rec.calls
+        raw = Path(cmd[-1])
+        assert cmd == ["maxcso", "--decompress", str(out), "-o", str(raw)]
+        assert timeout == verify.TOOL_TIMEOUT_S
+        assert raw.name == "raw.iso"
+        assert raw.parent.parent == tmp_path  # no mesmo disco do arquivo
+        assert raw.parent.name.startswith(".verify_")
+
+
+class TestExactOutcomes:
+    """Limites e mensagens: o motivo é o que aparece no log do step."""
+
+    def test_duration_difference_of_exactly_the_tolerance_passes(self, tmp_path: Path) -> None:
+        rec = _Recorder(_proc(out="video\n"), _proc(out="61.0\n"), _proc(out="60.0\n"))
+        with _with(rec):
+            assert verify.video(tmp_path / "n.mp4", tmp_path / "o.mkv")
+
+    def test_video_messages(self, tmp_path: Path) -> None:
+        with _with(_Recorder(_proc(out=""))):
+            assert verify.video(tmp_path / "n.mp4") == verify.Failed(
+                "ffprobe não encontrou stream de vídeo"
+            )
+        rec = _Recorder(_proc(out="video\n"), _proc(out="12.0\n"))
+        with _with(rec):
+            assert verify.video(tmp_path / "n.mp4") == verify.Verified(
+                "sem duração na origem; stream de vídeo presente"
+            )
+        assert len(rec.calls) == 2  # sem origem: não pergunta a duração dela
+
+    def test_tool_failure_shows_the_output_or_the_code(self, tmp_path: Path) -> None:
+        with _with(_Recorder(_proc(3, out="hash  errado", err="erro:"))):
+            assert verify.chd(tmp_path / "g.chd") == verify.Failed(
+                "chdman verify: erro: hash errado"
+            )
+        with _with(_Recorder(_proc(3))):
+            assert verify.chd(tmp_path / "g.chd") == verify.Failed("chdman verify: 3")
+
+    @pytest.mark.parametrize(("extra", "ok"), [(20, False), (21, True)])
+    def test_cso_size_limit(self, tmp_path: Path, extra: int, ok: bool) -> None:
+        p = tmp_path / "g.cso"
+        p.write_bytes(b"CISO" + b"\0" * extra)  # 24 bytes: só o cabeçalho; 25: há dados
+        expected = verify.Verified("cabeçalho CISO") if ok else verify.Failed("arquivo sem dados")
+        assert verify.cso(p) == expected
+        assert verify.disc_image("cso", p) == expected  # nível padrão: basic
+
+    def test_cso_messages(self, tmp_path: Path) -> None:
+        bad = tmp_path / "b.cso"
+        bad.write_bytes(b"XXXX" + b"\0" * 100)
+        assert verify.cso(bad) == verify.Failed("cabeçalho inválido: b'XXXX'")
+        good = tmp_path / "g.zso"
+        good.write_bytes(b"ZISO" + b"\0" * 100)
+        assert verify.disc_image("zso", good) == verify.Verified("cabeçalho ZISO")
+        assert verify.cso(good, level="full") == verify.Failed(
+            "verificação completa precisa do arquivo de origem"
+        )
+
+    def test_cso_full_rc_zero_without_output_fails(self, tmp_path: Path) -> None:
+        src, out = tmp_path / "g.iso", tmp_path / "g.cso"
+        src.write_bytes(b"ISO")
+        out.write_bytes(b"CISO" + b"\0" * 100)
+        with _with(_Recorder(_proc(0, err=""))):
+            assert verify.cso(out, src, level="full") == verify.Failed("maxcso --decompress: 0")
+
+    def test_cso_full_different_content(self, tmp_path: Path) -> None:
+        src, out = tmp_path / "g.iso", tmp_path / "g.cso"
+        src.write_bytes(b"ISO")
+        out.write_bytes(b"CISO" + b"\0" * 100)
+        with _with(_Recorder(on_call=lambda cmd: Path(cmd[-1]).write_bytes(b"outra"))):
+            assert verify.cso(out, src, level="full") == verify.Failed(
+                "conteúdo descomprimido diferente da origem"
+            )
+
+    def test_unknown_format_message(self, tmp_path: Path) -> None:
+        assert verify.disc_image("7z", tmp_path / "x.7z") == verify.Failed(
+            "formato sem verificação: 7z"
+        )
+
+
+class TestDefaults:
+    def test_long_tool_output_keeps_the_last_200_chars(self, tmp_path: Path) -> None:
+        out = " ".join(f"w{i}" for i in range(200))
+        with _with(_Recorder(_proc(1, out=out))):
+            result = verify.chd(tmp_path / "g.chd")
+        assert isinstance(result, verify.Failed)
+        assert result.reason == f"chdman verify: {out[-200:]}"
+
+    def test_unknown_level_is_refused(self, tmp_path: Path) -> None:
+        p = tmp_path / "g.cso"
+        p.write_bytes(b"CISO" + b"\0" * 100)
+        assert verify.cso(p, level="completo") == verify.Failed(
+            "nível de verificação desconhecido: 'completo' (use basic ou full)"
+        )
+        assert verify.disc_image("cso", p, level="x") == verify.Failed(
+            "nível de verificação desconhecido: 'x' (use basic ou full)"
+        )

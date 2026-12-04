@@ -148,7 +148,8 @@ def _tool_verify(tool: str, path: Path) -> Result:
     except (OSError, subprocess.SubprocessError) as exc:
         return Failed(f"{tool} verify não rodou: {exc}")
     if r.returncode != 0:
-        return Failed(f"{tool} verify: {_tail(r.stderr + r.stdout) or r.returncode}")
+        output = f"{r.stderr}\n{r.stdout}"  # separados: sem colar a última e a primeira palavra
+        return Failed(f"{tool} verify: {_tail(output) or r.returncode}")
     return Verified(f"{tool} verify ok")
 
 
@@ -177,8 +178,10 @@ def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Resu
         return Failed(f"cabeçalho inválido: {magic!r}")
     if size <= 24:
         return Failed("arquivo sem dados")
-    if level != "full":
+    if level == "basic":
         return Verified(f"cabeçalho {magic.decode()}")
+    if level != "full":
+        return Failed(f"nível de verificação desconhecido: {level!r} (use basic ou full)")
     if source is None:
         return Failed("verificação completa precisa do arquivo de origem")
     with tempfile.TemporaryDirectory(prefix=".verify_", dir=path.parent) as tmp:

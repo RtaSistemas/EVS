@@ -66,8 +66,9 @@ def _binary() -> str:
 
     path = binary_path("magick")
     if path is None:
-        status = tool_status("imagemagick", with_version=False)
-        note = status.binaries["magick"].note if "magick" in status.binaries else ""
+        # with_version=False: não há programa para perguntar a versão.
+        status = tool_status("imagemagick", with_version=False)  # pragma: no mutate — ver acima
+        note = status.binaries["magick"].note
         raise ImagingError(f"ImageMagick (magick) não encontrado. {note} {INSTALL_HINT}".strip())
     return path
 
@@ -187,7 +188,7 @@ def rmse(a: Path, b: Path) -> float:
     O `magick compare` sai com 1 quando as imagens diferem; só 2 é erro.
     """
     result = run_magick(["compare", "-metric", "RMSE", file_arg(a), file_arg(b), "null:"])
-    match = re.search(r"\(([0-9.eE+-]+)\)", result.stderr or "")
+    match = re.search(r"\(([0-9.eE+-]+)\)", result.stderr)
     if result.returncode > 1 or match is None:
         raise ImagingError(_error(result))
     return float(match.group(1))
@@ -244,9 +245,11 @@ def dhash(path: Path, *, parallel: bool = False) -> int:
         parallel=parallel,
         text=False,
     )
-    px = bytes(r.stdout or b"")
+    px = bytes(r.stdout)
     if r.returncode != 0 or len(px) != 72:
-        raise ImagingError(f"dHash: {bytes(r.stderr or b'').decode(errors='replace')[-200:]}")
+        err = bytes(r.stderr).decode(errors="replace")[-200:]
+        why = err or f"o magick devolveu {len(px)} bytes; esperava 72 (9x8 em cinza)"
+        raise ImagingError(f"dHash: {why}")
     bits = 0
     for row in range(8):
         for col in range(8):

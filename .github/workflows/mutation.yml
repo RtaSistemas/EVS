@@ -1,0 +1,48 @@
+name: Mutation tests
+
+# Teste de mutação dos módulos de segurança (EVS-WO-003 T15, D15).
+# Semanal, manual, e quando os módulos ou os testes de unidade mudam.
+on:
+  schedule:
+    - cron: "41 5 * * 3"   # quarta, 05:41 UTC
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/emupipeline/core/trash.py"
+      - "src/emupipeline/core/paths.py"
+      - "src/emupipeline/core/presets.py"
+      - "src/emupipeline/core/verify.py"
+      - "src/emupipeline/core/imaging.py"
+      - "src/emupipeline/core/hashing.py"
+      - "src/emupipeline/core/exec.py"
+      - "src/emupipeline/core/run_context.py"
+      - "tests/unit/**"
+      - "tests/conftest.py"
+      - "pyproject.toml"
+      - ".github/workflows/mutation.yml"
+      - ".github/scripts/mutation_gate.sh"
+
+jobs:
+  mutmut:
+    name: mutmut (módulos de segurança)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          python-version: "3.14"
+      - name: Install (frozen)
+        run: uv sync --frozen --extra dev
+      - name: Mutation gate
+        run: .github/scripts/mutation_gate.sh
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutmut-results
+          path: |
+            mutmut-results.txt
+            mutmut-run.log
+          if-no-files-found: ignore

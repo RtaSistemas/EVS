@@ -212,6 +212,7 @@ class FakePrograms:
         self.handlers: dict[str, Any] = {}
         self.calls: list[list[str]] = []
         self.envs: list[dict[str, str]] = []  # o `env` extra de cada chamada (core.exec)
+        self.kwargs: list[dict[str, Any]] = []  # timeout, text… de cada chamada
 
     def on(self, name: str, handler: Any = None, *, out: str = "", rc: int = 0) -> None:
         self.handlers[name] = handler if handler is not None else (lambda cmd: (rc, out, ""))
@@ -225,6 +226,7 @@ class FakePrograms:
         cmd = [str(c) for c in cmd]
         self.calls.append(cmd)
         self.envs.append(dict(kw.get("env") or {}))
+        self.kwargs.append(kw)
         handler = self.handlers.get(Path(cmd[0]).name)
         result = handler(cmd) if handler is not None else None
         rc, out, err = result if result is not None else (0, "", "")
