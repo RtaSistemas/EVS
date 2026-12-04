@@ -141,7 +141,7 @@ markers = [
 
 [tool.coverage.run]
 source = ["src/emupipeline"]
-omit = ["*/tests/*", "*/cli.py", "*/__init__.py"]
+omit = ["*/tests/*", "*/__init__.py"]
 branch = true
 
 [tool.coverage.report]

@@ -5,7 +5,7 @@ Testes para as opções de interface do emupipeline.cli (--web e o aviso de --tu
 from __future__ import annotations
 
 import sys
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -82,3 +82,226 @@ class TestReverifyFlag:
         with patch.object(cls, "run", fake_run), pytest.raises(SystemExit):
             cli.main()
         assert seen == [True]
+
+
+class TestDispatchSubcommands:
+    @pytest.mark.parametrize(
+        ("word", "target"),
+        [("trash", "emupipeline.trash.cli.main"), ("tools", "emupipeline.tools.cli.main")],
+    )
+    def test_subcommand_dispatch(self, word: str, target: str) -> None:
+        with patch(target, return_value=3) as sub, pytest.raises(SystemExit) as exc:
+            _main(word, "list")
+        sub.assert_called_once_with(["list"])
+        assert exc.value.code == 3
+
+
+class TestModesAndOptions:
+    def test_list_steps(self, config_factory, capsys) -> None:
+        config_factory()
+        with pytest.raises(SystemExit) as exc:
+            _main("--list-steps")
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert "kpi_report" in out and "Pipeline" in out
+
+    @pytest.mark.parametrize(("critical", "code"), [(False, 0), (True, 1)])
+    def test_check_env(self, config_factory, capsys, critical: bool, code: int) -> None:
+        config_factory()
+        with (
+            patch("emupipeline.core.env_checker.EnvironmentChecker") as checker_cls,
+            pytest.raises(SystemExit) as exc,
+        ):
+            checker = checker_cls.return_value
+            checker.report.return_value = "RELATORIO"
+            checker.has_critical_failures.return_value = critical
+            _main("--check-env")
+        assert exc.value.code == code
+        out = capsys.readouterr().out
+        assert "RELATORIO" in out
+        assert ("tools install --missing" in out) is critical
+
+    def test_config_option_loads_that_file(self, config_factory, tmp_path, monkeypatch) -> None:
+        import emupipeline.core.config as cfg_module
+
+        app = config_factory({"global": {"threads": 7}})
+        other = tmp_path / "outro.yaml"
+        other.write_text(app.path.read_text(encoding="utf-8"), encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(app.path))  # restaurado ao fim
+        with patch.object(cli, "interactive_menu"):
+            _main("--config", str(other))
+        assert cfg_module.get_config().path == other.resolve()
+
+    @pytest.mark.parametrize(("flag", "mode"), [("--dry-run", "DRY_RUN"), ("--audit", "AUDIT")])
+    def test_step_in_safe_mode(self, config_factory, capsys, flag: str, mode: str) -> None:
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        config_factory()
+        autodiscover()
+        number = get_all_steps()["kpi_report"].meta.menu_number
+        with (
+            patch.object(cli, "_run_step_by_number", return_value=None) as run,
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main(flag, "--step", str(number))
+        assert exc.value.code == 1  # nenhum resultado = falha
+        assert run.call_args[0][1].name == mode
+
+    def test_real_step_dry_run_prints_summary(self, config_factory, capsys) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        config_factory()
+        autodiscover()
+        number = get_all_steps()["kpi_report"].meta.menu_number
+        result = cli._run_step_by_number(number, ExecutionMode.DRY_RUN)
+        assert result is not None
+        assert "Execução" in capsys.readouterr().out
+
+    def test_unknown_step_number(self, config_factory, capsys) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory()
+        assert cli._run_step_by_number(987, ExecutionMode.DRY_RUN) is None
+        assert "não encontrado" in capsys.readouterr().out
+
+    def test_pipeline_with_skip(self, config_factory) -> None:
+        config_factory()
+        fake = type("R", (), {"status": "done"})()
+        with (
+            patch.object(cli, "_run_pipeline", return_value=fake) as run,
+            patch.object(cli, "_print_result"),
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main("--dry-run", "--pipeline", "--skip", "1, 2", "--continue-on-error")
+        assert exc.value.code == 0
+        kwargs = run.call_args.kwargs
+        assert kwargs["skip_steps"] == {1, 2}
+        assert kwargs["stop_on_error"] is False
+
+    def test_run_pipeline_skips_steps(self, config_factory) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory()
+        with patch("emupipeline.core.pipeline.Pipeline") as pipe:
+            cli._run_pipeline(mode=ExecutionMode.DRY_RUN, skip_steps={1})
+        numbers = [c.meta.menu_number for c in pipe.call_args[0][0]]
+        assert 1 not in numbers and numbers
+
+    def test_keyboard_interrupt_exits_quietly(self, config_factory, capsys) -> None:
+        config_factory()
+        with patch.object(cli, "interactive_menu", side_effect=KeyboardInterrupt):
+            _main()
+        assert "Saindo." in capsys.readouterr().out
+
+    def test_unexpected_error_exits_1(self, config_factory, capsys) -> None:
+        config_factory()
+        with (
+            patch.object(cli, "interactive_menu", side_effect=RuntimeError("boom")),
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main()
+        assert exc.value.code == 1
+        assert "Erro fatal: boom" in capsys.readouterr().err
+
+
+class TestInteractiveMenu:
+    def _menu(self, answers: list[str]):
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        it = iter(answers)
+
+        def fake_input(prompt: str = "") -> str:
+            try:
+                return next(it)
+            except StopIteration:
+                raise EOFError from None
+
+        with patch("builtins.input", fake_input):
+            cli.interactive_menu(ExecutionMode.DRY_RUN)
+
+    def test_menu_lists_groups_and_exits(self, config_factory, capsys) -> None:
+        config_factory()
+        self._menu(["abc", "0"])
+        out = capsys.readouterr().out
+        assert "PIPELINE COMPLETO" in out
+        assert "Opção 'abc' inválida" in out
+        assert "Saindo." in out
+
+    def test_menu_runs_step_and_full_pipeline(self, config_factory, capsys) -> None:
+        config_factory()
+        with (
+            patch.object(cli, "_run_step_by_number", side_effect=KeyboardInterrupt) as step,
+            patch.object(cli, "run_full_pipeline") as full,
+        ):
+            self._menu(["5", "99"])  # depois: EOF encerra
+        step.assert_called_once()
+        full.assert_called_once()
+        assert "Interrompido" in capsys.readouterr().out
+
+
+class TestFullPipelineAndSummary:
+    def test_critical_tools_missing_stops(self, config_factory) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory()
+        with patch("emupipeline.core.env_checker.EnvironmentChecker") as checker_cls:
+            checker_cls.return_value.report.return_value = ""
+            checker_cls.return_value.has_critical_failures.return_value = True
+            with pytest.raises(SystemExit, match="tools install --missing"):
+                cli.run_full_pipeline(ExecutionMode.DRY_RUN)
+
+    def test_runs_and_asks_after_error(self, config_factory, capsys) -> None:
+        from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+
+        config_factory()
+        asked: list[bool] = []
+        audit = AuditReport()
+
+        def fake_pipeline(steps, mode, **kw):
+            step = type("S", (), {"label": "Step X"})()
+            with patch("builtins.input", return_value="s"):
+                asked.append(kw["decide_continue"](step))
+            pipe = MagicMock()
+            pipe.run.return_value = _result(status="done")
+            return pipe
+
+        with (
+            patch("emupipeline.core.env_checker.EnvironmentChecker") as checker_cls,
+            patch("emupipeline.core.pipeline.Pipeline", side_effect=fake_pipeline),
+        ):
+            checker_cls.return_value.report.return_value = "ok"
+            checker_cls.return_value.has_critical_failures.return_value = False
+            cli.run_full_pipeline(ExecutionMode.AUDIT, audit)
+        assert asked == [True]
+        assert "concluída" in capsys.readouterr().out
+
+    def test_summary_shows_errors_reports_and_trash(self, capsys) -> None:
+        step = MagicMock(state="error", menu_number=3, label="Otimizar", error="falhou feio")
+        step.to_dict.return_value = {"duration_s": 1.5}
+        idle = MagicMock(state="skipped", menu_number=4, label="Outro", error=None)
+        idle.to_dict.return_value = {"duration_s": None}
+        cli._print_result(
+            _result(
+                status="failed",
+                steps=[step, idle],
+                reports=["r.csv"],
+                trash={"files": 2, "bytes": 2048, "permanent": 0},
+            )
+        )
+        out = capsys.readouterr().out
+        assert "✗" in out and "falhou feio" in out
+        assert "terminou com erro" in out
+        assert "r.csv" in out
+        assert "lixeira" in out.lower()
+
+
+def _result(
+    status: str = "done",
+    steps: list | None = None,
+    reports: list | None = None,
+    trash: dict | None = None,
+) -> MagicMock:
+    return MagicMock(
+        status=status, steps=steps or [], reports=reports or [], trash=trash or {}, run_id="r1"
+    )

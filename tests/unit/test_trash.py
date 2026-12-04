@@ -407,3 +407,93 @@ class TestSummaryAndCli:
         assert main(["purge", "--older-than", "1"]) == 0
         assert "Apagado: velho" in capsys.readouterr().out
         assert main(["restore", "nao-existe"]) == 2
+
+
+class TestRemainingBranches:
+    """Ramos de erro e casos raros: a meta de trash.py é 100% (WO-001 T14)."""
+
+    def test_discard_refuses_directory(self, tmp_path: Path) -> None:
+        (tmp_path / "pasta").mkdir()
+        with pytest.raises(TrashError, match="Não é um arquivo"):
+            Trash(tmp_path, "r1").discard(tmp_path / "pasta", step="s", reason="x")
+
+    def test_unreadable_candidate_is_skipped(self, tmp_path: Path) -> None:
+        from emupipeline.core import trash as trash_mod
+
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        real = trash_mod._device
+
+        def device(path: Path) -> int:
+            if Path(path) == base:  # a lixeira do base_dir "some" (ex.: permissão)
+                raise OSError("sem acesso")
+            return real(path)
+
+        with patch.object(trash_mod, "_device", device):
+            root, _ = Trash(base, "r1").root_for(src)
+        assert root != base / ".emupipeline-trash"
+
+    def test_permanent_entries_are_listed_and_not_restored(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        Trash(base, "r1", delete_mode="permanent").discard(src, step="s", reason="x")
+        manifest = base / ".emupipeline-trash" / "r1" / "manifest.jsonl"
+        manifest.write_text(manifest.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        (info,) = list_runs(base)
+        assert (info.permanent, info.files) == (1, 0)
+        assert restore(base, "r1").permanent == [str(src)]
+
+    def test_run_dir_without_manifest(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
+        (base / ".emupipeline-trash" / "r1" / "manifest.jsonl").unlink()
+        (info,) = list_runs(base)
+        assert info.files == 0
+
+    def test_replace_existing_dry_run_touches_nothing(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.mp4", b"antigo")
+        Trash(base, "r1").discard(src, step="s", reason="x")
+        src.write_bytes(b"novo")
+        res = restore(base, "r1", replace_existing=True, dry_run=True)
+        assert res.replaced == res.restored == [str(src)]
+        assert src.read_bytes() == b"novo"
+        assert [r.run_id for r in list_runs(base)] == ["r1"]
+
+    def test_purge_refuses_unexpected_folder(self, tmp_path: Path) -> None:
+        from emupipeline.core import state
+
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
+        odd = tmp_path / "meus-arquivos"
+        odd.mkdir()
+        with state.connect(base) as conn:
+            conn.execute(
+                "UPDATE trash_dirs SET trash_dir = ?, created = ?",
+                (str(odd), "2020-01-01T00:00:00"),
+            )
+        with pytest.raises(TrashError, match="Recusei apagar"):
+            purge(base, older_than_days=1)
+        assert odd.exists()
+
+    def test_other_move_error_keeps_source(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        with (
+            patch.object(Path, "replace", side_effect=PermissionError("negado")),
+            pytest.raises(TrashError, match="Não consegui mover"),
+        ):
+            Trash(base, "r1").discard(src, step="s", reason="x")
+        assert src.read_bytes() == b"conteudo original"
+
+    def test_replace_existing_uses_one_swap_run(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        srcs = [_file(base / f"{n}.mp4", b"antigo") for n in ("a", "b")]
+        t = Trash(base, "r1")
+        for p in srcs:
+            t.discard(p, step="s", reason="x")
+            p.write_bytes(b"novo")
+        res = restore(base, "r1", replace_existing=True)
+        assert sorted(res.replaced) == sorted(str(p) for p in srcs)
+        swaps = [r for r in list_runs(base) if r.run_id.startswith("restore-")]
+        assert len(swaps) == 1 and swaps[0].files == 2

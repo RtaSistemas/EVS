@@ -110,3 +110,42 @@ class TestDiscImages:
 
     def test_unknown_format(self, tmp_path: Path) -> None:
         assert not verify.disc_image("7z", tmp_path / "x.7z")
+
+
+class TestRemainingBranches:
+    """Ramos de erro: a meta de verify.py é 100% (WO-001 T14)."""
+
+    def test_output_without_duration_fails(self, tmp_path: Path) -> None:
+        run = [_proc(out="video\n"), _proc(out="N/A\n"), _proc(out="60.0\n")]
+        with patch("emupipeline.core.verify.subprocess.run", side_effect=run):
+            result = verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
+        assert result == verify.Failed("a saída não informa a duração")
+
+    def test_tool_that_does_not_run(self, tmp_path: Path) -> None:
+        with patch("emupipeline.core.verify.subprocess.run", side_effect=OSError("sem chdman")):
+            result = verify.chd(tmp_path / "g.chd")
+        assert not result and "não rodou" in str(result)
+
+    def test_cso_unreadable(self, tmp_path: Path) -> None:
+        result = verify.cso(tmp_path / "nao-existe.cso")
+        assert not result and "não consegui ler" in str(result)
+
+    def test_cso_header_only(self, tmp_path: Path) -> None:
+        tiny = tmp_path / "t.cso"
+        tiny.write_bytes(b"ZISO" + b"\0" * 10)
+        assert verify.cso(tiny) == verify.Failed("arquivo sem dados")
+
+    def test_cso_full_needs_source(self, tmp_path: Path) -> None:
+        out = tmp_path / "g.zso"
+        out.write_bytes(b"ZISO" + b"\0" * 100)
+        assert not verify.disc_image("zso", out, None, level="full")
+
+    def test_cso_full_maxcso_missing_or_failing(self, tmp_path: Path) -> None:
+        src = tmp_path / "g.iso"
+        src.write_bytes(b"ISO")
+        out = tmp_path / "g.cso"
+        out.write_bytes(b"CISO" + b"\0" * 100)
+        with patch("emupipeline.core.verify.subprocess.run", side_effect=OSError("x")):
+            assert "não rodou" in str(verify.cso(out, src, level="full"))
+        with patch("emupipeline.core.verify.subprocess.run", return_value=_proc(2, err="ruim")):
+            assert "ruim" in str(verify.cso(out, src, level="full"))
