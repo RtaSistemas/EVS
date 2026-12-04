@@ -85,8 +85,7 @@ def lines(
     try:
         yield proc
     finally:
-        if proc.stdout is not None:
-            proc.stdout.close()
+        proc.stdout.close()  # type: ignore[union-attr]  # — stdout=PIPE: nunca é None
         proc.wait()
 
 

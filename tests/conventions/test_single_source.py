@@ -11,8 +11,6 @@ import ast
 import re
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "emupipeline"
 
@@ -84,10 +82,6 @@ def test_human_size_only_in_core_progress() -> None:
 ALLOW_IMPORT_ERROR = {"src/emupipeline/cli.py"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="vermelho até a WO-003 T2 (pydantic) e T5 (Pillow); strict: passar antes quebra o CI",
-)
 def test_no_optional_fallbacks() -> None:
     bad = []
     for path in _py(SRC):
@@ -115,3 +109,38 @@ def test_open_folder_uses_only_xdg_open() -> None:
                 if isinstance(first, ast.Constant) and first.value == "open":
                     bad.append(f"{_rel(path)}:{node.lineno}")
     assert not bad, f"macOS está fora do escopo; só xdg-open (D13): {bad}"
+
+
+def test_no_pillow_anywhere() -> None:
+    """ImageMagick é o único motor de imagem (D13); nem os testes usam Pillow."""
+    bad = []
+    for folder in (SRC, ROOT / "tests"):
+        for path in _py(folder):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                names: list[str] = []
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module]
+                if any(n == "PIL" or n.startswith("PIL.") for n in names):
+                    bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"Use emupipeline.core.imaging (ImageMagick): {bad}"
+
+
+def test_magick_only_in_core_imaging() -> None:
+    bad = []
+    for path in _py(SRC):
+        rel = _rel(path)
+        if rel == "src/emupipeline/core/imaging.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value == "magick"
+                and getattr(node.func, "id", getattr(node.func, "attr", ""))
+                in ("binary_path", "binary_or_name")
+            ):
+                bad.append(f"{rel}:{node.lineno}")
+    assert not bad, f"Chame o ImageMagick só por core.imaging (D14): {bad}"

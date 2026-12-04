@@ -243,7 +243,7 @@ class TestStepsUseTrash:
         assert not res.conflicts and not res.corrupt
         return res.restored
 
-    def test_clean(self, config_factory, tmp_project: Path) -> None:
+    def test_clean(self, config_factory, tmp_project: Path, fake_magick) -> None:
         config_factory()
         from emupipeline.steps.step_clean import OriginalCleaner
 

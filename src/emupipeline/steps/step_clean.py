@@ -102,10 +102,7 @@ class OriginalCleaner(BaseProcessor):
                 self.logger.warning("Operação cancelada.")
                 return
 
-        # D2: o original só sai depois que o WebP decodifica de verdade.
-        if not verify.pillow_available():
-            self.logger.error(f"{verify.PILLOW_MISSING}: sem ele não dá para conferir os WebP.")
-            return
+        # D2: o original só sai depois que o WebP decodifica de verdade (ImageMagick).
         for orig, webp in candidates:
             checked = verify.image(webp)
             if not checked:

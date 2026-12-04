@@ -112,29 +112,6 @@ class TestNpmAndHtml:
         ):
             latest_release(get_tool("maxcso"))
 
-    def test_html_index_picks_highest_version(self) -> None:
-        page = (
-            '<a href="ImageMagick-7.1.2-9-x86_64.AppImage">a</a>'
-            '<a href="ImageMagick-7.1.2-35-x86_64.AppImage">b</a>'
-            '<a href="ImageMagick-7.1.2-35-aarch64.AppImage">c</a>'
-        )
-        with (
-            patch.object(src_mod, "fetch_text", return_value=page),
-            patch("emupipeline.tools.manifest.machine_arch", return_value="x86_64"),
-        ):
-            r = latest_release(get_tool("imagemagick"))
-        assert r.version == "7.1.2-35"
-        assert (
-            r.url == "https://imagemagick.org/download/linux/ImageMagick-7.1.2-35-x86_64.AppImage"
-        )
-
-    def test_html_index_empty(self) -> None:
-        with (
-            patch.object(src_mod, "fetch_text", return_value="<html></html>"),
-            pytest.raises(SourceError),
-        ):
-            latest_release(get_tool("imagemagick"))
-
     def test_tool_without_source(self) -> None:
         with pytest.raises(SourceError, match="sistema"):
             latest_release(get_tool("wine"))

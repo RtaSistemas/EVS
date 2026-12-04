@@ -46,6 +46,9 @@ src/emupipeline/
 │   ├── trash.py            lixeira por volume + restore/purge
 │   ├── state.py            estado local em SQLite (.emupipeline/state.db)
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
+│   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
+│   ├── hashing.py          hash de arquivo (único lugar)
+│   ├── exec.py             programa externo (único lugar): run, lines, spawn
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write(discard_existing=…)
@@ -292,22 +295,24 @@ imutável). `reload_config()` vale só para as próximas execuções. Testes: us
 fixture `config_factory`; o conftest chama `reset_config()` entre testes.
 (`test_rules.py::test_no_module_level_cfg_import`)
 
-### PIL/Pillow é importado lazily dentro de `process_file`
+### Imagem: só pelo `core/imaging.py` (ImageMagick)
 
 ```python
-# Em step_convert.py, Image é importado dentro do método — não é atributo do módulo.
-# Por isso patch("emupipeline.steps.step_convert.Image") falha com AttributeError.
+from emupipeline.core import imaging
 
-# ✅ Para testar sem Pillow: suprimir via sys.modules DEPOIS de instanciar o objeto
-converter = WebPConverter(mode=ExecutionMode.NORMAL)  # instancia antes
-with patch.dict("sys.modules", {"PIL": None, "PIL.Image": None}):
-    result = converter.process_file(img)
-
-# ✅ Para testar COM Pillow: usar pytest.importorskip
-pytest.importorskip("PIL", reason="Pillow não instalado")
-from PIL import Image
-Image.new("RGB", (10, 10)).save(img_path, "PNG")
+imaging.to_webp(src.absolute(), tmp.absolute(), quality=85, parallel=True)
+checked = imaging.decode_check(path)        # Verified/Failed; aviso também reprova
+info = imaging.identify(path)               # ImageInfo(format, width, height)
 ```
+
+- `run_magick` aplica `core/magick/policy.xml` (só PNG/JPEG/GIF/BMP/WebP/AVIF;
+  nada de URL, MSL, PS, PDF, SVG) e os limites de `imaging.limits`.
+- Caminho de arquivo sempre absoluto (`file_arg`); saída com formato explícito
+  (`webp:/caminho`). Nenhum texto do usuário vira argumento sem validação.
+- Testes de unidade: fixture `fake_magick` (conftest). Real: `tests/integration/
+  test_imaging_real.py` (o CI instala a versão fixada).
+- Nunca `import PIL` (`test_single_source.py::test_no_pillow_anywhere`); `magick`
+  só por `core.imaging` (`::test_magick_only_in_core_imaging`).
 
 ### ExecutorType.PROCESS: o step atravessa processos por pickle
 

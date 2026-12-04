@@ -424,11 +424,12 @@ class Installer:
             candidates = sorted(
                 (p for p in files if p.name in names), key=lambda p: len(p.relative_to(root).parts)
             )
-            if not candidates and len(tool.binaries) == 1:
-                if apprun.exists():
-                    candidates = [apprun]
-                elif appimages:
-                    candidates = appimages
+            if len(tool.binaries) == 1 and apprun.exists():
+                # AppImage extraído: só o AppRun prepara bibliotecas e configuração;
+                # o binário de usr/bin sozinho roda sem elas (ex.: ImageMagick).
+                candidates = [apprun]
+            elif not candidates and len(tool.binaries) == 1 and appimages:
+                candidates = appimages
             if not candidates:
                 raise InstallError(
                     f"O arquivo baixado não contém o executável '{binary.name}'. "

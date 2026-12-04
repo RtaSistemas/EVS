@@ -6,7 +6,8 @@ A deleção dos originais é responsabilidade de OriginalCleaner (step_clean.py)
 executado separadamente após confirmação explícita.
 
 Mudanças v5:
-  - ProcessPoolExecutor: PIL libera GIL mas contorna limitações com processos
+  - ImageMagick (core.imaging) converte; o WebP é decodificado antes de existir
+  - threads: o trabalho é do `magick` (um processo por imagem, uma thread cada)
   - atomic_write: WebP só existe se conversão 100% bem-sucedida
   - delete_original REMOVIDO deste step (Single Responsibility)
   - ExecutionMode: dry_run e audit
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import verify
+from emupipeline.core import imaging, verify
 from emupipeline.core.context import reverify_requested
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor, ExecutorType
@@ -24,7 +25,6 @@ from emupipeline.core.progress import size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
-from emupipeline.core.utils import MIN_WEBP_BYTES
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -42,8 +42,8 @@ class WebPConverter(BaseProcessor):
         destructive=True,
     )
 
-    # Processos separados garantem paralelismo real para PIL (contorna GIL)
-    _executor_type = ExecutorType.PROCESS
+    # O trabalho pesado é do `magick` (outro processo): threads bastam.
+    _executor_type = ExecutorType.THREAD
 
     def __init__(
         self,
@@ -65,7 +65,6 @@ class WebPConverter(BaseProcessor):
         if source_dir is None:
             return
         self._source_dir = source_dir
-        # Lido aqui (processo principal): os workers deste step são processos.
         self._reverify = reverify_requested() and self._mode == ExecutionMode.NORMAL
         files = self.scan(self._source_dir, extensions=self._src_exts)
         self.run_parallel(files)
@@ -99,32 +98,14 @@ class WebPConverter(BaseProcessor):
             return "dry_run"
 
         try:
-            from PIL import Image
-        except ImportError:
-            self.logger.error("Pillow não instalado. Execute: pip install emupipeline[images]")
-            return "error"
-
-        try:
-            with atomic_write(dest) as tmp, Image.open(file_path) as src:
-                # Converte RGBA→RGB se necessário (WebP suporta, mas evita problemas)
-                img: Image.Image = src
-                if src.mode in ("RGBA", "LA"):
-                    img = Image.new("RGB", src.size, (255, 255, 255))
-                    if src.mode == "RGBA":
-                        img.paste(src, mask=src.split()[3])
-                    else:
-                        img.paste(src)
-                elif src.mode not in ("RGB", "L"):
-                    img = src.convert("RGB")
-                img.save(tmp, "WEBP", quality=self.quality, method=4)
-
-            # Verificação de integridade mínima
-            if dest.stat().st_size < MIN_WEBP_BYTES:
-                dest.unlink(missing_ok=True)
-                self.logger.warning(
-                    f"WebP suspeito (< {MIN_WEBP_BYTES} bytes): {file_path.name} — original preservado"
+            with atomic_write(dest) as tmp:
+                imaging.to_webp(
+                    file_path.absolute(), tmp.absolute(), quality=self.quality, parallel=True
                 )
-                return "error"
+                # O WebP só passa a existir depois de decodificar inteiro (D2).
+                checked = imaging.decode_check(tmp.absolute(), parallel=True)
+                if not checked:
+                    raise imaging.ImagingError(f"saída não decodifica: {checked}")
 
             before, after = file_path.stat().st_size, dest.stat().st_size
             self.note(before=before, after=after, detail=f"→ {dest.name}")

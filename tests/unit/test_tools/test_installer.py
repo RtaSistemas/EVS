@@ -183,6 +183,21 @@ class TestInstall:
         assert target.name == "AppRun"
         assert result.detected_version == "7.1.2-35"
 
+    def test_appimage_runs_through_apprun_even_with_usr_bin_inside(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        """O AppImage do ImageMagick traz usr/bin/magick, mas só o AppRun prepara
+        bibliotecas e configuração; o link precisa apontar para o AppRun."""
+        script = (
+            b'#!/bin/sh\nif [ "$1" = --appimage-extract ]; then mkdir -p squashfs-root/usr/bin;'
+            b" printf '#!/bin/sh\\necho ImageMagick 7.1.2-35\\n' > squashfs-root/AppRun;"
+            b" printf '#!/bin/sh\\necho sem config\\n' > squashfs-root/usr/bin/magick;"
+            b" chmod +x squashfs-root/AppRun squashfs-root/usr/bin/magick; fi\n"
+        )
+        inst = make(_rel("imagemagick", "appimage", "IM-7.AppImage", script, algo=None), script)
+        inst.install("imagemagick")
+        assert (prefix.bin_dir / "magick").resolve().name == "AppRun"
+
     def test_appimage_extraction_failure_keeps_file(self, make: Any, prefix: Prefix) -> None:
         script = b"#!/bin/sh\nexit 1\n"
         inst = make(_rel("imagemagick", "appimage", "IM-7.AppImage", script, algo=None), script)

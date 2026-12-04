@@ -7,7 +7,6 @@ Fontes:
                falhar (limite de 60 pedidos/hora sem token, rede), usa a URL fixa
                do manifesto quando existe. Com GITHUB_TOKEN no ambiente, o limite sobe.
   npm        — registro npm: versão, URL do .tgz e hash SHA-512 (campo integrity).
-  html_index — página com lista de arquivos (ImageMagick): pega a maior versão.
 
 Só HTTPS. Os endereços vêm do manifesto, nunca do usuário.
 """
@@ -184,30 +183,6 @@ def _npm(tool: ToolSpec, src: Source) -> Release:
     )
 
 
-# ---------------------------------------------------------------------------
-# Página com lista de arquivos
-# ---------------------------------------------------------------------------
-
-
-def _html_index(tool: ToolSpec, src: Source) -> Release:
-    page = fetch_text(src.location)
-    pattern = re.compile(src.asset)
-    found: dict[str, str] = {}
-    for match in pattern.finditer(page):
-        found[match.group(0)] = match.groupdict().get("version") or match.group(0)
-    if not found:
-        raise SourceError(f"Nenhum arquivo para esta máquina em {src.location}")
-    filename = max(found, key=lambda n: _version_tuple(found[n]))
-    return Release(
-        tool_id=tool.id,
-        version=found[filename],
-        url=urllib.parse.urljoin(src.location, filename),
-        filename=filename,
-        format=src.format,
-        note="A fonte não publica checksum; o arquivo é conferido só pelo HTTPS.",
-    )
-
-
 def pinned_release(tool: ToolSpec) -> Release | None:
     """O arquivo da versão testada (manifesto), ou None se a ferramenta não tem pin."""
     pin = tool.pinned
@@ -238,8 +213,6 @@ def latest_release(tool: ToolSpec) -> Release:
         return _github(tool, src)
     if src.kind == "npm":
         return _npm(tool, src)
-    if src.kind == "html_index":
-        return _html_index(tool, src)
     raise SourceError(f"Tipo de fonte desconhecido: {src.kind}")
 
 

@@ -31,7 +31,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D2. O original só é descartado depois de a saída passar numa verificação que lê o conteúdo
 
-- **Decisão.** Imagens são decodificadas (Pillow); vídeos passam pelo
+- **Decisão.** Imagens são decodificadas inteiras pelo ImageMagick (qualquer aviso reprova); vídeos passam pelo
   `ffprobe` (stream de vídeo e duração igual à da origem, ±1 s); CHD e RVZ
   passam pelo `verify` da própria ferramenta; CSO/ZSO conferem cabeçalho (ou
   descompressão completa com `verify_level: full`). Saída que não passa: o
@@ -65,8 +65,10 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
   `--allow-unverified` (só no terminal; o painel nunca passa essa opção).
 - **Por quê.** "A mais nova" mudava sem aviso entre duas máquinas e não tinha
   como conferir o arquivo baixado.
-- **Limite atual.** ffmpeg (BtbN só publica builds contínuos), ImageMagick (a
-  página só lista a versão atual) e igir ainda não têm pin. Para o igir, use
+- **Limite atual.** ffmpeg (BtbN só publica builds contínuos) e igir ainda não
+  têm pin. ImageMagick: fixado (AppImage 7.1.2-35 dos releases do GitHub); a
+  libwebp embutida tem a seção de código idêntica à do pacote do Ubuntu com a
+  correção do CVE-2023-4863 (1.2.2-2ubuntu0.22.04.2), conferido em 2026-12-04. Para o igir, use
   `npm` ou `--allow-unverified`.
 - **Data.** 2026-12.
 - **Reabrir se.** Essas fontes publicarem versões fixas com checksum.

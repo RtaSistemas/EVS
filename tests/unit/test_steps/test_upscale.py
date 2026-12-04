@@ -16,6 +16,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from emupipeline.core.execution_mode import ExecutionMode
 
 # Caminho real que existe no Linux mas não é waifu2x (binary check passa)
@@ -362,7 +364,7 @@ class TestUpscalerError:
 # ---------------------------------------------------------------------------
 
 
-class TestPillowPostProcess:
+class TestSharpen:
     def _setup(self, config_factory, tmp_project, post_process: bool):
         img = tmp_project / "source" / "images" / "sf2.png"
         img.write_bytes(b"PNG")
@@ -389,7 +391,7 @@ class TestPillowPostProcess:
         upscaler = Upscaler()
 
         with (
-            patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
+            patch.object(Upscaler, "_apply_unsharp") as mock_apply,
             patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)),
         ):
             upscaler.run()
@@ -403,91 +405,54 @@ class TestPillowPostProcess:
         upscaler = Upscaler()
 
         with (
-            patch.object(Upscaler, "_apply_unsharp_pillow") as mock_apply,
+            patch.object(Upscaler, "_apply_unsharp") as mock_apply,
             patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)),
         ):
             upscaler.run()
 
         mock_apply.assert_not_called()
 
-    def test_pillow_open_error_does_not_abort(self, config_factory, tmp_project):
-        """_apply_unsharp_pillow trata OSError por imagem sem propagar."""
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": True,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        out_dir = tmp_project / "output" / "upscaled"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "test.webp").write_bytes(b"data")
-
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        from PIL import Image as _PILImage
-
-        with patch.object(_PILImage, "open", side_effect=OSError("leitura falhou")):
-            upscaler._apply_unsharp_pillow(out_dir, "webp", "0x1.0+1.0+0.02")
-
-    def test_pillow_absent_skips_gracefully(self, config_factory, tmp_project):
-        """Quando PIL não está instalado, _apply_unsharp_pillow retorna sem crash."""
-        config_factory(
-            {
-                "upscale": {
-                    "engine": "waifu2x",
-                    "scale": 2,
-                    "output_format": "webp",
-                    "workers": 1,
-                    "post_process": True,
-                },
-                "tools": {"waifu2x": {"path": _REAL_BIN}},
-            }
-        )
-        out_dir = tmp_project / "output" / "upscaled"
-        out_dir.mkdir(parents=True, exist_ok=True)
-
-        from emupipeline.steps.step_upscale import Upscaler
-
-        upscaler = Upscaler()
-
-        import sys
-
-        # Bloqueia PIL simulando ausência (sys.modules[key]=None → ImportError)
-        pil_backup = {
-            k: sys.modules.pop(k) for k in list(sys.modules) if k == "PIL" or k.startswith("PIL.")
-        }
-        sys.modules["PIL"] = None  # type: ignore[assignment]  # — None simula Pillow ausente
-        try:
-            upscaler._apply_unsharp_pillow(out_dir, "webp", "0x1.0+1.0+0.02")
-        finally:
-            del sys.modules["PIL"]
-            sys.modules.update(pil_backup)
-
-    def test_post_processed_stat_set_after_success(self, config_factory, tmp_project):
+    def test_exact_imagemagick_spec_is_used(
+        self, config_factory, tmp_project, fake_magick, programs
+    ):
+        """O -unsharp do config vai igual ao ImageMagick (antes: aproximação no Pillow)."""
         self._setup(config_factory, tmp_project, post_process=True)
         out_dir = tmp_project / "output" / "upscaled"
-
-        # Cria imagem WebP real para PIL conseguir abrir
-        from PIL import Image as _PIL
-
-        _PIL.new("RGB", (2, 2), color="red").save(out_dir / "sf2.webp", "WEBP")
-
         from emupipeline.steps.step_upscale import Upscaler
 
-        upscaler = Upscaler()
+        Upscaler()._apply_unsharp(out_dir, "webp", "0x1.5+0.7+0.01")
+        (cmd,) = [c for c in programs.called("magick") if "-unsharp" in c]
+        assert cmd[cmd.index("-unsharp") + 1] == "0x1.5+0.7+0.01"
+        assert cmd[-1].startswith("webp:")
 
-        with patch("emupipeline.core.exec.subprocess.run", return_value=MagicMock(returncode=0)):
-            upscaler.run()
+    def test_one_failure_does_not_abort_the_rest(
+        self, config_factory, tmp_project, fake_magick, programs
+    ):
+        self._setup(config_factory, tmp_project, post_process=True)
+        out_dir = tmp_project / "output" / "upscaled"
+        (out_dir / "kof97.webp").write_bytes(b"outra")
+        before = (out_dir / "sf2.webp").read_bytes()
 
-        assert "post_processed" in upscaler.get_stats()
+        def fail_on_sf2(cmd):
+            if "sf2.webp" in cmd[1]:
+                return (1, "", "corrupt image")
+            return fake_magick(cmd)
+
+        programs.on("magick", fail_on_sf2)
+        from emupipeline.steps.step_upscale import Upscaler
+
+        up = Upscaler()
+        up.update_stat("processed", 2)
+        with patch.object(up.logger, "warning") as warning:
+            up._apply_unsharp(out_dir, "webp", "0x1")
+        assert up.get_stats()["post_processed"] == 1
+        assert "sf2.webp" in warning.call_args.args[0]
+        assert (out_dir / "sf2.webp").read_bytes() == before  # a que falhou fica como estava
+        assert sorted(p.name for p in out_dir.iterdir()) == ["kof97.webp", "sf2.webp"]
+
+    def test_invalid_spec_is_refused_at_config_load(self, config_factory):
+        with pytest.raises(SystemExit, match="unsharp"):
+            config_factory({"upscale": {"unsharp": "0x1; rm -rf /"}})
 
 
 # ---------------------------------------------------------------------------

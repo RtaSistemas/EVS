@@ -131,7 +131,10 @@ class UpscaleConfig(BaseModel):
     workers: int = Field(default=2, ge=1, le=8)
     recursive: bool = False
     post_process: bool = True
-    unsharp: str = "0x1.0+1.0+0.02"
+    # Sintaxe do -unsharp do ImageMagick: RAIOxSIGMA[+QUANTIDADE[+LIMIAR]]
+    unsharp: str = Field(
+        default="0x1.0+1.0+0.02", pattern=r"^\d+(\.\d+)?x\d+(\.\d+)?(\+\d+(\.\d+)?){0,2}$"
+    )
     noise: str = "0.5"
 
     @field_validator("scale")
@@ -215,6 +218,27 @@ class PortsConfig(BaseModel):
     windows_environment: dict[str, str] = Field(default_factory=dict)
 
 
+_SIZE = r"^\d+(\.\d+)?(B|KiB|MiB|GiB|TiB|KP|MP|GP)?$"
+
+
+class ImagingLimits(BaseModel):
+    """Limites de cada chamada do ImageMagick (vão por variável de ambiente)."""
+
+    memory: str = Field(default="1GiB", pattern=_SIZE)
+    map: str = Field(default="2GiB", pattern=_SIZE)
+    disk: str = Field(default="4GiB", pattern=_SIZE)
+    time: int = Field(default=300, ge=1)  # segundos por chamada
+    width: int = Field(default=32000, ge=1)  # pixels
+    height: int = Field(default=32000, ge=1)
+    area: str = Field(default="256MP", pattern=_SIZE)
+
+
+class ImagingConfig(BaseModel):
+    """ImageMagick (core/imaging.py)."""
+
+    limits: ImagingLimits = Field(default_factory=ImagingLimits)
+
+
 class ToolOverride(BaseModel):
     """tools.<id>: onde está o programa, quando não é o instalado pelo EmuPipeline."""
 
@@ -237,6 +261,7 @@ class ConfigSchema(BaseModel):
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     tools: dict[str, ToolOverride] = Field(default_factory=dict)
+    imaging: ImagingConfig = Field(default_factory=ImagingConfig)
     model_config = {"populate_by_name": True}
 
     @field_validator("tools")

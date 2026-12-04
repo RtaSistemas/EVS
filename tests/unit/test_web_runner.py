@@ -203,6 +203,7 @@ class TestRun:
     def test_clean_with_confirmation_deletes_without_terminal(
         self,
         config_factory,
+        fake_magick,
         tmp_project: Path,
     ) -> None:
         config_factory()

@@ -105,6 +105,12 @@ jobs:
           npm ls -g igir --depth=0
       - name: Install (frozen)
         run: uv sync --frozen --extra dev
+      - name: Install ImageMagick (versão fixada no manifesto, pelo próprio instalador)
+        run: |
+          uv run --frozen emupipeline tools install imagemagick --prefix user --yes
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: ImageMagick version
+        run: magick -version | head -1
       - name: Run integration tests
         run: uv run --frozen pytest tests/integration/ -q --tb=short --no-cov
 
@@ -162,6 +168,7 @@ jobs:
             --strip \
             --add-data "config.yaml.example:." \
             --add-data "src/emupipeline/web/ui:emupipeline/web/ui" \
+            --add-data "src/emupipeline/core/magick:emupipeline/core/magick" \
             --collect-submodules emupipeline \
             --copy-metadata emupipeline \
             --collect-submodules uvicorn \

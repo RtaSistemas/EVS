@@ -21,6 +21,12 @@ _FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 _VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
 
 
+@pytest.fixture(autouse=True)
+def _magick(fake_magick):
+    """O Clean decodifica cada WebP pelo ImageMagick (simulado aqui; real em integration)."""
+    return fake_magick
+
+
 def _make_png(path: Path, size: int = 40) -> None:
     path.write_bytes(b"PNG" * size)
 
@@ -409,7 +415,6 @@ class TestVerifyBeforeDiscard:
     """O original só sai se o WebP decodifica (WO-001 T3a)."""
 
     def test_truncated_webp_keeps_png(self, config_factory, tmp_project):
-        pytest.importorskip("PIL")
         config_factory()
         out = tmp_project / "output" / "images"
         out.mkdir(parents=True, exist_ok=True)
@@ -425,8 +430,9 @@ class TestVerifyBeforeDiscard:
         assert OriginalCleaner(confirmed=True).process_file(png) == "invalid_webp"
         assert png.exists()
 
-    def test_without_pillow_refuses_to_run(self, config_factory, tmp_project):
-        config_factory()
+    def test_without_magick_nothing_is_discarded(self, config_factory, tmp_project):
+        """Sem ImageMagick não há como conferir; nenhum original sai (D13: sem atalho)."""
+        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
         out = tmp_project / "output" / "images"
         out.mkdir(parents=True, exist_ok=True)
         png = out / "sf2.png"
@@ -435,6 +441,14 @@ class TestVerifyBeforeDiscard:
         from emupipeline.steps.step_clean import OriginalCleaner
 
         cleaner = OriginalCleaner(confirmed=True)
-        with patch("emupipeline.core.verify.pillow_available", return_value=False):
+        with patch(
+            "emupipeline.core.imaging._binary",
+            side_effect=__import__(
+                "emupipeline.core.imaging", fromlist=["ImagingError"]
+            ).ImagingError(
+                "ImageMagick (magick) não encontrado. Instale com: emupipeline tools install imagemagick"
+            ),
+        ):
             cleaner.run()
         assert png.exists()
+        assert cleaner.get_stats() == {"invalid_webp": 1}

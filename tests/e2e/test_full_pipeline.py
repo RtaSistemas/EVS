@@ -27,15 +27,12 @@ from __future__ import annotations
 import csv
 import xml.etree.ElementTree as ET
 import zipfile
-from typing import TYPE_CHECKING
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Fixtures compartilhadas
@@ -99,16 +96,10 @@ def e2e_env(tmp_path, monkeypatch):
         with zipfile.ZipFile(zp, "w") as z:
             z.writestr(f"{name}.bin", b"ROM" * 64)
 
-    # Imagens: PNGs nomeadas igual aos jogos
-    try:
-        from PIL import Image
-
-        for name in ("sf2", "mslug", "unknown_game"):
-            img = Image.new("RGB", (100, 100), color=(255, 0, 0))
-            img.save(dirs["input_imgs"] / f"{name}.png", "PNG")
-    except ImportError:
-        for name in ("sf2", "mslug", "unknown_game"):
-            (dirs["input_imgs"] / f"{name}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 100)
+    # Imagens: PNGs nomeadas igual aos jogos (PNG de verdade, da pasta de fixtures)
+    png = (Path(__file__).resolve().parents[1] / "fixtures" / "valid.png").read_bytes()
+    for name in ("sf2", "mslug", "unknown_game"):
+        (dirs["input_imgs"] / f"{name}.png").write_bytes(png)
 
     # Vídeos stub
     (dirs["videos_dir"] / "sf2_gameplay.mp4").write_bytes(b"\x00" * 256)
@@ -463,26 +454,18 @@ class TestOrganizeImagesE2E:
 
 
 class TestWebPConverterE2E:
-    def test_converts_png_to_webp(self, e2e_env):
-        """WebPConverter converte PNGs válidos para WebP."""
-        pytest.importorskip("PIL", reason="Pillow não instalado")
-
-        from PIL import Image
-
-        from emupipeline.core.processor import ExecutorType
+    def test_converts_png_to_webp(self, e2e_env, fake_magick):
+        """WebPConverter converte PNGs para WebP (ImageMagick simulado; o real: integration)."""
         from emupipeline.steps.step_convert import WebPConverter
 
-        # Cria imagens reais no output_imgs
         out_imgs = e2e_env["dirs"]["output_imgs"]
+        png = (Path(__file__).resolve().parents[1] / "fixtures" / "valid.png").read_bytes()
         for name in ("sf2", "mslug"):
-            Image.new("RGB", (32, 32), color="blue").save(out_imgs / f"{name}.png", "PNG")
+            (out_imgs / f"{name}.png").write_bytes(png)
 
-        # Usa ThreadPoolExecutor: mais leve nos testes (PROCESS é coberto em test_convert)
-        with patch.object(WebPConverter, "_executor_type", ExecutorType.THREAD):
-            WebPConverter().run()
+        WebPConverter().run()
 
-        webps = list(out_imgs.glob("*.webp"))
-        assert len(webps) >= 2
+        assert sorted(p.name for p in out_imgs.glob("*.webp")) == ["mslug.webp", "sf2.webp"]
 
     def test_dry_run_converts_nothing(self, e2e_env):
         """DRY_RUN não cria nenhum WebP."""

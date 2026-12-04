@@ -34,7 +34,6 @@ class Source:
     kind:
       github     — releases de um repositório; `asset` é regex do nome do arquivo
       npm        — pacote do registro npm (binário pronto dentro do .tgz)
-      html_index — página com lista de arquivos; `asset` é regex do nome
     format:
       tar | zip | appimage | npm
     """
@@ -115,8 +114,9 @@ _NPM = "https://registry.npmjs.org/@emmercm"
 _GH = "https://github.com"
 
 # Versões testadas para x86_64, com o SHA-256 do arquivo baixado. Sem pin aqui:
-# ffmpeg (BtbN só publica builds diários "latest"), ImageMagick (a página só lista
-# a versão atual) e igir (nome do arquivo da release não conferido). Para esses
+# ffmpeg (BtbN só publica builds diários "latest") e igir (nome do arquivo da
+# release não conferido). ImageMagick: AppImage com versão nos releases do GitHub
+# (a libwebp embutida é a do Ubuntu com a correção do CVE-2023-4863: mesmo .text). Para esses
 # vale a versão mais nova, e só se a fonte publicar checksum (D4).
 PINS_X64: dict[str, Pin] = {
     "chdman": Pin(
@@ -142,6 +142,13 @@ PINS_X64: dict[str, Pin] = {
         f"{_GH}/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz",
         "7z2501-linux-x64.tar.xz",
         "4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4",
+    ),
+    "imagemagick": Pin(
+        "7.1.2-35",
+        f"{_GH}/ImageMagick/ImageMagick/releases/download/7.1.2-35/"
+        "ImageMagick-7.1.2-35-gcc-x86_64.AppImage",
+        "ImageMagick-7.1.2-35-gcc-x86_64.AppImage",
+        "f111044ed06b68cfb478df724c5a32d35145afa21073242f888d234a2f8cc002",
     ),
     "waifu2x": Pin(
         "20220728",
@@ -285,16 +292,16 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="imagemagick",
             label="ImageMagick 7",
-            description="Nitidez depois do upscale (comando magick).",
+            description="Motor de imagem único: conversão WebP, conferência, nitidez.",
             binaries=(Binary("magick"),),
-            used_by=("upscale_images",),
+            used_by=("convert_webp", "clean_originals", "upscale_images"),
             version_args=("-version",),
             version_regex=r"ImageMagick (\d+\.\d+\.\d+(?:-\d+)?)",
             min_version="7.0",
             source=Source(
-                kind="html_index",
-                location="https://imagemagick.org/download/linux/",
-                asset=rf"ImageMagick-(?P<version>7\.[0-9.\-]+)-{im_arch}\.AppImage",
+                kind="github",
+                location="ImageMagick/ImageMagick",
+                asset=rf"^ImageMagick-(?P<version>7\.[0-9.\-]+)-gcc-{im_arch}\.AppImage$",
                 format="appimage",
             ),
             packages={

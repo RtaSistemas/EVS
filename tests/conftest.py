@@ -212,6 +212,7 @@ class FakePrograms:
     def __init__(self) -> None:
         self.handlers: dict[str, Any] = {}
         self.calls: list[list[str]] = []
+        self.envs: list[dict[str, str]] = []  # o `env` extra de cada chamada (core.exec)
 
     def on(self, name: str, handler: Any = None, *, out: str = "", rc: int = 0) -> None:
         self.handlers[name] = handler if handler is not None else (lambda cmd: (rc, out, ""))
@@ -224,6 +225,7 @@ class FakePrograms:
 
         cmd = [str(c) for c in cmd]
         self.calls.append(cmd)
+        self.envs.append(dict(kw.get("env") or {}))
         handler = self.handlers.get(Path(cmd[0]).name)
         result = handler(cmd) if handler is not None else None
         rc, out, err = result if result is not None else (0, "", "")
@@ -238,6 +240,49 @@ def programs(monkeypatch: pytest.MonkeyPatch) -> FakePrograms:
     """Simula os programas externos (ver FakePrograms)."""
     fake = FakePrograms()
     monkeypatch.setattr("emupipeline.core.exec.subprocess.run", fake)
+    return fake
+
+
+_FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+class FakeMagick:
+    """
+    ImageMagick simulado (testes de unidade; o real fica em tests/integration).
+
+    - decodificação (`… null:`): falha se o arquivo não existe, se é igual a
+      fixtures/truncated.webp, ou se o nome está em `bad`;
+    - conversão (`… webp:/destino`): grava fixtures/valid.webp no destino;
+    - outras saídas com formato (`png:/destino`): copia a origem.
+    """
+
+    def __init__(self) -> None:
+        self.bad: set[str] = set()
+        self._truncated = (_FIXTURES / "truncated.webp").read_bytes()
+
+    def __call__(self, cmd: list[str]) -> tuple[int, str, str] | None:
+        files = [Path(a.split("[")[0]) for a in cmd[1:] if a.startswith("/")]
+        if cmd[-1] == "null:":
+            f = files[0]
+            if not f.exists() or f.name in self.bad or f.read_bytes() == self._truncated:
+                return (1, "", f"magick: corrupt image `{f.name}'")
+            return (0, "WEBP 10 10\n", "")
+        out = cmd[-1]
+        if ":" in out and out.split(":", 1)[1].startswith("/"):
+            fmt, dest = out.split(":", 1)
+            data = (
+                (_FIXTURES / "valid.webp").read_bytes() if fmt == "webp" else files[0].read_bytes()
+            )
+            Path(dest).write_bytes(data)
+        return None
+
+
+@pytest.fixture
+def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> FakeMagick:
+    """ImageMagick simulado no core.exec (ver FakeMagick)."""
+    monkeypatch.setattr("emupipeline.core.imaging._binary", lambda: "/usr/bin/magick")
+    fake = FakeMagick()
+    programs.on("magick", fake)
     return fake
 
 

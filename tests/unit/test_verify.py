@@ -18,26 +18,27 @@ def _proc(rc: int = 0, out: str = "", err: str = "") -> MagicMock:
 
 
 class TestImage:
+    """verify.image é o decode do ImageMagick (core.imaging); aqui, simulado."""
+
     @pytest.mark.parametrize("name", ["valid.png", "valid.webp"])
-    def test_valid(self, name: str) -> None:
-        pytest.importorskip("PIL")
+    def test_valid(self, fake_magick, name: str) -> None:
         assert verify.image(FIXTURES / name)
 
-    def test_truncated_webp_fails_although_size_passes(self) -> None:
-        pytest.importorskip("PIL")
+    def test_truncated_webp_fails_although_size_passes(self, fake_magick) -> None:
         from emupipeline.core.utils import MIN_WEBP_BYTES, is_valid_webp
 
         bad = FIXTURES / "truncated.webp"
         assert bad.stat().st_size >= MIN_WEBP_BYTES
         assert is_valid_webp(bad)  # o teste antigo (só tamanho) aprovava
         result = verify.image(bad)
-        assert not result
         assert isinstance(result, verify.Failed)
+        assert "corrupt image" in str(result)
 
-    def test_without_pillow(self) -> None:
-        with patch.dict("sys.modules", {"PIL": None, "PIL.Image": None}):
-            assert verify.image(FIXTURES / "valid.png") == verify.Failed(verify.PILLOW_MISSING)
-            assert verify.pillow_available() is False
+    def test_without_magick_nothing_is_approved(self, config_factory) -> None:
+        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
+        result = verify.image(FIXTURES / "valid.png")
+        assert isinstance(result, verify.Failed)
+        assert "tools install imagemagick" in str(result)
 
 
 class TestVideo:

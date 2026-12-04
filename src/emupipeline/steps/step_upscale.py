@@ -1,4 +1,4 @@
-"""Step 7 — Upscaling com waifu2x / Real-ESRGAN + pós-processamento Pillow.
+"""Step 7 — Upscaling com waifu2x / Real-ESRGAN + nitidez pelo ImageMagick.
 Herda BaseProcessor (arquitetura consistente).
 """
 
@@ -11,6 +11,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.transaction import atomic_write
 from emupipeline.tools.locate import binary_path
 
 
@@ -121,52 +122,20 @@ class Upscaler(WholeRunStep):
 
         if post:
             unsharp = getattr(up_cfg, "unsharp", "0x1.0+1.0+0.02")
-            self._apply_unsharp_pillow(Path(str(out_dir)), fmt, unsharp)
+            self._apply_unsharp(Path(str(out_dir)), fmt, unsharp)
 
-    def _apply_unsharp_pillow(self, out_dir: Path, fmt: str, spec: str) -> None:
-        """Aplica unsharp mask via Pillow (elimina dependência do ImageMagick)."""
-        try:
-            from PIL import Image, ImageFilter
-        except ImportError:
-            self.logger.warning(
-                "Pillow não instalado — pós-processamento ignorado. pip install emupipeline[images]"
-            )
-            return
+    def _apply_unsharp(self, out_dir: Path, fmt: str, spec: str) -> None:
+        """`-unsharp <spec>` do ImageMagick em cada imagem ampliada (sem aproximação)."""
+        from emupipeline.core import imaging
 
-        # Converte spec ImageMagick "{r}x{sigma}+{amount}+{thresh}" → params Pillow
-        radius, percent, threshold = 2, 100, 5
-        try:
-            parts = spec.replace("x", "+").split("+")
-            if len(parts) >= 3:
-                sigma = float(parts[1])
-                amount = float(parts[2])
-                thresh = float(parts[3]) if len(parts) > 3 else 0.02
-                radius = max(1, round(sigma * 2))
-                percent = round(amount * 100)
-                threshold = min(255, round(thresh * 255))
-        except (ValueError, IndexError):
-            self.logger.warning(
-                f"Spec unsharp inválida {spec!r} — usando defaults (radius={radius}, "
-                f"percent={percent}, threshold={threshold}). "
-                "Formato esperado: RxSIGMA+AMOUNT+THRESH"
-            )
-
-        self.logger.info("Aplicando pós-processamento (unsharp mask via Pillow)…")
+        self.logger.info(f"Aplicando nitidez (ImageMagick -unsharp {spec})…")
         errors = 0
-        for img_path in out_dir.rglob(f"*.{fmt}"):
+        for img_path in sorted(out_dir.rglob(f"*.{fmt}")):
             try:
-                with Image.open(img_path) as img:
-                    sharpened = img.filter(
-                        ImageFilter.UnsharpMask(
-                            radius=radius,
-                            percent=percent,
-                            threshold=threshold,
-                        )
-                    )
-                    sharpened.save(img_path)
-            except Exception as exc:  # noqa: BLE001 — erro de um item vira estado 'error'; nunca derruba o lote
-                self.logger.warning(f"Unsharp falhou em {img_path.name}: {exc}")
+                with atomic_write(img_path) as tmp:
+                    imaging.unsharp(img_path.absolute(), tmp.absolute(), spec)
+            except (imaging.ImagingError, OSError) as exc:
+                self.logger.warning(f"Nitidez falhou em {img_path.name}: {exc}")
                 errors += 1
-
         processed = self.get_stats().get("processed", 0)
         self.update_stat("post_processed", max(0, processed - errors))

@@ -236,19 +236,14 @@ class TestConvertCleanSeparation:
 
         imgs_dir = full_project / "source" / "images"
 
-        try:
-            from PIL import Image  # noqa: F401 — só verifica se o Pillow existe
+        from emupipeline.steps.step_convert import WebPConverter
 
-            from emupipeline.steps.step_convert import WebPConverter
+        conv = WebPConverter()
+        conv._source_dir = imgs_dir
+        conv.run()
 
-            conv = WebPConverter()
-            conv._source_dir = imgs_dir
-            conv.run()
-
-            # Original deve existir ainda
-            assert (imgs_dir / "sf2.png").exists()
-        except ImportError:
-            pytest.skip("Pillow não instalado")
+        # Original deve existir ainda
+        assert (imgs_dir / "sf2.png").exists()
 
     def test_cleaner_only_deletes_if_webp_exists(self, full_project, config_factory):
         """OriginalCleaner só apaga PNG se houver WebP correspondente."""

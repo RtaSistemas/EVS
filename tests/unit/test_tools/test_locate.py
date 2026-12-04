@@ -52,8 +52,8 @@ class TestManifest:
 
     def test_installable_tools_have_https_or_known_sources(self) -> None:
         for tool in TOOLS:
-            if tool.source and tool.source.kind == "html_index":
-                assert tool.source.location.startswith("https://")
+            if tool.source:
+                assert tool.source.kind in ("github", "npm"), tool.id
             if tool.source and tool.source.fallback_url:
                 assert tool.source.fallback_url.startswith("https://")
         assert not get_tool("wine").installable

@@ -135,7 +135,6 @@ EmuPipeline needs `pyyaml` and `pydantic` (the check of `config.yaml`). Only the
 | Command | What it adds | Why you need it |
 |---|---|---|
 | `pip install emupipeline` | `pyyaml`, `pydantic` | All steps and the command line |
-| `pip install "emupipeline[images]"` | Pillow | Convert pictures to WebP |
 | `pip install "emupipeline[web]"` | FastAPI, uvicorn | The Control Center (web interface) |
 | `pip install "emupipeline[full]"` | All of the above | Recommended |
 | `pip install -e ".[dev]"` | Test and lint tools | For developers |
@@ -163,7 +162,7 @@ You can do the same in the Control Center: click the **tools** badge at the top,
 | `--latest` | Install the newest version. This version was not tested with EmuPipeline. The checksum is checked only when the source publishes one. In the Control Center, this is the box **Versão mais nova, não testada**. |
 | `--allow-unverified` | Install also when no checksum is available. **Terminal only.** Use it only when you trust the source. |
 
-At this time, `ffmpeg`, ImageMagick, and `igir` do not have a fixed version. To install them, use `--latest`. If the source has no checksum, also use `--allow-unverified`. For `igir`, you can also use `npm install -g igir`.
+At this time, `ffmpeg` and `igir` do not have a fixed version. To install them, use `--latest`. If the source has no checksum, also use `--allow-unverified`. For `igir`, you can also use `npm install -g igir`.
 
 | Program | Used by step | Where EmuPipeline downloads it |
 |---|---|---|
@@ -173,7 +172,7 @@ At this time, `ffmpeg`, ImageMagick, and `igir` do not have a fixed version. To 
 | `dolphin-tool` | Compress ROMs (RVZ) | npm package `@emmercm/dolphin-tool-linux-*` (SHA-512 checked) |
 | `maxcso` | Compress ROMs (CSO) | npm package `@emmercm/maxcso-linux-*` (SHA-512 checked) |
 | `7zz` (7-Zip) | ROM catalog (`.7z` files) | 7-Zip releases on GitHub |
-| `magick` (ImageMagick 7) | Upscale sharpening | AppImage from imagemagick.org (extracted, so FUSE is not necessary) |
+| `magick` (ImageMagick 7) | Convert to WebP, Clean originals (check of each WebP), Upscale sharpening | AppImage from the ImageMagick releases on GitHub, fixed version, SHA-256 checked (extracted, so FUSE is not necessary) |
 | `waifu2x-ncnn-vulkan`, `realesrgan-ncnn-vulkan` | Upscale pictures | Releases on GitHub (Ubuntu build). They need a GPU with Vulkan. |
 | `wine`, `findmnt` | Port launchers, ROM catalog | Not downloaded. Install them with your package manager. |
 
@@ -993,7 +992,7 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | `ERRO DE CONFIGURAÇÃO` with a field name | A value in `config.yaml` is not valid. | Read the field name and message. Correct the value. |
 | `igir não encontrado` | igir is not installed. | `npm install -g igir`. Or set `roms.enable_igir: false`. |
 | ffmpeg errors | ffmpeg is missing or old. | Install ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
-| `magick: command not found` | ImageMagick 7 is missing. | Install it, or set `upscale.post_process: false`. |
+| `ImageMagick (magick) não encontrado` | ImageMagick 7 is missing. The picture steps do not work without it. | `emupipeline tools install imagemagick` |
 | A step: program not found | The path in `tools.<id>.path` is wrong. | Correct the path. Make the file executable. Or remove the line, to use the program that `emupipeline tools install` installed. |
 | Many pictures have no match | `fuzzy_threshold` is too high, or names are very different. | Try `0.70`. Read `unmatched_images.txt`. |
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |

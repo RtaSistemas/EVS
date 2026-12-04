@@ -9,8 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.steps.step_convert import WebPConverter
 
@@ -56,35 +54,45 @@ class TestWebPConverter:
         assert entry.action == "convert_to_webp"
         assert "test.png" in entry.source
 
-    def test_does_not_delete_original(self, config_factory, tmp_project):
+    def test_does_not_delete_original(self, config_factory, tmp_project, fake_magick):
         """WebPConverter NÃO deve deletar o original (responsabilidade do OriginalCleaner)."""
-        pytest.importorskip("PIL", reason="Pillow não instalado")
         config_factory()
-        from PIL import Image
-
         img = tmp_project / "source" / "images" / "test.png"
         img.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGB", (10, 10), color="red").save(img, "PNG")
+        img.write_bytes((_FIXTURES / "valid.png").read_bytes())
 
-        converter = WebPConverter(mode=ExecutionMode.NORMAL)
-        converter.process_file(img)
+        result = WebPConverter(mode=ExecutionMode.NORMAL).process_file(img)
 
+        assert result == "converted"
         assert img.exists(), (
             "WebPConverter deletou o original — violação de responsabilidade única!"
         )
+        assert img.with_suffix(".webp").read_bytes() == _VALID_WEBP
 
-    def test_missing_pillow_returns_error(self, config_factory, tmp_project):
-        config_factory()
+    def test_command_keeps_quality_and_flattens_alpha(
+        self, config_factory, tmp_project, fake_magick, programs
+    ):
+        config_factory({"webp": {"quality": 77}})
+        img = tmp_project / "source" / "images" / "test.png"
+        img.parent.mkdir(parents=True, exist_ok=True)
+        img.write_bytes(b"png")
+        WebPConverter(mode=ExecutionMode.NORMAL).process_file(img)
+        convert = next(c for c in programs.called("magick") if c[-1].startswith("webp:"))
+        assert convert[convert.index("-quality") + 1] == "77"
+        assert "remove" in convert  # -alpha remove: fundo branco, como antes
+        assert all(env.get("MAGICK_THREAD_LIMIT") == "1" for env in programs.envs)
+
+    def test_missing_magick_returns_error(self, config_factory, tmp_project):
+        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
         img = tmp_project / "source" / "images" / "test.png"
         img.write_bytes(b"fake_png")
 
-        # Instancia o converter antes de suprimir PIL (para não afetar __init__)
         converter = WebPConverter(mode=ExecutionMode.NORMAL)
-
-        # Suprime PIL apenas durante process_file — evita interferir com outros imports
-        with patch.dict("sys.modules", {"PIL": None, "PIL.Image": None}):
+        with patch.object(converter.logger, "error") as error:
             result = converter.process_file(img)
         assert result == "error"
+        assert "tools install imagemagick" in error.call_args.args[0]
+        assert not img.with_suffix(".webp").exists()
 
     def test_audit_without_report_returns_error(self, config_factory, tmp_project):
         """AUDIT sem AuditReport injetado retorna 'error' em vez de crash."""
@@ -96,32 +104,41 @@ class TestWebPConverter:
         result = converter.process_file(img)
         assert result == "error"
 
-    def test_conversion_exception_returns_error(self, config_factory, tmp_project):
-        """Exceção durante conversão retorna 'error' e não deixa arquivo corrompido."""
-        pytest.importorskip("PIL", reason="Pillow não instalado")
+    def test_conversion_failure_returns_error(
+        self, config_factory, tmp_project, fake_magick, programs
+    ):
+        """magick falhou: 'error' e nenhum WebP (nem temporário) fica no disco."""
         config_factory()
         img = tmp_project / "source" / "images" / "test.png"
         img.write_bytes(b"not_a_valid_png")
+        programs.on("magick", lambda cmd: (1, "", "improper image header"))
 
-        converter = WebPConverter(mode=ExecutionMode.NORMAL)
-        result = converter.process_file(img)
+        result = WebPConverter(mode=ExecutionMode.NORMAL).process_file(img)
         assert result == "error"
-        assert not img.with_suffix(".webp").exists()
+        assert sorted(p.name for p in img.parent.iterdir()) == ["test.png"]
 
-    def test_rgba_image_converts_without_error(self, config_factory, tmp_project):
-        """Imagem RGBA deve ser convertida sem erro (composite em fundo branco)."""
-        pytest.importorskip("PIL", reason="Pillow não instalado")
-        from PIL import Image
-
+    def test_output_that_does_not_decode_is_not_kept(
+        self, config_factory, tmp_project, fake_magick, programs
+    ):
+        """O WebP é decodificado antes de existir (D2): saída quebrada não fica."""
         config_factory()
         img = tmp_project / "source" / "images" / "test.png"
-        img.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGBA", (10, 10), (255, 0, 0, 128)).save(img, "PNG")
+        img.write_bytes(b"png")
+        truncated = (_FIXTURES / "truncated.webp").read_bytes()
 
+        def corrupt_output(cmd):
+            if cmd[-1].startswith("webp:"):  # magick "converte", mas grava lixo
+                Path(cmd[-1].split(":", 1)[1]).write_bytes(truncated)
+                return None
+            return fake_magick(cmd)  # a decodificação é a simulada de sempre
+
+        programs.on("magick", corrupt_output)
         converter = WebPConverter(mode=ExecutionMode.NORMAL)
-        result = converter.process_file(img)
-        assert result == "converted"
-        assert img.with_suffix(".webp").exists()
+        with patch.object(converter.logger, "error") as error:
+            result = converter.process_file(img)
+        assert result == "error"
+        assert "não decodifica" in error.call_args.args[0]
+        assert sorted(p.name for p in img.parent.iterdir()) == ["test.png"]
 
 
 class TestOriginalCleanerRun:
@@ -345,7 +362,7 @@ class TestOriginalCleanerProcessFile:
         assert audit.total == 1
         assert audit.entries()[0].action == "delete_original"
 
-    def test_normal_deletes_original(self, config_factory, tmp_project):
+    def test_normal_deletes_original(self, config_factory, tmp_project, fake_magick):
         """Em NORMAL, confirmado e com WebP válido, process_file deleta o original (T5)."""
         config_factory()
         from emupipeline.steps.step_clean import OriginalCleaner
@@ -365,8 +382,7 @@ class TestOriginalCleanerProcessFile:
 class TestReverify:
     """--reverify: WebP existente que não decodifica vai para a lixeira e é refeito (T3c)."""
 
-    def test_corrupt_webp_is_redone(self, config_factory, tmp_project):
-        pytest.importorskip("PIL")
+    def test_corrupt_webp_is_redone(self, config_factory, tmp_project, fake_magick):
         from unittest.mock import patch
 
         from emupipeline.core.context import run_overrides
@@ -395,7 +411,7 @@ class TestReverify:
         assert image(imgs / "sf2.webp")
         assert conv.trashed_bytes == 60  # o WebP truncado está na lixeira
 
-    def test_without_flag_existing_webp_is_skipped(self, config_factory, tmp_project):
+    def test_without_flag_existing_webp_is_skipped(self, config_factory, tmp_project, fake_magick):
         from unittest.mock import patch
 
         from emupipeline.core.processor import ExecutorType
@@ -413,18 +429,13 @@ class TestReverify:
         assert conv.get_stats() == {"skipped_exists": 1}
 
 
-class TestProcessExecutor:
-    """O conversor usa processos de verdade (WO-001 T13b).
+class TestExecutor:
+    """O trabalho é do `magick` (um processo por imagem): threads, uma por magick."""
 
-    Antes, o step não podia ser enviado a outro processo (locks no objeto), e a
-    conversão falhava em produção com "cannot pickle '_thread.lock'". Os testes
-    forçavam threads e escondiam o defeito.
-    """
-
-    def test_converts_with_process_pool(self, config_factory, tmp_project):
-        pytest.importorskip("PIL")
+    def test_uses_threads_and_single_threaded_magick(
+        self, config_factory, tmp_project, fake_magick, programs
+    ):
         from emupipeline.core.processor import ExecutorType
-        from emupipeline.core.verify import image
         from emupipeline.steps.step_convert import WebPConverter
 
         config_factory()
@@ -433,10 +444,10 @@ class TestProcessExecutor:
         for i in range(3):
             (imgs / f"g{i}.png").write_bytes((_FIXTURES / "valid.png").read_bytes())
         conv = WebPConverter(mode=ExecutionMode.NORMAL)
-        assert conv._executor_type == ExecutorType.PROCESS
+        assert conv._executor_type == ExecutorType.THREAD
         conv.run()
         assert conv.get_stats().get("converted") == 3
-        assert all(image(imgs / f"g{i}.webp") for i in range(3))
+        assert programs.envs and all(e["MAGICK_THREAD_LIMIT"] == "1" for e in programs.envs)
 
     def test_step_survives_pickling(self, config_factory):
         import pickle  # noqa: S403 — o teste prova que o step atravessa processos

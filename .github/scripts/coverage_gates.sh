@@ -12,6 +12,7 @@ gate() {
 }
 
 # O que protege os arquivos do usuário: todo ramo testado.
-gate 100 "*/core/paths.py" "*/core/trash.py" "*/core/verify.py" "*/core/run_context.py"
+gate 100 "*/core/paths.py" "*/core/trash.py" "*/core/verify.py" "*/core/run_context.py" \
+  "*/core/imaging.py" "*/core/hashing.py" "*/core/exec.py"
 # Linha de comando principal (antes fora da medição).
 gate 80 "*/emupipeline/cli.py"

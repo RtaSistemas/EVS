@@ -133,6 +133,7 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
     allowed = {
         ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
         ("step_convert.py", "process_file"): "o WebP de destino nunca existe aqui",
+        ("step_upscale.py", "_apply_unsharp"): "a imagem ampliada é saída do próprio step",
     }
     bad = []
     for path in _py(STEPS):

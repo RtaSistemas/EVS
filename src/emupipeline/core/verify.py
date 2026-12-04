@@ -6,7 +6,7 @@ Tamanho ou código de saída 0 não bastam: um arquivo truncado passa nos dois.
 
 | Formato        | Como                                                            |
 |----------------|-----------------------------------------------------------------|
-| PNG/JPEG/WebP  | Pillow `verify()` e depois `load()` (decodifica os pixels)      |
+| PNG/JPEG/WebP  | ImageMagick decodifica tudo, aviso = erro (`core.imaging`)       |
 | Vídeo          | `ffprobe`: duração igual à da origem (± 1 s) e um stream de vídeo |
 | CHD            | `chdman verify -i`                                              |
 | RVZ            | `dolphin-tool verify -i`                                        |
@@ -66,33 +66,11 @@ def _tail(text: str, n: int = 200) -> str:
 # ---------------------------------------------------------------------------
 
 
-PILLOW_MISSING = "Pillow não instalado (pip install emupipeline[images])"
-
-
-def pillow_available() -> bool:
-    """True se o Pillow pode ser importado (as imagens só são conferidas com ele)."""
-    try:
-        import PIL  # noqa: F401 — só testa se existe
-    except ImportError:
-        return False
-    return True
-
-
 def image(path: Path) -> Result:
-    """Decodifica a imagem inteira (não basta o cabeçalho)."""
-    try:
-        from PIL import Image
-    except ImportError:
-        return Failed(PILLOW_MISSING)
-    try:
-        with Image.open(path) as img:
-            img.verify()  # estrutura do arquivo
-        with Image.open(path) as img:
-            img.load()  # pixels: pega arquivo truncado
-            size = img.size
-    except Exception as exc:  # noqa: BLE001 — qualquer erro do Pillow = imagem inválida
-        return Failed(f"imagem inválida: {type(exc).__name__}: {exc}")
-    return Verified(f"{size[0]}x{size[1]}")
+    """Decodifica a imagem inteira pelo ImageMagick (core.imaging.decode_check)."""
+    from emupipeline.core.imaging import decode_check
+
+    return decode_check(path)
 
 
 # ---------------------------------------------------------------------------

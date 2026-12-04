@@ -63,7 +63,7 @@ _NOT_PROCESSED = frozenset({"error", "dry_run", "audit_recorded", "not_applicabl
 
 class ExecutorType(Enum):
     THREAD = auto()  # I/O-bound: subprocess, rede, disco
-    PROCESS = auto()  # CPU-bound: PIL, numpy — contorna GIL
+    PROCESS = auto()  # CPU-bound em Python puro — contorna o GIL
 
 
 class BaseProcessor(ABC):
