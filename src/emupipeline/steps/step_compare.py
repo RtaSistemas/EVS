@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.paths import ensure_within, resolve_user_path, walk_files
+from emupipeline.core.paths import ensure_within, resolve_user_path
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -52,8 +52,8 @@ class FolderComparator(WholeRunStep):
             self.logger.error("Um ou ambos os diretórios não existem.")
             return
 
-        names_a = {p.name for p in walk_files(pa)}
-        names_b = {p.name for p in walk_files(pb)}
+        names_a = {p.name for p in self.walk(pa)}
+        names_b = {p.name for p in self.walk(pb)}
 
         only_a = sorted(names_a - names_b)
         only_b = sorted(names_b - names_a)
@@ -93,7 +93,7 @@ class FolderComparator(WholeRunStep):
                 base, resolve_user_path(base, out_raw), key="compare.output_dir"
             )
             first_in_a: dict[str, Path] = {}
-            for p in walk_files(pa):
+            for p in self.walk(pa):
                 first_in_a.setdefault(p.name, p)
             with replace_directory(out_dir) as staging:
                 for name in common:

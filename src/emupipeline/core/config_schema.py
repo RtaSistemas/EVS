@@ -246,6 +246,14 @@ class PortsConfig(BaseModel):
 _SIZE = r"^\d+(\.\d+)?(B|KiB|MiB|GiB|TiB|KP|MP|GP)?$"
 
 
+class ScanConfig(BaseModel):
+    """Como os steps leem as pastas (EVS-WO-005 T0)."""
+
+    model_config = {"extra": "forbid"}
+    recursive: bool = True  # false: só a pasta configurada
+    max_depth: int | None = Field(default=None, ge=0)  # 0 = só a pasta; vazio = sem limite
+
+
 class ImagingLimits(BaseModel):
     """Limites de cada chamada do ImageMagick (vão por variável de ambiente)."""
 
@@ -363,6 +371,7 @@ class ConfigSchema(BaseModel):
     videos: VideosConfig = Field(default_factory=VideosConfig)
     upscale: UpscaleConfig = Field(default_factory=UpscaleConfig)
     compare: CompareConfig = Field(default_factory=CompareConfig)
+    scan: ScanConfig = Field(default_factory=ScanConfig)
     ports: PortsConfig = Field(default_factory=PortsConfig)
     compress: CompressConfig = Field(default_factory=CompressConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)

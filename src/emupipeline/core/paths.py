@@ -65,16 +65,25 @@ def ensure_within(base: Path, target: Path, *, key: str = "caminho") -> Path:
     return resolved
 
 
-def walk_files(root: Path, *, recursive: bool = True) -> Iterator[Path]:
+def walk_files(
+    root: Path, *, recursive: bool = True, max_depth: int | None = None
+) -> Iterator[Path]:
     """
     Arquivos de uma pasta do usuário, em ordem (o varredor único, EVS-WO-004 T0).
 
     Pula todo nome que começa com `.` **abaixo** de `root` (pasta de originais,
     `.git`, arquivos ocultos); o caminho da própria `root` não conta (ex.:
     `~/.var/app/…`). Não entra em pasta que é link simbólico.
+
+    `max_depth`: quantos níveis de subpasta abaixo de `root` (0 = só a pasta;
+    None = sem limite). `recursive=False` é o mesmo que 0.
     """
+    limit = 0 if not recursive else max_depth
+    base_depth = len(Path(root).parts)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".")) if recursive else []
+        depth = len(Path(dirpath).parts) - base_depth
+        keep = limit is None or depth < limit
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".")) if keep else []
         for name in sorted(filenames):
             path = Path(dirpath) / name
             if not name.startswith(".") and path.is_file():

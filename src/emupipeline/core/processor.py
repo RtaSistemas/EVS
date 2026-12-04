@@ -49,6 +49,8 @@ from emupipeline.core.progress import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from emupipeline.core.dat_manager import DatMaster
     from emupipeline.core.run_context import RunContext
 
@@ -233,6 +235,15 @@ class BaseProcessor(ABC):
     # Varredura de diretório
     # ------------------------------------------------------------------
 
+    def walk(self, directory: Path, *, recursive: bool = True) -> Iterator[Path]:
+        """Arquivos de uma pasta do usuário, conforme scan.recursive e scan.max_depth."""
+        cfg = self.config.get("scan")
+        return walk_files(
+            Path(directory),
+            recursive=recursive and bool(getattr(cfg, "recursive", True)),
+            max_depth=getattr(cfg, "max_depth", None),
+        )
+
     def scan(
         self,
         directory: str | Path,
@@ -246,7 +257,7 @@ class BaseProcessor(ABC):
 
         self.logger.info(f"Escaneando: {directory}")
         files: list[Path] = []
-        for p in walk_files(directory, recursive=recursive):
+        for p in self.walk(directory, recursive=recursive):
             if extensions is None or p.suffix.lower() in extensions:
                 files.append(p)
 

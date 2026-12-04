@@ -450,3 +450,27 @@ def test_scan_works_inside_a_hidden_parent(config_factory, tmp_path):
     (root / ".emupipeline-original").mkdir()
     (root / ".emupipeline-original" / "velho.zip").write_bytes(b"x")
     assert [p.name for p in _S("S").scan(root)] == ["sf2.zip"]
+
+
+import pytest  # noqa: E402 — só os testes do WO-005 usam
+
+
+@pytest.mark.parametrize(
+    ("scan", "count"), [({}, 3), ({"max_depth": 1}, 2), ({"recursive": False}, 1)]
+)
+def test_scan_follows_the_scan_setting(config_factory, tmp_path, scan, count):
+    """EVS-WO-005 T0: scan.recursive e scan.max_depth valem para todo step."""
+    from emupipeline.core.processor import BaseProcessor
+
+    class _S(BaseProcessor):
+        def process_file(self, file_path):
+            return "ok"
+
+    config_factory({"scan": scan})
+    lib = tmp_path / "lib"
+    for rel in ("a.zip", "psx/b.zip", "psx/x/c.zip"):
+        (lib / rel).parent.mkdir(parents=True, exist_ok=True)
+        (lib / rel).write_bytes(b"x")
+    step = _S("S")
+    assert len(step.scan(lib)) == count
+    assert len(list(step.walk(lib))) == count

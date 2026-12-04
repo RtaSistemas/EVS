@@ -241,3 +241,29 @@ class TestSeparateOutput:
         src = tmp_path / "covers"
         src.mkdir()
         assert output_problem(src, tmp_path / out, key="k") is None
+
+
+class TestWalkDepth:
+    """scan.max_depth (EVS-WO-005 T0): 0 = só a pasta, 1 = subpastas diretas…"""
+
+    def _tree(self, root: Path) -> None:
+        for rel in ("a.png", "psx/b.png", "psx/covers/c.png", "psx/covers/x/d.png"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"x")
+
+    @pytest.mark.parametrize(
+        ("depth", "names"),
+        [(0, ["a.png"]), (1, ["a.png", "b.png"]), (2, ["a.png", "b.png", "c.png"]),
+         (None, ["a.png", "b.png", "c.png", "d.png"])],
+    )  # fmt: skip
+    def test_max_depth(self, tmp_path: Path, depth: int | None, names: list[str]) -> None:
+        from emupipeline.core.paths import walk_files
+
+        self._tree(tmp_path)
+        assert [p.name for p in walk_files(tmp_path, max_depth=depth)] == names
+
+    def test_not_recursive_ignores_depth(self, tmp_path: Path) -> None:
+        from emupipeline.core.paths import walk_files
+
+        self._tree(tmp_path)
+        assert [p.name for p in walk_files(tmp_path, recursive=False, max_depth=5)] == ["a.png"]
