@@ -103,7 +103,6 @@ class TestConfigValidation:
 
         example = Path(__file__).resolve().parents[2] / "config.yaml.example"
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(example))
-        monkeypatch.setattr(cfg_module.ConfigLoader, "_instance", None)
-        loader = cfg_module.ConfigLoader()
+        loader = cfg_module.load_config()
         assert loader.get("paths", "videos_dir") is not None
-        monkeypatch.setattr(cfg_module.ConfigLoader, "_instance", None)
+        assert loader.notes == ()  # o exemplo já está na versão atual do formato

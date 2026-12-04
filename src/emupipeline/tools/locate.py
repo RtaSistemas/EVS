@@ -107,7 +107,9 @@ def _config_value(tool: ToolSpec) -> str | None:
     if tool.config_override is None:
         return None
     try:
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
     except (FileNotFoundError, SystemExit, OSError, ValueError):
         return None
     section, key = tool.config_override

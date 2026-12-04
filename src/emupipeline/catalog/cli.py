@@ -37,7 +37,9 @@ def _settings(db_arg: str | None) -> _Settings:
     """Lê o config.yaml se existir. Sem config, usa os padrões."""
     settings = _Settings(db=Path(db_arg).expanduser() if db_arg else None)
     try:
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
     except (FileNotFoundError, SystemExit):
         return settings
     if settings.db is None:

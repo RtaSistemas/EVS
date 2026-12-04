@@ -132,7 +132,9 @@ def run_full_pipeline(
     mode: ExecutionMode, audit: AuditReport | None = None, threads: int | None = None
 ) -> PipelineResult | None:
     """Opção 99 do menu: verifica as ferramentas, roda o pipeline e pergunta se segue após erro."""
-    from emupipeline.core.config import cfg
+    from emupipeline.core.config import get_config
+
+    cfg = get_config()
     from emupipeline.core.env_checker import EnvironmentChecker
     from emupipeline.core.pipeline import Pipeline, StepRun
     from emupipeline.core.registry import get_pipeline_steps
@@ -294,9 +296,9 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         import os
 
         os.environ["EMUPIPELINE_CONFIG"] = args.config
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import reload_config
 
-        cfg.reload()
+        reload_config()
 
     # Determina modo de execução
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -338,7 +340,9 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
     # Verifica ambiente e sai
     if hasattr(args, "check_env") and args.check_env:
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
         from emupipeline.core.env_checker import EnvironmentChecker
 
         checker = EnvironmentChecker(cfg)

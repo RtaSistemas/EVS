@@ -23,7 +23,9 @@ from emupipeline.core.env_checker import DepStatus, EnvironmentChecker
 @pytest.fixture
 def checker(config_factory):
     config_factory()
-    from emupipeline.core.config import cfg
+    from emupipeline.core.config import get_config
+
+    cfg = get_config()
 
     return EnvironmentChecker(cfg)
 
@@ -110,7 +112,9 @@ class TestToolDetection:
 
     def test_igir_required_when_enabled(self, config_factory):
         config_factory({"roms": {"enable_igir": True}})
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
 
         checker = EnvironmentChecker(cfg.schema)
         with patch("emupipeline.tools.locate.locate", self._fake_locate(set())):

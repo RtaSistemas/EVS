@@ -46,7 +46,9 @@ def _base_dir(config: str | None) -> Path:
 
     if config:
         os.environ["EMUPIPELINE_CONFIG"] = config
-    from emupipeline.core.config import cfg
+    from emupipeline.core.config import get_config
+
+    cfg = get_config()
 
     return Path(cfg.base_dir)
 

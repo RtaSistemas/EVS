@@ -132,7 +132,9 @@ def setup_logger(name: str) -> logging.Logger:
     log_dir: Path | None = None
     use_json = False
     try:
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
 
         level_str = cfg.get("global", "logging_level", "INFO")
         level = getattr(logging, level_str.upper(), logging.INFO)

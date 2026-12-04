@@ -140,7 +140,9 @@ class TestDatMasterCache:
     """
 
     def _cache_db(self) -> Path:
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
 
         return Path(cfg.base_dir) / ".cache" / "dat-cache.db"
 

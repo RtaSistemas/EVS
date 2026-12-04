@@ -103,7 +103,9 @@ class GameInfo:
 def _default_cache_db() -> Path | None:
     """<base_dir>/.cache/dat-cache.db do config atual (None sem config)."""
     try:
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
 
         return Path(cfg.base_dir) / ".cache" / "dat-cache.db"
     except (FileNotFoundError, SystemExit, OSError, AttributeError):

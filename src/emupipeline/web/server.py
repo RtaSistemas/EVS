@@ -76,7 +76,9 @@ def _app_version() -> str:
 def _load_cfg() -> tuple[Any, str | None]:
     """Devolve (cfg, erro). Nunca levanta: o painel precisa abrir mesmo sem config."""
     try:
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
 
         return cfg, None
     except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
@@ -233,7 +235,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if cfg is None:
             return JSONResponse({"detail": error}, status_code=500)
         try:
-            cfg.reload()
+            from emupipeline.core.config import reload_config
+
+            # Config novo para as próximas execuções; uma execução em andamento
+            # (não há: 409 acima) continuaria com o dela.
+            cfg = reload_config()
         except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
             return JSONResponse({"detail": str(exc).strip()}, status_code=500)
         # O log passa a ir para a pasta do config novo (paths.output_logs).

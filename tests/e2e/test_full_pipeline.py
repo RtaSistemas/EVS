@@ -194,9 +194,7 @@ kpi:
     monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
     import emupipeline.core.config as cfg_mod
 
-    cfg_mod.ConfigLoader._instance = None
-    fresh = cfg_mod.ConfigLoader()
-    cfg_mod.cfg = fresh
+    cfg_mod.set_config(cfg_mod.load_config(cfg_path))
 
     return {"dirs": dirs, "dat_path": dat_path, "cfg_path": cfg_path, "tmp": tmp_path}
 
@@ -481,7 +479,7 @@ class TestWebPConverterE2E:
         for name in ("sf2", "mslug"):
             Image.new("RGB", (32, 32), color="blue").save(out_imgs / f"{name}.png", "PNG")
 
-        # Usa ThreadPoolExecutor para evitar problema de pickle do ConfigLoader singleton
+        # Usa ThreadPoolExecutor: mais leve nos testes (PROCESS é coberto em test_convert)
         with patch.object(WebPConverter, "_executor_type", ExecutorType.THREAD):
             WebPConverter().run()
 
@@ -648,7 +646,9 @@ class TestFullPipelineAudit:
 class TestEnvironmentCheckerE2E:
     def test_check_all_returns_results(self, e2e_env):
         """check_all() retorna lista de DepStatus com ao menos as ferramentas essenciais."""
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
         from emupipeline.core.env_checker import EnvironmentChecker
 
         checker = EnvironmentChecker(cfg.schema)
@@ -660,7 +660,9 @@ class TestEnvironmentCheckerE2E:
 
     def test_configured_binary_path_is_found(self, e2e_env, tmp_path, monkeypatch):
         """Um caminho de binário no config (paths.bin_waifu2x) é achado primeiro."""
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
         from emupipeline.core.env_checker import EnvironmentChecker
 
         binary = tmp_path / "waifu2x-ncnn-vulkan"
@@ -674,7 +676,9 @@ class TestEnvironmentCheckerE2E:
 
     def test_missing_binary_is_reported(self, e2e_env, monkeypatch):
         """Binário ausente aparece como não encontrado, com instrução de instalação."""
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
         from emupipeline.core.env_checker import EnvironmentChecker
 
         monkeypatch.setattr("shutil.which", lambda name: None)
@@ -684,7 +688,9 @@ class TestEnvironmentCheckerE2E:
 
     def test_report_is_readable_string(self, e2e_env):
         """report() retorna string legível sem exceções."""
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
         from emupipeline.core.env_checker import EnvironmentChecker
 
         checker = EnvironmentChecker(cfg.schema)

@@ -30,10 +30,12 @@ from typing import TYPE_CHECKING, Any
 from emupipeline.core.context import run_overrides
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.progress import human_size, progress_sink, savings_line, stat_label
-from emupipeline.core.run_context import RunContext
+from emupipeline.core.run_context import RunContext, activate
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    from emupipeline.core.config import AppConfig
 
 
 @dataclass
@@ -151,7 +153,9 @@ def make_step(
 
 def load_dat(log: logging.Logger) -> Any:
     """DatMaster de paths.dat_file, ou None (com aviso) se o arquivo não existir."""
-    from emupipeline.core.config import cfg
+    from emupipeline.core.config import get_config
+
+    cfg = get_config()
     from emupipeline.core.dat_manager import DatMaster
 
     dat_path = cfg.get("paths", "dat_file")
@@ -173,6 +177,7 @@ class Pipeline:
         stop_on_error: bool = True,
         threads: int | None = None,
         reverify: bool = False,
+        config: AppConfig | None = None,
         confirmed: bool = False,
         dat: Any = None,
         cancel: threading.Event | None = None,
@@ -188,6 +193,8 @@ class Pipeline:
         self.stop_on_error = stop_on_error
         self.threads = threads
         self.reverify = reverify
+        # Config desta execução; None = o do processo no momento do run().
+        self.app_config = config
         self.confirmed = confirmed
         self.dat = dat
         self.cancel = cancel or threading.Event()
@@ -217,14 +224,17 @@ class Pipeline:
         from emupipeline.core.logger import add_global_handler, remove_global_handler, set_run_id
         from emupipeline.core.metrics import MetricsCollector
 
-        self.context = RunContext.from_current_config()
+        self.context = RunContext.from_current_config(app=self.app_config)
         set_run_id(self.context.run_id)
         counter = _ErrorCounter()
         add_global_handler(counter)
         collector = MetricsCollector(run_id=self.context.run_id)
         stopped = False  # parou por erro (não pelo usuário)
         try:
-            with run_overrides(threads=self.threads, reverify=self.reverify):
+            with (
+                run_overrides(threads=self.threads, reverify=self.reverify),
+                activate(self.context),
+            ):
                 for cls, step in zip(self.classes, self.steps, strict=True):
                     if stopped or self.cancel.is_set():
                         step.state = "cancelled"
@@ -321,7 +331,9 @@ class Pipeline:
 
     def _export(self, collector: Any) -> list[str]:
         """Grava metrics.json (e o relatório de auditoria) em paths.output_reports."""
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
 
         reports_raw = cfg.get("paths", "output_reports")
         if not reports_raw:

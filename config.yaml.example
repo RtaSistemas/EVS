@@ -9,6 +9,10 @@
 #   - Caminhos relativos na seção "paths" são relativos ao global.base_dir
 #   - Variáveis de ambiente são suportadas: ${HOME}/emulacao
 
+# Versão do formato deste arquivo. Não mude à mão: o programa lê versões
+# antigas (convertendo só em memória) e recusa versões mais novas que ele.
+schema_version: 1
+
 # ---------------------------------------------------------------------------
 # GLOBAL — configurações gerais do pipeline
 # ---------------------------------------------------------------------------

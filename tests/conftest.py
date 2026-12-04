@@ -82,6 +82,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
+            "schema_version": 1,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",
@@ -175,15 +176,12 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         cfg_path.write_text(yaml.dump(config), encoding="utf-8")
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
 
-        # Reseta o singleton e atualiza a variável de módulo para que
-        # importações via `from emupipeline.core.config import cfg`
-        # recebam a nova instância que lê o arquivo de config correto.
-        import emupipeline.core.config as cfg_module
+        # Torna este o config do processo (get_config() passa a devolvê-lo).
+        from emupipeline.core.config import load_config, set_config
 
-        cfg_module.ConfigLoader._instance = None
-        new_cfg = cfg_module.ConfigLoader()  # lê o novo config.yaml via EMUPIPELINE_CONFIG
-        cfg_module.cfg = new_cfg  # atualiza referência do módulo
-        return cfg_module.cfg
+        app = load_config(cfg_path)
+        set_config(app)
+        return app
 
     return _make
 
@@ -284,13 +282,11 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
 
     monkeypatch.setattr(urllib.request, "urlopen", _no_network)
 
-    # Importar só agora: o módulo de config carrega o config.yaml na importação.
-    import emupipeline.core.config as cfg_module
+    from emupipeline.core.config import reset_config
     from emupipeline.core.logger import reset_loggers
 
     reset_loggers(clear_global=True)
-    cfg_module.ConfigLoader._instance = None
-    cfg_module.cfg = cfg_module.ConfigLoader()
+    reset_config()  # cada teste carrega o próprio config (preguiçoso)
     yield
     reset_loggers(clear_global=True)
-    cfg_module.ConfigLoader._instance = None
+    reset_config()

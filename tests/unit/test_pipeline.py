@@ -125,7 +125,7 @@ class TestPipeline:
 
     def test_no_reports_folder(self, config_factory: Any) -> None:
         config_factory()
-        with patch("emupipeline.core.config.cfg.get", side_effect=lambda *a, **k: None):
+        with patch("emupipeline.core.config.AppConfig.get", side_effect=lambda *a, **k: None):
             p = Pipeline([], ExecutionMode.DRY_RUN)
             assert p._export(object()) == []
 
@@ -261,7 +261,7 @@ class TestRunContext:
         seen: list[Any] = []
 
         def first(self: Any, **kw: Any) -> None:
-            cfg_module.cfg.reload()  # como o botão "Recarregar config"
+            cfg_module.reload_config()  # como o botão "Recarregar config"
             seen.append(self.context.config)
 
         def second(self: Any, **kw: Any) -> None:
@@ -273,7 +273,7 @@ class TestRunContext:
         ):
             Pipeline([_cls("optimize_videos"), _cls("kpi_report")], ExecutionMode.DRY_RUN).run()
         assert seen[0] is seen[1]
-        assert seen[0] is not cfg_module.cfg.schema  # o reload criou outro schema
+        assert seen[0] is not cfg_module.get_config().schema  # o reload criou outro schema
 
     def test_run_id_sorts_by_time(self) -> None:
         import re
@@ -287,3 +287,29 @@ class TestRunContext:
         step = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
         assert step.context.base_dir == step.config.base_dir
         assert step.context.section("global").threads == 2
+
+
+class TestStepConfigComesFromRun:
+    """Steps criados dentro de uma execução leem o config dela, não o do processo."""
+
+    def test_step_config_is_run_config(self, config_factory: Any) -> None:
+        import emupipeline.core.config as cfg_module
+
+        run_cfg = config_factory({"global": {"threads": 3}})
+        seen: list[Any] = []
+
+        def spy(self: Any, **kw: Any) -> None:
+            cfg_module.reload_config()  # outro objeto para as próximas execuções
+            seen.append(self.config)
+
+        with patch.object(_cls("kpi_report"), "run", spy):
+            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN, config=run_cfg).run()
+        assert seen == [run_cfg]
+        assert cfg_module.get_config() is not run_cfg
+
+    def test_outside_a_run_uses_process_config(self, config_factory: Any) -> None:
+        from emupipeline.core.run_context import active_context
+
+        app = config_factory()
+        assert active_context() is None
+        assert _cls("kpi_report")().config is app

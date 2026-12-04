@@ -17,12 +17,34 @@ from __future__ import annotations
 
 import time
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from emupipeline.core.config import AppConfig
     from emupipeline.core.trash import Trash
+
+_active: ContextVar[RunContext | None] = ContextVar("emupipeline_run_context", default=None)
+
+
+def active_context() -> RunContext | None:
+    """O contexto da execução em andamento nesta thread (None fora de uma execução)."""
+    return _active.get()
+
+
+@contextmanager
+def activate(context: RunContext) -> Iterator[None]:
+    """Torna `context` o contexto ativo (steps criados dentro do `with` o recebem)."""
+    token = _active.set(context)
+    try:
+        yield
+    finally:
+        _active.reset(token)
 
 
 def new_run_id() -> str:
@@ -38,20 +60,28 @@ class RunContext:
     config: Any  # ConfigSchema (pydantic) ou o fallback sem pydantic
     base_dir: Path
     trash: Trash
+    app: AppConfig  # o mesmo config, com .get() (o que os steps usam em self.config)
 
     @classmethod
-    def from_current_config(cls, run_id: str | None = None) -> RunContext:
-        """Contexto a partir do config carregado agora (singleton `cfg`)."""
-        from emupipeline.core.config import cfg
+    def from_current_config(
+        cls, run_id: str | None = None, app: AppConfig | None = None
+    ) -> RunContext:
+        """Contexto a partir de `app` (ou do config do processo, carregado agora)."""
+        from emupipeline.core.config import get_config
         from emupipeline.core.trash import Trash
 
+        app = app or get_config()
         rid = run_id or new_run_id()
-        schema = cfg.schema
+        schema = app.schema
         safety = getattr(schema, "safety", None)
         mode = str(getattr(safety, "delete_mode", "trash"))
-        base = Path(cfg.base_dir)
+        base = Path(app.base_dir)
         return cls(
-            run_id=rid, config=schema, base_dir=base, trash=Trash(base, rid, delete_mode=mode)
+            run_id=rid,
+            config=schema,
+            base_dir=base,
+            trash=Trash(base, rid, delete_mode=mode),
+            app=app,
         )
 
     def section(self, name: str) -> Any:

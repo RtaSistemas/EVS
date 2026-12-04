@@ -1,17 +1,26 @@
 """
-ConfigLoader — singleton que carrega e valida config.yaml.
+Configuração: `load_config()` lê e valida o config.yaml (EVS-WO-001, T13b).
 
-Ordem de busca:
-  1. Variável de ambiente EMUPIPELINE_CONFIG
-  2. Diretório de trabalho atual (CWD/config.yaml)
-  3. Diretório raiz do pacote instalado
+O arquivo continua YAML (decisão D5): é o que o usuário escreve e comenta.
 
-Paths relativos na seção `paths` são resolvidos contra `global.base_dir`.
+- `load_config(path)`: função pura. Lê, migra versões antigas em memória,
+  resolve caminhos, valida e devolve um `AppConfig` imutável.
+- `get_config()`: o config do processo, carregado na primeira chamada (nunca na
+  importação). Quem carrega são os pontos de entrada (cli, painel, catálogo,
+  ferramentas); o `Pipeline` congela o config de cada execução no `RunContext`.
+- `reload_config()`: carrega de novo para as próximas execuções. Uma execução em
+  andamento continua com o config com que começou.
+- `cfg`: nome antigo, mantido por uma versão. Emite DeprecationWarning.
+
+Onde procurar o arquivo: `EMUPIPELINE_CONFIG`, depois `./config.yaml`.
+Caminhos relativos em `paths` são resolvidos contra `global.base_dir`.
 """
 
 from __future__ import annotations
 
 import os
+import threading
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -19,105 +28,33 @@ import yaml
 
 from emupipeline.core.config_schema import ConfigSchema, load_and_validate
 
+# Versão do formato do config.yaml. Um arquivo mais novo que o código é recusado.
+SCHEMA_VERSION = 1
 
-class ConfigLoader:
-    """Singleton. Importe como: `from emupipeline.core.config import cfg`"""
 
-    _instance: ConfigLoader | None = None
-    _schema: ConfigSchema | None
-    _path: Path
+def _migrate_0_to_1(raw: dict[str, Any]) -> str:
+    raw["schema_version"] = 1
+    return "config sem schema_version: tratado como versão 0 e lido como versão 1"
 
-    def __new__(cls) -> ConfigLoader:
-        if cls._instance is None:
-            inst = object.__new__(cls)
-            inst._schema = None
-            inst._load()
-            cls._instance = inst
-        return cls._instance
 
-    # ------------------------------------------------------------------
-    # Carregamento
-    # ------------------------------------------------------------------
+# versão de origem → migração para a seguinte (só em memória; o arquivo não muda)
+_MIGRATIONS = {0: _migrate_0_to_1}
 
-    def _find_config(self) -> Path:
-        env = os.environ.get("EMUPIPELINE_CONFIG")
-        if env:
-            p = Path(env)
-            if p.exists():
-                return p
-            raise FileNotFoundError(f"EMUPIPELINE_CONFIG aponta para arquivo inexistente: {p}")
 
-        # Só a pasta atual. Antes havia também a raiz do repositório, o que fazia
-        # a suíte de testes ler o config.yaml real do desenvolvedor (WO-001 T6).
-        candidates = [Path.cwd() / "config.yaml"]
-        for c in candidates:
-            if c.exists():
-                return c
+class AppConfig:
+    """Config carregado. Imutável: para mudar, carregue outro (load_config)."""
 
-        raise FileNotFoundError(
-            "config.yaml não encontrado.\n"
-            "Defina EMUPIPELINE_CONFIG=<caminho> ou rode do diretório do projeto."
-        )
+    __slots__ = ("_notes", "_path", "_schema")
 
-    def _load(self) -> None:
-        path = self._find_config()
-        self._path = path.resolve()
-        with path.open(encoding="utf-8") as fh:
-            raw: dict[str, Any] = yaml.safe_load(fh) or {}
-
-        # Resolve caminhos relativos em `paths` contra base_dir
-        base_dir_raw = raw.get("global", {}).get("base_dir", "~/emupipeline")
-        base = Path(base_dir_raw).expanduser().resolve()
-        paths_raw = raw.get("paths", {})
-        for key, val in paths_raw.items():
-            if isinstance(val, str) and not val.startswith("/") and not val.startswith("~"):
-                paths_raw[key] = str(base / val)
-
-        self._schema = load_and_validate(path, raw)
-        _check_safe_paths(self._schema, path)
-
-    # ------------------------------------------------------------------
-    # Acesso
-    # ------------------------------------------------------------------
+    def __init__(self, schema: ConfigSchema, path: Path, notes: tuple[str, ...] = ()) -> None:
+        self._schema = schema
+        self._path = path
+        self._notes = notes
 
     @property
     def schema(self) -> ConfigSchema:
-        if self._schema is None:
-            raise RuntimeError("estado interno inválido: self._schema é None")
+        """O schema validado (pydantic)."""
         return self._schema
-
-    def get(self, section: str, key: str | None = None, default: Any = None) -> Any:
-        """
-        Acesso compatível com a v4.
-
-        cfg.get("global", "threads")  → int
-        cfg.get("videos", "crf")      → int
-        cfg.get("paths", "dat_file")  → Path
-        cfg.get("images")             → sub-objeto com atributos
-        """
-        schema = self.schema
-        section_map: dict[str, Any] = {
-            "global": schema.global_,
-            "paths": schema.paths,
-            "roms": schema.roms,
-            "images": schema.images,
-            "webp": schema.webp,
-            "videos": schema.videos,
-            "upscale": schema.upscale,
-            "compare": schema.compare,
-            "ports": schema.ports,
-            "compress": schema.compress,
-            "catalog": schema.catalog,
-            "safety": schema.safety,
-        }
-        if section not in section_map:
-            return default
-        obj = section_map[section]
-        if key is None:
-            return obj
-        # Seção global é mapeada como global_ no schema
-        attr = "base_dir" if (section == "global" and key == "base_dir") else key
-        return getattr(obj, attr, default)
 
     @property
     def path(self) -> Path:
@@ -125,16 +62,160 @@ class ConfigLoader:
         return self._path
 
     @property
+    def notes(self) -> tuple[str, ...]:
+        """O que a migração em memória mudou (vazio se nada)."""
+        return self._notes
+
+    @property
     def base_dir(self) -> Path:
-        base: Path = self.schema.global_.base_dir
+        """global.base_dir resolvido."""
+        base: Path = self._schema.global_.base_dir
         return base
 
-    def reload(self) -> None:
-        """Força recarga (útil em testes)."""
-        ConfigLoader._instance = None
-        self._schema = None
-        self._load()
-        ConfigLoader._instance = self
+    def get(self, section: str, key: str | None = None, default: Any = None) -> Any:
+        """
+        Acesso compatível com a v4.
+
+        config.get("global", "threads")  → int
+        config.get("paths", "dat_file")  → Path
+        config.get("images")             → sub-objeto com atributos
+        """
+        obj = getattr(self._schema, "global_" if section == "global" else section, None)
+        if obj is None:
+            return default
+        if key is None:
+            return obj
+        return getattr(obj, key, default)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """AppConfig atravessa processos (ExecutorType.PROCESS)."""
+        return {"schema": self._schema, "path": self._path, "notes": self._notes}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self._schema = state["schema"]
+        self._path = state["path"]
+        self._notes = state["notes"]
+
+
+def find_config_path() -> Path:
+    """EMUPIPELINE_CONFIG, ou ./config.yaml."""
+    env = os.environ.get("EMUPIPELINE_CONFIG")
+    if env:
+        p = Path(env)
+        if p.exists():
+            return p
+        raise FileNotFoundError(f"EMUPIPELINE_CONFIG aponta para arquivo inexistente: {p}")
+    # Só a pasta atual. Antes havia também a raiz do repositório, o que fazia
+    # a suíte de testes ler o config.yaml real do desenvolvedor (WO-001 T6).
+    candidate = Path.cwd() / "config.yaml"
+    if candidate.exists():
+        return candidate
+    raise FileNotFoundError(
+        "config.yaml não encontrado.\n"
+        "Defina EMUPIPELINE_CONFIG=<caminho> ou rode do diretório do projeto."
+    )
+
+
+def load_config(path: Path | None = None) -> AppConfig:
+    """
+    Lê, migra, resolve e valida o config.yaml. Não guarda nada em lugar nenhum.
+
+    Raises:
+        FileNotFoundError: arquivo não encontrado.
+        SystemExit: valor inválido, caminho perigoso ou schema_version mais nova.
+    """
+    path = Path(path) if path is not None else find_config_path()
+    with path.open(encoding="utf-8") as fh:
+        raw: dict[str, Any] = yaml.safe_load(fh) or {}
+
+    notes = _migrate(raw, path)
+
+    # Resolve caminhos relativos em `paths` contra base_dir
+    base_dir_raw = raw.get("global", {}).get("base_dir", "~/emupipeline")
+    base = Path(base_dir_raw).expanduser().resolve()
+    paths_raw = raw.get("paths", {})
+    for key, val in paths_raw.items():
+        if isinstance(val, str) and not val.startswith("/") and not val.startswith("~"):
+            paths_raw[key] = str(base / val)
+
+    raw.pop("schema_version", None)
+    schema = load_and_validate(path, raw)
+    _check_safe_paths(schema, path)
+    return AppConfig(schema, path.resolve(), tuple(notes))
+
+
+def _migrate(raw: dict[str, Any], path: Path) -> list[str]:
+    version = raw.get("schema_version", 0)
+    if not isinstance(version, int) or version < 0:
+        raise SystemExit(f"\n❌  {path.name}: schema_version inválida: {version!r}\n")
+    if version > SCHEMA_VERSION:
+        raise SystemExit(
+            f"\n❌  {path.name} é de uma versão mais nova do EmuPipeline "
+            f"(schema_version {version}; este programa lê até {SCHEMA_VERSION}).\n"
+            "    Atualize o programa.\n"
+        )
+    notes = []
+    while version < SCHEMA_VERSION:
+        notes.append(_MIGRATIONS[version](raw))
+        version += 1
+    return notes
+
+
+# ---------------------------------------------------------------------------
+# Config do processo (pontos de entrada)
+# ---------------------------------------------------------------------------
+
+_current: AppConfig | None = None
+_lock = threading.Lock()
+
+
+def get_config() -> AppConfig:
+    """O config do processo; carrega na primeira chamada."""
+    global _current
+    with _lock:
+        if _current is not None:
+            return _current
+        _current = load_config()
+        loaded = _current
+    if loaded.notes:
+        from emupipeline.core.logger import setup_logger
+
+        # DEBUG: a saída --json das ferramentas não pode ganhar linhas extras, e
+        # ler um arquivo antigo não pede ação do usuário.
+        for note in loaded.notes:
+            setup_logger("Config").debug(note)
+    return loaded
+
+
+def set_config(config: AppConfig | None) -> None:
+    """Troca o config do processo (None: carrega de novo no próximo get_config)."""
+    global _current
+    with _lock:
+        _current = config
+
+
+def reload_config() -> AppConfig:
+    """Lê o config.yaml de novo para as próximas execuções."""
+    config = load_config()
+    set_config(config)
+    return config
+
+
+def reset_config() -> None:
+    """Esquece o config carregado (testes)."""
+    set_config(None)
+
+
+def __getattr__(name: str) -> Any:
+    """`cfg` ainda funciona por uma versão, com aviso (use get_config)."""
+    if name == "cfg":
+        warnings.warn(
+            "emupipeline.core.config.cfg está obsoleto; use get_config()",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return get_config()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _check_safe_paths(schema: Any, config_path: Path) -> None:
@@ -183,7 +264,3 @@ def _iter_dirs(schema: Any) -> list[tuple[str, Any]]:
             if value:
                 items.append((f"{section}.{name}", value))
     return items
-
-
-# Instância global
-cfg = ConfigLoader()

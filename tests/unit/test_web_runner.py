@@ -184,7 +184,9 @@ class TestRun:
 
     def test_threads_override_reaches_step_without_touching_config(self, config_factory) -> None:
         config_factory()
-        from emupipeline.core.config import cfg
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
 
         seen: list[Any] = []
         cls = _step_class("kpi_report")

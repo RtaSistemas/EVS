@@ -411,3 +411,40 @@ class TestReverify:
         with patch.object(WebPConverter, "_executor_type", ExecutorType.THREAD):
             conv.run()
         assert conv.get_stats() == {"skipped_exists": 1}
+
+
+class TestProcessExecutor:
+    """O conversor usa processos de verdade (WO-001 T13b).
+
+    Antes, o step não podia ser enviado a outro processo (locks no objeto), e a
+    conversão falhava em produção com "cannot pickle '_thread.lock'". Os testes
+    forçavam threads e escondiam o defeito.
+    """
+
+    def test_converts_with_process_pool(self, config_factory, tmp_project):
+        pytest.importorskip("PIL")
+        from emupipeline.core.processor import ExecutorType
+        from emupipeline.core.verify import image
+        from emupipeline.steps.step_convert import WebPConverter
+
+        config_factory()
+        imgs = tmp_project / "output" / "images"
+        imgs.mkdir(parents=True, exist_ok=True)
+        for i in range(3):
+            (imgs / f"g{i}.png").write_bytes((_FIXTURES / "valid.png").read_bytes())
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        assert conv._executor_type == ExecutorType.PROCESS
+        conv.run()
+        assert conv.get_stats().get("converted") == 3
+        assert all(image(imgs / f"g{i}.webp") for i in range(3))
+
+    def test_step_survives_pickling(self, config_factory):
+        import pickle  # noqa: S403 — o teste prova que o step atravessa processos
+
+        from emupipeline.steps.step_convert import WebPConverter
+
+        config_factory()
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        clone = pickle.loads(pickle.dumps(conv))  # noqa: S301 — dado criado pelo próprio teste
+        clone.update_stat("converted")
+        assert clone.get_stats() == {"converted": 1}

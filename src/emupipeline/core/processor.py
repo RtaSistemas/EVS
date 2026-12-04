@@ -85,11 +85,15 @@ class BaseProcessor(ABC):
         mode: ExecutionMode = ExecutionMode.NORMAL,
         audit: AuditReport | None = None,
     ) -> None:
-        from emupipeline.core.config import cfg as _cfg
+        from emupipeline.core.config import get_config
+        from emupipeline.core.run_context import active_context
 
+        # Config da execução (RunContext ativo, criado pelo Pipeline); fora de uma
+        # execução, o config do processo. Nunca muda no meio da execução (T13b).
+        context = active_context()
         self.name = name
         self.logger = setup_logger(name)
-        self.config = _cfg
+        self.config = context.app if context is not None else get_config()
         self._mode = mode
         self._audit = audit
 
@@ -98,7 +102,7 @@ class BaseProcessor(ABC):
         self._metrics: StepMetrics | None = None
         self._dat: DatMaster | None = None
         self.stat_labels: dict[str, str] = dict(type(self).default_stat_labels)
-        self._context: RunContext | None = None
+        self._context: RunContext | None = context
         # Bytes que este step mandou para a lixeira (o espaço ainda está ocupado).
         self.trashed_bytes = 0
         # Motivo, se o disjuntor parou o último lote (WO-001 T8).
@@ -190,6 +194,30 @@ class BaseProcessor(ABC):
                 self.trashed_bytes += size
         return held
 
+    # ------------------------------------------------------------------
+    # Envio para processos filhos (ExecutorType.PROCESS)
+    # ------------------------------------------------------------------
+
+    # Atributos que não atravessam processos: locks, andamento, contexto (com a
+    # lixeira) e a auditoria. São refeitos no processo filho.
+    _NOT_PICKLED = ("_stats_lock", "_records_lock", "_tracker", "_context", "_audit")
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Estado enviado ao processo filho, sem os objetos que não serializam."""
+        state = self.__dict__.copy()
+        for key in self._NOT_PICKLED:
+            state.pop(key, None)
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Refaz no processo filho o que __getstate__ deixou de fora."""
+        self.__dict__.update(state)
+        self._stats_lock = threading.Lock()
+        self._records_lock = threading.Lock()
+        self._tracker = None
+        self._context = None
+        self._audit = None
+
     def stat_label(self, key: str) -> str:
         """Nome legível de uma estatística deste step."""
         return stat_label(key, self.stat_labels)
@@ -233,7 +261,9 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     def _make_executor(self, n: int) -> Executor:
-        if self._executor_type == ExecutorType.PROCESS:
+        # Simular e auditar não gastam CPU, e a auditoria precisa ficar neste
+        # processo (um processo filho grava num AuditReport que ninguém lê).
+        if self._executor_type == ExecutorType.PROCESS and self._mode == ExecutionMode.NORMAL:
             # Limita a cpu_count-1 para não afogar o sistema
             safe = min(n, max(1, (os.cpu_count() or 2) - 1))
             return ProcessPoolExecutor(max_workers=safe)
