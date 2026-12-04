@@ -9,6 +9,22 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 📁 Originais ao lado do arquivo — ordem de serviço EVS-WO-004
+
+Decisões do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D21). Uma linha por tarefa:
+
+- **T0 — Um varredor de pastas.** `core.paths.walk_files` substitui 11 varreduras soltas; pula toda pasta oculta abaixo da raiz. Corrige: pasta dentro de uma oculta (`~/.var/app/…`, Flatpak) era varrida como vazia; Compress, gamelist, Validate, Compare, KPI e Clean entravam em pastas ocultas.
+- **T1 — Pasta de originais.** Arquivo descartado ou substituído vai para `.emupipeline-original/<execução>/` **na pasta do próprio arquivo** (mesmo disco, só um rename), com `noload.txt` para o ES-DE não mostrar a pasta. `emupipeline trash list|restore|purge` continua igual e ainda acha as execuções antigas; o `purge` remove a pasta quando ela fica vazia.
+- **T2 — Textos.** Resumo, painel e CLI dizem "pasta de originais".
+- **T3 — Rota do upscale ligada por padrão** (`upscale.route: true`): pula vazias e grandes, amplia pixel art por vizinho mais próximo.
+- **T4 — Documentação.** README 8.1, D21, CLAUDE.md, exemplo do config.
+
+### ⚠️ Mudanças incompatíveis (WO-004)
+
+- Arquivos descartados não vão mais para `base_dir/.emupipeline-trash` nem `~/.local/share/emupipeline/trash`; vão para `.emupipeline-original/` ao lado de cada arquivo. As execuções antigas continuam restauráveis.
+- `upscale.route` passa a ser `true` quando o config não diz nada.
+- Nenhum step lê pasta oculta (nome começando com `.`) dentro das pastas configuradas.
+
 ### 🧰 Um especialista por função — ordem de serviço EVS-WO-003
 
 Princípios D13 (uma ferramenta por função, sem reserva), D14 (uma implementação por função) e D15 (todo teste nasce vermelho), em [`docs/DECISIONS.md`](docs/DECISIONS.md). Uma linha por tarefa:

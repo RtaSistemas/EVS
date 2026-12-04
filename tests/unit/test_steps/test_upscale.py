@@ -45,7 +45,9 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
     out = tmp_project / "output" / "images_upscaled"
 
     def make(**upscale: Any) -> Any:
-        settings = {"models_dir": str(models), **upscale}
+        # route=False: estes testes conferem o comando do upscayl; a rota (padrão
+        # ligado, WO-004 T3) tem a classe dela, que pede route=True.
+        settings = {"models_dir": str(models), "route": False, **upscale}
         config_factory(
             {
                 "tools": {"upscayl": {"path": str(exe)}},
@@ -262,9 +264,13 @@ class TestRoute:
 
         env.programs.on("magick", answer)
 
+    def test_route_is_on_by_default(self, config_factory: Any) -> None:
+        """Decisão do dono (EVS-WO-004 T3)."""
+        assert config_factory().schema.upscale.route is True
+
     def test_route_off_upscales_everything(self, env: Any) -> None:
         self._measures(env, {"sf2.png": (1920, 1080, 5000, "0.2", "0.03")})
-        env.make(post_preset=None)().run()
+        env.make(post_preset=None, route=False)().run()
         assert len(_calls(env)) == 2
 
     def test_large_and_blank_are_skipped(self, env: Any) -> None:

@@ -8,6 +8,7 @@
 | Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese (as `CLAUDE.md` shows). |
 | Rules | D13 (one tool per function), D14 (one implementation per function), D15 (every test is born red; mutation gate stays at zero). |
 | Version | v1 (2026-12-04) |
+| **Status** | **Done (2026-12-04)**, commits `6ae9b6a`…(this T3/T4 commit). Every DoD item is met. Found on the way: `scan()` gave zero files under a hidden parent (Flatpak paths). |
 
 ## Owner decisions (2026-12-04)
 
@@ -53,7 +54,7 @@ Schema default `true`. A config that writes `route: false` keeps it off.
 
 ## Definition of Done
 
-- [ ] No recursive walk over user folders outside `core/paths.walk_files`; the convention test proves it.
-- [ ] Every discard lands next to its file, with `noload.txt`; old trash folders still list, restore and purge.
-- [ ] `upscale.route` defaults to `true`.
-- [ ] Mutation gate at zero; CI green.
+- [x] No recursive walk over user folders outside `core/paths.walk_files`; the convention test proves it.
+- [x] Every discard lands next to its file, with `noload.txt`; old trash folders still list, restore and purge.
+- [x] `upscale.route` defaults to `true`.
+- [x] Mutation gate at zero; CI green.

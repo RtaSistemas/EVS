@@ -10,6 +10,8 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D1. Arquivo descartado vai para a lixeira, no mesmo disco
 
+> **Lugar substituído pela D21** (pasta de originais ao lado do arquivo). O resto vale.
+
 - **Decisão.** Por padrão (`safety.delete_mode: trash`), todo arquivo que um
   step apaga ou substitui vai para uma lixeira e pode ser restaurado
   (`emupipeline trash restore`). A lixeira fica **no mesmo disco** do arquivo:
@@ -132,7 +134,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D11. A triagem só relata
 
-- **Decisão.** `image_triage` nunca apaga, move ou esconde imagem: gera `triagem-<data>.csv` e `.html` e o usuário decide. A única ação automática que usa a triagem é a rota do upscale (`upscale.route`, desligada por padrão): pula vazia e grande, amplia pixel art por vizinho mais próximo.
+- **Decisão.** `image_triage` nunca apaga, move ou esconde imagem: gera `triagem-<data>.csv` e `.html` e o usuário decide. A única ação automática que usa a triagem é a rota do upscale (`upscale.route`, ligada por padrão desde a EVS-WO-004): pula vazia e grande, amplia pixel art por vizinho mais próximo.
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_triage.py::TestStep::test_images_are_never_changed`.
 
@@ -239,6 +241,17 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `tests/integration/test_presets_real.py::test_restoration_gets_closer_to_the_clean_image`.
 
+## D21. Originais ficam ao lado do arquivo, em `.emupipeline-original/`
+
+- **Decisão (dono, EVS-WO-004).** Todo arquivo descartado ou substituído vai para `<pasta do arquivo>/.emupipeline-original/<run_id>/files/<nome>`. A pasta ganha um `noload.txt` vazio. Substitui a ordem de candidatos da D1 (base_dir, XDG, raiz do volume). Execuções antigas continuam listáveis, restauráveis e apagáveis.
+- **Por quê.** Mais simples de entender e de achar: o original está ao lado do arquivo. Mesma pasta = mesmo disco, sem caso especial para HD externo ou cartão SD.
+- **Condições que isso exigiu.**
+  - O ES-DE mostra pasta oculta por padrão (D16); o `noload.txt` faz o ES-DE (≥ 3.1.0) não carregar a pasta.
+  - Nenhuma varredura pode entrar na pasta: todas passam por `core.paths.walk_files`, que pula nomes ocultos abaixo da raiz (antes, 11 varreduras soltas entravam e o Compress comprimiria o original guardado de novo).
+- **Custo aceito.** Uma pasta `.emupipeline-original` por pasta que teve descarte; o espaço só volta com `emupipeline trash purge`, que também remove a pasta vazia.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_trash.py::TestOriginalsFolder`; `tests/conventions/test_single_source.py::test_recursive_walk_only_in_core_paths`; os testes `test_kept_original*` de cada step.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |
@@ -253,6 +266,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 | Índice de 7z | 7-Zip (`7zz`) | — | especialista do formato |
 | Extrair download no instalador | `zipfile`/`tarfile` | — | o instalador não pode depender do que ele instala |
 | Título aproximado | `difflib` | — | D17 |
+| Percorrer pasta do usuário | `core.paths.walk_files` | 11 `rglob` soltos | `test_single_source.py::test_recursive_walk_only_in_core_paths` |
 
 ---
 

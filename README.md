@@ -59,7 +59,7 @@ Use EmuPipeline if you:
 EmuPipeline can delete and replace files. Therefore it has these protections:
 
 - **Two safe modes.** In these modes, it does **not** change your files. Read [section 8](#8-safe-modes-dry-run-and-audit) before your first real run.
-- **A trash folder.** A step does not delete your file. It moves the file to a trash folder on the same disk. You can put the file back. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash).
+- **An originals folder.** A step does not delete your file. It moves the file to the hidden folder `.emupipeline-original/` next to it (same disk; ES-DE does not show it). You can put the file back. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder).
 - **A check before a delete.** A step deletes an original only after it reads the new file and finds no problem.
 - **A stop on many errors.** When most files fail (for example, a program is missing), the step stops.
 
@@ -274,7 +274,7 @@ flowchart LR
         U["7. Upscale pictures<br/>neural network"]
         P["11. Port launchers<br/>make .desktop files"]
         R["13. Image presets<br/>sharpen, restore, logo"]
-        X["14. Clean originals<br/>removes originals to the trash"]
+        X["14. Clean originals<br/>keeps originals in .emupipeline-original"]
         T["15. Image triage<br/>report only"]
         N["16. Normalize pictures<br/>size for Deck or TV"
     end
@@ -439,7 +439,7 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | `upscale.gpu_id` | `auto`, or the number of the GPU. |
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
 | `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#715-image-presets-image_presets). |
-| `upscale.route` | `true`: measure each picture first. Skip empty pictures and pictures that are already large. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `false`. |
+| `upscale.route` | `true`: measure each picture first. Skip empty pictures and pictures that are already large. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (set `false` to upscale every picture). |
 
 How the step works with each picture:
 
@@ -543,7 +543,7 @@ Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` an
 
 ### 7.13 Clean originals (`clean_originals`) — manual
 
-> **This step removes files.** They go to the trash, and you can restore them (see [8.1](#81-recover-a-deleted-or-replaced-file-the-trash)) until you empty the trash.
+> **This step removes files.** They go to `.emupipeline-original/` next to each file, and you can restore them (see [8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)) until you purge them.
 
 **Goal:** Remove PNG and JPG pictures after a good WebP version exists.
 
@@ -582,7 +582,7 @@ The measurements are kept in `.emupipeline/state.db`, by the content of the file
 | `imaging.apply.preset` | The preset name. |
 | `imaging.apply.folder` | The pictures. Default: `paths.output_imgs`. |
 | `imaging.apply.output_dir` | Where the results go. Default: `output/images_presets`. **The originals do not change.** |
-| `imaging.apply.replace_source` | `true`: the result replaces the original, and the original goes to the trash. Default `false`. |
+| `imaging.apply.replace_source` | `true`: the result replaces the original, and the original goes to `.emupipeline-original/`. Default `false`. |
 
 Each result is read completely before it is kept. A result with an error is not kept.
 
@@ -631,7 +631,7 @@ Each media folder of ES-DE has a preset. The step uses the variant for `imaging.
 - The results go to `imaging.normalize.output_dir` (default `output/images_<device>`), in the same folder tree. **The originals do not change.**
 - A logo is saved as PNG, because it has transparency.
 - A folder that is not in `imaging.normalize.profiles` is not touched. `miximages` is not in the list: ES-DE makes miximages itself (its offline generator).
-- A result that is newer than its source is skipped. An older result is made again, and the old result goes to the trash.
+- A result that is newer than its source is skipped. An older result is made again, and the old result goes to `.emupipeline-original/`.
 
 To change the map, set `imaging.normalize.profiles` (folder name → preset name). Your own preset `<name>_deck`/`<name>_tv` is used for each device.
 
@@ -665,7 +665,7 @@ flowchart LR
 
 Audit and dry-run modes only simulate the work. A step that needs the result of an earlier step can show less data in these modes.
 
-### 8.1 Recover a deleted or replaced file (the trash)
+### 8.1 Recover a deleted or replaced file (the originals folder)
 
 In normal mode, some steps remove or replace your files:
 
@@ -673,28 +673,33 @@ In normal mode, some steps remove or replace your files:
 - *Compress ROMs* removes the `.iso`, `.cue`, and `.bin` files after the CHD, RVZ, or CSO is good.
 - *Optimize videos* replaces the old video.
 - *Organize pictures* replaces a picture when `images.overwrite` is `true`.
+- *Image presets* (with `replace_source: true`) and *Normalize pictures* replace a picture or an old result.
 
-By default (`safety.delete_mode: trash`), these files go to a trash folder. They are not deleted.
+By default (`safety.delete_mode: trash`), these files are **not deleted**. Each file goes to a hidden folder `.emupipeline-original/` **in its own folder**:
 
-**The trash is on the same disk as the file.** EmuPipeline does not copy your file to a different disk. It uses the first of these folders that is on the same disk:
+```text
+roms/psx/game.iso   →   roms/psx/.emupipeline-original/20261204-153012-a1b2c3/files/game.iso
+```
 
-1. `<base_dir>/.emupipeline-trash/`
-2. `~/.local/share/emupipeline/trash/`
-3. `<top folder of the disk>/.emupipeline-trash/` (for example, on an SD card or an external disk)
-4. `.emupipeline-trash/` in the folder of the file
+- The file stays on the same disk. EmuPipeline only moves it. It never copies a file.
+- The folder contains an empty file `noload.txt`. ES-DE (version 3.1.0 and later) does not show a folder that contains this file. Do not delete it.
+- No step reads a hidden folder. Thus a kept original is not compressed, converted, or listed in `gamelist.xml` again.
 
 Each run has an ID, for example `20261204-153012-a1b2c3`. At the end of a run, EmuPipeline shows a line like this:
 
 ```text
-12 arquivo(s) na lixeira (3.4 GB). O espaço só é liberado ao esvaziar a lixeira
-(emupipeline trash purge). Para desfazer: emupipeline trash restore 20261204-153012-a1b2c3
+12 arquivo(s) na pasta de originais (3.4 GB), em .emupipeline-original ao lado de cada
+arquivo. O espaço só é liberado com emupipeline trash purge. Para desfazer:
+emupipeline trash restore 20261204-153012-a1b2c3
 ```
 
-> **Important: the disk space is not free yet.** The files in the trash use the same space as before. The space becomes free only after you purge the trash (step 4 below).
+> **Important: the disk space is not free yet.** The kept originals use the same space as before. The space becomes free only after you purge them (step 4 below).
+
+The command is `emupipeline trash`. It also finds the runs of older versions, which used `.emupipeline-trash/` and `~/.local/share/emupipeline/trash/`.
 
 **To put files back:**
 
-1. Show the runs that have files in the trash:
+1. Show the runs that have kept originals:
 
    ```bash
    emupipeline trash list
@@ -713,19 +718,19 @@ Each run has an ID, for example `20261204-153012-a1b2c3`. At the end of a run, E
    ```
 
    - EmuPipeline puts each file back in its original folder.
-   - If a file with that name exists in the original folder, EmuPipeline does **not** replace it. It shows the file as a conflict. To replace it, add `--replace-existing`. Then the current file goes to the trash too, so you can also get it back.
-   - EmuPipeline compares each file with its SHA-256 before it moves the file. If the file in the trash changed, it does not move the file.
+   - If a file with that name exists in the original folder, EmuPipeline does **not** replace it. It shows the file as a conflict. To replace it, add `--replace-existing`. Then the current file is kept too, so you can also get it back.
+   - EmuPipeline compares each file with its SHA-256 before it moves the file. If the kept file changed, it does not move the file.
 
-4. When you are sure that you do not need the old files, purge the trash. This deletes the files permanently and frees the disk space:
+4. When you are sure that you do not need the old files, purge them. This deletes the files permanently and frees the disk space. When the last run in a folder is purged, the `.emupipeline-original` folder is removed too:
 
    ```bash
    emupipeline trash purge --older-than 30 --dry-run   # show what will be deleted
    emupipeline trash purge --older-than 30             # delete runs older than 30 days
    ```
 
-If a run was on an external disk that is not connected, `trash list` tells you. Connect the disk and try again.
+If a run is on an external disk that is not connected, `trash list` tells you. Connect the disk and try again.
 
-To delete files permanently (no trash), set `safety.delete_mode: permanent`. EmuPipeline still writes a list of the deleted files, but you cannot get them back.
+To delete files permanently (nothing kept), set `safety.delete_mode: permanent`. EmuPipeline still writes a list of the deleted files, but you cannot get them back.
 
 ---
 
@@ -758,7 +763,7 @@ Other commands:
 | Command | Meaning |
 |---|---|
 | `emupipeline tools …` | Check and install the external programs. See [section 4.2](#42-external-programs). |
-| `emupipeline trash list \| restore \| purge` | Put back or delete the files in the trash. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash). |
+| `emupipeline trash list \| restore \| purge` | Put back or delete the files in the trash. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder). |
 | `emupipeline catalog …` | The ROM catalog. See [section 11](#11-rom-catalog-compare-devices). |
 | `emupipeline upscale-bench` | Measure the upscale models on your GPU. See [the benchmark](#upscale-benchmark). |
 
@@ -1063,7 +1068,7 @@ mindmap
 | `compress` | `rvz_level` | `5` | From 1 to 9. |
 | `compress` | `psp_format` | `cso` | `cso` or `zso`. |
 | `compress` | `verify_level` | `basic` | `basic` or `full`. `full` also decompresses each CSO/ZSO and compares it with the source. It is slow. |
-| `safety` | `delete_mode` | `trash` | `trash`: removed files go to the trash ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash)). `permanent`: delete them. |
+| `safety` | `delete_mode` | `trash` | `trash`: removed files are kept in `.emupipeline-original/` next to them ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)). `permanent`: delete them. |
 | `safety` | `breaker.max_consecutive_errors` | `10` | Stop the step after this number of errors in sequence. |
 | `safety` | `breaker.max_error_ratio` | `0.20` | Stop the step when this part of the attempted files fails… |
 | `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
@@ -1075,7 +1080,7 @@ mindmap
 | `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. |
 | `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. |
 
-> **Check delete settings.** `videos.delete_original` and `compress.delete_original` remove your original files. With `safety.delete_mode: trash` (the default), you can put them back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash)). In the example file, `videos.delete_original` is `true`.
+> **Check delete settings.** `videos.delete_original` and `compress.delete_original` remove your original files. With `safety.delete_mode: trash` (the default), you can put them back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)). In the example file, `videos.delete_original` is `true`.
 
 ### Environment variable
 

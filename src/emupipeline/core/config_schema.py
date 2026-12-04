@@ -167,7 +167,7 @@ class UpscaleConfig(BaseModel):
     post_preset: str | None = "nitidez_upscale"
     # true: mede cada imagem (triagem) antes: pula vazias e as já grandes
     # (imaging.triage.min_long_side) e amplia pixel art por vizinho mais próximo.
-    route: bool = False
+    route: bool = True
 
     @field_validator("tile")
     @classmethod

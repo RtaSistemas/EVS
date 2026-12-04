@@ -256,8 +256,8 @@ upscale:
   # Rota pela triagem: mede cada imagem antes e
   #   - pula as vazias e as que já são grandes (imaging.triage.min_long_side);
   #   - amplia pixel art por vizinho mais próximo (a rede neural borra sprites).
-  # Recomendado: true. Desligado por padrão para não mudar o que já funciona.
-  route: false
+  # Padrão: true (EVS-WO-004). false: amplia toda imagem pela rede neural.
+  route: true
 
 # ---------------------------------------------------------------------------
 # IMAGING — ImageMagick, o único motor de imagem (docs/DECISIONS.md D7)

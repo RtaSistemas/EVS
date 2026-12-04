@@ -45,8 +45,8 @@ src/emupipeline/
 │   ├── pipeline.py         Pipeline — executor ÚNICO de steps (CLI, menu e painel web)
 │   ├── context.py          run_overrides(threads=…) — valores só desta execução
 │   ├── run_context.py      RunContext (run_id, config, lixeira) + activate()
-│   ├── paths.py            guarda de caminhos: resolve_user_path, ensure_within
-│   ├── trash.py            lixeira por volume + restore/purge
+│   ├── paths.py            guarda de caminhos + walk_files (único varredor de pastas)
+│   ├── trash.py            pasta de originais ao lado do arquivo + restore/purge (D21)
 │   ├── state.py            estado local em SQLite (.emupipeline/state.db)
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
 │   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
@@ -105,7 +105,7 @@ Decisões de projeto (lixeira, verificação, pins, YAML × SQLite…): `docs/DE
 | Princípio | Teste |
 |---|---|
 | **Uma ferramenta por função, sem fallback (D13).** Cada função tem um especialista (imagem: ImageMagick; upscale: upscayl-bin; vídeo: ffmpeg; CHD: chdman…). Faltou o especialista: o step para com a instrução de instalação; nunca faz uma versão pior do trabalho. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
-| **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`. | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate` |
+| **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`; percorrer pasta do usuário só por `core.paths.walk_files` (pula pastas ocultas, como a de originais). | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate`, `::test_recursive_walk_only_in_core_paths` |
 | **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, presets, verify, imaging, hashing, exec, run_context); `test_rules.py::test_suppressions_have_a_reason` |
 
 Nos testes, programas externos são simulados num ponto só: o fixture `programs`
@@ -128,7 +128,7 @@ Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
 
 | Regra | Teste |
 |---|---|
-| Descartar arquivo do usuário só por `self.discard(path, reason=...)` (lixeira no mesmo disco); nunca `unlink`/`os.remove`/`rmtree` direto num step | `tests/conventions/test_rules.py::test_user_files_are_discarded_only_through_trash`, `tests/unit/test_trash.py` |
+| Descartar arquivo do usuário só por `self.discard(path, reason=...)` (vai para `.emupipeline-original/` na pasta do arquivo, com `noload.txt`); nunca `unlink`/`os.remove`/`rmtree` direto num step | `tests/conventions/test_rules.py::test_user_files_are_discarded_only_through_trash`, `tests/unit/test_trash.py` |
 | `atomic_write` sobre arquivo do usuário passa `discard_existing=` (o antigo vai para a lixeira) | `test_rules.py::test_atomic_write_over_user_files_passes_discard_existing` |
 | Verificar a saída **lendo o conteúdo** (`core.verify`) antes de descartar o original; nunca só "código 0" ou tamanho | `tests/unit/test_verify.py`, `tests/unit/test_steps/test_convert.py::TestReverify` |
 | Caminho vindo do config passa por `core.paths` (`resolve_user_path`, `ensure_within`); pasta que um step apaga fica dentro do `base_dir`; `/` e a home são recusados | `tests/unit/test_paths.py` |
