@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from pydantic.functional_validators import AfterValidator
@@ -273,6 +273,27 @@ class ApplyConfig(BaseModel):
     replace_source: bool = False
 
 
+class NormalizeConfig(BaseModel):
+    """Step image_normalize: um preset por pasta de mídia, no tamanho do aparelho."""
+
+    model_config = {"extra": "forbid"}
+    device: Literal["deck", "tv"] = "deck"
+    folder: ExpandedPath | None = None  # vazio: paths.output_imgs
+    output_dir: ExpandedPath | None = None  # vazio: <base_dir>/output/images_<device>
+    # nome da pasta de mídia → preset (usa <preset>_<device> quando existe).
+    # Pasta fora do mapa: a imagem não é tocada.
+    profiles: dict[str, str] = Field(
+        default_factory=lambda: {
+            "covers": "normalizar_capa",
+            "box2dfront": "normalizar_capa",
+            "marquees": "normalizar_logo",
+            "wheel": "normalizar_logo",
+            "screenshots": "normalizar_tela",
+            "titlescreens": "normalizar_tela",
+        }
+    )
+
+
 class ImagingConfig(BaseModel):
     """ImageMagick (core/imaging.py)."""
 
@@ -281,6 +302,7 @@ class ImagingConfig(BaseModel):
     # Presets próprios (além dos embutidos em core/presets.py), validados ao carregar.
     presets: dict[str, list[str | dict[str, dict[str, Any]]]] = Field(default_factory=dict)
     apply: ApplyConfig = Field(default_factory=ApplyConfig)
+    normalize: NormalizeConfig = Field(default_factory=NormalizeConfig)
 
     @field_validator("presets")
     @classmethod
@@ -303,6 +325,14 @@ class ImagingConfig(BaseModel):
         if self.apply.preset not in {*BUILTIN, *self.presets}:
             known = ", ".join(sorted({*BUILTIN, *self.presets}))
             raise ValueError(f"imaging.apply.preset {self.apply.preset!r} não existe ({known})")
+        from emupipeline.core.presets import for_device
+
+        names = {*BUILTIN, *self.presets}
+        for folder, preset in self.normalize.profiles.items():
+            if for_device(preset, self.normalize.device, names) is None:
+                raise ValueError(
+                    f"imaging.normalize.profiles.{folder}: preset {preset!r} não existe"
+                )
         return self
 
 

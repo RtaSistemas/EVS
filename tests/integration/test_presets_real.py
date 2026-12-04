@@ -99,3 +99,31 @@ def test_restoration_gets_closer_to_the_clean_image(
     after = imaging.rmse(out, clean)
     assert after < before, (preset, damage, before, after)
     assert after < must_reach, (preset, damage, before, after)
+
+
+def test_normalize_logo_comes_out_trimmed_with_alpha(tmp_path: Path, config_factory: Any) -> None:
+    """Logo (dois blocos com vão branco) num fundo branco largo: sai cortado e com alpha."""
+    src = tmp_path / "imgs" / "snes" / "marquees"
+    src.mkdir(parents=True)
+    logo = src / "mario.jpg"
+    imaging.run_magick(
+        ["-size", "600x300", "xc:white", "-fill", "red", "-draw", "rectangle 200,100 279,179",
+         "-draw", "rectangle 320,100 399,179",
+         "-quality", "95", f"jpg:{logo}"]
+    )  # fmt: skip
+    out = tmp_path / "out"
+    config_factory(
+        {"imaging": {"normalize": {"folder": str(tmp_path / "imgs"), "output_dir": str(out)}}}
+    )
+    from emupipeline.steps.step_normalize import ImageNormalize
+
+    step = ImageNormalize()
+    step.run()
+    assert step.get_stats()["normalized"] == 1
+    result = out / "snes" / "marquees" / "mario.png"
+    info = imaging.identify(result)
+    assert (info.format, info.width, info.height) == ("PNG", 200, 80)  # só o logo sobrou
+    corners = imaging.run_magick(
+        [str(result), "-alpha", "extract", "-format", "%[fx:minima.r]", "info:"], text=True
+    )
+    assert float(corners.stdout.strip()) == 0.0  # o vão branco entre os blocos ficou transparente
