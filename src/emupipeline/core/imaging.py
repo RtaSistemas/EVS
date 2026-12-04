@@ -158,17 +158,11 @@ def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> N
     """
     Converte `src` para WebP em `dest` (formato explícito, qualquer extensão).
 
-    Transparência é achatada sobre branco, como o conversor sempre fez.
+    A transparência é mantida (o WebP guarda canal alfa): um logo continua sem fundo.
     """
     result = run_magick(
         [
             file_arg(src) + "[0]",
-            "-background",
-            "white",
-            "-alpha",
-            "remove",
-            "-alpha",
-            "off",
             "-quality",
             str(int(quality)),
             "-define",

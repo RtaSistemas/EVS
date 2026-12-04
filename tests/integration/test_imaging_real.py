@@ -61,7 +61,7 @@ class TestDecode:
 
 
 class TestConvert:
-    def test_png_to_webp_decodes_and_has_no_alpha(self, tmp_path: Path) -> None:
+    def test_png_to_webp_keeps_transparency(self, tmp_path: Path) -> None:
         src = tmp_path / "rgba.png"
         imaging.run_magick(["-size", "8x8", "xc:rgba(255,0,0,0.5)", f"png32:{src}"])
         before = imaging.run_magick(["identify", "-format", "%A", imaging.file_arg(src)])
@@ -71,12 +71,14 @@ class TestConvert:
         assert imaging.decode_check(out)
         assert imaging.identify(out).format == "WEBP"
         alpha = imaging.run_magick(["identify", "-format", "%A", imaging.file_arg(out)])
-        assert alpha.stdout.strip().lower() in ("false", "undefined")
-        # Vermelho 50% transparente sobre BRANCO = rosa (G e B ~128), não vermelho puro.
-        green = imaging.run_magick(
-            ["identify", "-format", "%[fx:int(255*p{0,0}.g+0.5)]", imaging.file_arg(out)]
-        )
-        assert 110 <= int(green.stdout.strip()) <= 145
+        assert alpha.stdout.strip().lower() in ("true", "blend")  # o WebP guarda alfa
+        # Continua vermelho 50% transparente: nada de fundo branco pintado por baixo.
+        rgba = imaging.run_magick(
+            ["identify", "-format", "%[fx:int(255*p{0,0}.r+0.5)] %[fx:int(255*p{0,0}.g+0.5)] "
+             "%[fx:int(255*p{0,0}.a+0.5)]", imaging.file_arg(out)]
+        )  # fmt: skip
+        r, g, a = (int(x) for x in rgba.stdout.split())
+        assert r >= 240 and g <= 15 and 110 <= a <= 145, (r, g, a)
 
     def test_unsharp_output_decodes(self, tmp_path: Path) -> None:
         src = _copy("valid.png", tmp_path / "a.png")

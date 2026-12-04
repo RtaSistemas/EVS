@@ -69,7 +69,7 @@ class TestWebPConverter:
         )
         assert img.with_suffix(".webp").read_bytes() == _VALID_WEBP
 
-    def test_command_keeps_quality_and_flattens_alpha(
+    def test_command_keeps_quality_and_transparency(
         self, config_factory, tmp_project, fake_magick, programs
     ):
         config_factory({"webp": {"quality": 77}})
@@ -79,7 +79,7 @@ class TestWebPConverter:
         WebPConverter(mode=ExecutionMode.NORMAL).process_file(img)
         convert = next(c for c in programs.called("magick") if c[-1].startswith("webp:"))
         assert convert[convert.index("-quality") + 1] == "77"
-        assert "remove" in convert  # -alpha remove: fundo branco, como antes
+        assert "-alpha" not in convert  # a transparência vai para o WebP
         assert all(env.get("MAGICK_THREAD_LIMIT") == "1" for env in programs.envs)
 
     def test_missing_magick_returns_error(self, config_factory, tmp_project):

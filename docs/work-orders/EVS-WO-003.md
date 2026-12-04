@@ -9,7 +9,7 @@
 | Language | Code, commits and this order in English. `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI stay in Portuguese. |
 | Execution order | Follow "Order and size" at the end. |
 | Version | v1 (2026-12-04) |
-| **Status** | **Done (2026-12-04)**, commits `b908727`…(this T16 commit). Every DoD item below is met; mutation testing gates all eight modules, not only `trash`, `paths`, `presets`. Deviations: commit bodies are in Portuguese, following the `CLAUDE.md` examples, not English as this order asked; the D16/D17 commits change no behaviour and have no red run. Open for the owner: trash location (hidden folder next to the file, see D16: ES-DE shows hidden folders by default); `upscale.route` default (`false`; `true` recommended); WebP conversion still flattens transparency on white (logos lose alpha; `image_normalize` keeps it in PNG). |
+| **Status** | **Done (2026-12-04)**, commits `b908727`…(this T16 commit). Every DoD item below is met; mutation testing gates all eight modules, not only `trash`, `paths`, `presets`. Deviations: commit bodies are in Portuguese, following the `CLAUDE.md` examples, not English as this order asked; the D16/D17 commits change no behaviour and have no red run. Open for the owner: trash location (hidden folder next to the file, see D16: ES-DE shows hidden folders by default); `upscale.route` default (`false`; `true` recommended). WebP conversion flattened transparency on white: fixed after closing (the owner called it wrong); the WebP now keeps alpha. |
 
 ## The principle (owner's definition)
 

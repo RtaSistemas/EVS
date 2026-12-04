@@ -422,6 +422,7 @@ flowchart TD
 - It skips a picture when the `.webp` file already exists.
 - It does **not** delete the originals. Use step 14 for that.
 - `webp.quality` is a number from 1 to 100. The default is 85.
+- Transparency is kept. A logo with a transparent background stays transparent in the WebP file.
 
 ### 7.7 Upscale pictures (`upscale_images`) — manual
 

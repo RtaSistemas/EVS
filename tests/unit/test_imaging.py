@@ -161,8 +161,8 @@ class TestToWebp:
         cmd = programs.called("magick")[-1]
         assert cmd[1] == str(src) + "[0]"
         assert cmd[cmd.index("-quality") : cmd.index("-quality") + 2] == ["-quality", "85"]
-        # Mesmo resultado de antes: transparência achatada sobre branco.
-        assert cmd[2:8] == ["-background", "white", "-alpha", "remove", "-alpha", "off"]
+        # A transparência fica (logos): nada de fundo branco pintado por baixo.
+        assert "-alpha" not in cmd and "-background" not in cmd
         assert cmd[-1] == f"webp:{out}"
 
     def test_failure_raises_with_stderr(self, magick: Path, programs: Any, tmp_path: Path) -> None:
@@ -222,8 +222,7 @@ class TestCommandContract:
             ),
             (
                 lambda p, par: imaging.to_webp(p, p.with_suffix(".o"), quality=85, parallel=par),
-                lambda p: [f"{p}[0]", "-background", "white", "-alpha", "remove", "-alpha", "off",
-                           "-quality", "85", "-define", "webp:method=4",
+                lambda p: [f"{p}[0]", "-quality", "85", "-define", "webp:method=4",
                            f"webp:{p.with_suffix('.o')}"],  # fmt: skip
                 (0, "", ""),
             ),

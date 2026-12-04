@@ -36,6 +36,7 @@ Princípios D13 (uma ferramenta por função, sem reserva), D14 (uma implementa�
 - `verify`: stderr e stdout de chdman/dolphin-tool eram colados sem separador na mensagem; nível de verificação desconhecido virava `basic` em silêncio.
 - Config: caminho vazio (`""`) virava a pasta atual (ou o `base_dir`, em `paths`); agora é recusado ao carregar.
 - dHash: erro sem stderr dizia só `dHash: `.
+- Converter para WebP pintava o fundo transparente de branco (logos ganhavam um retângulo branco); agora a transparência é mantida.
 
 ### ⚠️ Mudanças incompatíveis (WO-003)
 
