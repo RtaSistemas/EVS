@@ -68,3 +68,39 @@ class TestQuickFingerprint:
 
 def test_text_sha256() -> None:
     assert hashing.text_sha256("abc") == hashlib.sha256(b"abc").hexdigest()
+
+
+class _Recorder:
+    """Arquivo falso que anota o tamanho pedido em cada leitura."""
+
+    def __init__(self, data: bytes) -> None:
+        import io
+
+        self._io = io.BytesIO(data)
+        self.reads: list[int | None] = []
+
+    def open(self, mode: str) -> _Recorder:
+        return self
+
+    def __enter__(self) -> _Recorder:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self, n: int | None = None) -> bytes:
+        self.reads.append(n)
+        return self._io.read(n)
+
+
+class TestReadsInBlocks:
+    """Nunca carrega o arquivo inteiro: lê de CHUNK em CHUNK (mutantes de T15 sobreviviam)."""
+
+    def test_default_algorithm_is_sha256(self, blob: Path) -> None:
+        assert hashing.file_digest(blob) == hashlib.sha256(blob.read_bytes()).hexdigest()
+
+    @pytest.mark.parametrize("func", [hashing.file_digest, hashing.crc32_sha1])
+    def test_every_read_is_one_block(self, func: object) -> None:
+        rec = _Recorder(b"x" * (hashing.CHUNK * 2 + 10))
+        func(rec)  # type: ignore[operator]  # — o falso imita Path.open
+        assert rec.reads == [hashing.CHUNK] * 4  # 2 cheios, 1 parcial, 1 vazio (fim)

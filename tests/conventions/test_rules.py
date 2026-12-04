@@ -324,7 +324,7 @@ def test_stats_only_through_update_stat() -> None:
 # 8. Supressões com motivo
 # ---------------------------------------------------------------------------
 
-_SUPPRESSION = re.compile(r"#\s*(noqa\b|type:\s*ignore\b)")
+_SUPPRESSION = re.compile(r"#\s*(noqa\b|type:\s*ignore\b|pragma:\s*no mutate\b)")
 _REASON = re.compile(r"(—| - )\s*\S")
 
 

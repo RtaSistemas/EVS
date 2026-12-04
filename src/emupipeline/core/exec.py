@@ -58,7 +58,7 @@ def run(
         timeout=timeout,
         cwd=cwd,
         env=_env(env),
-        check=False,
+        check=False,  # pragma: no mutate — False já é o padrão; fica escrito por clareza
     )
 
 

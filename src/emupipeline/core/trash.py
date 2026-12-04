@@ -123,7 +123,7 @@ class Trash:
         path = Path(path).absolute()
         dev = _device(path)
         key = (dev, str(path.parent))
-        cached = self._roots.get(key)
+        cached = self._roots.get(key)  # pragma: no mutate — cache: sem ele só recalcula
         if cached is not None:
             return cached
         chosen: tuple[Path, Path] | None = None
@@ -138,7 +138,7 @@ class Trash:
                 break
         if chosen is None:
             chosen = (path.parent / TRASH_DIRNAME, path.parent)
-        self._roots[key] = chosen
+        self._roots[key] = chosen  # pragma: no mutate — cache: sem ele só recalcula
         return chosen
 
     # ── descarte ──────────────────────────────────────────────────────────
@@ -212,9 +212,10 @@ class Trash:
 
     def _write_manifest(self, run_dir: Path, entry: dict[str, Any]) -> None:
         run_dir.mkdir(parents=True, exist_ok=True)
-        line = json.dumps(entry, ensure_ascii=False) + "\n"
+        # None vale como False no json.dumps (mutante equivalente).
+        line = json.dumps(entry, ensure_ascii=False)  # pragma: no mutate — ver acima
         with _manifest_lock, (run_dir / MANIFEST).open("a", encoding="utf-8") as fh:
-            fh.write(line)
+            fh.write(line + "\n")
             fh.flush()
             os.fsync(fh.fileno())
 
@@ -227,7 +228,7 @@ class Trash:
                 "INSERT OR IGNORE INTO trash_dirs (run_id, trash_dir, created) VALUES (?, ?, ?)",
                 (self.run_id, key, time.strftime("%Y-%m-%dT%H:%M:%S")),
             )
-        self._registered.add(key)
+        self._registered.add(key)  # pragma: no mutate — cache: sem ele só registra de novo
 
 
 # ---------------------------------------------------------------------------

@@ -106,3 +106,47 @@ class TestConfigValidation:
         loader = cfg_module.load_config()
         assert loader.get("paths", "videos_dir") is not None
         assert loader.notes == ()  # o exemplo já está na versão atual do formato
+
+
+class TestRefusalMessage:
+    """A recusa diz qual chave, qual caminho e por quê (mutantes de T15 sobreviviam)."""
+
+    @staticmethod
+    def _refusal(call: object) -> UnsafePathError:
+        with pytest.raises(UnsafePathError) as info:
+            call()  # type: ignore[operator]  # — recebe um lambda
+        return info.value
+
+    def test_root(self) -> None:
+        err = self._refusal(lambda: ensure_not_root(Path("/"), key="paths.x"))
+        assert (err.key, err.value, err.reason) == (
+            "paths.x",
+            "/",
+            "é a raiz do sistema de arquivos",
+        )
+        assert str(err) == "paths.x = '/': é a raiz do sistema de arquivos"
+
+    def test_home(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        err = self._refusal(lambda: ensure_not_root(tmp_path, key="paths.y"))
+        assert (err.key, err.value, err.reason) == ("paths.y", str(tmp_path),
+                                                    "é a sua pasta home inteira")  # fmt: skip
+
+    def test_base_itself(self, tmp_path: Path) -> None:
+        err = self._refusal(lambda: ensure_within(tmp_path, tmp_path, key="paths.z"))
+        assert (err.key, err.value) == ("paths.z", str(tmp_path))
+        assert err.reason == f"é a própria pasta base ({tmp_path.resolve()})"
+
+    def test_outside_base(self, tmp_path: Path) -> None:
+        base, other = tmp_path / "base", tmp_path / "fora"
+        base.mkdir()
+        other.mkdir()
+        err = self._refusal(lambda: ensure_within(base, other, key="paths.w"))
+        assert (err.key, err.value) == ("paths.w", str(other))
+        assert err.reason == (
+            f"fica fora da pasta base ({base.resolve()}); o step apaga esta pasta"
+        )
+
+    def test_default_key_is_caminho(self, tmp_path: Path) -> None:
+        assert self._refusal(lambda: ensure_not_root(Path("/"))).key == "caminho"
+        assert self._refusal(lambda: ensure_within(tmp_path, tmp_path)).key == "caminho"

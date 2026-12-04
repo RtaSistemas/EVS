@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 CHUNK = 1024 * 1024
 
 
-def file_digest(path: Path, algo: str = "sha256") -> str:
+def file_digest(path: Path, algo: str = "sha256") -> str:  # pragma: no mutate — "SHA256" igual
     """Hash hexadecimal do conteúdo inteiro (`sha256`, `sha512`, `sha1`, `md5`…)."""
     try:
-        h = hashlib.new(algo, usedforsecurity=False)
+        h = hashlib.new(algo, usedforsecurity=False)  # pragma: no mutate — só muda em FIPS
     except ValueError as exc:
         raise ValueError(f"algoritmo de hash desconhecido: {algo!r}") from exc
     with path.open("rb") as fh:
@@ -31,12 +31,12 @@ def file_digest(path: Path, algo: str = "sha256") -> str:
 
 def file_sha256(path: Path) -> str:
     """SHA-256 do conteúdo inteiro."""
-    return file_digest(path, "sha256")
+    return file_digest(path, "sha256")  # pragma: no mutate — "SHA256" e o padrão são o mesmo
 
 
 def crc32_sha1(path: Path) -> tuple[str, str, int]:
     """CRC32 e SHA-1 numa leitura só (o que os DATs registram). Devolve também o tamanho lido."""
-    sha1 = hashlib.sha1(usedforsecurity=False)
+    sha1 = hashlib.sha1(usedforsecurity=False)  # pragma: no mutate — só muda em FIPS
     crc = 0
     size = 0
     with path.open("rb") as fh:
@@ -55,12 +55,12 @@ def quick_fingerprint(path: Path, *, span: int) -> tuple[str, int]:
     arquivo: serve para reconhecer, nunca para conferir integridade.
     """
     size = path.stat().st_size
-    h = hashlib.sha1(usedforsecurity=False)
+    h = hashlib.sha1(usedforsecurity=False)  # pragma: no mutate — só muda em FIPS
     h.update(str(size).encode())
     with path.open("rb") as fh:
         head = fh.read(span)
         fh.seek(-span, 2)
-        tail = fh.read(span)
+        tail = fh.read(span)  # pragma: no mutate — depois do seek(-span, 2) só restam span bytes
     h.update(head)
     h.update(tail)
     return h.hexdigest(), len(head) + len(tail)

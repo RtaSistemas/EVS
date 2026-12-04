@@ -125,3 +125,36 @@ class TestRestorationOperations:
     def test_median_size_is_odd_and_small(self, size: int) -> None:
         with pytest.raises(ValueError, match="size"):
             presets.parse([{"median": {"size": size}}])
+
+
+class TestExactMessages:
+    """O texto da recusa é o que o usuário lê no config (mutantes de T15 sobreviviam)."""
+
+    @pytest.mark.parametrize(
+        ("spec", "message"),
+        [
+            ([], "preset vazio: liste ao menos uma operação"),
+            (
+                [{"resize": {"fit": "x"}}],
+                "resize.fit: use um de inside, cover, exact (veio 'x')",
+            ),
+            ([{"unsharp": {"sigma": 99}}], "unsharp.sigma: entre 0.1 e 10 (veio 99)"),
+            ([{"unsharp": {"b": 1, "a": 2}}], "unsharp: parâmetro desconhecido a, b"),
+            (
+                ["fantasma"],
+                "operação desconhecida: 'fantasma'. Conhecidas: "
+                + ", ".join(sorted(presets.OPERATIONS)),
+            ),
+        ],
+    )
+    def test_parse(self, spec: Any, message: str) -> None:
+        with pytest.raises(ValueError) as info:
+            presets.parse(spec)
+        assert str(info.value) == message
+
+    def test_resolve_lists_what_exists(self, config_factory: Any) -> None:
+        config_factory({"imaging": {"presets": {"meu": ["strip"]}}})
+        with pytest.raises(ValueError) as info:
+            presets.resolve("fantasma")
+        known = ", ".join(sorted({*presets.BUILTIN, "meu"}))
+        assert str(info.value) == f"preset 'fantasma' não existe. Disponíveis: {known}"

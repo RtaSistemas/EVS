@@ -72,15 +72,12 @@ class RunContext:
 
         app = app or get_config()
         rid = run_id or new_run_id()
-        schema = app.schema
-        safety = getattr(schema, "safety", None)
-        mode = str(getattr(safety, "delete_mode", "trash"))
         base = Path(app.base_dir)
         return cls(
             run_id=rid,
-            config=schema,
+            config=app.schema,
             base_dir=base,
-            trash=Trash(base, rid, delete_mode=mode),
+            trash=Trash(base, rid, delete_mode=app.schema.safety.delete_mode),
             app=app,
         )
 

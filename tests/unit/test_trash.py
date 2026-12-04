@@ -492,3 +492,236 @@ class TestRemainingBranches:
         assert sorted(res.replaced) == sorted(str(p) for p in srcs)
         swaps = [r for r in list_runs(base) if r.run_id.startswith("restore-")]
         assert len(swaps) == 1 and swaps[0].files == 2
+
+
+class TestMutationGaps:
+    """Lacunas achadas pelo teste de mutação (EVS-WO-003 T15): cada teste mata mutantes."""
+
+    def test_volume_root_stops_at_the_mount_point(self, tmp_path: Path) -> None:
+        hd = tmp_path / "hd"
+        (hd / "a" / "b").mkdir(parents=True)
+        with patch.object(trash_mod.os.path, "ismount", lambda p: Path(p) in (hd, Path("/"))):
+            assert trash_mod.volume_root(hd / "a" / "b") == hd.resolve()
+
+    def test_xdg_data_home_default(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        assert trash_mod._xdg_data_home() == tmp_path / ".local" / "share"
+
+    def test_summary_dict_and_counters(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        t.discard(_file(base / "a", b"12345"), step="s", reason="x")
+        t.discard(_file(base / "b", b"123"), step="s", reason="x")
+        assert t.summary.to_dict() == {
+            "files": 2,
+            "bytes": 8,
+            "permanent": 0,
+            "trash_dirs": [str(base / ".emupipeline-trash" / "r1")],
+        }
+        p = Trash(base, "r2", delete_mode="permanent")
+        p.discard(_file(base / "c"), step="s", reason="x")
+        p.discard(_file(base / "d"), step="s", reason="x")
+        assert (p.summary.files, p.summary.permanent, p.summary.bytes) == (2, 2, 0)
+
+    def test_folder_fallback_is_per_folder(self, tmp_path: Path) -> None:
+        """Sem lixeira no mesmo disco: cada pasta tem a sua (o cache não mistura pastas)."""
+        base = tmp_path / "base"
+        base.mkdir()
+        a, b = _file(tmp_path / "x" / "a.iso"), _file(tmp_path / "y" / "b.iso")
+        with patch.object(trash_mod, "_device", lambda p: 7 if Path(p) in (a, b) else 1):
+            t = Trash(base, "r1")
+            held_a = t.discard(a, step="s", reason="x")
+            held_b = t.discard(b, step="s", reason="x")
+        assert held_a == tmp_path / "x" / ".emupipeline-trash" / "r1" / "files" / "a.iso"
+        assert held_b == tmp_path / "y" / ".emupipeline-trash" / "r1" / "files" / "b.iso"
+
+    def test_unusable_candidate_moves_on_to_the_next(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "sub" / "a.png")
+        bad, good = tmp_path / "bad" / "trash", tmp_path / "good" / "trash"
+        (tmp_path / "good").mkdir()
+        real = trash_mod._device
+
+        def device(p: Path) -> int:
+            if Path(p).is_relative_to(tmp_path / "bad") or Path(p) == tmp_path:
+                raise OSError("sem acesso")
+            return real(p)
+
+        t = Trash(base, "r1")
+        with (
+            patch.object(trash_mod, "_device", device),
+            patch.object(t, "_candidates", lambda p: [(bad, base), (good, base)]),
+        ):
+            assert t.root_for(src) == (good, base)
+
+    def test_dangling_symlink_is_moved_without_hash(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        base.mkdir()
+        link = base / "link.png"
+        link.symlink_to(base / "nao-existe.png")
+        held = Trash(base, "r1").discard(link, step="s", reason="x")
+        assert held is not None and held.is_symlink()
+        (entry,) = _manifest(base / ".emupipeline-trash" / "r1")
+        assert entry["sha256"] == ""
+
+    def test_cross_device_message(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        exdev = OSError(errno.EXDEV, "Invalid cross-device link")
+        with patch.object(Path, "replace", side_effect=exdev), pytest.raises(TrashError) as info:
+            Trash(base, "r1").discard(src, step="s", reason="x")
+        assert str(info.value) == (
+            f"{src} e a lixeira {base / '.emupipeline-trash'} estão em discos diferentes; "
+            "o arquivo não foi alterado."
+        )
+
+    def test_manifest_fields_are_readable(self, tmp_path: Path) -> None:
+        import re
+
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="convertido à mão")
+        run_dir = base / ".emupipeline-trash" / "r1"
+        (entry,) = _manifest(run_dir)
+        assert entry["reason"] == "convertido à mão"
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", entry["time"])
+        # Legível por gente: acento escrito como acento, não \u00e0.
+        assert "convertido à mão" in (run_dir / "manifest.jsonl").read_text(encoding="utf-8")
+
+    def test_free_name_counts_up_and_reserves(self, tmp_path: Path) -> None:
+        t = Trash(tmp_path, "r1")
+        wanted = tmp_path / "files" / "a.png"
+        names = [t._free_name(wanted).name for _ in range(3)]
+        assert names == ["a.png", "a.png.1", "a.png.2"]
+        other = tmp_path / "files" / "b.png"
+        _file(other)  # já existe no disco, sem reserva
+        assert Trash(tmp_path, "r2")._free_name(other).name == "b.png.1"
+
+
+class TestMutationGapsListRestorePurge:
+    """Lista, restauração e limpeza (EVS-WO-003 T15)."""
+
+    def test_list_is_newest_first_and_survives_a_missing_dir(self, tmp_path: Path) -> None:
+        import shutil
+
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a", b"123"), step="s", reason="x")
+        Trash(base, "r2").discard(_file(base / "b"), step="s", reason="x")
+        shutil.rmtree(base / ".emupipeline-trash" / "r2")  # o mais novo sumiu
+        runs = list_runs(base)
+        assert [r.run_id for r in runs] == ["r2", "r1"]
+        assert (runs[1].files, runs[1].bytes) == (1, 3)
+
+    def test_list_counts_permanent_and_entries_without_size(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        p = Trash(base, "r1", delete_mode="permanent")
+        p.discard(_file(base / "a"), step="s", reason="x")
+        p.discard(_file(base / "b"), step="s", reason="x")
+        t = Trash(base, "r2")
+        t.discard(_file(base / "c"), step="s", reason="x")
+        manifest = base / ".emupipeline-trash" / "r2" / "manifest.jsonl"
+        (entry,) = _manifest(manifest.parent)
+        del entry["size"]
+        manifest.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+        info = {r.run_id: r for r in list_runs(base)}
+        assert info["r1"].permanent == 2
+        assert (info["r2"].files, info["r2"].bytes) == (1, 0)
+
+    def test_restore_reports_missing_dirs(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
+        hd = tmp_path / "hd"
+        src = _file(hd / "b")
+        with (
+            patch.object(trash_mod, "_device", lambda p: 2 if Path(p).is_relative_to(hd) else 1),
+            patch.object(trash_mod, "volume_root", lambda p: hd),
+        ):
+            Trash(base, "r1").discard(src, step="s", reason="x")
+        import shutil
+
+        shutil.rmtree(hd / ".emupipeline-trash")  # HD desligado
+        res = restore(base, "r1")
+        assert res.missing_dirs == [str(hd / ".emupipeline-trash" / "r1")]
+        assert res.restored == [str(base / "a")]
+
+    @pytest.mark.parametrize("first", ["permanent", "conflict", "corrupt"])
+    def test_one_skipped_entry_does_not_stop_the_rest(self, tmp_path: Path, first: str) -> None:
+        base = tmp_path / "base"
+        a, b = _file(base / "a"), _file(base / "b")
+        mode = "permanent" if first == "permanent" else "trash"
+        held = Trash(base, "r1", delete_mode=mode).discard(a, step="s", reason="x")
+        if first == "conflict":
+            _file(a, b"novo")
+        if first == "corrupt":
+            assert held is not None
+            held.write_bytes(b"adulterado")
+        Trash(base, "r1").discard(b, step="s", reason="x")
+        assert restore(base, "r1").restored == [str(b)]
+
+    def test_swap_entry_says_why(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.mp4", b"antigo")
+        Trash(base, "r1").discard(src, step="s", reason="x")
+        src.write_bytes(b"novo")
+        restore(base, "r1", replace_existing=True)
+        (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
+        (entry,) = _manifest(swap.trash_dirs[0])
+        assert (entry["step"], entry["reason"]) == ("trash restore", "restaurar r1")
+
+    def test_restore_recreates_missing_parent_folders(self, tmp_path: Path) -> None:
+        import shutil
+
+        base = tmp_path / "base"
+        src = _file(base / "x" / "y" / "a.png")
+        Trash(base, "r1").discard(src, step="s", reason="x")
+        shutil.rmtree(base / "x")
+        assert restore(base, "r1").restored == [str(src)]
+        assert src.read_bytes() == b"conteudo original"
+
+    def _created(self, base: Path, run_id: str) -> float:
+        import time
+
+        (info,) = [r for r in list_runs(base) if r.run_id == run_id]
+        return time.mktime(time.strptime(info.created, "%Y-%m-%dT%H:%M:%S"))
+
+    def test_purge_age_boundary(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
+        created = self._created(base, "r1")
+        with patch.object(trash_mod.time, "time", lambda: created + 86400):
+            assert purge(base, older_than_days=1, dry_run=True) == []  # exatamente 1 dia
+        with patch.object(trash_mod.time, "time", lambda: created + 86400.5):
+            assert [r.run_id for r in purge(base, older_than_days=1, dry_run=True)] == ["r1"]
+
+    def test_purge_skips_new_runs_and_goes_on(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
+        Trash(base, "r2").discard(_file(base / "b"), step="s", reason="x")
+        TestListAndPurge()._age(base, "r1", "2020-01-01T00:00:00")
+        assert [r.run_id for r in purge(base, older_than_days=30)] == ["r1"]
+
+    def test_purge_refuses_run_named_folder_outside_a_trash(self, tmp_path: Path) -> None:
+        from emupipeline.core import state
+
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
+        odd = tmp_path / "meus-arquivos" / "r1"  # nome certo, lugar errado
+        odd.mkdir(parents=True)
+        with state.connect(base) as conn:
+            conn.execute(
+                "UPDATE trash_dirs SET trash_dir = ?, created = ?",
+                (str(odd), "2020-01-01T00:00:00"),
+            )
+        with pytest.raises(TrashError, match="Recusei apagar"):
+            purge(base, older_than_days=1)
+        assert odd.exists()
+
+    def test_purge_empties_the_xdg_trash(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        base.mkdir()
+        src = _file(Path.home() / "Emulation" / "a.mp4")
+        held = Trash(base, "r1").discard(src, step="s", reason="x")
+        assert held is not None and held.parents[2].parent.name == "trash"
+        TestListAndPurge()._age(base, "r1", "2020-01-01T00:00:00")
+        assert [r.run_id for r in purge(base, older_than_days=1)] == ["r1"]
+        assert not held.exists()

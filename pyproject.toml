@@ -50,6 +50,8 @@ dev        = [
     "mypy>=1.10",
     "pre-commit>=3.7",
     "types-PyYAML",
+    # Teste de mutação dos módulos de segurança (EVS-WO-003 T15, D15).
+    "mutmut==3.10.0",
     # Versão exata: o binário de release é gerado com ela (fica no uv.lock).
     "pyinstaller==6.22.3",
 ]
@@ -152,4 +154,29 @@ exclude_lines = [
     "raise NotImplementedError",
     "if __name__ == .__main__.:",
     "\\.\\.\\.",
+]
+
+# Teste de mutação (EVS-WO-003 T15): `uv run mutmut run`; resultado em `mutmut results`.
+# Todo mutante que sobrevive é um teste que falta (D15).
+[tool.mutmut]
+source_paths = ["src/emupipeline/"]
+only_mutate = [
+    "src/emupipeline/core/trash.py",
+    "src/emupipeline/core/paths.py",
+    "src/emupipeline/core/presets.py",
+    "src/emupipeline/core/verify.py",
+    "src/emupipeline/core/imaging.py",
+    "src/emupipeline/core/hashing.py",
+    "src/emupipeline/core/exec.py",
+    "src/emupipeline/core/run_context.py",
+]
+also_copy = ["config.yaml.example"]
+pytest_add_cli_args_test_selection = ["tests/unit/"]
+pytest_add_cli_args = ["-p", "no:cacheprovider", "-o", "addopts="]
+# Linhas cujos mutantes não mudam comportamento (equivalentes):
+# - SQL: o SQLite não diferencia maiúsculas em palavras-chave e nomes.
+# - "utf-8": "UTF-8" é o mesmo codec; encoding=None depende do locale (o CI é UTF-8).
+do_not_mutate_patterns = [
+    '"(SELECT|INSERT|UPDATE|DELETE|CREATE|PRAGMA) ',
+    '"utf-8"',
 ]

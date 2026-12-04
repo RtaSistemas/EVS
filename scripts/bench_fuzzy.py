@@ -22,10 +22,13 @@ import random
 import re
 import statistics
 import time
-from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from emupipeline.core.dat_manager import DatMaster
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROMAN = {"ii": "2", "iii": "3", "iv": "4", "2": "ii", "3": "iii"}
 
@@ -90,7 +93,7 @@ def main() -> None:
     dm = DatMaster(args.dat)
     print(f"DAT: {len(dm.title_map)} títulos, carregado em {time.perf_counter() - t0:.1f}s")
 
-    rng = random.Random(20261204)
+    rng = random.Random(20261204)  # noqa: S311 — sorteio reproduzível, não segredo
     titles = sorted(t for t in dm.title_map if len(t) >= 6 and re.search("[a-z]", t))
     cases = []
     for title in rng.sample(titles, args.n):

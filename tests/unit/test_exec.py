@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -92,3 +92,30 @@ class TestSpawn:
         assert kwargs["start_new_session"] is True
         assert kwargs["stdin"] is subprocess.DEVNULL
         assert kwargs["stdout"] is subprocess.DEVNULL
+
+
+class TestMutationGaps:
+    """Lacunas achadas pelo teste de mutação (EVS-WO-003 T15)."""
+
+    def test_invalid_utf8_output_is_replaced_not_raised(self) -> None:
+        code = "import sys; sys.stdout.buffer.write(b'ok\\xff')"
+        assert ex.run([PY, "-c", code], timeout=30).stdout == "ok�"
+
+    @pytest.mark.parametrize(
+        ("call", "expected"),
+        [
+            (lambda: ex.run([PY, "-c", "pass"], timeout=30), f"exec: {PY} -c pass"),
+            (lambda: ex.spawn([PY, "-c", "pass"]), f"exec (solto): {PY} -c pass"),
+        ],
+    )
+    def test_log_line(self, caplog: pytest.LogCaptureFixture, call: Any, expected: str) -> None:
+        logger = logging.getLogger("emupipeline.exec")
+        logger.propagate = True
+        with caplog.at_level(logging.DEBUG, logger="emupipeline.exec"):
+            call()
+        assert [r.getMessage() for r in caplog.records] == [expected]
+
+    def test_spawn_silences_stderr(self) -> None:
+        with patch("emupipeline.core.exec.subprocess.Popen") as popen:
+            ex.spawn(["xdg-open", "pasta"])
+        assert popen.call_args.kwargs["stderr"] is subprocess.DEVNULL
