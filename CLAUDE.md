@@ -48,6 +48,7 @@ src/emupipeline/
 │   ├── paths.py            guarda de caminhos + walk_files (único varredor de pastas)
 │   ├── trash.py            pasta de originais ao lado do arquivo + restore/purge (D21)
 │   ├── state.py            estado local em SQLite (.emupipeline/state.db)
+│   ├── done.py             o que cada step já produziu (não processa duas vezes, D22)
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
 │   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
 │   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
@@ -78,7 +79,7 @@ src/emupipeline/
 ├── steps/
 │   ├── step_*.py           Cada step herda BaseProcessor + usa @register
 │   ├── step_upscale.py     upscayl-bin (único upscaler) + rota pela triagem (D18, D19)
-│   ├── step_presets.py     aplica um preset numa pasta (saída separada, D9)
+│   ├── step_presets.py     aplica um preset em paths.images, no lugar (D22)
 │   ├── step_triage.py      triagem: só relata (CSV + HTML, D11)
 │   └── step_normalize.py   capas/logos/telas no tamanho do aparelho (deck/tv, D16)
 ├── upscale_bench.py  emupipeline upscale-bench: tempo e erro de cada modelo
@@ -106,7 +107,7 @@ Decisões de projeto (lixeira, verificação, pins, YAML × SQLite…): `docs/DE
 |---|---|
 | **Uma ferramenta por função, sem fallback (D13).** Cada função tem um especialista (imagem: ImageMagick; upscale: upscayl-bin; vídeo: ffmpeg; CHD: chdman…). Faltou o especialista: o step para com a instrução de instalação; nunca faz uma versão pior do trabalho. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
 | **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`; percorrer pasta do usuário só por `core.paths.walk_files` (pula pastas ocultas, como a de originais). | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate`, `::test_recursive_walk_only_in_core_paths` |
-| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, presets, verify, imaging, hashing, exec, run_context); `test_rules.py::test_suppressions_have_a_reason` |
+| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, presets, verify, imaging, hashing, exec, run_context, done); `test_rules.py::test_suppressions_have_a_reason` |
 
 Nos testes, programas externos são simulados num ponto só: o fixture `programs`
 (`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.
@@ -130,7 +131,7 @@ Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
 |---|---|
 | Descartar arquivo do usuário só por `self.discard(path, reason=...)` (vai para `.emupipeline-original/` na pasta do arquivo, com `noload.txt`); nunca `unlink`/`os.remove`/`rmtree` direto num step | `tests/conventions/test_rules.py::test_user_files_are_discarded_only_through_trash`, `tests/unit/test_trash.py` |
 | `atomic_write` sobre arquivo do usuário passa `discard_existing=` (o antigo vai para a lixeira) | `test_rules.py::test_atomic_write_over_user_files_passes_discard_existing` |
-| Verificar a saída **lendo o conteúdo** (`core.verify`) antes de descartar o original; nunca só "código 0" ou tamanho | `tests/unit/test_verify.py`, `tests/unit/test_steps/test_convert.py::TestReverify` |
+| Verificar a saída **lendo o conteúdo** (`core.verify`) antes de descartar o original; nunca só "código 0" ou tamanho | `tests/unit/test_verify.py`, `tests/unit/test_steps/test_convert.py::TestInPlace` |
 | Caminho vindo do config passa por `core.paths` (`resolve_user_path`, `ensure_within`); pasta que um step apaga fica dentro do `base_dir`; `/` e a home são recusados | `tests/unit/test_paths.py` |
 | Organize: planejar → decidir → colocar; exato vence aproximado; aproximado nunca sobrescreve arquivo que não colocamos | `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace` |
 | Lote em que tudo falha para sozinho (disjuntor, `safety.breaker`); mensagem começa com `aborted_by_breaker:` | `tests/unit/test_processor.py::TestBreaker`, `tests/unit/test_steps/test_compress.py::TestBreaker` |
@@ -335,21 +336,28 @@ o `AppConfig` é serializável. PROCESS só é usado no modo NORMAL. Atributo no
 não serializa (lock, conexão, arquivo aberto) entra em `_NOT_PICKLED`.
 (`tests/unit/test_steps/test_convert.py::TestProcessExecutor`)
 
-### OriginalCleaner lê `paths.output_imgs`, não um atributo `_source_dir`
+### Uma pasta por mídia: gravar no lugar (D22)
+
+Imagens (`paths.images`) e vídeos (`paths.videos`) mudam no lugar. Nunca grave numa
+pasta de saída nem apague o anterior à mão:
 
 ```python
-# ✅ Colocar arquivos em output/images para testes do OriginalCleaner
-out_imgs = tmp_project / "output" / "images"
-out_imgs.mkdir(parents=True, exist_ok=True)
-(out_imgs / "sf2.png").write_bytes(b"PNG" * 30)
-(out_imgs / "sf2.webp").write_bytes(b"WEBP" * 30)  # > 50 bytes (threshold de validade)
+key = done.settings_key({"model": m, "scale": s})       # o que muda o resultado
+if self.already_done(file_path, key):                    # não processa duas vezes
+    return "already_done"
+self.replace_in_place(file_path, dest, write, reason="…")  # grava, guarda o anterior
+self.mark_done(dest, key)
 ```
+
+Nos testes, conteúdos iguais contam como o mesmo arquivo (a chave é o SHA-256):
+dê bytes diferentes a cada imagem (`PNG + b"nome"`). `paths.images` no
+`config_factory` é `tmp_project/output/images`; a caixa de entrada do step 5 é
+`source/images`.
 
 ### Painel web: steps não podem pedir input()
 
-O painel roda os steps numa thread, sem terminal. Um step que precisa de confirmação
-deve aceitá-la pelo construtor (ver `OriginalCleaner(confirmed=...)`); o `JobManager`
-passa `confirmed=True` só quando o usuário digitou `DELETAR`. Os loggers usam
+O painel roda os steps numa thread, sem terminal. Nenhum step pede confirmação: o que
+um step substitui fica em `.emupipeline-original/` (restaurável). Os loggers usam
 `propagate=False`; para capturar o log, use `add_global_handler()` de `core/logger.py`.
 
 ### Catálogo: nunca escreve nos arquivos do usuário

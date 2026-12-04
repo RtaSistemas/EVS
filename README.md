@@ -172,7 +172,7 @@ At this time, `ffmpeg` and `igir` do not have a fixed version. To install them, 
 | `dolphin-tool` | Compress ROMs (RVZ) | npm package `@emmercm/dolphin-tool-linux-*` (SHA-512 checked) |
 | `maxcso` | Compress ROMs (CSO) | npm package `@emmercm/maxcso-linux-*` (SHA-512 checked) |
 | `7zz` (7-Zip) | ROM catalog (`.7z` files) | 7-Zip releases on GitHub |
-| `magick` (ImageMagick 7) | Convert to WebP, Clean originals (check of each WebP), Upscale (post preset, pixel art), Image presets, Image triage, Normalize pictures, Preview | AppImage from the ImageMagick releases on GitHub, fixed version, SHA-256 checked (extracted, so FUSE is not necessary) |
+| `magick` (ImageMagick 7) | Convert to WebP, Upscale (post preset, pixel art), Image presets, Image triage, Normalize pictures, Preview | AppImage from the ImageMagick releases on GitHub, fixed version, SHA-256 checked (extracted, so FUSE is not necessary) |
 | `upscayl-bin` and its models | Upscale pictures | Upscayl NCNN releases on GitHub, fixed version; models from the Real-ESRGAN release, fixed version. Both SHA-256 checked. It needs Vulkan: a GPU (AMD, Intel, NVIDIA), or Mesa lavapipe on the CPU (slow). |
 | `wine`, `findmnt` | Port launchers, ROM catalog | Not downloaded. Install them with your package manager. |
 
@@ -213,24 +213,33 @@ Thus a step finds a program that EmuPipeline installed, also when the link folde
 
 EmuPipeline reads the paths from `config.yaml`. Paths that are not absolute start from `global.base_dir`.
 
+**One folder for each media type.** Pictures and videos are changed **in place**. When a step replaces a file, the previous file goes to the hidden folder `.emupipeline-original/` in the same folder ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)). Thus there is no "output" folder for pictures or videos.
+
 This is the layout in `config.yaml.example`:
 
 ```text
+~/Emulation/tools/downloaded_media/   <- paths.images (the ES-DE media folder)
+│   └── <system>/covers, marquees, screenshots…
+~/Emulation/tools/downloaded_media/ports/videos  <- paths.videos
+
 ~/Documents/emupipeline/          <- global.base_dir
 ├── dats/
 │   ├── FinalBurn Neo (...).dat   <- paths.dat_file
 │   └── catver.ini                <- paths.catver_ini (game categories)
-├── source/                       <- INPUT. EmuPipeline reads from here.
+├── source/
 │   ├── roms/                     <- paths.input_roms
-│   └── images/                   <- paths.input_imgs
-└── output/                       <- OUTPUT. EmuPipeline writes to here.
+│   └── images/                   <- paths.images_inbox (loose pictures for step 5)
+└── output/
     ├── roms/                     <- paths.output_roms
-    ├── images/                   <- paths.output_imgs
     ├── dats_generated/           <- paths.output_dats
     ├── reports/                  <- paths.output_reports
     ├── logs/                     <- paths.output_logs
     └── gamelist.xml              <- paths.output_xml
 ```
+
+**How deep the steps read.** `scan.recursive` (default `true`) and `scan.max_depth` (default: no limit; `0` = only the folder, `1` = also its direct subfolders). For ES-DE (`downloaded_media/<system>/<type>/file`), `2` is enough. A step never reads a hidden folder (a name that starts with `.`).
+
+**A file is not processed twice.** EmuPipeline records, by content, each file that a step made and the settings it used (`.emupipeline/state.db`). The next run skips these files. A file that you change, or a different setting (for example a different upscale model), is processed again.
 
 **Important:** Put the DAT file in place before you start. Three steps need it (validate ROMs, organize pictures, make `gamelist.xml`). Two more steps read it themselves (split DAT, organize ROMs).
 
@@ -264,7 +273,7 @@ Note: The environment check in this diagram runs when you choose **99** in the m
 
 ### Manual steps
 
-Eight more steps are **not** in the automatic pipeline. You start them yourself, because they take long, need extra programs, or delete data.
+Seven more steps are **not** in the automatic pipeline. You start them yourself, because they take long, need extra programs, or delete data.
 
 ```mermaid
 flowchart LR
@@ -274,7 +283,6 @@ flowchart LR
         U["7. Upscale pictures<br/>neural network"]
         P["11. Port launchers<br/>make .desktop files"]
         R["13. Image presets<br/>sharpen, restore, logo"]
-        X["14. Clean originals<br/>keeps originals in .emupipeline-original"]
         T["15. Image triage<br/>report only"]
         N["16. Normalize pictures<br/>size for Deck or TV"
     end
@@ -327,7 +335,6 @@ Each step has a **menu number**. Use it with `--step N`.
 | 11 | Port launchers | `ports_launchers` | No | No | Extras |
 | 12 | Compress ROMs | `compress_roms` | Yes (25) | No | ROMs & DATs |
 | 13 | Image presets | `image_presets` | No | No | Images |
-| 14 | Clean originals | `clean_originals` | No | No | Images |
 | 15 | Image triage | `image_triage` | No | No | Images |
 | 16 | Normalize pictures | `image_normalize` | No | No | Images |
 
@@ -419,8 +426,8 @@ flowchart TD
 **Goal:** Change PNG and JPG pictures to WebP. The result is about 70% smaller and looks the same.
 
 - The step uses many processes at the same time. This makes it fast.
-- It skips a picture when the `.webp` file already exists.
-- It does **not** delete the originals. Use step 14 for that.
+- It works in `paths.images`. The `.webp` file goes in the same folder. The PNG or JPG goes to `.emupipeline-original/` only after ImageMagick reads the whole WebP without an error.
+- If a good `.webp` file already exists, it keeps the PNG or JPG in `.emupipeline-original/` and does not convert again. If the `.webp` file is broken, it converts again.
 - `webp.quality` is a number from 1 to 100. The default is 85.
 - Transparency is kept. A logo with a transparent background stays transparent in the WebP file.
 
@@ -446,7 +453,8 @@ How the step works with each picture:
 1. It checks that the model files exist. (The program itself accepts a wrong model name and reports success.)
 2. It runs `upscayl-bin` on one picture.
 3. It runs the `post_preset` on the result (ImageMagick).
-4. It reads the whole result. Only a result that reads without errors goes to `paths.upscale_output`.
+4. It reads the whole result. Only a result that reads without errors replaces the picture in `paths.images`. The previous picture goes to `.emupipeline-original/`.
+5. It records the result. The next run does not enlarge it again (2× does not become 4×). A different `model`, `scale`, `output_format`, `post_preset` or `route` enlarges the pictures again.
 
 If the program is missing, the step stops with the command that installs it. To find the best `model` and `tile` for your GPU, see [the benchmark](#upscale-benchmark).
 
@@ -469,7 +477,7 @@ To choose `upscale.model` and `upscale.tile` for your GPU, run:
 emupipeline upscale-bench --images 5 --tiles 0,128,256
 ```
 
-For each model and tile, EmuPipeline takes pictures from `paths.upscale_input`, makes them smaller, enlarges them again with the model, and compares the result with the original picture.
+For each model and tile, EmuPipeline takes pictures from `paths.images` (it does not change them), makes them smaller, enlarges them again with the model, and compares the result with the original picture.
 
 | Column | Meaning |
 |---|---|
@@ -490,10 +498,9 @@ flowchart TD
     C -- No --> D["ffmpeg writes a<br/>temporary file"]
     D --> X{"Temporary file<br/>is empty?"}
     X -- Yes --> ER["Error. Keep the original."]
-    X -- No --> E["Replace the original<br/>with the temporary file"]
-    E --> F{"videos.delete_original<br/>is true?"}
-    F -- Yes --> G["Delete the original"]
-    F -- No --> H["Keep the original"]
+    X -- No --> V{"ffprobe: video stream<br/>and same duration?"}
+    V -- No --> ER
+    V -- Yes --> E["The new video takes the place.<br/>The original goes to .emupipeline-original"]
 ```
 
 - `videos.crf` sets quality. Lower is better and larger. `28` is good for retro videos.
@@ -541,25 +548,11 @@ Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` an
 - If the compressed file exists, the step skips it.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result.
 
-### 7.13 Clean originals (`clean_originals`) — manual
-
-> **This step removes files.** They go to `.emupipeline-original/` next to each file, and you can restore them (see [8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)) until you purge them.
-
-**Goal:** Remove PNG and JPG pictures after a good WebP version exists.
-
-The step looks in `paths.output_imgs`. It removes a picture only if a `.webp` file with the same name is in the same folder and ImageMagick reads the whole WebP without an error or a warning. It asks you to type `DELETAR` before it removes anything. In the Control Center, you type the same word.
-
-Before you run it, do this:
-
-1. Run `emupipeline --step 14 --dry-run` and read the list.
-2. Open some WebP files and check them.
-3. Make a backup if the pictures are important.
-
 ### 7.14 Image triage (`image_triage`) — manual
 
 **Goal:** Find pictures that have a problem. **This step only reads.** It does not change, move, or delete a picture.
 
-The step measures each picture in `imaging.triage.folder` (default: `paths.input_imgs`) with ImageMagick and gives it zero or more classes:
+The step measures each picture in `paths.images` with ImageMagick and gives it zero or more classes:
 
 | Class | Meaning | Setting (default) |
 |---|---|---|
@@ -580,11 +573,9 @@ The measurements are kept in `.emupipeline/state.db`, by the content of the file
 | Setting | Meaning |
 |---|---|
 | `imaging.apply.preset` | The preset name. |
-| `imaging.apply.folder` | The pictures. Default: `paths.output_imgs`. |
-| `imaging.apply.output_dir` | Where the results go. Default: `output/images_presets`. **The originals do not change.** |
-| `imaging.apply.replace_source` | `true`: the result replaces the original, and the original goes to `.emupipeline-original/`. Default `false`. |
 
-Each result is read completely before it is kept. A result with an error is not kept.
+
+The step works in `paths.images`, in place. Each result is read completely before it takes the place of the picture; the previous picture goes to `.emupipeline-original/`. A result with an error is not kept. The same preset is not applied twice to a picture.
 
 **Built-in presets:**
 
@@ -628,10 +619,10 @@ Each media folder of ES-DE has a preset. The step uses the variant for `imaging.
 | `marquees` | `normalizar_logo` | cut the margin, white → transparent, fit in 400×160 | fit in 800×320 |
 | `screenshots`, `titlescreens` | `normalizar_tela` | fit in 640×480 | fit in 1280×960 |
 
-- The results go to `imaging.normalize.output_dir` (default `output/images_<device>`), in the same folder tree. **The originals do not change.**
+- The step works in `paths.images`, in place. The previous picture goes to `.emupipeline-original/`. Your library then has the size of **one** device. To change the device later, restore the originals first.
 - A logo is saved as PNG, because it has transparency.
 - A folder that is not in `imaging.normalize.profiles` is not touched. `miximages` is not in the list: ES-DE makes miximages itself (its offline generator).
-- A result that is newer than its source is skipped. An older result is made again, and the old result goes to `.emupipeline-original/`.
+- A picture that was already normalized with the same preset is skipped. With a different `device`, the pictures are normalized again.
 
 To change the map, set `imaging.normalize.profiles` (folder name → preset name). Your own preset `<name>_deck`/`<name>_tv` is used for each device.
 
@@ -669,11 +660,12 @@ Audit and dry-run modes only simulate the work. A step that needs the result of 
 
 In normal mode, some steps remove or replace your files:
 
-- *Clean originals* removes the PNG after the WebP is good.
+- *Convert to WebP* replaces the PNG or JPG after the WebP is good.
+- *Upscale pictures* replaces each picture with the larger one.
 - *Compress ROMs* removes the `.iso`, `.cue`, and `.bin` files after the CHD, RVZ, or CSO is good.
 - *Optimize videos* replaces the old video.
 - *Organize pictures* replaces a picture when `images.overwrite` is `true`.
-- *Image presets* (with `replace_source: true`) and *Normalize pictures* replace a picture or an old result.
+- *Image presets* and *Normalize pictures* replace a picture.
 
 By default (`safety.delete_mode: trash`), these files are **not deleted**. Each file goes to a hidden folder `.emupipeline-original/` **in its own folder**:
 
@@ -873,7 +865,6 @@ A step is marked as an error when it raises an error, counts an error, or writes
 
 - The page always opens in **Simulate** mode. You must choose **Execute** yourself each time.
 - Before a real run, a window lists every step that can delete files with the current config.
-- The "Clean originals" step (14) runs only after you type `DELETAR` in that window.
 - **Cancel** stops the run after the current step. A step that is running is not stopped in the middle.
 - Only one run can be active at a time.
 
@@ -1059,9 +1050,10 @@ mindmap
 | `videos` | `codec` | `libx265` | `libx265` or `libx264`. |
 | `videos` | `crf` | `28` | From 0 to 51. Lower is better quality. |
 | `videos` | `smart_skip` | `true` | Skip videos that already have the target codec. |
-| `videos` | `delete_original` | `true` | Delete the old video after a good result. |
 | `upscale` | `model` | `realesrgan-x4plus` | See [section 7.7](#77-upscale-pictures-upscale_images--manual). |
 | `upscale` | `scale` | `2` | `2`, `3` or `4`. |
+| `scan` | `recursive` | `true` | `false`: read only the configured folder. |
+| `scan` | `max_depth` | not set | Folder levels to read (`0` = only the folder). Not set: no limit. |
 | `compress` | `delete_original` | `false` | Delete the source disc image after a good result. |
 | `compress` | `output_dir` | `""` | Empty means "in the same folder". |
 | `compress` | `rvz_compression` | `zstd` | `zstd`, `bzip2`, `lzma`, `lzma2`, or `none`. |
@@ -1074,13 +1066,16 @@ mindmap
 | `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
 | `safety` | `breaker.steps` | `{}` | Different limits for one step. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. |
 | `safety` | `breaker.enabled` | `true` | `false`: never stop a step for errors. |
+| `paths` | `images` | `~/Emulation/tools/downloaded_media` | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
+| `paths` | `images_inbox` | `source/images` | Loose pictures that step 5 puts into `paths.images`. Not set: step 5 does not run. |
+| `paths` | `videos` | `~/Emulation/tools/downloaded_media/ports/videos` | Videos. Step 8 works here, in place. |
 | `paths` | `catalog_db` | not set | File of the ROM catalog. Not set: `<base_dir>/output/catalog.db`. |
 | `catalog` | `full_hash_max_mb` | `1024` | Larger files get only a quick fingerprint. `0`: all files. |
 | `catalog` | `system_aliases` | `{}` | Your folder names, for example `"Jogos PS1": psx`. |
 | `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. |
 | `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. |
 
-> **Check delete settings.** `videos.delete_original` and `compress.delete_original` remove your original files. With `safety.delete_mode: trash` (the default), you can put them back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)). In the example file, `videos.delete_original` is `true`.
+> **Check delete settings.** Pictures and videos are changed in place, and `compress.delete_original` removes the source disc images. With `safety.delete_mode: trash` (the default), you can put every previous file back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)).
 
 ### Environment variable
 

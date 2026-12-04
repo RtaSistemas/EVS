@@ -122,6 +122,8 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D9. Saída de imagem vai para outra pasta; a original não muda
 
+> **Substituída pela D22** (uma pasta por mídia, trabalho no lugar).
+
 - **Decisão.** `image_presets` e `image_normalize` gravam numa pasta separada, com a mesma árvore. Substituir a original é opção (`imaging.apply.replace_source: true`), e aí a nova versão é decodificada inteira antes e a antiga vai para a lixeira (D1, D2).
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_steps/test_presets.py`, `tests/unit/test_steps/test_normalize.py`.
@@ -252,6 +254,18 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_trash.py::TestOriginalsFolder`; `tests/conventions/test_single_source.py::test_recursive_walk_only_in_core_paths`; os testes `test_kept_original*` de cada step.
 
+## D22. Uma pasta por mídia; imagens e vídeos mudam no lugar
+
+- **Decisão (dono, EVS-WO-005).** `paths.images` (a `downloaded_media` do ES-DE) e `paths.videos` são as únicas pastas de imagem e de vídeo. Converter, ampliar, presets, normalizar e otimizar vídeos gravam **no lugar**; o anterior vai para `.emupipeline-original/` (D21). Exceção: organizar imagens lê `paths.images_inbox` e coloca em `paths.images`. O step 14 (limpar originais) saiu: o converter guarda o PNG sozinho. ROMs não mudam.
+- **Por quê.** Com o original guardado ao lado (D21), uma pasta de saída separada não protege mais nada: só duplica arquivos, esconde o resultado do ES-DE e abre erro de configuração (o dono teve um: a saída do upscale continha a entrada e tudo era ignorado).
+- **Condições que isso exigiu.**
+  - Não processar duas vezes: `core/done.py` registra, por step, o SHA-256 do que foi produzido e a chave das configurações; o mesmo conteúdo com as mesmas configurações é pulado (sem isso, cada execução ampliaria de novo: 2× → 4× → 8×).
+  - Uma implementação para gravar no lugar: `BaseProcessor.replace_in_place` (grava, confere, guarda o anterior).
+  - Leitura configurável: `scan.recursive` e `scan.max_depth`.
+- **Custo aceito.** Normalizar deixa a biblioteca no tamanho de um aparelho; trocar de aparelho pede restaurar antes. O espaço dos originais só volta com `emupipeline trash purge`.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_done.py`; `tests/unit/test_processor.py::TestInPlace`; `TestNotTwice` em `test_upscale.py`, `test_presets.py`, `test_normalize.py`; `tests/unit/test_steps/test_convert.py::TestInPlace`; `tests/unit/test_config.py::TestOneFolderPerMedia`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |
@@ -275,6 +289,6 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 | Valor | Onde | Por quê | Reabrir se |
 |---|---|---|---|
 | `images.fuzzy_threshold: 0.80` | config, `step_organize` | Abaixo disso os falsos positivos crescem rápido nos DATs de arcade (nomes curtos e parecidos). Acima, perde variações de pontuação e região. | Houver um conjunto de teste rotulado que mostre outro ponto melhor. |
-| `MIN_WEBP_BYTES = 50` | `core/utils.py` | Só um filtro barato contra arquivo vazio. A garantia de verdade é a decodificação (D2). | Nunca isoladamente: o tamanho não prova nada sobre o conteúdo. |
+| ~~`MIN_WEBP_BYTES = 50`~~ (removido na WO-005) | ~~`core/utils.py`~~ | Só um filtro barato contra arquivo vazio. A garantia de verdade é a decodificação (D2). | Nunca isoladamente: o tamanho não prova nada sobre o conteúdo. |
 | `compress.verify_level: basic` | config, `step_compress` | `chdman`/`dolphin-tool verify` já leem tudo. Para CSO/ZSO, `full` descomprime o jogo inteiro (lento, pede espaço). | `maxcso` ganhar um `verify` próprio. |
 | Disjuntor: 10 erros seguidos, ou 20% dos tentados com pelo menos 3 erros | `safety.breaker`, `core/progress.BreakerLimits` | Um codec ausente ou binário errado faz todo arquivo falhar; parar cedo evita horas de erros iguais. Pulados não contam. Ajuste por step em `safety.breaker.steps`. | Um step legítimo tiver taxa de erro alta por natureza. |

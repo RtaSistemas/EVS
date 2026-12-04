@@ -8,6 +8,7 @@
 | Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese. |
 | Rules | D13, D14, D15 (every test is born red; mutation gate stays at zero). |
 | Version | v1 (2026-12-04) |
+| **Status** | **Done (2026-12-04)**, commits `53b0d95`…(this T5 commit). Found on the way: identical image bytes count as the same file (by design: the key is the content); e2e configs without `schema_version` still load through the migration. |
 
 ## Owner decisions (2026-12-04)
 
@@ -46,7 +47,7 @@ D22 (replaces D9), README, `CLAUDE.md`, `config.yaml.example` (schema 5), `CHANG
 
 ## Definition of Done
 
-- [ ] One picture folder and one video folder; no step writes a picture or a video to another folder (except organize: inbox → library).
-- [ ] A second run changes nothing (`already_done`), proven by test for upscale, presets and normalize.
-- [ ] `scan.recursive`/`scan.max_depth` honoured by every step scan.
-- [ ] Old configs migrate with notes; mutation gate at zero; CI green.
+- [x] One picture folder and one video folder; no step writes a picture or a video to another folder (except organize: inbox → library).
+- [x] A second run changes nothing (`already_done`), proven by test for upscale, presets and normalize.
+- [x] `scan.recursive`/`scan.max_depth` honoured by every step scan.
+- [x] Old configs migrate with notes; mutation gate at zero; CI green.

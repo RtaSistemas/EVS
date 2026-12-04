@@ -9,6 +9,24 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🗂️ Uma pasta por mídia — ordem de serviço EVS-WO-005
+
+Decisões do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D22). Uma linha por tarefa:
+
+- **T0 — Leitura configurável.** `scan.recursive` (padrão `true`) e `scan.max_depth` (padrão sem limite; `0` = só a pasta) valem para todo step.
+- **T1 — Schema 5.** `paths.images`, `paths.images_inbox` e `paths.videos`; o config antigo é migrado sozinho, com uma nota por chave.
+- **T2 — Não processa duas vezes.** O `state.db` registra o que cada step produziu (conteúdo + configurações); a próxima execução pula. Mudou o arquivo ou a configuração: roda de novo.
+- **T3 — No lugar.** Converter, ampliar, presets, normalizar e otimizar vídeos gravam na mesma pasta; o anterior vai para `.emupipeline-original/`. Organizar lê a caixa de entrada.
+- **T4 — Step 14 removido**, com a confirmação `DELETAR` do painel: o converter guarda o PNG sozinho.
+- **T5 — Documentação.** README (pastas, steps, configuração), D22, CLAUDE.md, exemplo do config.
+
+### ⚠️ Mudanças incompatíveis (WO-005)
+
+- `paths.input_imgs`, `output_imgs`, `videos_dir`, `upscale_input`, `upscale_output` viram `paths.images`, `images_inbox`, `videos` (migração automática).
+- Saem `imaging.apply.{folder, output_dir, replace_source}`, `imaging.normalize.{folder, output_dir}`, `imaging.triage.folder`, `webp.delete_original`, `videos.delete_original`.
+- Imagens e vídeos passam a ser alterados no lugar (os anteriores ficam restauráveis).
+- O step 14 (limpar originais) não existe mais; `emupipeline trash purge` libera o espaço.
+
 ### 📁 Originais ao lado do arquivo — ordem de serviço EVS-WO-004
 
 Decisões do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D21). Uma linha por tarefa:
