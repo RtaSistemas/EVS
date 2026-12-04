@@ -1,0 +1,29 @@
+name: Dependency audit
+
+# Semanal: procura falhas conhecidas nas versões presas no uv.lock.
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # segunda, 06:17 UTC
+  workflow_dispatch:
+  push:
+    paths: ["uv.lock", ".github/workflows/audit.yml"]
+
+jobs:
+  pip-audit:
+    name: pip-audit (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # As pontas: a versão mínima suportada pode ficar presa a pacotes antigos.
+        python-version: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          python-version: ${{ matrix.python-version }}
+      - name: Export locked requirements
+        run: uv export --frozen --all-extras --no-emit-project -o requirements-locked.txt
+      - name: pip-audit
+        run: uvx --python "${{ matrix.python-version }}" pip-audit@2.9.0 --disable-pip -r requirements-locked.txt
