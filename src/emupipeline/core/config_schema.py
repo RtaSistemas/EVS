@@ -7,6 +7,7 @@ Mensagem de erro sempre amigável — sem tracebacks técnicos expostos.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -261,11 +262,47 @@ class TriageConfig(BaseModel):
     dhash_distance: int = Field(default=6, ge=0, le=64)  # duplicatas até esta distância
 
 
+class ApplyConfig(BaseModel):
+    """Step image_presets: qual preset aplicar e onde."""
+
+    preset: str = "nitidez_suave"
+    folder: ExpandedPath | None = None  # vazio: paths.output_imgs
+    output_dir: ExpandedPath | None = None  # vazio: <base_dir>/output/images_presets
+    # true: substitui a imagem original (a antiga vai para a lixeira). Padrão: não.
+    replace_source: bool = False
+
+
 class ImagingConfig(BaseModel):
     """ImageMagick (core/imaging.py)."""
 
     limits: ImagingLimits = Field(default_factory=ImagingLimits)
     triage: TriageConfig = Field(default_factory=TriageConfig)
+    # Presets próprios (além dos embutidos em core/presets.py), validados ao carregar.
+    presets: dict[str, list[str | dict[str, dict[str, Any]]]] = Field(default_factory=dict)
+    apply: ApplyConfig = Field(default_factory=ApplyConfig)
+
+    @field_validator("presets")
+    @classmethod
+    def _valid_presets(cls, v: dict[str, Any]) -> dict[str, Any]:
+        from emupipeline.core.presets import parse
+
+        for name, spec in v.items():
+            if not re.fullmatch(r"[a-z0-9_]+", name):
+                raise ValueError(f"nome de preset {name!r}: use letras minúsculas, números e _")
+            try:
+                parse(spec)
+            except ValueError as exc:
+                raise ValueError(f"preset {name}: {exc}") from None
+        return v
+
+    @model_validator(mode="after")
+    def _known_apply_preset(self) -> ImagingConfig:
+        from emupipeline.core.presets import BUILTIN
+
+        if self.apply.preset not in {*BUILTIN, *self.presets}:
+            known = ", ".join(sorted({*BUILTIN, *self.presets}))
+            raise ValueError(f"imaging.apply.preset {self.apply.preset!r} não existe ({known})")
+        return self
 
 
 class ToolOverride(BaseModel):

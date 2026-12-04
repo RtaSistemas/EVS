@@ -28,6 +28,8 @@ from emupipeline.core.verify import Failed, Result, Verified
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from emupipeline.core.presets import Chain
+
 POLICY_DIR = Path(__file__).with_name("magick")
 INSTALL_HINT = "Instale com: emupipeline tools install imagemagick"
 TIMEOUT_S = 300
@@ -273,3 +275,12 @@ def version() -> str:
     r = run_magick(["-version"])
     match = re.search(r"ImageMagick (\S+)", r.stdout or "")
     return match.group(1) if match else "desconhecida"
+
+
+def apply(src: Path, dest: Path, chain: Chain, *, fmt: str, parallel: bool = False) -> None:
+    """Grava em `dest` (formato `fmt`) a imagem `src` com as operações do preset validado."""
+    result = run_magick(
+        [file_arg(src) + "[0]", *chain.args(), file_arg(dest, fmt=fmt)], parallel=parallel
+    )
+    if result.returncode != 0:
+        raise ImagingError(_error(result))

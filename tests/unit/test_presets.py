@@ -1,0 +1,102 @@
+"""Presets de pós-processamento (EVS-WO-003 T9, D8): operações fechadas e validadas."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+
+from emupipeline.core import presets
+
+FORBIDDEN = {"-fx", "-script", "-read", "-write", "-process", "-define", "-set", "-draw"}
+CODER = re.compile(r"^[A-Za-z0-9]{2,}:")
+
+
+class TestParse:
+    def test_names_and_dicts(self) -> None:
+        chain = presets.parse(["auto_level", {"unsharp": {"sigma": 0.8, "amount": 0.7}}, "strip"])
+        assert chain.args() == ["-auto-level", "-unsharp", "0x0.8+0.7+0.02", "-strip"]
+
+    def test_defaults_fill_missing_params(self) -> None:
+        assert presets.parse([{"resize": {"width": 640, "height": 480}}]).args() == [
+            "-resize",
+            "640x480>",
+        ]
+
+    @pytest.mark.parametrize(
+        ("spec", "message"),
+        [
+            (["nao_existe"], "operação desconhecida"),
+            ([{"unsharp": {"sigma": 999}}], "sigma"),
+            ([{"unsharp": {"raio": 1}}], "raio"),
+            ([{"extent": {"width": 10, "height": 10, "background": "url(x)"}}], "background"),
+            ([{"resize": {"width": 10, "height": 10, "fit": "inside;rm"}}], "fit"),
+            ([{"unsharp": {"sigma": "1; rm"}}], "sigma"),
+            ([], "vazio"),
+        ],
+    )
+    def test_invalid_specs(self, spec: Any, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            presets.parse(spec)
+
+
+def _boundary_values(param: presets.Param) -> list[Any]:
+    if param.choices:
+        return list(param.choices)
+    if param.kind is int:
+        return [param.minimum, param.maximum]
+    return [param.minimum, (param.minimum + param.maximum) / 2, param.maximum]
+
+
+class TestNoUserStringReachesMagick:
+    """Propriedade: nenhuma combinação permitida gera argumento perigoso (D8)."""
+
+    @pytest.mark.parametrize("name", sorted(presets.OPERATIONS))
+    def test_every_operation_at_every_boundary(self, name: str) -> None:
+        op = presets.OPERATIONS[name]
+        combos: list[dict[str, Any]] = [{}]
+        for param in op.params:
+            combos = [{**c, param.name: v} for c in combos for v in _boundary_values(param)]
+        for values in combos:
+            for arg in presets.parse([{name: values} if values else name]).args():
+                assert not arg.startswith("@"), (name, values, arg)
+                assert not CODER.match(arg), (name, values, arg)
+                assert arg not in FORBIDDEN, (name, values, arg)
+                assert "\n" not in arg and "\x00" not in arg
+
+    def test_builtins_are_valid(self) -> None:
+        for name, spec in presets.BUILTIN.items():
+            assert presets.parse(spec).args(), name
+
+
+class TestConfig:
+    def test_user_preset_is_validated_at_load(self, config_factory: Any) -> None:
+        with pytest.raises(SystemExit, match="sigma"):
+            config_factory({"imaging": {"presets": {"meu": [{"unsharp": {"sigma": -1}}]}}})
+
+    def test_user_preset_and_builtins(self, config_factory: Any) -> None:
+        config_factory({"imaging": {"presets": {"meu": ["strip"]}}})
+        assert presets.resolve("meu").args() == ["-strip"]
+        assert presets.resolve("nitidez_suave").args()
+        with pytest.raises(ValueError, match="não existe"):
+            presets.resolve("fantasma")
+
+
+class TestMoreInvalid:
+    def test_int_param_rejects_fraction(self) -> None:
+        with pytest.raises(ValueError, match="inteiro"):
+            presets.parse([{"nearest_scale": {"factor": 2.5}}])
+
+    @pytest.mark.parametrize("item", [42, {"a": {}, "b": {}}, ["strip"]])
+    def test_item_shape(self, item: Any) -> None:
+        with pytest.raises(ValueError, match="item de preset inválido"):
+            presets.parse([item])
+
+
+def test_apply_failure_raises(fake_magick: Any, programs: Any, tmp_path: Any) -> None:
+    from emupipeline.core import imaging
+
+    programs.on("magick", lambda cmd: (1, "", "falhou o preset"))
+    with pytest.raises(imaging.ImagingError, match="falhou o preset"):
+        imaging.apply(tmp_path / "a.png", tmp_path / "b", presets.parse(["strip"]), fmt="png")
