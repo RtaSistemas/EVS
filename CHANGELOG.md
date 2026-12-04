@@ -9,6 +9,45 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Segurança dos arquivos do usuário — ordem de serviço EVS-WO-001
+
+Decisões em [`docs/DECISIONS.md`](docs/DECISIONS.md). Uma linha por tarefa:
+
+- **T0 — CI em todo push.** O CI roda em qualquer branch e em PRs, instala só pelo `uv.lock` e testa Python 3.11–3.14.
+- **T1 — Guarda de caminhos.** O config recusa `/` e a home inteira como pasta; pasta que um step apaga ou recria (ex.: `compare.output_dir`) tem de ficar dentro do `base_dir`. O Compare troca a pasta de saída inteira de forma atômica.
+- **T2 — Lixeira por volume.** Arquivo apagado ou substituído por um step vai para uma lixeira **no mesmo disco** (`safety.delete_mode: trash`, padrão). Novos comandos `emupipeline trash list | restore | purge`. Todo resumo de execução diz quanto foi para a lixeira e que o espaço só é liberado ao esvaziá-la.
+- **T3a — Verificar antes de descartar.** O Clean decodifica o WebP antes de apagar o PNG (antes só olhava o tamanho).
+- **T3b/T3c — Escrita em duas fases.** Compress e Optimize gravam em `.partial`, conferem a saída (`chdman verify`, `dolphin-tool verify`, cabeçalho CSO/ZSO, `ffprobe` com duração) e só então renomeiam e descartam o original. Novo `compress.verify_level` (`basic`/`full`) e opção `--reverify`.
+- **T4 — Organize em três fases.** Planeja, decide (exato vence aproximado; maior nota vence) e coloca. Registro `.emupipeline-placements.json`; nova opção `images.fuzzy_action` (`place`/`report_only`). O relatório de auditoria mostra tipo de match e nota, com HTML escapado.
+- **T5 — Clean sem confirmação não apaga.** `process_file` chamado direto (sem `confirmed`) não apaga nada.
+- **T6 — Testes isolados da máquina.** A suíte usa HOME, XDG e config falsos, bloqueia a rede e prova isso num teste próprio. O programa não procura mais `config.yaml` na raiz do repositório.
+- **T7 — Regras viram testes.** `tests/conventions/test_rules.py` checa por AST as regras do `CLAUDE.md` (sem `print`, descarte só pela lixeira, programas só por `locate`, guarda de modo antes de I/O, 3 modos testados, sem `pickle`, supressões com motivo…).
+- **T8 — Disjuntor.** Um lote em que tudo falha para sozinho (`safety.breaker`: 10 erros seguidos ou 20% dos tentados com pelo menos 3 erros; ajuste por step).
+- **T9 — Ferramentas com versão fixa.** `tools install` instala a versão testada e confere o SHA-256 fixado no manifesto. `--latest` para a mais nova; sem checksum, só com `--allow-unverified` (terminal). Lock em `tools.lock.json`.
+- **T10 — Cache de DAT em SQLite.** `.cache/dat-cache.db` substitui o pickle ao lado do DAT; chave é o SHA-256 do conteúdo. A identidade do DAT entra no `metrics.json` e no relatório de auditoria.
+- **T11 — CI reprodutível e binário testado.** Versões fixas de uv, Node, igir, twine e PyInstaller; o binário passa por um teste de fumaça com todos os steps; `pip-audit` semanal. Ruff ganha regras de segurança (S), exceções genéricas (BLE) e complexidade.
+- **T12 — Versão num lugar só.** `__version__` vem dos metadados do pacote (`pyproject.toml`).
+- **T13a — Contexto de execução.** Cada execução tem um `run_id` e congela o config com que começou.
+- **T13b — Fim do singleton de config.** `load_config()` devolve um `AppConfig` imutável; `get_config()` carrega só quando chamado. Steps leem o config da execução, mesmo se o painel recarregar no meio. `config.yaml` ganha `schema_version`. `emupipeline.core.config.cfg` continua por uma versão, com aviso.
+- **T14 — Cobertura.** `cli.py` passa a ser medido; lixeira, verificação, caminhos e contexto exigem 100% de linhas e ramos.
+- **T15 — Painel endurecido.** Pedidos que mudam algo vindos de outra origem recebem 403; CSP estrita, sem estilos ou scripts inline; fontes locais; documentação Swagger desligada.
+- **T16 — Documentação.** `CLAUDE.md` com cada regra e seu teste; `docs/DECISIONS.md`; README com lixeira, restauração e novas opções.
+
+### ⚠️ Mudanças incompatíveis
+
+- Python mínimo passa a ser **3.11** (Pillow 13 não suporta 3.10, que chegou ao fim da vida).
+- `ConfigLoader` foi removido. Use `get_config()` / `load_config()`.
+- O cache de DAT em pickle não é mais lido (é refeito uma vez, em SQLite).
+- `tools install` sem versão fixa (ffmpeg, ImageMagick, igir) pede `--latest` e, sem checksum, `--allow-unverified`.
+
+### 🐛 Corrigido nesta ordem de serviço
+
+- O binário do release não tinha nenhum step (faltava `--collect-submodules`).
+- O WebPConverter quebrava em `ProcessPoolExecutor` (`cannot pickle '_thread.lock'`).
+- `maxcso --zst` não existe: ZSO usa `--format=zso` e extensão `.zso`.
+- Organize: com várias threads, um match aproximado podia sobrescrever um exato.
+- O log de arquivo continuava apontando para a pasta antiga depois de recarregar o config.
+
 ### ✨ Adicionado
 
 - **Instalador de ferramentas** (`emupipeline tools check | install | update | remove | doctor`): baixa a versão mais nova de ffmpeg/ffprobe, igir, chdman, dolphin-tool, maxcso, 7-Zip, ImageMagick 7 (AppImage extraído, sem FUSE), waifu2x e Real-ESRGAN; confere checksum (SHA-256/SHA-512) quando a fonte publica; instala em `/opt/emupipeline/tools/<ferramenta>/<versão>` com link `current` e links em `/usr/local/bin` (ou `~/.local` no SteamOS); nunca substitui arquivo que não criou; mantém a versão anterior; reconhece instalações manuais em `/opt/<ferramenta>`.

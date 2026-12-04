@@ -56,7 +56,12 @@ Use EmuPipeline if you:
 
 ### Safety
 
-EmuPipeline can delete files. Therefore it has two safe modes. In these modes, it does **not** change your files. Read [section 8](#8-safe-modes-dry-run-and-audit) before your first real run.
+EmuPipeline can delete and replace files. Therefore it has these protections:
+
+- **Two safe modes.** In these modes, it does **not** change your files. Read [section 8](#8-safe-modes-dry-run-and-audit) before your first real run.
+- **A trash folder.** A step does not delete your file. It moves the file to a trash folder on the same disk. You can put the file back. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash).
+- **A check before a delete.** A step deletes an original only after it reads the new file and finds no problem.
+- **A stop on many errors.** When most files fail (for example, a program is missing), the step stops.
 
 ```mermaid
 flowchart LR
@@ -151,6 +156,16 @@ emupipeline tools doctor             # FUSE, Vulkan, PATH, permissions, free spa
 
 You can do the same in the Control Center: click the **tools** badge at the top, or **Manage** in the Tools card.
 
+**Fixed versions.** By default, `install` installs the version that this release of EmuPipeline was tested with. It also compares the SHA-256 of the download with the value in the program. If the values are different, it stops.
+
+| Option | Meaning |
+|---|---|
+| *(none)* | Install the tested version. Check its SHA-256. |
+| `--latest` | Install the newest version. This version was not tested with EmuPipeline. The checksum is checked only when the source publishes one. In the Control Center, this is the box **Versão mais nova, não testada**. |
+| `--allow-unverified` | Install also when no checksum is available. **Terminal only.** Use it only when you trust the source. |
+
+At this time, `ffmpeg`, ImageMagick, and `igir` do not have a fixed version. To install them, use `--latest`. If the source has no checksum, also use `--allow-unverified`. For `igir`, you can also use `npm install -g igir`.
+
 | Program | Used by step | Where EmuPipeline downloads it |
 |---|---|---|
 | `ffmpeg`, `ffprobe` | Optimize videos | BtbN FFmpeg-Builds (static build, SHA-256 checked) |
@@ -174,9 +189,9 @@ The default (`--prefix auto`) is `system` on Bazzite, Fedora, Arch, Debian, and 
 
 How the installation works:
 
-1. EmuPipeline finds the newest version and shows you the plan: version, address, size, destination, and links.
+1. EmuPipeline finds the version (the tested version, or the newest with `--latest`) and shows you the plan: version, address, size, destination, and links.
 2. It downloads the file to `~/.cache/emupipeline/downloads`.
-3. It checks the checksum when the source publishes one. If the checksum is wrong, it deletes the file and stops.
+3. It checks the checksum. If the checksum is wrong, it deletes the download and stops. If there is no checksum, it stops, unless you used `--allow-unverified`.
 4. It extracts the file into a new version folder. Then it points the `current` link to that folder. The previous version stays, so you can go back.
 5. It creates the links in the `bin` folder. **It never replaces a file that it did not create.** If `/usr/local/bin/ffmpeg` already exists, EmuPipeline tells you and leaves it.
 6. It runs the program once to read its version.
@@ -524,6 +539,68 @@ flowchart LR
 
 Audit and dry-run modes only simulate the work. A step that needs the result of an earlier step can show less data in these modes.
 
+### 8.1 Recover a deleted or replaced file (the trash)
+
+In normal mode, some steps remove or replace your files:
+
+- *Clean originals* removes the PNG after the WebP is good.
+- *Compress ROMs* removes the `.iso`, `.cue`, and `.bin` files after the CHD, RVZ, or CSO is good.
+- *Optimize videos* replaces the old video.
+- *Organize pictures* replaces a picture when `images.overwrite` is `true`.
+
+By default (`safety.delete_mode: trash`), these files go to a trash folder. They are not deleted.
+
+**The trash is on the same disk as the file.** EmuPipeline does not copy your file to a different disk. It uses the first of these folders that is on the same disk:
+
+1. `<base_dir>/.emupipeline-trash/`
+2. `~/.local/share/emupipeline/trash/`
+3. `<top folder of the disk>/.emupipeline-trash/` (for example, on an SD card or an external disk)
+4. `.emupipeline-trash/` in the folder of the file
+
+Each run has an ID, for example `20261204-153012-a1b2c3`. At the end of a run, EmuPipeline shows a line like this:
+
+```text
+12 arquivo(s) na lixeira (3.4 GB). O espaço só é liberado ao esvaziar a lixeira
+(emupipeline trash purge). Para desfazer: emupipeline trash restore 20261204-153012-a1b2c3
+```
+
+> **Important: the disk space is not free yet.** The files in the trash use the same space as before. The space becomes free only after you purge the trash (step 4 below).
+
+**To put files back:**
+
+1. Show the runs that have files in the trash:
+
+   ```bash
+   emupipeline trash list
+   ```
+
+2. Find the ID of the run. Do a test first. This shows what will occur, and does not move a file:
+
+   ```bash
+   emupipeline trash restore 20261204-153012-a1b2c3 --dry-run
+   ```
+
+3. Put the files back:
+
+   ```bash
+   emupipeline trash restore 20261204-153012-a1b2c3
+   ```
+
+   - EmuPipeline puts each file back in its original folder.
+   - If a file with that name exists in the original folder, EmuPipeline does **not** replace it. It shows the file as a conflict. To replace it, add `--replace-existing`. Then the current file goes to the trash too, so you can also get it back.
+   - EmuPipeline compares each file with its SHA-256 before it moves the file. If the file in the trash changed, it does not move the file.
+
+4. When you are sure that you do not need the old files, purge the trash. This deletes the files permanently and frees the disk space:
+
+   ```bash
+   emupipeline trash purge --older-than 30 --dry-run   # show what will be deleted
+   emupipeline trash purge --older-than 30             # delete runs older than 30 days
+   ```
+
+If a run was on an external disk that is not connected, `trash list` tells you. Connect the disk and try again.
+
+To delete files permanently (no trash), set `safety.delete_mode: permanent`. EmuPipeline still writes a list of the deleted files, but you cannot get them back.
+
 ---
 
 ## 9. Command line
@@ -545,9 +622,18 @@ emupipeline [options]
 | `--audit` | Do not change files. Make an audit report. |
 | `--config PATH` | Use this config file. |
 | `--threads N` | Replace `global.threads` for this run. |
+| `--reverify` | Check the files that a step made before (CHD, RVZ, CSO, WebP). Make again each file that fails the check. |
 | `--check-env` | Check the external programs, then exit. |
 | `--web` | Open the Control Center in the browser. See [section 10](#10-control-center-web-interface). |
 | `--version` | Show the version. |
+
+Other commands:
+
+| Command | Meaning |
+|---|---|
+| `emupipeline tools …` | Check and install the external programs. See [section 4.2](#42-external-programs). |
+| `emupipeline trash list \| restore \| purge` | Put back or delete the files in the trash. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash). |
+| `emupipeline catalog …` | The ROM catalog. See [section 11](#11-rom-catalog-compare-devices). |
 
 ### Examples
 
@@ -592,7 +678,17 @@ flowchart TD
     V -- No --> G["Basic check only"]
 ```
 
-The program does not look for `config.yaml` in the folder where the program is installed. Put the file in the folder where you start the program, or give its path with `--config` or `EMUPIPELINE_CONFIG`.
+The program looks in only two places, in this order:
+
+1. the file in `--config` or `EMUPIPELINE_CONFIG`;
+2. `config.yaml` in the current folder.
+
+It does not look in the folder where the program is installed. Put the file in the folder where you start the program, or give its path with `--config` or `EMUPIPELINE_CONFIG`.
+
+The first line of the file is `schema_version: 1`. Do not change it. It tells the program the format of the file:
+
+- An older file (or a file with no `schema_version`) loads. The program changes the format in memory only. It does not change your file.
+- A file from a newer EmuPipeline does not load. Update the program.
 
 If a value is wrong, the program shows the field name, the value, and the reason. It then stops before any work starts.
 
@@ -802,6 +898,10 @@ mindmap
     compress
       chdman_bin
       rvz_compression
+      verify_level
+    safety
+      delete_mode
+      breaker
     catalog
       full_hash_max_mb
       system_aliases
@@ -825,6 +925,7 @@ mindmap
 | `images` | `mode` | `symlink` | `symlink` or `copy`. Use `copy` for external disks. |
 | `images` | `organization_mode` | `subfolders` | `subfolders` (by driver) or `flat`. |
 | `images` | `fuzzy_threshold` | `0.80` | From 0.0 to 1.0. |
+| `images` | `fuzzy_action` | `place` | `place`: use close matches too. `report_only`: only write close matches in the report. An exact match always wins over a close match. |
 | `webp` | `quality` | `85` | From 1 to 100. |
 | `videos` | `codec` | `libx265` | `libx265` or `libx264`. |
 | `videos` | `crf` | `28` | From 0 to 51. Lower is better quality. |
@@ -837,13 +938,20 @@ mindmap
 | `compress` | `rvz_compression` | `zstd` | `zstd`, `bzip2`, `lzma`, `lzma2`, or `none`. |
 | `compress` | `rvz_level` | `5` | From 1 to 9. |
 | `compress` | `psp_format` | `cso` | `cso` or `zso`. |
+| `compress` | `verify_level` | `basic` | `basic` or `full`. `full` also decompresses each CSO/ZSO and compares it with the source. It is slow. |
+| `safety` | `delete_mode` | `trash` | `trash`: removed files go to the trash ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash)). `permanent`: delete them. |
+| `safety` | `breaker.max_consecutive_errors` | `10` | Stop the step after this number of errors in sequence. |
+| `safety` | `breaker.max_error_ratio` | `0.20` | Stop the step when this part of the attempted files fails… |
+| `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
+| `safety` | `breaker.steps` | `{}` | Different limits for one step. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. |
+| `safety` | `breaker.enabled` | `true` | `false`: never stop a step for errors. |
 | `paths` | `catalog_db` | not set | File of the ROM catalog. Not set: `<base_dir>/output/catalog.db`. |
 | `catalog` | `full_hash_max_mb` | `1024` | Larger files get only a quick fingerprint. `0`: all files. |
 | `catalog` | `system_aliases` | `{}` | Your folder names, for example `"Jogos PS1": psx`. |
 | `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. |
 | `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. |
 
-> **Check delete settings.** `videos.delete_original` and `compress.delete_original` can delete your files. Set them to `false` until you trust the result. In the example file, `videos.delete_original` is `true`.
+> **Check delete settings.** `videos.delete_original` and `compress.delete_original` remove your original files. With `safety.delete_mode: trash` (the default), you can put them back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-trash)). In the example file, `videos.delete_original` is `true`.
 
 ### Environment variable
 

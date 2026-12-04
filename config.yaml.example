@@ -151,6 +151,13 @@ images:
   # 1.0 = apenas match exato de string normalizada
   fuzzy_threshold: 0.80
 
+  # O que fazer com matches aproximados (fuzzy):
+  # place       → coloca a imagem (um match exato sempre vence um aproximado,
+  #               e um aproximado nunca substitui arquivo que não foi o
+  #               EmuPipeline que pôs ali)
+  # report_only → não coloca; só registra no relatório/auditoria para conferir
+  fuzzy_action: "place"
+
   # Extensões de imagem processadas
   valid_extensions:
     - ".png"
@@ -316,6 +323,13 @@ compress:
 
   # PSP: cso | zso
   psp_format: "cso"
+
+  # Verificação da saída antes de descartar o original:
+  # basic → CHD/RVZ: `chdman verify` / `dolphin-tool verify` (lê o conteúdo);
+  #         CSO/ZSO: cabeçalho e tamanho
+  # full  → como basic, e CSO/ZSO são descomprimidos e comparados (SHA-256)
+  #         com a origem. Mais lento; precisa de espaço temporário no mesmo disco.
+  verify_level: "basic"
 
 # ---------------------------------------------------------------------------
 # CATALOG — catálogo de ROMs entre dispositivos (emupipeline catalog)

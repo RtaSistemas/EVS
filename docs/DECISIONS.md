@@ -1,0 +1,112 @@
+# Decisões
+
+Decisões de projeto que o código assume. Cada entrada diz o que foi decidido,
+por quê, quando, e o que faria a decisão ser revista. Para mudar uma delas,
+edite a entrada (não apague) e cite a ordem de serviço ou o PR.
+
+Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
+
+---
+
+## D1. Arquivo descartado vai para a lixeira, no mesmo disco
+
+- **Decisão.** Por padrão (`safety.delete_mode: trash`), todo arquivo que um
+  step apaga ou substitui vai para uma lixeira e pode ser restaurado
+  (`emupipeline trash restore`). A lixeira fica **no mesmo disco** do arquivo:
+  `base_dir/.emupipeline-trash`, depois `XDG_DATA_HOME/emupipeline/trash`,
+  depois a raiz do volume, por último a própria pasta do arquivo. Nada é copiado
+  para outro disco. `permanent` continua disponível.
+- **Por quê.** Os steps destrutivos (Clean, Compress, Optimize, Organize com
+  overwrite) apagavam originais de forma irreversível. Mover dentro do mesmo
+  disco é instantâneo e não pede espaço livre; copiar para outro disco seria
+  lento e falharia no SSD pequeno do Steam Deck.
+- **Custo aceito.** O espaço só é liberado ao esvaziar a lixeira
+  (`emupipeline trash purge --older-than <dias>`). Todo resumo de execução diz
+  isso.
+- **Data.** 2026-12.
+- **Reabrir se.** Usuários reclamarem de disco cheio mesmo com o aviso; ou o
+  sistema ganhar uma lixeira padrão (freedesktop) que funcione em discos
+  externos sem cópia.
+- **Testes.** `tests/unit/test_trash.py`; `tests/conventions/test_rules.py::test_user_files_are_discarded_only_through_trash`.
+
+## D2. O original só é descartado depois de a saída passar numa verificação que lê o conteúdo
+
+- **Decisão.** Imagens são decodificadas (Pillow); vídeos passam pelo
+  `ffprobe` (stream de vídeo e duração igual à da origem, ±1 s); CHD e RVZ
+  passam pelo `verify` da própria ferramenta; CSO/ZSO conferem cabeçalho (ou
+  descompressão completa com `verify_level: full`). Saída que não passa: o
+  original fica e o step conta erro.
+- **Por quê.** "O programa saiu com código 0" e "o arquivo tem mais de N bytes"
+  aprovavam saídas vazias ou truncadas, e o original era apagado.
+- **Data.** 2026-12.
+- **Reabrir se.** Uma ferramenta passar a gravar a saída de forma atômica e
+  verificada por conta própria.
+- **Testes.** `tests/unit/test_verify.py`; `tests/integration/test_compress_real.py`.
+
+## D3. Para um destino, o melhor match vence
+
+- **Decisão.** O Organize planeja todas as imagens, decide e só então coloca.
+  Para cada destino fica um candidato: exato vence aproximado; entre
+  aproximados vence a maior nota; empate vai para o caminho de origem em ordem
+  alfabética. Um match aproximado nunca substitui um exato nem um arquivo que o
+  EmuPipeline não colocou (registro em `.emupipeline-placements.json`).
+- **Por quê.** Com várias threads, o resultado dependia de qual imagem chegava
+  primeiro, e um match aproximado podia sobrescrever um exato.
+- **Data.** 2026-12.
+- **Reabrir se.** O Organize passar a aceitar mais de uma imagem por jogo
+  (ex.: capa e tela).
+- **Testes.** `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace`.
+
+## D4. Ferramentas externas: versão e SHA-256 fixados no manifesto
+
+- **Decisão.** `emupipeline tools install` instala a versão fixada em
+  `tools/manifest.py` e confere o SHA-256 dela. A versão mais nova só com
+  `--latest`. Sem checksum, a instalação é recusada, a não ser com
+  `--allow-unverified` (só no terminal; o painel nunca passa essa opção).
+- **Por quê.** "A mais nova" mudava sem aviso entre duas máquinas e não tinha
+  como conferir o arquivo baixado.
+- **Limite atual.** ffmpeg (BtbN só publica builds contínuos), ImageMagick (a
+  página só lista a versão atual) e igir ainda não têm pin. Para o igir, use
+  `npm` ou `--allow-unverified`.
+- **Data.** 2026-12.
+- **Reabrir se.** Essas fontes publicarem versões fixas com checksum.
+- **Testes.** `tests/unit/test_tools/test_installer.py::TestPinnedVersions`.
+
+## D5. O config continua em YAML
+
+- **Decisão.** `config.yaml` não vai para o SQLite. O arquivo ganhou
+  `schema_version`; versões antigas são convertidas só em memória e versões mais
+  novas que o programa são recusadas.
+- **Por quê.** O config é o que o usuário decide: escrito à mão, comentado,
+  diferente em cada máquina e necessário antes de saber onde fica qualquer
+  banco. Um banco não aceita comentários nem é editado num editor de texto.
+- **Data.** 2026-12.
+- **Reabrir se.** O painel passar a ser o único jeito de configurar o programa.
+- **Testes.** `tests/unit/test_config.py::TestSchemaVersion`.
+
+## D6. Estado gerado pelo programa: SQLite nesta máquina; JSON ao lado dos arquivos que viajam
+
+- **Decisão.** O que o programa gera e só vale nesta máquina vai para SQLite
+  (`sqlite3` da biblioteca padrão): cache de DAT (`.cache/dat-cache.db`) e
+  índice das lixeiras (`.emupipeline/state.db`). O que precisa acompanhar os
+  arquivos do usuário fica ao lado deles em JSON: manifesto da lixeira
+  (`manifest.jsonl`) e registro das imagens colocadas
+  (`.emupipeline-placements.json`). O `catalog.db` mantém seu papel
+  (inventário, copiado entre máquinas). Nada usa `pickle`.
+- **Por quê.** Um HD externo levado para outra máquina precisa levar junto o
+  que permite restaurar os arquivos dele. Arquivos soltos de estado local
+  (pickle, gzip JSON) eram lentos de validar e `pickle` executa código ao ler.
+- **Data.** 2026-12.
+- **Reabrir se.** O estado local precisar ser compartilhado entre máquinas.
+- **Testes.** `tests/conventions/test_rules.py::test_no_pickle_in_the_package`; `tests/unit/test_dat_manager.py`.
+
+---
+
+## Valores fixados
+
+| Valor | Onde | Por quê | Reabrir se |
+|---|---|---|---|
+| `images.fuzzy_threshold: 0.80` | config, `step_organize` | Abaixo disso os falsos positivos crescem rápido nos DATs de arcade (nomes curtos e parecidos). Acima, perde variações de pontuação e região. | Houver um conjunto de teste rotulado que mostre outro ponto melhor. |
+| `MIN_WEBP_BYTES = 50` | `core/utils.py` | Só um filtro barato contra arquivo vazio. A garantia de verdade é a decodificação (D2). | Nunca isoladamente: o tamanho não prova nada sobre o conteúdo. |
+| `compress.verify_level: basic` | config, `step_compress` | `chdman`/`dolphin-tool verify` já leem tudo. Para CSO/ZSO, `full` descomprime o jogo inteiro (lento, pede espaço). | `maxcso` ganhar um `verify` próprio. |
+| Disjuntor: 10 erros seguidos, ou 20% dos tentados com pelo menos 3 erros | `safety.breaker`, `core/progress.BreakerLimits` | Um codec ausente ou binário errado faz todo arquivo falhar; parar cedo evita horas de erros iguais. Pulados não contam. Ajuste por step em `safety.breaker.steps`. | Um step legítimo tiver taxa de erro alta por natureza. |

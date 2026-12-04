@@ -20,6 +20,9 @@ pytest --cov-fail-under=75
 # Linter
 ruff check src/ tests/
 
+# Metas de cobertura por módulo (depois do pytest com --cov)
+.github/scripts/coverage_gates.sh
+
 # Type checker (só src/, não tests/)
 mypy src/emupipeline/
 ```
@@ -29,16 +32,23 @@ mypy src/emupipeline/
 ```
 src/emupipeline/
 ├── core/           biblioteca interna — não editar sem testes
-│   ├── config.py           ConfigLoader singleton (lê config.yaml)
-│   ├── dat_manager.py      Parser DAT + fuzzy search + cache pickle
+│   ├── config.py           load_config() → AppConfig imutável; get_config() preguiçoso
+│   ├── config_schema.py    schema pydantic do config.yaml
+│   ├── dat_manager.py      DatMaster: busca exata/fuzzy (search_scored) + identity
+│   ├── dat_cache.py        cache de DAT em SQLite (.cache/dat-cache.db)
 │   ├── dat_parser.py       Leitor de DAT em streaming (rom/disk com size/crc/sha1/md5)
 │   ├── execution_mode.py   ExecutionMode enum + AuditReport thread-safe
 │   ├── processor.py        BaseProcessor — herdar para novos steps
 │   ├── pipeline.py         Pipeline — executor ÚNICO de steps (CLI, menu e painel web)
 │   ├── context.py          run_overrides(threads=…) — valores só desta execução
+│   ├── run_context.py      RunContext (run_id, config, lixeira) + activate()
+│   ├── paths.py            guarda de caminhos: resolve_user_path, ensure_within
+│   ├── trash.py            lixeira por volume + restore/purge
+│   ├── state.py            estado local em SQLite (.emupipeline/state.db)
+│   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
 │   ├── registry.py         @register + autodiscover() via entry-points
-│   ├── transaction.py      StagingTransaction + atomic_write
+│   ├── transaction.py      StagingTransaction + atomic_write(discard_existing=…)
 │   └── env_checker.py      Verificação de dependências externas
 ├── tools/          ferramentas externas (emupipeline tools)
 │   ├── manifest.py         ToolSpec de cada ferramenta: binários, versão, fonte, pacotes
@@ -55,18 +65,24 @@ src/emupipeline/
 │   ├── systems.py          nome de pasta → sistema (PS1 → psx)
 │   ├── status.py           consultas de resumo
 │   └── cli.py              subcomandos (despachado por cli.main quando argv[1] == "catalog")
+├── trash/cli.py    emupipeline trash list | restore | purge
 ├── steps/
 │   └── step_*.py           Cada step herda BaseProcessor + usa @register
 └── web/            painel web (emupipeline --web), extra [web]
     ├── runner.py           JobManager: roda steps em thread, publica eventos (sem FastAPI)
     ├── server.py           FastAPI: /api/* + SSE em /api/events + arquivos de ui/
     ├── tools_jobs.py       roda `python -m emupipeline tools … --json` (com pkexec p/ /opt)
+    ├── security.py         checagem de Origin + CSP e cabeçalhos em toda resposta
     └── ui/                 index.html, app.js, style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
-└── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
+├── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
+├── conventions/    regras deste arquivo checadas por AST (test_rules.py)
+└── test_isolation_guard.py   a suíte não toca o config real do desenvolvedor
 ```
+
+Decisões de projeto (lixeira, verificação, pins, YAML × SQLite…): `docs/DECISIONS.md`.
 
 ## Regras de arquitetura (fase A)
 
@@ -79,11 +95,33 @@ tests/
 - **Threads:** leia `self.threads` (respeita `--threads` via `core.context`). Nunca
   altere `cfg` durante uma execução.
 
+## Regras de segurança dos arquivos do usuário (EVS-WO-001)
+
+Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
+
+| Regra | Teste |
+|---|---|
+| Descartar arquivo do usuário só por `self.discard(path, reason=...)` (lixeira no mesmo disco); nunca `unlink`/`os.remove`/`rmtree` direto num step | `tests/conventions/test_rules.py::test_user_files_are_discarded_only_through_trash`, `tests/unit/test_trash.py` |
+| `atomic_write` sobre arquivo do usuário passa `discard_existing=` (o antigo vai para a lixeira) | `test_rules.py::test_atomic_write_over_user_files_passes_discard_existing` |
+| Verificar a saída **lendo o conteúdo** (`core.verify`) antes de descartar o original; nunca só "código 0" ou tamanho | `tests/unit/test_verify.py`, `tests/unit/test_steps/test_convert.py::TestReverify` |
+| Caminho vindo do config passa por `core.paths` (`resolve_user_path`, `ensure_within`); pasta que um step apaga fica dentro do `base_dir`; `/` e a home são recusados | `tests/unit/test_paths.py` |
+| Organize: planejar → decidir → colocar; exato vence aproximado; aproximado nunca sobrescreve arquivo que não colocamos | `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace` |
+| Lote em que tudo falha para sozinho (disjuntor, `safety.breaker`); mensagem começa com `aborted_by_breaker:` | `tests/unit/test_processor.py::TestBreaker`, `tests/unit/test_steps/test_compress.py::TestBreaker` |
+| Ferramenta externa: versão e SHA-256 fixados em `tools/manifest.py`; sem checksum, recusa (a não ser `--allow-unverified` no terminal) | `tests/unit/test_tools/test_installer.py::TestPinnedVersions` |
+| Programa externo só por `tools.locate` | `test_rules.py::test_external_programs_only_through_locate` |
+| Painel: pedido que muda algo com `Origin` de fora → 403; CSP sem nada inline | `tests/unit/test_web_server.py::TestOriginAndHeaders` |
+| Um step lê o config da execução (`self.config` / `self.context`); recarregar no meio não muda a execução | `tests/unit/test_pipeline.py::TestRunContext`, `::TestStepConfigComesFromRun` |
+| Nada de `pickle` (cache e estado em SQLite; ver D6) | `test_rules.py::test_no_pickle_in_the_package` |
+| A suíte nunca lê o `config.yaml` real nem acessa a rede | `tests/test_isolation_guard.py` |
+
 ## Regras de código
 
 - **Type hints obrigatórios** em todos os métodos públicos e privados
 - **Docstrings** em módulos, classes públicas e métodos públicos
 - **Sem `print()`** em steps/core — usar `self.logger`; exceção: `cli.py`
+  (`test_rules.py::test_no_print_outside_cli`)
+- **Supressão com motivo**: `# noqa: X — motivo`, `# type: ignore[x]  # — motivo`
+  (`test_rules.py::test_suppressions_have_a_reason`)
 - **Operações destrutivas** (delete, overwrite) devem usar `atomic_write` ou
   `StagingTransaction`, e respeitar `ExecutionMode` antes de qualquer I/O
 - **Linha máxima**: 100 caracteres (ruff)
@@ -95,8 +133,10 @@ tests/
 - Classes agrupadas por comportamento: `TestSmartSkip`, `TestDryRun`, `TestAuditMode`
 - Usar fixtures do `conftest.py`: `tmp_project`, `sample_dat`, `config_factory`
 - **Sempre mockar subprocess** — nunca chamar ffmpeg/igir/waifu2x em testes unitários
-- Todo step destrutivo deve ter testes para os 3 modos: NORMAL, DRY_RUN, AUDIT
-- Cobertura mínima: 75% geral; módulos core têm metas entre 80–90%
+- Todo step destrutivo (`StepMeta(destructive=True)`) deve ter testes para os 3 modos:
+  NORMAL, DRY_RUN, AUDIT (`test_rules.py::test_destructive_step_tested_in_three_modes`)
+- Cobertura: meta geral no `pyproject.toml`; metas por arquivo em
+  `.github/scripts/coverage_gates.sh` (lixeira, verificação e caminhos: todo ramo)
 
 ### Fixtures disponíveis (`conftest.py`)
 
@@ -208,8 +248,8 @@ self.end_files()                                    # resumo + métricas + CSV
 ```python
 from emupipeline.core.transaction import atomic_write, StagingTransaction
 
-# Um arquivo:
-with atomic_write(dest_path) as tmp:
+# Um arquivo (se dest_path já existe e é do usuário, o antigo vai para a lixeira):
+with atomic_write(dest_path, discard_existing=lambda old: self.discard(old, reason="…")) as tmp:
     tmp.write_bytes(data)
 
 # Múltiplos arquivos (ou substituição de diretório inteiro):
@@ -220,21 +260,26 @@ with StagingTransaction(dest_dir) as txn:
 
 ## Armadilhas conhecidas
 
-### ConfigLoader é singleton — não importar no nível de módulo em código de produção
+### Config: `get_config()` nos pontos de entrada, `self.config` nos steps
 
 ```python
-# ❌ NUNCA no topo de processor.py ou de qualquer módulo importado cedo
-from emupipeline.core.config import cfg
+# ❌ NUNCA no topo de um módulo (carregaria o config.yaml na importação)
+from emupipeline.core.config import cfg          # nome antigo: DeprecationWarning
 
-# ✅ Importar dentro de __init__ ou de métodos
+# ✅ Step: o Pipeline ativa o RunContext; self.config é o config DESTA execução
 class MeuStep(BaseProcessor):
     def __init__(self, ...):
-        super().__init__("MeuStep")  # BaseProcessor já faz self.config = cfg
+        super().__init__("MeuStep")
         self._quality = self.config.get("webp", "quality", 85)
+
+# ✅ Ponto de entrada (cli, painel, catálogo): dentro da função
+from emupipeline.core.config import get_config, reload_config
 ```
 
-Se um módulo importar `cfg` no nível de módulo, qualquer `import` dele durante a
-coleta do pytest levanta `FileNotFoundError` (config.yaml não existe fora do fixture).
+`load_config(path)` é pura (lê, migra `schema_version`, valida, devolve `AppConfig`
+imutável). `reload_config()` vale só para as próximas execuções. Testes: use o
+fixture `config_factory`; o conftest chama `reset_config()` entre testes.
+(`test_rules.py::test_no_module_level_cfg_import`)
 
 ### PIL/Pillow é importado lazily dentro de `process_file`
 
@@ -253,17 +298,12 @@ from PIL import Image
 Image.new("RGB", (10, 10)).save(img_path, "PNG")
 ```
 
-### ExecutorType.PROCESS não consegue serializar o ConfigLoader
+### ExecutorType.PROCESS: o step atravessa processos por pickle
 
-O `ConfigLoader` mantém um `threading.Lock` internamente. `ProcessPoolExecutor`
-usa pickle para enviar objetos entre processos e **não consegue serializar Lock**.
-
-```python
-# ✅ Em testes E2E que instanciam WebPConverter, forçar THREAD:
-from emupipeline.core.processor import ExecutorType
-with patch.object(WebPConverter, "_executor_type", ExecutorType.THREAD):
-    WebPConverter().run()
-```
+`BaseProcessor.__getstate__` deixa de fora travas, tracker, contexto e auditoria;
+o `AppConfig` é serializável. PROCESS só é usado no modo NORMAL. Atributo novo que
+não serializa (lock, conexão, arquivo aberto) entra em `_NOT_PICKLED`.
+(`tests/unit/test_steps/test_convert.py::TestProcessExecutor`)
 
 ### OriginalCleaner lê `paths.output_imgs`, não um atributo `_source_dir`
 
@@ -318,5 +358,6 @@ Tipos válidos: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`
 
 - [ ] `pytest tests/unit/` — zero falhas
 - [ ] `pytest --cov-fail-under=75` — cobertura ≥ 75%
+- [ ] `.github/scripts/coverage_gates.sh` — metas por arquivo
 - [ ] `ruff check src/ tests/` — sem erros
 - [ ] `mypy src/emupipeline/` — sem erros de tipo
