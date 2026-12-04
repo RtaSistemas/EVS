@@ -144,7 +144,7 @@ def _tools() -> tuple[ToolSpec, ...]:
                 + r").*\.(tar\.gz|zip)$",
                 format="tar",
             ),
-            packages={"any": "npm install -g igir   (precisa do Node.js 18+)"},
+            packages={"any": "npm install -g igir   (precisa do Node.js 22.22+ ou 24.15+)"},
             legacy_paths=("/opt/igir/igir",),
         ),
         ToolSpec(

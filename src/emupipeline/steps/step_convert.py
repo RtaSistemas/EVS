@@ -90,17 +90,17 @@ class WebPConverter(BaseProcessor):
             return "error"
 
         try:
-            with atomic_write(dest) as tmp, Image.open(file_path) as img:
+            with atomic_write(dest) as tmp, Image.open(file_path) as src:
                 # Converte RGBA→RGB se necessário (WebP suporta, mas evita problemas)
-                if img.mode in ("RGBA", "LA"):
-                    bg = Image.new("RGB", img.size, (255, 255, 255))
-                    if img.mode == "RGBA":
-                        bg.paste(img, mask=img.split()[3])
+                img: Image.Image = src
+                if src.mode in ("RGBA", "LA"):
+                    img = Image.new("RGB", src.size, (255, 255, 255))
+                    if src.mode == "RGBA":
+                        img.paste(src, mask=src.split()[3])
                     else:
-                        bg.paste(img)
-                    img = bg
-                elif img.mode not in ("RGB", "L"):
-                    img = img.convert("RGB")
+                        img.paste(src)
+                elif src.mode not in ("RGB", "L"):
+                    img = src.convert("RGB")
                 img.save(tmp, "WEBP", quality=self.quality, method=4)
 
             # Verificação de integridade mínima
