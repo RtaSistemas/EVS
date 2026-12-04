@@ -1,0 +1,114 @@
+"""
+Prévia de preset para o painel (EVS-WO-003 T11). Sem FastAPI aqui: só a lógica.
+
+- Só pastas conhecidas do config (FOLDER_KEYS) e caminhos relativos dentro dela
+  (core.paths.ensure_within): nada de "..", caminho absoluto ou link para fora.
+- "Antes" e "depois" vão para `<base_dir>/.cache/previews/`, com nome gerado; o
+  painel só pede por esse nome. Nada é escrito fora do cache.
+- O cache guarda no máximo CACHE_FILES arquivos (os mais velhos saem).
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+from emupipeline.core import imaging, presets
+from emupipeline.core.hashing import text_sha256
+from emupipeline.core.paths import UnsafePathError, ensure_within
+
+FOLDER_KEYS = ("output_imgs", "input_imgs", "upscale_input", "upscale_output")
+EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+CACHE_FILES = 40
+LIST_LIMIT = 500
+_NAME = re.compile(r"^[0-9a-f]{16}-(before|after)\.(png|jpe?g|webp|gif|bmp)$")
+
+
+class PreviewError(ValueError):
+    """Pedido recusado; `status` é o código HTTP sugerido."""
+
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def cache_dir(cfg: Any) -> Path:
+    """Pasta do cache de prévias."""
+    return Path(cfg.base_dir) / ".cache" / "previews"
+
+
+def folder_for(cfg: Any, key: str) -> Path:
+    """A pasta `paths.<key>` do config, se a chave for conhecida e a pasta existir."""
+    if key not in FOLDER_KEYS:
+        raise PreviewError(f"Pasta desconhecida: {key}. Use {', '.join(FOLDER_KEYS)}.")
+    raw = cfg.get("paths", key)
+    folder = Path(str(raw)).expanduser() if raw else None
+    if folder is None or not folder.is_dir():
+        raise PreviewError(f"paths.{key} não existe.", 404)
+    return folder.resolve()
+
+
+def list_images(cfg: Any, key: str) -> list[str]:
+    """Imagens da pasta, como caminhos relativos (até LIST_LIMIT)."""
+    folder = folder_for(cfg, key)
+    found = sorted(
+        p.relative_to(folder).as_posix()
+        for p in folder.rglob("*")
+        if p.is_file()
+        and p.suffix.lower() in EXTS
+        and not any(part.startswith(".") for part in p.relative_to(folder).parts)
+    )
+    return found[:LIST_LIMIT]
+
+
+def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
+    """Gera antes/depois no cache e devolve os nomes."""
+    folder = folder_for(cfg, key)
+    src = folder / image  # absoluto ou com ".." que saia da pasta: ensure_within recusa
+    try:
+        ensure_within(folder, src.resolve(), key=f"paths.{key}")
+    except UnsafePathError as exc:
+        raise PreviewError(str(exc)) from None
+    if not src.is_file() or src.suffix.lower() not in EXTS:
+        raise PreviewError("Imagem não encontrada.", 404)
+    try:
+        chain = presets.resolve(preset)
+    except ValueError as exc:
+        raise PreviewError(str(exc)) from None
+
+    cache = cache_dir(cfg)
+    cache.mkdir(parents=True, exist_ok=True)
+    stat = src.stat()
+    key_text = f"{src}|{stat.st_mtime_ns}|{stat.st_size}|{preset}"
+    ident = text_sha256(key_text)[:16]
+    ext = src.suffix.lower().lstrip(".")
+    before, after = cache / f"{ident}-before.{ext}", cache / f"{ident}-after.png"
+    if not after.is_file():
+        shutil.copyfile(src, before)
+        try:
+            imaging.apply(src, after, chain, fmt="png")
+        except imaging.ImagingError as exc:
+            raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
+    _prune(cache)
+    return {"before": before.name, "after": after.name}
+
+
+def _prune(cache: Path) -> None:
+    """Deixa no cache só os CACHE_FILES arquivos mais novos (arquivos do próprio cache)."""
+    files = sorted(
+        (p for p in cache.iterdir() if _NAME.match(p.name)),
+        key=lambda p: p.stat().st_mtime_ns,
+        reverse=True,
+    )
+    for old in files[CACHE_FILES:]:
+        old.unlink(missing_ok=True)
+
+
+def cached_file(cfg: Any, name: str) -> Path | None:
+    """Arquivo do cache pelo nome gerado; qualquer outro nome: None."""
+    if not _NAME.match(name):
+        return None
+    path = cache_dir(cfg) / name
+    return path if path.is_file() else None

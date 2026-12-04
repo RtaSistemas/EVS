@@ -95,6 +95,7 @@ ALLOW_DELETE = {
     ("src/emupipeline/steps/step_convert.py", "process_file"): "WebP recém-criado que falhou",
     ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
     ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
+    ("src/emupipeline/web/preview.py", "_prune"): "arquivos do próprio cache de prévias",
 }
 
 

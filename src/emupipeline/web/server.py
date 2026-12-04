@@ -33,8 +33,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from emupipeline.core import presets as preset_mod
 from emupipeline.core.exec import spawn
 from emupipeline.tools.locate import binary_or_name
+from emupipeline.web import preview
 from emupipeline.web.runner import (
     DELETE_CONFIRMATION,
     JobBusyError,
@@ -137,6 +139,14 @@ class ToolsRequest(BaseModel):
     prefix: Literal["auto", "user", "system"] = "auto"
     force: bool = False
     latest: bool = False  # versão mais nova, não testada (o padrão é a testada)
+
+
+class PreviewRequest(BaseModel):
+    """Prévia de preset: pasta conhecida, imagem relativa a ela, nome do preset."""
+
+    folder: str = Field(max_length=40)
+    image: str = Field(max_length=1000)
+    preset: str = Field(max_length=80)
 
 
 class OpenFolderRequest(BaseModel):
@@ -482,6 +492,44 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if not target.is_file():
             return JSONResponse({"detail": "Arquivo não encontrado."}, status_code=404)
         return FileResponse(target)
+
+    @app.get("/api/imaging/presets")
+    def imaging_presets() -> dict[str, Any]:
+        """Presets disponíveis (embutidos e do config)."""
+        cfg, error = _load_cfg()
+        user = cfg.schema.imaging.presets if cfg is not None else {}
+        return {"presets": sorted({*preset_mod.BUILTIN, *user}), "error": error}
+
+    @app.get("/api/imaging/images", response_model=None)
+    def imaging_images(folder: str) -> dict[str, Any] | JSONResponse:
+        """Imagens de uma pasta conhecida do config (caminhos relativos)."""
+        cfg, error = _load_cfg()
+        if cfg is None:
+            return JSONResponse({"detail": error}, status_code=400)
+        try:
+            return {"folder": folder, "images": preview.list_images(cfg, folder)}
+        except preview.PreviewError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.post("/api/imaging/preview", response_model=None)
+    def imaging_preview(payload: PreviewRequest) -> dict[str, str] | JSONResponse:
+        """Gera antes/depois de um preset numa imagem; os arquivos ficam só no cache."""
+        cfg, error = _load_cfg()
+        if cfg is None:
+            return JSONResponse({"detail": error}, status_code=400)
+        try:
+            return preview.make_preview(cfg, payload.folder, payload.image, payload.preset)
+        except preview.PreviewError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.get("/api/imaging/preview/{name}", response_model=None)
+    def imaging_preview_file(name: str) -> FileResponse | JSONResponse:
+        """Entrega um arquivo do cache de prévias, só pelo nome gerado."""
+        cfg, _ = _load_cfg()
+        path = preview.cached_file(cfg, name) if cfg is not None else None
+        if path is None:
+            return JSONResponse({"detail": "Prévia não encontrada."}, status_code=404)
+        return FileResponse(path)
 
     @app.post("/api/open-folder")
     def open_folder(payload: OpenFolderRequest) -> JSONResponse:

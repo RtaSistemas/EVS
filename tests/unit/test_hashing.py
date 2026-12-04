@@ -64,3 +64,7 @@ class TestQuickFingerprint:
         data[len(data) // 2] ^= 0xFF
         blob.write_bytes(bytes(data))
         assert hashing.quick_fingerprint(blob, span=1000) == before
+
+
+def test_text_sha256() -> None:
+    assert hashing.text_sha256("abc") == hashlib.sha256(b"abc").hexdigest()

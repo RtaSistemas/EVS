@@ -1,0 +1,95 @@
+"""Prévia de preset no painel (EVS-WO-003 T11): só pastas do config, só o cache."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("fastapi", reason="extra [web] não instalado")
+pytest.importorskip("httpx", reason="httpx não instalado")
+
+from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
+
+from emupipeline.core.hashing import file_sha256  # noqa: E402 — importorskip antes do import
+from emupipeline.web.runner import JobManager  # noqa: E402 — importorskip antes do import
+from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+
+
+@pytest.fixture
+def setup(config_factory: Any, tmp_project: Path, fake_magick: Any) -> Any:
+    config_factory()
+    imgs = tmp_project / "output" / "images"
+    (imgs / "arcade").mkdir(parents=True, exist_ok=True)
+    (imgs / "arcade" / "sf2.png").write_bytes((FIXTURES / "valid.png").read_bytes())
+    with TestClient(create_app(JobManager())) as client:
+        yield client, imgs, tmp_project
+
+
+def _preview(client: Any, **body: Any) -> Any:
+    payload = {"folder": "output_imgs", "image": "arcade/sf2.png", "preset": "nitidez_suave"}
+    return client.post("/api/imaging/preview", json={**payload, **body})
+
+
+class TestLists:
+    def test_presets_and_images(self, setup: Any) -> None:
+        client, _, _ = setup
+        names = client.get("/api/imaging/presets").json()["presets"]
+        assert "nitidez_suave" in names and "scan_antigo" in names
+        images = client.get("/api/imaging/images", params={"folder": "output_imgs"}).json()
+        assert images["images"] == ["arcade/sf2.png"]
+
+    def test_unknown_folder_key(self, setup: Any) -> None:
+        client, _, _ = setup
+        assert client.get("/api/imaging/images", params={"folder": "/etc"}).status_code == 400
+
+
+class TestPreview:
+    def test_before_and_after_are_served_from_the_cache(self, setup: Any) -> None:
+        client, imgs, tmp_project = setup
+        before = {p: file_sha256(p) for p in imgs.rglob("*") if p.is_file()}
+        r = _preview(client)
+        assert r.status_code == 200, r.text
+        data = r.json()
+        for key in ("before", "after"):
+            got = client.get(f"/api/imaging/preview/{data[key]}")
+            assert got.status_code == 200 and got.content
+        assert {p: file_sha256(p) for p in imgs.rglob("*") if p.is_file()} == before
+        cache = tmp_project / ".cache" / "previews"
+        assert sorted(p.name for p in cache.iterdir()) == sorted([data["before"], data["after"]])
+
+    @pytest.mark.parametrize(
+        ("body", "status"),
+        [
+            ({"image": "../../config.yaml"}, 400),
+            ({"image": "/etc/passwd"}, 400),
+            ({"folder": "nao_existe"}, 400),
+            ({"preset": "fantasma"}, 400),
+            ({"image": "arcade/nao_existe.png"}, 404),
+        ],
+    )
+    def test_refusals(self, setup: Any, body: dict[str, str], status: int) -> None:
+        client, _, _ = setup
+        assert _preview(client, **body).status_code == status
+
+    @pytest.mark.parametrize("name", ["segredo.txt", "0123456789abcdef-after.sh", "abc"])
+    def test_only_cache_names_are_served(self, setup: Any, name: str) -> None:
+        """Mesmo um arquivo que está DENTRO do cache só sai se tiver nome de prévia."""
+        client, _, tmp_project = setup
+        cache = tmp_project / ".cache" / "previews"
+        cache.mkdir(parents=True)
+        (cache / name).write_text("não sai", encoding="utf-8")
+        assert client.get(f"/api/imaging/preview/{name}").status_code == 404
+
+    def test_cache_is_bounded(self, setup: Any) -> None:
+        from emupipeline.web import preview
+
+        client, imgs, tmp_project = setup
+        for i in range(preview.CACHE_FILES + 5):
+            (imgs / f"g{i}.png").write_bytes((FIXTURES / "valid.png").read_bytes() + bytes([i]))
+            assert _preview(client, image=f"g{i}.png").status_code == 200
+        cache = tmp_project / ".cache" / "previews"
+        assert len(list(cache.iterdir())) <= preview.CACHE_FILES

@@ -140,6 +140,31 @@
         <ul id="env-list" class="tool-list"><li class="muted">Clique em Verificar.</li></ul>
       </section>
 
+      <section class="card" id="preview-card">
+        <div class="card-title card-title-row">
+          <span>▸ Prévia de preset</span>
+          <span class="title-actions">
+            <button id="btn-preview" class="btn-chip" type="button">Ver</button>
+          </span>
+        </div>
+        <div class="preview-form">
+          <select id="pv-folder" aria-label="Pasta">
+            <option value="output_imgs">Imagens organizadas</option>
+            <option value="input_imgs">Imagens de entrada</option>
+            <option value="upscale_input">Entrada do upscale</option>
+            <option value="upscale_output">Saída do upscale</option>
+          </select>
+          <select id="pv-image" aria-label="Imagem"></select>
+          <select id="pv-preset" aria-label="Preset"></select>
+        </div>
+        <div id="pv-compare" class="pv-compare hidden">
+          <img id="pv-before" alt="Antes">
+          <div id="pv-after-wrap" class="pv-after"><img id="pv-after" alt="Depois"></div>
+          <input id="pv-slider" type="range" min="0" max="100" value="50" aria-label="Antes / depois">
+          <div class="pv-labels"><span>antes</span><span>depois</span></div>
+        </div>
+      </section>
+
       <section class="card card-grow">
         <div class="card-title card-title-row">
           <span>▸ Relatórios</span>

@@ -644,6 +644,47 @@ async function loadReports() {
   }
 }
 
+async function loadPreviewLists() {
+  try {
+    const folder = $("#pv-folder").value;
+    const [imgs, pres] = await Promise.all([
+      api(`/api/imaging/images?folder=${encodeURIComponent(folder)}`),
+      api("/api/imaging/presets"),
+    ]);
+    $("#pv-image").replaceChildren(...imgs.images.map((i) => el("option", { value: i, text: i })));
+    const current = $("#pv-preset").value;
+    $("#pv-preset").replaceChildren(...pres.presets.map((p) => el("option", { value: p, text: p })));
+    if (current) $("#pv-preset").value = current;
+  } catch (e) {
+    $("#pv-image").replaceChildren(el("option", { value: "", text: e.message }));
+  }
+}
+
+async function showPreview() {
+  const btn = $("#btn-preview");
+  btn.disabled = true;
+  try {
+    const data = await api("/api/imaging/preview", { method: "POST", body: {
+      folder: $("#pv-folder").value, image: $("#pv-image").value, preset: $("#pv-preset").value,
+    } });
+    $("#pv-before").src = `/api/imaging/preview/${data.before}`;
+    $("#pv-after").src = `/api/imaging/preview/${data.after}`;
+    $("#pv-compare").classList.remove("hidden");
+    syncPreviewWidth();
+  } catch (e) {
+    toast(`Prévia: ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function syncPreviewWidth() {
+  // Estilo só pelo CSSOM (CSP sem 'unsafe-inline').
+  const pct = $("#pv-slider").value;
+  $("#pv-after-wrap").style.setProperty("width", `${pct}%`);
+  $("#pv-after").style.setProperty("width", `${$("#pv-before").clientWidth}px`);
+}
+
 async function reloadConfig() {
   try {
     await api("/api/config/reload", { method: "POST" });
@@ -967,6 +1008,9 @@ function bindEvents() {
   $("#btn-missing-back").addEventListener("click", closeMissing);
   $("#missing-overlay").addEventListener("click", (e) => { if (e.target.id === "missing-overlay") closeMissing(); });
   $("#btn-reports").addEventListener("click", loadReports);
+  $("#pv-folder").addEventListener("change", loadPreviewLists);
+  $("#btn-preview").addEventListener("click", showPreview);
+  $("#pv-slider").addEventListener("input", syncPreviewWidth);
   $("#btn-open-reports").addEventListener("click", () => openFolder("output_reports"));
   $("#btn-preset-pipeline").addEventListener("click",
     () => setSelection(state.steps.filter((s) => s.in_pipeline).map((s) => s.id)));
@@ -1005,6 +1049,7 @@ async function init() {
   connectEvents();
   loadReports();
   loadEnv();
+  loadPreviewLists();
 }
 
 init();

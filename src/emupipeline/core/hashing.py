@@ -64,3 +64,8 @@ def quick_fingerprint(path: Path, *, span: int) -> tuple[str, int]:
     h.update(head)
     h.update(tail)
     return h.hexdigest(), len(head) + len(tail)
+
+
+def text_sha256(text: str) -> str:
+    """SHA-256 de um texto (UTF-8). Ex.: chave de cache."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
