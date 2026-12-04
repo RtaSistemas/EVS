@@ -78,12 +78,12 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
         patcher_rel = patch.object(inst_mod, "latest_release", return_value=release)
         patcher_open.start()
         patcher_rel.start()
-        _make.patchers += [patcher_open, patcher_rel]  # type: ignore[attr-defined]
+        _make.patchers += [patcher_open, patcher_rel]  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
         return installer
 
-    _make.patchers = []  # type: ignore[attr-defined]
+    _make.patchers = []  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
     yield _make
-    for p in _make.patchers:  # type: ignore[attr-defined]
+    for p in _make.patchers:  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
         p.stop()
 
 

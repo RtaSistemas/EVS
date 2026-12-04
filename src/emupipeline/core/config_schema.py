@@ -246,7 +246,7 @@ else:  # pragma: no cover
         def __getattr__(self, name: str) -> None:
             raise AttributeError(name)
 
-    class ConfigSchema:  # type: ignore[no-redef]
+    class ConfigSchema:  # type: ignore[no-redef]  # — classe do fallback sem pydantic
         def __init__(self, raw: dict[str, Any]) -> None:
             g = raw.get("global", {})
             base = _expand_path(g.get("base_dir", "~/emupipeline"))
@@ -276,4 +276,4 @@ else:  # pragma: no cover
             self.catalog = _NS(raw.get("catalog", {}))
 
     def load_and_validate(path: Path, raw: dict[str, Any]) -> ConfigSchema:
-        return ConfigSchema(raw)  # type: ignore[call-arg, arg-type]
+        return ConfigSchema(raw)  # type: ignore[call-arg, arg-type]  # — construtor do fallback sem pydantic

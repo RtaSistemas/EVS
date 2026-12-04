@@ -7,7 +7,7 @@ Foco em:
   - export_json gera JSON válido
   - export_html gera HTML válido
   - contadores (total, destructive_count) corretos
-  - print_summary não lança exceção
+  - summary_text resume as operações
 """
 
 from __future__ import annotations
@@ -223,17 +223,16 @@ class TestAuditReportExportHtml:
 
 
 # ---------------------------------------------------------------------------
-# print_summary
+# summary_text (o cli.py imprime; sem print em core/)
 # ---------------------------------------------------------------------------
 
 
-class TestPrintSummary:
-    def test_print_summary_does_not_raise(self, capsys):
+class TestSummaryText:
+    def test_summary_text(self):
         report = AuditReport()
         report.record(step="S1", action="copy", source="a")
         report.record(step="S1", action="copy", source="b")
         report.record(step="S2", action="delete", source="c", would_delete=True)
-        report.print_summary()
-        captured = capsys.readouterr()
-        assert "AUDIT REPORT" in captured.out
-        assert "S1" in captured.out
+        out = report.summary_text()
+        assert "AUDIT REPORT" in out
+        assert "S1" in out

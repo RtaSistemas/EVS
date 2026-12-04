@@ -159,7 +159,7 @@ def run_full_pipeline(
     ).run()
     _print_result(result)
     if audit is not None:
-        audit.print_summary()
+        print(audit.summary_text())
     return result
 
 
@@ -200,7 +200,7 @@ def _launch_web(host: str, port: int, open_browser: bool = True) -> None:
         print(f"❌  O painel web precisa de pacotes extras ({exc.name}):")
         print('   pip install "emupipeline[web]"')
         raise SystemExit(1) from None
-    serve(host=host, port=port, open_browser=open_browser)
+    serve(host=host, port=port, open_browser=open_browser, announce=print)
 
 
 def parse_args() -> argparse.Namespace:

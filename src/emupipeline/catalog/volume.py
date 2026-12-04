@@ -50,7 +50,7 @@ def volume_info(path: Path) -> VolumeInfo:
     if findmnt is None:
         return VolumeInfo(None, None, None, None)
     try:
-        result = subprocess.run(  # noqa: S603
+        result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
             [findmnt, "-J", "-T", str(path), "-o", "TARGET,UUID,LABEL,FSTYPE"],
             capture_output=True,
             text=True,

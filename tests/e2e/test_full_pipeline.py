@@ -568,10 +568,10 @@ class TestFullPipelineDryRun:
             for cls in get_pipeline_steps():
                 try:
                     if cls.meta.requires_dat:
-                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]
+                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]  # — steps aceitam mode por convenção
                         step.run(dat=dat)
                     else:
-                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]
+                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]  # — steps aceitam mode por convenção
                         step.run()
                 except Exception:
                     pass  # step pode não suportar instanciação direta (ex: sem binary)

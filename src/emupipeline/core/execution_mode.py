@@ -181,16 +181,17 @@ class AuditReport:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(html, encoding="utf-8")
 
-    def print_summary(self) -> None:
-        print(f"\n{'=' * 60}")
-        print(f"AUDIT REPORT — {self.total} operações planejadas")
+    def summary_text(self) -> str:
+        """Resumo da auditoria para o terminal (quem imprime é o cli.py)."""
+        lines = [f"\n{'=' * 60}", f"AUDIT REPORT — {self.total} operações planejadas"]
         if self.destructive_count:
-            print(f"⚠️  {self.destructive_count} operações DESTRUTIVAS (deleção)")
-        print(f"{'=' * 60}")
+            lines.append(f"⚠️  {self.destructive_count} operações DESTRUTIVAS (deleção)")
+        lines.append(f"{'=' * 60}")
         by_step: dict[str, dict[str, int]] = {}
         for e in self.entries():
             by_step.setdefault(e.step, {})
             by_step[e.step][e.action] = by_step[e.step].get(e.action, 0) + 1
         for step_name, actions in by_step.items():
             actions_str = " | ".join(f"{a}: {n}" for a, n in actions.items())
-            print(f"  {step_name:<28} {actions_str}")
+            lines.append(f"  {step_name:<28} {actions_str}")
+        return "\n".join(lines)

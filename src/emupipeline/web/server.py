@@ -44,7 +44,7 @@ from emupipeline.web.runner import (
 from emupipeline.web.tools_jobs import ToolJobError, ToolJobs
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 
@@ -486,11 +486,11 @@ def create_app(
             return JSONResponse({"opened": False, "detail": "A pasta não existe."})
         try:
             if platform.system() == "Windows":
-                os.startfile(str(target))  # type: ignore[attr-defined]  # noqa: S606
+                os.startfile(str(target))  # type: ignore[attr-defined]  # noqa: S606 — só existe no Windows; caminho de pasta conhecida
             elif platform.system() == "Darwin":
-                subprocess.Popen(["open", str(target)])  # noqa: S603, S607
+                subprocess.Popen(["open", str(target)])  # noqa: S603, S607 — pasta conhecida, argumentos em lista
             else:
-                subprocess.Popen(["xdg-open", str(target)])  # noqa: S603, S607
+                subprocess.Popen(["xdg-open", str(target)])  # noqa: S603, S607 — pasta conhecida, argumentos em lista
         except OSError as exc:
             return JSONResponse({"opened": False, "detail": str(exc)})
         return JSONResponse({"opened": True, "path": str(target)})
@@ -502,8 +502,13 @@ def create_app(
     return app
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
-    """Inicia o servidor (bloqueia até Ctrl+C)."""
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    open_browser: bool = True,
+    announce: Callable[[str], object] | None = None,
+) -> None:
+    """Inicia o servidor (bloqueia até Ctrl+C). `announce` mostra o endereço (o cli passa print)."""
     import uvicorn
 
     allowed = ["127.0.0.1", "localhost", "[::1]"]
@@ -513,10 +518,11 @@ def serve(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) 
     app = create_app(allowed_hosts=allowed)
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     url = f"http://{shown}:{port}/"
-    print(f"\n  EmuPipeline Control Center: {url}")
-    print("  Pare com Ctrl+C.\n")
-    if host not in LOOPBACK_HOSTS:
-        print("  ATENÇÃO: o painel não tem login. Qualquer pessoa na rede pode usá-lo.\n")
+    if announce is not None:
+        announce(f"\n  EmuPipeline Control Center: {url}")
+        announce("  Pare com Ctrl+C.\n")
+        if host not in LOOPBACK_HOSTS:
+            announce("  ATENÇÃO: o painel não tem login. Qualquer pessoa na rede pode usá-lo.\n")
     if open_browser:
         import threading
 

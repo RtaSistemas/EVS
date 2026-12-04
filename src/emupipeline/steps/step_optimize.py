@@ -50,6 +50,7 @@ class VideoOptimizer(BaseProcessor):
         group="Vídeo & Metadados",
         description="Reencoda vídeos para H.265/H.264 com smart-skip.",
         pipeline_order=80,
+        destructive=True,
     )
 
     def __init__(

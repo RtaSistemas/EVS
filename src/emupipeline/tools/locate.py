@@ -190,7 +190,7 @@ def read_version(tool: ToolSpec, path: Path) -> str | None:
             return _version_cache[key]
     version: str | None = None
     try:
-        result = subprocess.run(  # noqa: S603
+        result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
             [str(path), *tool.version_args],
             capture_output=True,
             text=True,

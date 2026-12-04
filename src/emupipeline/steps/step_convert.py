@@ -39,6 +39,7 @@ class WebPConverter(BaseProcessor):
         group="Imagens",
         description="Converte PNG/JPG para WebP. Não remove originais.",
         pipeline_order=60,
+        destructive=True,
     )
 
     # Processos separados garantem paralelismo real para PIL (contorna GIL)
@@ -73,16 +74,17 @@ class WebPConverter(BaseProcessor):
         dest = file_path.with_suffix(".webp")
 
         if dest.exists():
-            if not self._reverify:
+            if self._reverify and self._mode == ExecutionMode.NORMAL:
+                checked = verify.image(dest)
+                if checked:
+                    self.note(detail=f"conferido: {checked}")
+                    return "skipped_exists"
+                # --reverify: o WebP existente não decodifica; vai para a lixeira e é refeito.
+                self.logger.warning(f"{dest.name} falhou na conferência ({checked}); refazendo.")
+                self.discard(dest, reason=f"falhou na conferência: {checked}")
+            else:
                 self.note(detail=f"já existe {dest.name}")
                 return "skipped_exists"
-            checked = verify.image(dest)
-            if checked:
-                self.note(detail=f"conferido: {checked}")
-                return "skipped_exists"
-            # --reverify: o WebP existente não decodifica; vai para a lixeira e é refeito.
-            self.logger.warning(f"{dest.name} falhou na conferência ({checked}); refazendo.")
-            self.discard(dest, reason=f"falhou na conferência: {checked}")
 
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(

@@ -201,3 +201,22 @@ class TestSafeOutputDir:
         comparator.run(dir_a=str(a), dir_b=str(b))
         comparator.run(dir_a=str(a), dir_b=str(b))
         assert comparator.get_stats()["common"] == 1
+
+
+class TestAuditMode:
+    def test_audit_records_dir_replacement_and_writes_nothing(self, config_factory, tmp_project):
+        from emupipeline.core.execution_mode import AuditReport
+        from emupipeline.steps.step_compare import FolderComparator
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        a = tmp_project / "a"
+        b = tmp_project / "b"
+        a.mkdir()
+        b.mkdir()
+        (a / "x.bin").write_bytes(b"1")
+        (b / "x.bin").write_bytes(b"1")
+        report = AuditReport()
+        FolderComparator(mode=ExecutionMode.AUDIT, audit=report).run(dir_a=str(a), dir_b=str(b))
+        (entry,) = report.entries()
+        assert entry.action == "replace_dir"
+        assert not (tmp_project / "output" / "common").exists()

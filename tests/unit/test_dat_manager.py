@@ -246,7 +246,7 @@ class TestGameInfo:
     def test_slots_prevent_extra_attributes(self):
         g = GameInfo(name="sf2", parent="sf2", description="SF2", driver="capcom")
         with pytest.raises(AttributeError):
-            g.nonexistent_field = "value"  # type: ignore[attr-defined]
+            g.nonexistent_field = "value"  # type: ignore[attr-defined]  # — o teste prova que o atributo não existe
 
 
 # ===========================================================================

@@ -11,7 +11,7 @@ Três peças usadas pelo BaseProcessor:
 
 Quem ouve o andamento é definido por contexto (ContextVar), como as threads:
 
-    with progress_sink(lambda snap: print(snap["done"], snap["total"])):
+    with progress_sink(lambda snap: seen.append((snap["done"], snap["total"]))):
         step.run()
 """
 

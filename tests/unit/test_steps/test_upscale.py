@@ -468,7 +468,7 @@ class TestPillowPostProcess:
         pil_backup = {
             k: sys.modules.pop(k) for k in list(sys.modules) if k == "PIL" or k.startswith("PIL.")
         }
-        sys.modules["PIL"] = None  # type: ignore[assignment]
+        sys.modules["PIL"] = None  # type: ignore[assignment]  # — None simula Pillow ausente
         try:
             upscaler._apply_unsharp_pillow(out_dir, "webp", "0x1.0+1.0+0.02")
         finally:

@@ -34,6 +34,7 @@ class DatSplitter(WholeRunStep):
         group="ROMs & DATs",
         description="Divide o DAT Mestre em arquivos por driver com blacklist/clones.",
         pipeline_order=10,
+        destructive=True,
     )
 
     def __init__(

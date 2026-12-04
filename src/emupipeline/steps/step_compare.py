@@ -25,6 +25,7 @@ class FolderComparator(WholeRunStep):
         group="ROMs & DATs",
         description="Lista arquivos comuns/exclusivos entre dois diretórios.",
         pipeline_order=999,
+        destructive=True,
     )
 
     def __init__(
@@ -70,6 +71,20 @@ class FolderComparator(WholeRunStep):
         cmp_cfg = self.config.get("compare")
         copy_com = getattr(cmp_cfg, "copy_common", False)
         out_raw = getattr(cmp_cfg, "output_dir", None)
+
+        if copy_com and out_raw and common and self._mode != ExecutionMode.NORMAL:
+            base = self.config.base_dir
+            target = resolve_user_path(base, out_raw)
+            if self._mode == ExecutionMode.AUDIT:
+                self._audit_record(
+                    action="replace_dir",
+                    source=str(pa),
+                    dest=str(target),
+                    reason=f"{len(common)} arquivo(s) em comum copiados; a pasta é recriada",
+                    would_delete=target.exists(),
+                )
+            else:
+                self.logger.info(f"[DRY] Recriaria {target} com {len(common)} arquivo(s) em comum")
 
         if copy_com and out_raw and common and self._mode == ExecutionMode.NORMAL:
             # A pasta de saída é apagada e recriada: só dentro do base_dir (T1).

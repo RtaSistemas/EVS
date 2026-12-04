@@ -85,6 +85,7 @@ class ImageOrganizer(BaseProcessor):
         description="Associa imagens a ROMs via DAT. Cria symlinks ou cópias.",
         requires_dat=True,
         pipeline_order=50,
+        destructive=True,
     )
 
     def __init__(

@@ -256,7 +256,7 @@ class TestOriginalCleaner:
     def test_aborts_in_non_interactive_environment(self, config_factory, tmp_project):
         """Em ambiente não-interativo (stdin não é tty), não deleta e aborta."""
         config_factory()
-        from unittest.mock import patch  # noqa: PLC0415
+        from unittest.mock import patch  # noqa: PLC0415 — import local, padrão do arquivo
 
         from emupipeline.steps.step_clean import OriginalCleaner
 

@@ -124,7 +124,7 @@ class _ErrorCounter(logging.Handler):
 def sort_steps(classes: Sequence[type]) -> list[type]:
     """Ordem de execução: pipeline_order, depois número do menu. Remove repetidos."""
     unique = list(dict.fromkeys(classes))
-    return sorted(unique, key=lambda c: (c.meta.pipeline_order, c.meta.menu_number))  # type: ignore[attr-defined]
+    return sorted(unique, key=lambda c: (c.meta.pipeline_order, c.meta.menu_number))  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
 
 
 def make_step(
@@ -204,7 +204,7 @@ class Pipeline:
             logger = setup_logger("Pipeline")
         self.log = logger
         self.steps = [
-            StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]
+            StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
             for c in self.classes
         ]
 
@@ -269,7 +269,7 @@ class Pipeline:
         errors_before = counter.count
         try:
             instance = make_step(cls, self.mode, self.audit, self.confirmed, self.context)
-            if cls.meta.requires_dat:  # type: ignore[attr-defined]
+            if cls.meta.requires_dat:  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
                 if self.dat is None:
                     self.dat = load_dat(self.log)
                 if self.dat is None:

@@ -32,8 +32,9 @@ class OriginalCleaner(BaseProcessor):
         menu_number=14,
         label="Limpar originais convertidos (requer confirmação)",
         group="Imagens",
-        description="Remove PNG/JPG que já têm versão WebP válida. Irreversível.",
+        description="Manda para a lixeira PNG/JPG que já têm um WebP que decodifica.",
         pipeline_order=999,  # NUNCA no pipeline automático
+        destructive=True,
     )
 
     def __init__(

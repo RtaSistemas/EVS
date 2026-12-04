@@ -14,10 +14,13 @@ import pytest
 pytest.importorskip("fastapi", reason="extra [web] não instalado")
 pytest.importorskip("httpx", reason="httpx não instalado")
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
-from emupipeline.web.runner import DELETE_CONFIRMATION, JobManager  # noqa: E402
-from emupipeline.web.server import create_app  # noqa: E402
+from emupipeline.web.runner import (  # noqa: E402 — importorskip antes do import
+    DELETE_CONFIRMATION,
+    JobManager,
+)
+from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -28,7 +31,7 @@ def client(config_factory) -> Any:
     config_factory()
     manager = JobManager()
     with TestClient(create_app(manager)) as c:
-        c.manager = manager  # type: ignore[attr-defined]
+        c.manager = manager  # type: ignore[attr-defined]  # — atributo extra no TestClient do teste
         yield c
     manager.wait(5)
 

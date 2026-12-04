@@ -1,7 +1,7 @@
 """
 Testes para MetricsCollector e StepMetrics.
 
-Cobertura: start_step, register, export_json, print_summary,
+Cobertura: start_step, register, export_json, summary_text,
 StepMetrics properties (duration_s, throughput_fps, compression_ratio).
 """
 
@@ -140,25 +140,22 @@ class TestMetricsCollector:
         data = json.loads(out.read_text())
         assert data["pipeline_duration_s"] == pytest.approx(3.0, abs=0.01)
 
-    def test_print_summary_does_not_raise(self, capsys):
+    def test_summary_text(self):
         collector = MetricsCollector(run_id="pr")
         m = collector.start_step("step1")
         m.files_processed = 3
         m.bytes_in = 300
         m.bytes_out = 150
         m.finish()
-        collector.print_summary()
-        captured = capsys.readouterr()
-        assert "MÉTRICAS" in captured.out
-        assert "step1" in captured.out
+        out = collector.summary_text()  # o cli.py imprime (sem print em core/)
+        assert "MÉTRICAS" in out
+        assert "step1" in out
 
-    def test_print_summary_shows_dash_when_no_bytes(self, capsys):
+    def test_summary_shows_dash_when_no_bytes(self):
         collector = MetricsCollector(run_id="pr")
         m = collector.start_step("step1")
         m.finish()
-        collector.print_summary()
-        captured = capsys.readouterr()
-        assert "—" in captured.out
+        assert "—" in collector.summary_text()
 
     def test_run_id_auto_generated_when_none(self):
         collector = MetricsCollector()

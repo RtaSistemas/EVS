@@ -43,7 +43,10 @@ class TestWebOption:
         pytest.importorskip("fastapi")
         with patch("emupipeline.web.server.serve") as serve:
             cli._launch_web("127.0.0.1", 8765, open_browser=False)
-        serve.assert_called_once_with(host="127.0.0.1", port=8765, open_browser=False)
+        # O cli.py imprime o endereço (sem print fora de cli.py — WO-001 T7).
+        serve.assert_called_once_with(
+            host="127.0.0.1", port=8765, open_browser=False, announce=print
+        )
 
 
 class TestRemovedTui:

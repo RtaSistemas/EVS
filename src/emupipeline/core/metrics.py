@@ -86,17 +86,21 @@ class MetricsCollector:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    def print_summary(self) -> None:
-        print(f"\n{'=' * 65}")
-        print(f"MÉTRICAS — {self.run_id}")
-        print(f"{'=' * 65}")
-        print(f"  {'Step':<28} {'Tempo':>8}  {'arq/s':>7}  {'Compressão':>10}")
-        print(f"  {'─' * 28} {'─' * 8}  {'─' * 7}  {'─' * 10}")
+    def summary_text(self) -> str:
+        """Tabela de métricas para o terminal (quem imprime é o cli.py)."""
+        lines = [
+            f"\n{'=' * 65}",
+            f"MÉTRICAS — {self.run_id}",
+            f"{'=' * 65}",
+            f"  {'Step':<28} {'Tempo':>8}  {'arq/s':>7}  {'Compressão':>10}",
+            f"  {'─' * 28} {'─' * 8}  {'─' * 7}  {'─' * 10}",
+        ]
         for s in self._steps:
             ratio = f"{s.compression_ratio:.1%}" if s.bytes_in > 0 else "—"
-            print(
+            lines.append(
                 f"  {s.step_name:<28} {s.duration_s:>7.1f}s  {s.throughput_fps:>7.1f}  {ratio:>10}"
             )
         total = sum(s.duration_s for s in self._steps)
-        print(f"  {'─' * 28} {'─' * 8}")
-        print(f"  {'TOTAL':<28} {total:>7.1f}s")
+        lines.append(f"  {'─' * 28} {'─' * 8}")
+        lines.append(f"  {'TOTAL':<28} {total:>7.1f}s")
+        return "\n".join(lines)

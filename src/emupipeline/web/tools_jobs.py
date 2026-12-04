@@ -148,7 +148,7 @@ class ToolJobs:
             )
         code = -1
         try:
-            proc = subprocess.Popen(  # noqa: S603
+            proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,

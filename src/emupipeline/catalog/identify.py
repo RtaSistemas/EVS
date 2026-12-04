@@ -303,7 +303,7 @@ def _read_7z(path: Path) -> FileReport:
     if binary is None:
         return FileReport(kind="archive", error="7-Zip não instalado (7z/7zz)")
     try:
-        result = subprocess.run(  # noqa: S603
+        result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
             [binary, "l", "-slt", "-ba", str(path)],
             capture_output=True,
             text=True,

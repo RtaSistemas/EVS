@@ -75,6 +75,7 @@ class RomCompressor(WholeRunStep):
             "CHD (PS1/PS2/Dreamcast…), RVZ (GameCube/Wii), CSO (PSP)."
         ),
         pipeline_order=25,
+        destructive=True,
     )
 
     def __init__(
@@ -207,7 +208,7 @@ class RomCompressor(WholeRunStep):
                 fmt=fmt,
                 src=rom_file,
                 dest=partial,
-                bin_path=available[fmt],  # type: ignore[arg-type]
+                bin_path=available[fmt],  # type: ignore[arg-type]  # — só entra na lista com binário encontrado
                 rvz_compression=rvz_compression,
                 rvz_level=rvz_level,
                 psp_format=psp_format,

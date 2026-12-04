@@ -298,7 +298,7 @@ class Installer:
         tmp = dest.with_name(dest.name + ".part")
         self._log(rel.tool_id, f"Baixando {rel.url}")
         try:
-            with urllib.request.urlopen(_request(rel.url), timeout=TIMEOUT) as resp:  # noqa: S310
+            with urllib.request.urlopen(_request(rel.url), timeout=TIMEOUT) as resp:  # noqa: S310 — só URLs https (Release.url é validado)
                 total = int(resp.headers.get("Content-Length") or 0) or rel.size or 0
                 done = 0
                 last = 0.0
@@ -366,7 +366,7 @@ class Installer:
         shutil.copy2(archive, target)
         target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         try:
-            result = subprocess.run(  # noqa: S603
+            result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
                 [str(target), "--appimage-extract"],
                 cwd=dest,
                 capture_output=True,
@@ -528,9 +528,9 @@ def _safe_untar(archive: Path, dest: Path) -> None:
                     continue
                 members.append(m)
             if hasattr(tarfile, "data_filter"):
-                tar.extractall(dest, members=members, filter="data")  # noqa: S202
+                tar.extractall(dest, members=members, filter="data")  # noqa: S202 — membros validados acima (sem .. nem links para fora)
             else:  # pragma: no cover — Python < 3.12 sem filtros
-                tar.extractall(dest, members=members)  # noqa: S202
+                tar.extractall(dest, members=members)  # noqa: S202 — membros validados acima (sem .. nem links para fora)
     except tarfile.TarError as exc:
         raise InstallError(f"Arquivo .tar inválido: {exc}") from exc
 

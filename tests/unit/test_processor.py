@@ -314,7 +314,7 @@ class TestProgressAndFileReport:
         config_factory()
 
         class Labeled(SizedProcessor):
-            default_stat_labels = {"converted": "viraram WebP"}  # noqa: RUF012
+            default_stat_labels = {"converted": "viraram WebP"}  # noqa: RUF012 — atributo de classe do teste, só leitura
 
         assert Labeled("L").stat_label("converted") == "viraram WebP"
         assert Labeled("L").stat_label("error") == "erros"

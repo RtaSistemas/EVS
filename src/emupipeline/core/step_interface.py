@@ -22,6 +22,9 @@ class StepMeta:
     description: str  # exibido em --help
     requires_dat: bool = False  # se True, DatMaster é passado via run(dat=...)
     pipeline_order: int = 999  # ordem no pipeline completo; 999 = excluído
+    # True se o step escreve, move ou apaga arquivos do usuário. Exige testes nos
+    # 3 modos e guarda de modo antes de I/O (tests/conventions/test_rules.py).
+    destructive: bool = False
 
 
 @runtime_checkable

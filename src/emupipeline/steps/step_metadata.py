@@ -27,6 +27,7 @@ class MetadataGenerator(WholeRunStep):
         description="Gera gamelist.xml com metadados para EmulationStation.",
         requires_dat=True,
         pipeline_order=90,
+        destructive=True,
     )
 
     def __init__(
@@ -100,7 +101,7 @@ class MetadataGenerator(WholeRunStep):
         tree = ET.ElementTree(root)
         ET.indent(tree, space="  ")
         tree.write(xml_out, encoding="UTF-8", xml_declaration=True)
-        self._stats["entries"] = count
+        self.update_stat("entries", count)
         self.logger.info(f"gamelist.xml gerado: {count} jogos → {xml_out}")
 
     @staticmethod

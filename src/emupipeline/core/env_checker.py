@@ -137,9 +137,14 @@ class EnvironmentChecker:
         """True se falta (ou está velha) alguma ferramenta obrigatória."""
         return any(s.required and (not s.found or not s.version_ok) for s in self._results)
 
-    def fail_fast(self, steps_to_run: list[str] | None = None) -> None:
-        """Verifica e aborta com relatório legível se há falhas críticas."""
+    def fail_fast(self, steps_to_run: list[str] | None = None) -> str:
+        """
+        Verifica; com falhas críticas, aborta com o relatório na mensagem.
+
+        Devolve o relatório quando está tudo certo (quem imprime é o cli.py).
+        """
         self.check_all(steps_to_run)
-        print(self.report())
+        report = self.report()
         if self.has_critical_failures():
-            raise SystemExit("\n❌ Corrija as dependências acima antes de continuar.\n")
+            raise SystemExit(f"{report}\n\n❌ Corrija as dependências acima antes de continuar.\n")
+        return report

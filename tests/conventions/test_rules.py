@@ -1,0 +1,334 @@
+"""
+As regras do CLAUDE.md, verificadas no código (EVS-WO-001, T7).
+
+Cada teste lê o código-fonte com `ast` (não regex) e falha apontando arquivo e
+linha. Uma regra sem teste se perde com o tempo.
+
+Exceções ficam nas listas `ALLOW_*` abaixo, cada uma com o motivo.
+"""
+
+from __future__ import annotations
+
+import ast
+import io
+import re
+import tokenize
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "src" / "emupipeline"
+STEPS = SRC / "steps"
+TESTS = ROOT / "tests"
+
+
+def _py(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.rglob("*.py") if "__pycache__" not in p.parts)
+
+
+def _tree(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
+def _rel(path: Path) -> str:
+    return str(path.relative_to(ROOT))
+
+
+def _call_name(node: ast.Call) -> str:
+    """'print', 'os.remove', '.unlink' (método), 'shutil.rmtree'…"""
+    f = node.func
+    if isinstance(f, ast.Name):
+        return f.id
+    if isinstance(f, ast.Attribute):
+        if isinstance(f.value, ast.Name) and f.value.id in ("os", "shutil"):
+            return f"{f.value.id}.{f.attr}"
+        return f".{f.attr}"
+    return ""
+
+
+def _functions(tree: ast.AST) -> dict[ast.AST, str]:
+    """Nó → nome da função que o contém (para mensagens e listas de exceção)."""
+    owner: dict[ast.AST, str] = {}
+    for fn in ast.walk(tree):
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for node in ast.walk(fn):
+                owner.setdefault(node, fn.name)
+    return owner
+
+
+# ---------------------------------------------------------------------------
+# 1. Sem print() fora dos cli.py
+# ---------------------------------------------------------------------------
+
+
+def test_no_print_outside_cli() -> None:
+    bad = []
+    for folder in ("core", "steps", "catalog", "tools", "web"):
+        for path in _py(SRC / folder):
+            if path.name == "cli.py":
+                continue
+            for node in ast.walk(_tree(path)):
+                if isinstance(node, ast.Call) and _call_name(node) == "print":
+                    bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"print() fora de cli.py (use self.logger ou devolva texto): {bad}"
+
+
+# ---------------------------------------------------------------------------
+# 2. Arquivos do usuário só são descartados pela lixeira
+# ---------------------------------------------------------------------------
+
+DELETE_CALLS = {".unlink", ".rmdir", "shutil.rmtree", "os.remove", "os.unlink", "os.rmdir"}
+
+# Módulos que podem apagar: a própria lixeira, as transações e o instalador
+# (que só mexe na pasta das ferramentas que ele mesmo criou).
+ALLOW_DELETE_MODULES = {
+    "src/emupipeline/core/trash.py": "a lixeira é o único lugar que descarta",
+    "src/emupipeline/core/transaction.py": "temporários e staging do próprio programa",
+    "src/emupipeline/tools/installer.py": "só a pasta de ferramentas gerenciadas",
+}
+
+# (arquivo, função) → motivo. Tudo aqui apaga só arquivos que o programa criou.
+ALLOW_DELETE = {
+    ("src/emupipeline/core/processor.py", "run_subprocess"): "saída parcial da própria ferramenta",
+    ("src/emupipeline/steps/step_compress.py", "run"): "game.partial.<ext> do próprio step",
+    ("src/emupipeline/steps/step_convert.py", "process_file"): "WebP recém-criado que falhou",
+    ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
+}
+
+
+def _delete_calls() -> list[tuple[str, str, int, str]]:
+    found = []
+    for path in _py(SRC):
+        tree = _tree(path)
+        owner = _functions(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _call_name(node) in DELETE_CALLS:
+                found.append(
+                    (_rel(path), owner.get(node, "<módulo>"), node.lineno, _call_name(node))
+                )
+    return found
+
+
+def test_user_files_are_discarded_only_through_trash() -> None:
+    bad = [
+        f"{f}:{line} {name} em {fn}()"
+        for f, fn, line, name in _delete_calls()
+        if f not in ALLOW_DELETE_MODULES and (f, fn) not in ALLOW_DELETE
+    ]
+    assert not bad, (
+        "Apagar arquivo do usuário só por self.discard() (core/trash.py). "
+        f"Se o arquivo é do próprio programa, ponha em ALLOW_DELETE com o motivo: {bad}"
+    )
+
+
+def test_delete_allow_list_has_no_stale_entries() -> None:
+    used = {(f, fn) for f, fn, _, _ in _delete_calls()}
+    stale = sorted(set(ALLOW_DELETE) - used)
+    assert not stale, f"Entradas que não apagam mais nada (remova da lista): {stale}"
+
+
+def test_atomic_write_over_user_files_passes_discard_existing() -> None:
+    """Em steps/, substituir um arquivo existente passa pela lixeira (T2)."""
+    allowed = {
+        ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
+        ("step_convert.py", "process_file"): "o WebP de destino nunca existe aqui",
+    }
+    bad = []
+    for path in _py(STEPS):
+        tree = _tree(path)
+        owner = _functions(tree)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and _call_name(node) in ("atomic_write",)):
+                continue
+            if any(k.arg == "discard_existing" for k in node.keywords):
+                continue
+            if (path.name, owner.get(node, "")) not in allowed:
+                bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"atomic_write sem discard_existing: {bad}"
+
+
+# ---------------------------------------------------------------------------
+# 3. Programas externos só por tools.locate
+# ---------------------------------------------------------------------------
+
+
+def test_external_programs_only_through_locate() -> None:
+    from emupipeline.tools.manifest import TOOLS
+
+    binaries = {n for spec in TOOLS for b in spec.binaries for n in (b.name, *b.aliases)}
+    assert "ffmpeg" in binaries  # o teste precisa enxergar os nomes
+    bad = []
+    for path in _py(STEPS):
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, ast.Call) and _call_name(node) in ("shutil.which", ".which"):
+                bad.append(f"{_rel(path)}:{node.lineno} shutil.which")
+            if isinstance(node, ast.List) and node.elts:
+                first = node.elts[0]
+                if isinstance(first, ast.Constant) and first.value in binaries:
+                    bad.append(f"{_rel(path)}:{node.lineno} comando começa com {first.value!r}")
+    assert not bad, f"Use tools.locate.binary_path/binary_or_name: {bad}"
+
+
+# ---------------------------------------------------------------------------
+# 4. Sem `cfg` importado no nível de módulo
+# ---------------------------------------------------------------------------
+
+
+def test_no_module_level_cfg_import() -> None:
+    bad = []
+    for path in _py(SRC):
+        if path.name == "cli.py":
+            continue
+        for node in _tree(path).body:
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.module == "emupipeline.core.config"
+                and any(a.name == "cfg" for a in node.names)
+            ):
+                bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"Importe cfg dentro da função (o config é lido na importação): {bad}"
+
+
+# ---------------------------------------------------------------------------
+# 5 e 6. Steps destrutivos: guarda de modo antes de I/O e testes nos 3 modos
+# ---------------------------------------------------------------------------
+
+IO_CALLS = {
+    ".mkdir",
+    ".write_text",
+    ".write_bytes",
+    ".discard",
+    ".unlink",
+    ".symlink_to",
+    "shutil.copy2",
+    "shutil.move",
+    ".replace",
+    "atomic_write",
+}
+
+
+def _destructive_steps() -> list[tuple[type, Path]]:
+    import inspect
+
+    from emupipeline.core.registry import autodiscover, get_all_steps
+
+    autodiscover()
+    out = []
+    for cls in get_all_steps().values():
+        if getattr(cls.meta, "destructive", False):
+            out.append((cls, Path(inspect.getfile(cls))))
+    return sorted(out, key=lambda x: x[1].name)
+
+
+def _mentions_mode(node: ast.AST) -> bool:
+    return any(
+        isinstance(n, ast.Attribute) and n.attr in ("_mode", "dry_run", "audit_mode")
+        for n in ast.walk(node)
+    )
+
+
+def _io_guarded_inside(stmt: ast.stmt) -> bool:
+    """True se toda chamada de I/O em `stmt` está dentro de um `if` que lê o modo."""
+
+    def visit(node: ast.AST, guarded: bool) -> bool:
+        if isinstance(node, ast.Call) and _call_name(node) in IO_CALLS and not guarded:
+            return False
+        inner = guarded or (isinstance(node, ast.If) and _mentions_mode(node.test))
+        return all(visit(child, inner) for child in ast.iter_child_nodes(node))
+
+    return visit(stmt, False)
+
+
+def test_destructive_steps_are_marked() -> None:
+    ids = {cls.meta.id for cls, _ in _destructive_steps()}
+    must = {
+        "clean_originals",
+        "compress_roms",
+        "optimize_videos",
+        "convert_webp",
+        "organize_images",
+        "compare_folders",
+    }
+    assert must <= ids, f"Steps que apagam/escrevem sem destructive=True: {must - ids}"
+
+
+@pytest.mark.parametrize("cls_path", _destructive_steps(), ids=lambda x: x[0].meta.id)
+def test_mode_guard_before_io(cls_path: tuple[type, Path]) -> None:
+    cls, path = cls_path
+    for node in ast.walk(_tree(path)):
+        if not (isinstance(node, ast.FunctionDef) and node.name == "process_file"):
+            continue
+        guard = next(
+            (i for i, st in enumerate(node.body) if isinstance(st, ast.If) and _mentions_mode(st)),
+            None,
+        )
+        first_io = next(
+            (
+                i
+                for i, st in enumerate(node.body)
+                for n in ast.walk(st)
+                if isinstance(n, ast.Call) and _call_name(n) in IO_CALLS
+            ),
+            None,
+        )
+        if first_io is None:
+            continue
+        if _io_guarded_inside(node.body[first_io]):
+            continue
+        assert guard is not None and guard < first_io, (
+            f"{_rel(path)}:{node.body[first_io].lineno}: I/O antes do `if self._mode …` "
+            f"em {cls.__name__}.process_file"
+        )
+
+
+@pytest.mark.parametrize("cls_path", _destructive_steps(), ids=lambda x: x[0].meta.id)
+def test_destructive_step_tested_in_three_modes(cls_path: tuple[type, Path]) -> None:
+    cls, path = cls_path
+    test_file = TESTS / "unit" / "test_steps" / path.name.replace("step_", "test_", 1)
+    assert test_file.exists(), f"Falta {_rel(test_file)} para {cls.meta.id}"
+    text = test_file.read_text(encoding="utf-8")
+    for mode in ("ExecutionMode.DRY_RUN", "ExecutionMode.AUDIT"):
+        assert mode in text, f"{_rel(test_file)} não testa {mode} ({cls.meta.id})"
+
+
+# ---------------------------------------------------------------------------
+# 7. Estatísticas só por update_stat()
+# ---------------------------------------------------------------------------
+
+
+def test_stats_only_through_update_stat() -> None:
+    bad = []
+    for path in _py(STEPS):
+        for node in ast.walk(_tree(path)):
+            targets: list[ast.AST] = []
+            if isinstance(node, ast.Assign):
+                targets = list(node.targets)
+            elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+                targets = [node.target]
+            for t in targets:
+                base = t.value if isinstance(t, ast.Subscript) else t
+                if isinstance(base, ast.Attribute) and base.attr == "_stats":
+                    bad.append(f"{_rel(path)}:{node.lineno}")
+    assert not bad, f"Use self.update_stat() (thread-safe): {bad}"
+
+
+# ---------------------------------------------------------------------------
+# 8. Supressões com motivo
+# ---------------------------------------------------------------------------
+
+_SUPPRESSION = re.compile(r"#\s*(noqa\b|type:\s*ignore\b)")
+_REASON = re.compile(r"(—| - )\s*\S")
+
+
+def test_suppressions_have_a_reason() -> None:
+    bad = []
+    for path in _py(SRC) + _py(TESTS):
+        text = path.read_text(encoding="utf-8")
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type != tokenize.COMMENT or not _SUPPRESSION.search(tok.string):
+                continue
+            tail = tok.string[_SUPPRESSION.search(tok.string).end() :]  # type: ignore[union-attr]  # — search acima não é None
+            if not _REASON.search(tail):
+                bad.append(f"{_rel(path)}:{tok.start[0]}: {tok.string.strip()}")
+    assert not bad, "Toda supressão precisa de motivo: `# noqa: X — motivo`:\n" + "\n".join(bad)

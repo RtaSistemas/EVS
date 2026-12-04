@@ -23,6 +23,7 @@ class Upscaler(WholeRunStep):
         group="Imagens",
         description="Aumenta resolução de imagens com redes neurais.",
         pipeline_order=999,
+        destructive=True,
     )
 
     def __init__(

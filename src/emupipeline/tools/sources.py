@@ -77,7 +77,7 @@ def _request(url: str) -> urllib.request.Request:
 def fetch_text(url: str) -> str:
     """Baixa um texto pequeno (JSON, página HTML, lista de checksums)."""
     try:
-        with urllib.request.urlopen(_request(url), timeout=TIMEOUT) as resp:  # noqa: S310
+        with urllib.request.urlopen(_request(url), timeout=TIMEOUT) as resp:  # noqa: S310 — só URLs https (checado em fetch)
             data: bytes = resp.read(8 * 1024 * 1024)
             return data.decode("utf-8", errors="replace")
     except (urllib.error.URLError, OSError, ValueError) as exc:

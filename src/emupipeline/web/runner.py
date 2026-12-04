@@ -249,7 +249,7 @@ class JobManager:
             stop_on_error=stop_on_error,
             threads=threads,
             steps=[
-                StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]
+                StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
                 for c in classes
             ],
         )
@@ -329,7 +329,7 @@ class JobManager:
             job.reports = result.reports
             job.run_id = result.run_id
             job.trash = result.trash
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 — erro de um job nunca derruba o servidor
             job.status = "failed"
             job.error = f"{type(exc).__name__}: {exc}"
             log.error(f"Falha geral na execução: {job.error}")

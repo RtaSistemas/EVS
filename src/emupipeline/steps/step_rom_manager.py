@@ -24,6 +24,7 @@ class RomManager(WholeRunStep):
         group="ROMs & DATs",
         description="Usa IGIR para organizar, verificar e renomear ROMs.",
         pipeline_order=20,
+        destructive=True,
     )
 
     def __init__(

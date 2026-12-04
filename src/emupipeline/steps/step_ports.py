@@ -45,6 +45,7 @@ class PortsAutomator(WholeRunStep):
         group="Extras",
         description="Cria autorun.sh e .desktop para ports Linux e Windows (Wine).",
         pipeline_order=999,
+        destructive=True,
     )
 
     def __init__(
