@@ -328,3 +328,171 @@ class TestAuditWithoutReport:
 
         result = org._match_and_place(src, out_dir)
         assert result == "error"
+
+
+# ---------------------------------------------------------------------------
+# Planejar → decidir → colocar (WO-001 T4 / D3)
+# ---------------------------------------------------------------------------
+
+EXACT = "The King of Fighters 97.png"  # exact_title
+FUZZY_HI = "King of Fighters 97.png"  # fuzzy 0.90
+FUZZY_LO = "King of Fighter 97.png"  # fuzzy 0.88
+
+
+class TestPlanDecidePlace:
+    def _setup(self, config_factory, tmp_project, **images):
+        cfg = {
+            "mode": "copy",
+            "organization_mode": "flat",
+            "overwrite": False,
+            "fuzzy_threshold": 0.80,
+            "valid_extensions": [".png"],
+        }
+        cfg.update(images)
+        config_factory({"images": cfg, "global": {"threads": 8}})
+        src = tmp_project / "source" / "images"
+        out = tmp_project / "output" / "images"
+        return src, out
+
+    def _run(self, sample_dat, mode=None, audit=None):
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.core.execution_mode import ExecutionMode
+        from emupipeline.steps.step_organize import ImageOrganizer
+
+        org = ImageOrganizer(mode=mode or ExecutionMode.NORMAL, audit=audit)
+        org.run(dat=DatMaster(sample_dat))
+        return org
+
+    def _images(self, src, *names):
+        for n in names:
+            (src / n).write_bytes(n.encode())
+
+    def test_exact_wins_in_the_same_run_whatever_the_thread_order(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import shutil
+
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, FUZZY_HI, EXACT, FUZZY_LO)
+        for _ in range(20):
+            shutil.rmtree(out, ignore_errors=True)
+            org = self._run(sample_dat)
+            assert (out / "kof97.png").read_bytes() == EXACT.encode()
+            assert org.get_stats()["matched"] == 1
+            assert org.get_stats()["skipped_better_match"] == 2
+
+    def test_higher_fuzzy_wins_in_the_same_run(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, FUZZY_LO, FUZZY_HI)
+        self._run(sample_dat)
+        assert (out / "kof97.png").read_bytes() == FUZZY_HI.encode()
+
+    def _two_runs(self, config_factory, tmp_project, sample_dat, first, second, **images):
+        src, out = self._setup(config_factory, tmp_project, **images)
+        self._images(src, first)
+        self._run(sample_dat)
+        (src / first).unlink()
+        self._images(src, second)
+        org = self._run(sample_dat)
+        return out / "kof97.png", org
+
+    def test_earlier_exact_is_kept(self, config_factory, tmp_project, sample_dat):
+        dest, org = self._two_runs(config_factory, tmp_project, sample_dat, EXACT, FUZZY_HI)
+        assert dest.read_bytes() == EXACT.encode()
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_lower_fuzzy_is_replaced_by_higher(self, config_factory, tmp_project, sample_dat):
+        dest, _ = self._two_runs(config_factory, tmp_project, sample_dat, FUZZY_LO, FUZZY_HI)
+        assert dest.read_bytes() == FUZZY_HI.encode()
+
+    def test_higher_fuzzy_is_kept(self, config_factory, tmp_project, sample_dat):
+        dest, _ = self._two_runs(config_factory, tmp_project, sample_dat, FUZZY_HI, FUZZY_LO)
+        assert dest.read_bytes() == FUZZY_HI.encode()
+
+    def test_earlier_fuzzy_is_replaced_by_exact(self, config_factory, tmp_project, sample_dat):
+        """Antes, com overwrite: false, o aproximado bloqueava o exato para sempre."""
+        dest, _ = self._two_runs(config_factory, tmp_project, sample_dat, FUZZY_HI, EXACT)
+        assert dest.read_bytes() == EXACT.encode()
+
+    def test_replaced_image_goes_to_trash(self, config_factory, tmp_project, sample_dat):
+        from emupipeline.core.trash import list_runs
+
+        self._two_runs(config_factory, tmp_project, sample_dat, FUZZY_LO, FUZZY_HI)
+        (run,) = list_runs(tmp_project)
+        assert run.files == 1
+
+    def test_untracked_file_is_kept(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "kof97.png").write_bytes(b"DO USUARIO")
+        self._images(src, FUZZY_HI)
+        org = self._run(sample_dat)
+        assert (out / "kof97.png").read_bytes() == b"DO USUARIO"
+        assert org.get_stats()["skipped_exists"] == 1
+
+    def test_untracked_file_not_replaced_by_fuzzy_even_with_overwrite(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project, overwrite=True)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "kof97.png").write_bytes(b"DO USUARIO")
+        self._images(src, FUZZY_HI)
+        org = self._run(sample_dat)
+        assert (out / "kof97.png").read_bytes() == b"DO USUARIO"
+        assert org.get_stats()["skipped_untracked"] == 1
+
+    def test_placements_are_recorded(self, config_factory, tmp_project, sample_dat):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, FUZZY_HI)
+        self._run(sample_dat)
+        data = json.loads((out / ".emupipeline-placements.json").read_text(encoding="utf-8"))
+        entry = data["entries"]["kof97.png"]
+        assert entry["match_type"] == "fuzzy"
+        assert 0.8 < entry["score"] < 1.0
+        assert entry["source"].endswith(FUZZY_HI)
+
+    def test_report_only_writes_nothing_for_fuzzy(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
+        self._images(src, FUZZY_HI, "sf2.png")
+        org = self._run(sample_dat)
+        assert not (out / "kof97.png").exists()
+        assert (out / "sf2.png").exists()  # exato continua sendo colocado
+        assert org.get_stats()["fuzzy_reported"] == 1
+
+    def test_audit_lists_match_type_and_score(self, config_factory, tmp_project, sample_dat):
+        from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+
+        src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
+        self._images(src, FUZZY_HI, "sf2.png")
+        report = AuditReport()
+        self._run(sample_dat, mode=ExecutionMode.AUDIT, audit=report)
+        by_type = {e.match_type: e for e in report.entries()}
+        assert by_type["fuzzy"].action == "report_fuzzy"
+        assert by_type["fuzzy"].score is not None and 0.8 < by_type["fuzzy"].score < 1
+        assert by_type["exact_rom"].score == 1.0
+        assert not out.exists() or not any(out.iterdir())
+
+
+class TestAuditHtml:
+    def test_html_escapes_file_names_and_lists_matches(self, tmp_path):
+        from emupipeline.core.execution_mode import AuditReport
+
+        report = AuditReport()
+        report.record(
+            step="ImageOrganizer",
+            action="create_copy",
+            source="/x/<script>alert(1)</script>.png",
+            dest="/out/kof97.png",
+            reason="match=fuzzy",
+            match_type="fuzzy",
+            score=0.84,
+        )
+        out = tmp_path / "audit.html"
+        report.export_html(out)
+        html = out.read_text(encoding="utf-8")
+        assert "<script>alert(1)</script>" not in html
+        assert "&lt;script&gt;" in html
+        assert "1 aproximados" in html
+        assert "0.84" in html

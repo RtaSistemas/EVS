@@ -3,12 +3,32 @@ Step 5 — Organização de imagens por fuzzy match contra o DAT.
 
 Responsabilidade: associar imagens de nomes variados aos ROMs correspondentes,
 criando symlinks relativos ou cópias na pasta de saída organizada.
+
+Três fases (EVS-WO-001, T4 / decisão D3):
+
+1. **Planejar**: casa cada imagem com o DAT (sem escrever nada).
+2. **Decidir**: por destino fica um candidato — exato vence aproximado
+   (fuzzy); entre aproximados vence a maior nota; empate vai para o caminho
+   de origem em ordem alfabética. O resultado não depende da ordem das
+   threads (antes, duas imagens para o mesmo destino corriam uma contra a outra).
+3. **Colocar**: um escritor por destino; cria a cópia/link num temporário e
+   troca por rename. O que estava lá vai para a lixeira.
+
+Contra execuções anteriores vale o registro `.emupipeline-placements.json` de
+cada pasta de saída: um exato substitui um aproximado; um aproximado só
+substitui outro aproximado de nota menor; nada substitui um exato nem um
+arquivo que o registro não conhece (este só com `images.overwrite: true` e
+match exato, como antes).
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,9 +36,43 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.transaction import atomic_write
 
 if TYPE_CHECKING:
     from emupipeline.core.dat_manager import DatMaster
+
+SIDECAR = ".emupipeline-placements.json"
+
+# Resultado de _place → estatística do step
+_STAT = {"copied": "matched", "linked": "matched", "no_match": "unmatched"}
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """Uma imagem casada com um destino."""
+
+    source: Path
+    dest: Path
+    match_type: str  # exact_rom | exact_title | fuzzy
+    score: float
+    rom_name: str
+
+    @property
+    def exact(self) -> bool:
+        return self.match_type != "fuzzy"
+
+    def beats(self, match_type: str, score: float) -> bool:
+        """True se este candidato deve substituir uma colocação (match_type, score)."""
+        if self.exact:
+            return match_type == "fuzzy"
+        return match_type == "fuzzy" and self.score > score
+
+    def rank(self) -> tuple[int, float, str]:
+        """Menor = melhor: exato primeiro, maior nota, depois o caminho."""
+        return (0 if self.exact else 1, -self.score, str(self.source))
+
+    def describe(self) -> str:
+        return f"{self.match_type} {self.score:.2f} → {self.dest.name}"
 
 
 @register
@@ -50,9 +104,14 @@ class ImageOrganizer(BaseProcessor):
         self._valid_exts: set[str] = set(
             getattr(img_cfg, "valid_extensions", [".png", ".jpg", ".jpeg", ".gif", ".webp"])
         )
+        # place: coloca também os aproximados; report_only: só relata os aproximados.
+        self._fuzzy_action = getattr(img_cfg, "fuzzy_action", "place")
 
         self._unmatched: list[str] = []
         self._out_dir: Path = Path()
+        self._sidecars: dict[Path, dict[str, dict[str, Any]]] = {}
+        self._dirty: set[Path] = set()
+        self._sidecar_lock = threading.Lock()
 
     def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
         if not self._resolve_dat(dat):
@@ -63,80 +122,180 @@ class ImageOrganizer(BaseProcessor):
         )
         if src_dir is None:
             return
-        out_dir = self.config.get("paths", "output_imgs")
-
-        if self._mode == ExecutionMode.NORMAL:
-            Path(out_dir).mkdir(parents=True, exist_ok=True)
+        out_dir = Path(self.config.get("paths", "output_imgs"))
+        self._out_dir = out_dir
         files = self.scan(src_dir, extensions=self._valid_exts)
-        self._out_dir = Path(out_dir)
-        self.run_parallel(files)
+        if not files:
+            self.logger.warning("Nenhum arquivo para processar.")
+            return
+
+        # 1) Planejar (só leitura)
+        with ThreadPoolExecutor(max_workers=self.threads) as pool:
+            plans = list(pool.map(lambda f: (f, self._plan(f, out_dir)), files))
+
+        # 2) Decidir: um candidato por destino
+        best: dict[Path, _Candidate] = {}
+        for _, plan in plans:
+            if isinstance(plan, _Candidate):
+                current = best.get(plan.dest)
+                if current is None or plan.rank() < current.rank():
+                    best[plan.dest] = plan
+
+        # 3) Colocar (um escritor por destino)
+        self._start_step_metrics(len(files))
+        tracker = self.begin_files(len(files))
+        for f, plan in plans:
+            if not isinstance(plan, _Candidate):
+                self.record_file(f, _STAT.get(plan, plan))
+                continue
+            winner = best[plan.dest]
+            if winner is not plan:
+                self.record_file(
+                    f, "skipped_better_match", detail=f"{winner.source.name}: {winner.describe()}"
+                )
+                continue
+            tracker.start(str(f))
+            status = self._place(plan)
+            self.record_file(f, _STAT.get(status, status), detail=plan.describe())
+        self._flush_sidecars()
+        self.end_files()
         self._save_unmatched_report()
 
     def process_file(self, file_path: Path) -> str:
         result = self._match_and_place(file_path, self._out_dir)
-        if result in ("copied", "linked"):
-            return "matched"
-        if result == "no_match":
-            return "unmatched"
-        return result
+        return _STAT.get(result, result)
 
     def _match_and_place(self, file_path: Path, out_dir: Path) -> str:
         """
-        Match a single image against the DAT and place it in out_dir.
+        Casa uma imagem e a coloca em out_dir (as três fases para um arquivo só).
 
         Returns one of: "copied" | "linked" | "no_match" | "skipped_exists" |
+                        "skipped_better_match" | "skipped_untracked" | "fuzzy_reported" |
                         "skipped_ext" | "dry_run" | "audit_recorded" | "error"
         """
+        plan = self._plan(file_path, out_dir)
+        if not isinstance(plan, _Candidate):
+            return plan
+        status = self._place(plan)
+        self._flush_sidecars()
+        return status
+
+    # ── fase 1: planejar ───────────────────────────────────────────────────
+
+    def _plan(self, file_path: Path, out_dir: Path) -> _Candidate | str:
+        """Candidato para a imagem, ou o motivo de não haver um."""
         if file_path.suffix.lower() not in self._valid_exts:
             return "skipped_ext"
-
         if self._dat is None:
             self.logger.error("DatMaster não disponível em _match_and_place.")
             return "error"
-        game, match_type = self.dat.search(file_path.name, self._fuzzy_threshold)
-
-        if game is None:
+        game, match_type, score = self.dat.search_scored(file_path.name, self._fuzzy_threshold)
+        if game is None or match_type is None:
             self._unmatched.append(file_path.name)
             return "no_match"
-
         # Clones usam o nome do parent para consolidar imagens
         rom_name = game.parent if game.parent else game.name
-
         dest_dir = out_dir / game.driver if self._org_mode == "subfolders" else out_dir
-
         dest = dest_dir / f"{rom_name}{file_path.suffix.lower()}"
+        return _Candidate(file_path, dest, match_type, score, rom_name)
 
-        if dest.exists() and not self._overwrite:
-            return "skipped_exists"
+    # ── fase 3: colocar ────────────────────────────────────────────────────
 
+    def _place(self, c: _Candidate) -> str:
+        existing = c.dest.exists() or c.dest.is_symlink()
+        if existing:
+            refusal = self._refuse_replace(c)
+            if refusal is not None:
+                return refusal
+
+        report_only = not c.exact and self._fuzzy_action == "report_only"
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
-                action=f"create_{self._mode_img}",
-                source=str(file_path),
-                dest=str(dest),
-                reason=f"match={match_type} game={rom_name}",
+                action="report_fuzzy" if report_only else f"create_{self._mode_img}",
+                source=str(c.source),
+                dest=str(c.dest),
+                reason=f"match={c.match_type} nota={c.score:.2f} game={c.rom_name}",
+                would_delete=existing and not report_only,
+                match_type=c.match_type,
+                score=c.score,
             )
-
+        if report_only:
+            self.logger.info(f"[fuzzy {c.score:.2f}] {c.source.name} → {c.dest.name} (só relato)")
+            return "fuzzy_reported"
         if self._mode == ExecutionMode.DRY_RUN:
-            self.logger.debug(f"[DRY] {match_type}: {file_path.name} → {dest.name}")
+            self.logger.debug(f"[DRY] {c.match_type}: {c.source.name} → {c.dest.name}")
             return "dry_run"
 
-        dest_dir.mkdir(parents=True, exist_ok=True)
-
+        c.dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = c.dest.with_name(f".tmp-{os.getpid()}-{threading.get_ident()}-{c.dest.name}")
         try:
-            if dest.exists() or dest.is_symlink():
-                self.discard(dest, reason=f"substituído por {file_path.name}")
-
             if self._mode_img == "symlink":
-                rel = Path(os.path.relpath(file_path, dest.parent))
-                dest.symlink_to(rel)
-                return "linked"
+                tmp.symlink_to(Path(os.path.relpath(c.source, c.dest.parent)))
+                result = "linked"
             else:
-                shutil.copy2(file_path, dest)
-                return "copied"
+                shutil.copy2(c.source, tmp)
+                result = "copied"
+            if existing:
+                self.discard(c.dest, reason=f"substituído por {c.source.name} ({c.describe()})")
+            tmp.replace(c.dest)
         except Exception as exc:
-            self.logger.error(f"Erro ao processar {file_path.name}: {exc}")
+            if tmp.exists() or tmp.is_symlink():
+                tmp.unlink()
+            self.logger.error(f"Erro ao processar {c.source.name}: {exc}")
             return "error"
+        self._remember(c)
+        return result
+
+    def _refuse_replace(self, c: _Candidate) -> str | None:
+        """Motivo para não substituir o destino existente, ou None (pode substituir)."""
+        rec = self._placement(c.dest)
+        if rec is None:  # arquivo que o registro não conhece
+            if not self._overwrite:
+                return "skipped_exists"
+            return None if c.exact else "skipped_untracked"
+        if rec.get("source") == str(c.source) and rec.get("match_type") == c.match_type:
+            return "skipped_exists"
+        if c.beats(str(rec.get("match_type")), float(rec.get("score", 0.0))):
+            return None
+        return "skipped_better_match"
+
+    # ── registro de colocações (.emupipeline-placements.json) ──────────────
+
+    def _sidecar(self, folder: Path) -> dict[str, dict[str, Any]]:
+        with self._sidecar_lock:
+            if folder not in self._sidecars:
+                data: dict[str, dict[str, Any]] = {}
+                path = folder / SIDECAR
+                if path.exists():
+                    try:
+                        raw = json.loads(path.read_text(encoding="utf-8"))
+                        data = dict(raw.get("entries", {}))
+                    except (OSError, ValueError, AttributeError):
+                        self.logger.warning(f"Registro ilegível, ignorado: {path}")
+                self._sidecars[folder] = data
+            return self._sidecars[folder]
+
+    def _placement(self, dest: Path) -> dict[str, Any] | None:
+        return self._sidecar(dest.parent).get(dest.name)
+
+    def _remember(self, c: _Candidate) -> None:
+        entries = self._sidecar(c.dest.parent)
+        with self._sidecar_lock:
+            entries[c.dest.name] = {
+                "source": str(c.source),
+                "match_type": c.match_type,
+                "score": c.score,
+                "run_id": self.context.run_id,
+            }
+            self._dirty.add(c.dest.parent)
+
+    def _flush_sidecars(self) -> None:
+        with self._sidecar_lock:
+            dirty, self._dirty = self._dirty, set()
+            for folder in dirty:
+                payload = {"version": 1, "entries": self._sidecars[folder]}
+                with atomic_write(folder / SIDECAR) as tmp:
+                    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), "utf-8")
 
     def _save_unmatched_report(self) -> None:
         if not self._unmatched or self._mode != ExecutionMode.NORMAL:

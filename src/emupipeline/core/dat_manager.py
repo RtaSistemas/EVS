@@ -275,29 +275,36 @@ class DatMaster:
         Busca em 3 camadas: exata ROM → exata título → fuzzy.
         Retorna (GameInfo, match_type) ou (None, None).
         """
+        game, match_type, _ = self.search_scored(filename, fuzzy_threshold)
+        return game, match_type
+
+    def search_scored(
+        self,
+        filename: str,
+        fuzzy_threshold: float = 0.80,
+    ) -> tuple[GameInfo | None, str | None, float]:
+        """Como `search`, mais a nota do match: 1.0 para exato, a semelhança para fuzzy."""
         stem = normalize_string(Path(filename).stem)
         if not stem:
-            return None, None
+            return None, None, 0.0
 
         # 1. Match exato pelo nome da ROM
         if stem in self.rom_map:
             game = self.rom_map[stem]
-            return self.rom_map.get(game.parent, game), "exact_rom"
+            return self.rom_map.get(game.parent, game), "exact_rom", 1.0
 
         # 2. Match exato pelo título limpo
         if stem in self.title_map:
-            return self.title_map[stem], "exact_title"
+            return self.title_map[stem], "exact_title", 1.0
 
         # 3. Fuzzy com pré-filtragem por bi-gramas
         candidates = self._fuzzy_candidates(stem, fuzzy_threshold)
         if candidates:
-            best = max(
-                candidates,
-                key=lambda t: difflib.SequenceMatcher(None, stem, t).ratio(),
-            )
-            return self.title_map[best], "fuzzy"
+            scored = [(difflib.SequenceMatcher(None, stem, t).ratio(), t) for t in candidates]
+            score, best = max(scored)
+            return self.title_map[best], "fuzzy", round(score, 4)
 
-        return None, None
+        return None, None, 0.0
 
     def _fuzzy_candidates(self, stem: str, threshold: float) -> list[str]:
         stem_bgs = set(self._bigrams_of(stem))

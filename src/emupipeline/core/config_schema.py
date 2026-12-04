@@ -83,6 +83,8 @@ if _PYDANTIC:
         overwrite: bool = False
         fuzzy_threshold: FuzzyThresh = 0.80
         valid_extensions: list[str] = Field(default=[".png", ".jpg", ".jpeg", ".gif", ".webp"])
+        # place: coloca também os matches aproximados; report_only: só relata (auditoria/CSV).
+        fuzzy_action: str = Field(default="place", pattern="^(place|report_only)$")
 
         @field_validator("valid_extensions")
         @classmethod

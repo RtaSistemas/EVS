@@ -37,6 +37,9 @@ class AuditEntry:
     reason: str = ""
     would_delete: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
+    # Organize: tipo de match ("exact_rom", "exact_title", "fuzzy") e nota (0–1).
+    match_type: str | None = None
+    score: float | None = None
 
 
 class AuditReport:
@@ -57,6 +60,8 @@ class AuditReport:
         dest: str | None = None,
         reason: str = "",
         would_delete: bool = False,
+        match_type: str | None = None,
+        score: float | None = None,
         **extra: Any,
     ) -> None:
         entry = AuditEntry(
@@ -67,6 +72,8 @@ class AuditReport:
             reason=reason,
             would_delete=would_delete,
             extra=extra,
+            match_type=match_type,
+            score=score,
         )
         with self._lock:
             self._entries.append(entry)
@@ -101,6 +108,8 @@ class AuditReport:
                     "dest": e.dest,
                     "reason": e.reason,
                     "would_delete": e.would_delete,
+                    "match_type": e.match_type,
+                    "score": e.score,
                     **e.extra,
                 }
                 for e in self.entries()
@@ -110,21 +119,49 @@ class AuditReport:
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
     def export_html(self, path: Path) -> None:
+        from html import escape as esc
+
+        def cell(text: object) -> str:
+            return esc(str(text), quote=True)
+
         rows = "\n".join(
             f'<tr class="{"destructive" if e.would_delete else ""}">'
-            f"<td>{e.step}</td><td>{e.action}</td>"
-            f'<td title="{e.source}">{Path(e.source).name}</td>'
-            f"<td>{Path(e.dest).name if e.dest else '—'}</td>"
-            f"<td>{'🗑 ' if e.would_delete else ''}{e.reason}</td></tr>"
+            f"<td>{cell(e.step)}</td><td>{cell(e.action)}</td>"
+            f'<td title="{cell(e.source)}">{cell(Path(e.source).name)}</td>'
+            f"<td>{cell(Path(e.dest).name) if e.dest else '—'}</td>"
+            f"<td>{'🗑 ' if e.would_delete else ''}{cell(e.reason)}</td></tr>"
             for e in self.entries()
         )
+        matches = [e for e in self.entries() if e.match_type]
+        exact = [e for e in matches if e.match_type != "fuzzy"]
+        fuzzy = sorted((e for e in matches if e.match_type == "fuzzy"), key=lambda e: e.score or 0)
+
+        def match_rows(items: list[AuditEntry]) -> str:
+            return "\n".join(
+                f"<tr><td>{cell(Path(e.source).name)}</td>"
+                f"<td>{cell(Path(e.dest).name) if e.dest else '—'}</td>"
+                f"<td>{cell(e.match_type)}</td><td>{'' if e.score is None else f'{e.score:.2f}'}</td>"
+                f"<td>{cell(e.action)}</td></tr>"
+                for e in items
+            )
+
+        match_section = ""
+        if matches:
+            head = "<tr><th>Imagem</th><th>Destino</th><th>Match</th><th>Nota</th><th>Ação</th></tr>"
+            match_section = f"""
+<h2>Matches por nome ({len(exact)} exatos, {len(fuzzy)} aproximados)</h2>
+<h3>Aproximados (fuzzy) — confira estes, do menor para o maior</h3>
+<table>{head}{match_rows(fuzzy)}</table>
+<h3>Exatos</h3>
+<table>{head}{match_rows(exact)}</table>"""
         html = f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="UTF-8">
 <title>EmuPipeline — Audit Report</title>
 <style>
   body{{font-family:monospace;padding:20px;background:#1a1a1a;color:#e0e0e0}}
-  h1{{color:#7cb8ff}} .summary{{background:#2a2a2a;padding:12px;border-radius:4px;margin-bottom:16px}}
-  table{{border-collapse:collapse;width:100%;font-size:.85em}}
+  h1{{color:#7cb8ff}} h2,h3{{color:#9fd0ff}}
+  .summary{{background:#2a2a2a;padding:12px;border-radius:4px;margin-bottom:16px}}
+  table{{border-collapse:collapse;width:100%;font-size:.85em;margin-bottom:18px}}
   th{{background:#333;padding:8px;text-align:left;position:sticky;top:0}}
   td{{padding:6px 8px;border-bottom:1px solid #333}}
   tr:hover{{background:#2a2a2a}} tr.destructive td{{color:#ff6b6b}}
@@ -138,7 +175,7 @@ class AuditReport:
 <table>
   <tr><th>Step</th><th>Ação</th><th>Fonte</th><th>Destino</th><th>Motivo</th></tr>
   {rows}
-</table></body></html>"""
+</table>{match_section}</body></html>"""
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(html, encoding="utf-8")
 
