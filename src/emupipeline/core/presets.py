@@ -33,6 +33,7 @@ class Param:
     minimum: float = 0
     maximum: float = 0
     choices: tuple[str, ...] = ()
+    odd: bool = False
 
     def check(self, value: Any, op: str) -> Any:
         """O valor convertido, ou ValueError com o nome do campo."""
@@ -41,12 +42,18 @@ class Param:
             if value not in self.choices:
                 raise ValueError(f"{where}: use um de {', '.join(self.choices)} (veio {value!r})")
             return value
+        if self.kind is bool:
+            if not isinstance(value, bool):
+                raise ValueError(f"{where}: use true ou false (veio {value!r})")
+            return value
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{where}: precisa ser número (veio {value!r})")
         if self.kind is int and int(value) != value:
             raise ValueError(f"{where}: precisa ser inteiro (veio {value!r})")
         if not self.minimum <= value <= self.maximum:
             raise ValueError(f"{where}: entre {self.minimum:g} e {self.maximum:g} (veio {value!r})")
+        if self.odd and int(value) % 2 == 0:
+            raise ValueError(f"{where}: precisa ser ímpar (veio {value!r})")
         return self.kind(value)
 
 
@@ -61,6 +68,10 @@ class Operation:
 
 def _g(x: float) -> str:
     return f"{x:g}"
+
+
+def _per_channel(args: list[str], on: bool) -> list[str]:
+    return ["-channel", "RGB", *args, "+channel"] if on else args
 
 
 _FIT = {"inside": ">", "cover": "^", "exact": "!"}
@@ -90,12 +101,25 @@ OPERATIONS: dict[str, Operation] = {
         Operation("auto_gamma", lambda v: ["-auto-gamma"]),
         Operation("white_balance", lambda v: ["-white-balance"]),
         Operation("despeckle", lambda v: ["-despeckle"]),
+        Operation(
+            # Mediana: tira ruído e blocos de JPEG sem borrar bordas como o wavelet.
+            "median",
+            lambda v: ["-statistic", "median", f"{v['size']}x{v['size']}"],
+            (Param("size", int, 3, 3, 9, odd=True),),
+        ),
         Operation("srgb", lambda v: ["-colorspace", "sRGB"]),
         Operation("strip", lambda v: ["-strip"]),
         Operation(
             "contrast_stretch",
-            lambda v: ["-contrast-stretch", f"{_g(v['black'])}%x{_g(v['white'])}%"],
-            (Param("black", float, 0.5, 0, 50), Param("white", float, 0.5, 0, 50)),
+            # Por canal tira a dominante de cor (capa amarelada); o ajuste conjunto não tira.
+            lambda v: _per_channel(
+                ["-contrast-stretch", f"{_g(v['black'])}%x{_g(v['white'])}%"], v["per_channel"]
+            ),
+            (
+                Param("black", float, 0.5, 0, 50),
+                Param("white", float, 0.5, 0, 50),
+                Param("per_channel", bool, False),
+            ),
         ),
         Operation(
             "modulate",
@@ -219,17 +243,20 @@ BUILTIN: dict[str, list[Any]] = {
     "nitidez_upscale": [{"unsharp": {"sigma": 1.0, "amount": 1.0, "threshold": 0.02}}],
     "pixel_art": [{"nearest_scale": {"factor": 2}}],
     "logo_transparente": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}}, "strip"],
+    # Restauração (T12): cadeias escolhidas medindo o erro (RMSE) contra a imagem
+    # limpa em imagens estragadas de propósito (tests/integration/test_presets_real.py).
+    # Contraste POR CANAL tira a dominante amarela; white-balance e wavelet pioravam.
+    # deskew saiu do scan_antigo: numa imagem reta ele gira ~0,2° e aumenta a tela
+    # (medido: piora). Quem tem scan torto acrescenta `deskew` num preset próprio.
     "scan_antigo": [
-        {"deskew": {"threshold": 40}}, {"trim": {"fuzz": 5}}, "auto_level", "white_balance",
-        {"denoise": {"strength": 3}}, "srgb", "strip",
+        {"trim": {"fuzz": 5}}, {"median": {"size": 3}},
+        {"contrast_stretch": {"per_channel": True}}, "srgb", "strip",
     ],
     "capa_desbotada": [
-        "auto_gamma", {"contrast_stretch": {"black": 0.5, "white": 0.5}},
-        {"modulate": {"saturation": 115}}, "srgb", "strip",
+        {"contrast_stretch": {"per_channel": True}}, {"modulate": {"saturation": 105}},
+        "srgb", "strip",
     ],
-    "jpeg_ruim": [
-        {"denoise": {"strength": 8}}, {"unsharp": {"sigma": 0.6, "amount": 0.5}}, "strip",
-    ],
+    "jpeg_ruim": [{"median": {"size": 3}}, "strip"],
 }  # fmt: skip
 
 

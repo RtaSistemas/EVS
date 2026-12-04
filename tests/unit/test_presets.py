@@ -44,6 +44,8 @@ class TestParse:
 def _boundary_values(param: presets.Param) -> list[Any]:
     if param.choices:
         return list(param.choices)
+    if param.kind is bool:
+        return [False, True]
     if param.kind is int:
         return [param.minimum, param.maximum]
     return [param.minimum, (param.minimum + param.maximum) / 2, param.maximum]
@@ -84,6 +86,10 @@ class TestConfig:
 
 
 class TestMoreInvalid:
+    def test_bool_param_rejects_numbers(self) -> None:
+        with pytest.raises(ValueError, match="true ou false"):
+            presets.parse([{"contrast_stretch": {"per_channel": 1}}])
+
     def test_int_param_rejects_fraction(self) -> None:
         with pytest.raises(ValueError, match="inteiro"):
             presets.parse([{"nearest_scale": {"factor": 2.5}}])
@@ -100,3 +106,22 @@ def test_apply_failure_raises(fake_magick: Any, programs: Any, tmp_path: Any) ->
     programs.on("magick", lambda cmd: (1, "", "falhou o preset"))
     with pytest.raises(imaging.ImagingError, match="falhou o preset"):
         imaging.apply(tmp_path / "a.png", tmp_path / "b", presets.parse(["strip"]), fmt="png")
+
+
+class TestRestorationOperations:
+    """T12: operações medidas contra imagens estragadas de propósito."""
+
+    def test_contrast_stretch_per_channel(self) -> None:
+        """Por canal: tira a dominante de cor que o ajuste conjunto não tira."""
+        spec = {"contrast_stretch": {"black": 0.5, "white": 0.5, "per_channel": True}}
+        args = presets.parse([spec]).args()
+        assert args == ["-channel", "RGB", "-contrast-stretch", "0.5%x0.5%", "+channel"]
+        assert presets.parse(["contrast_stretch"]).args() == ["-contrast-stretch", "0.5%x0.5%"]
+
+    def test_median(self) -> None:
+        assert presets.parse([{"median": {"size": 3}}]).args() == ["-statistic", "median", "3x3"]
+
+    @pytest.mark.parametrize("size", [1, 2, 4, 11])
+    def test_median_size_is_odd_and_small(self, size: int) -> None:
+        with pytest.raises(ValueError, match="size"):
+            presets.parse([{"median": {"size": size}}])
