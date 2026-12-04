@@ -40,7 +40,7 @@ class TestBinaryNotFound:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _FAKE_BIN},
+                "tools": {"waifu2x": {"path": _FAKE_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -61,7 +61,7 @@ class TestBinaryNotFound:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_realesrgan": _FAKE_BIN},
+                "tools": {"realesrgan": {"path": _FAKE_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -89,7 +89,7 @@ class TestNoImages:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -110,7 +110,7 @@ class TestNoImages:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -139,7 +139,7 @@ class TestDryRun:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -163,7 +163,7 @@ class TestDryRun:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -194,7 +194,7 @@ class TestSuccessfulUpscale:
                     "workers": 2,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -223,7 +223,7 @@ class TestSuccessfulUpscale:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -251,7 +251,7 @@ class TestSuccessfulUpscale:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -277,7 +277,7 @@ class TestSuccessfulUpscale:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_realesrgan": _REAL_BIN},
+                "tools": {"realesrgan": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -314,7 +314,7 @@ class TestUpscalerError:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -342,7 +342,7 @@ class TestUpscalerError:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         from emupipeline.steps.step_upscale import Upscaler
@@ -378,7 +378,7 @@ class TestPillowPostProcess:
                     "workers": 1,
                     "post_process": post_process,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
 
@@ -421,7 +421,7 @@ class TestPillowPostProcess:
                     "workers": 1,
                     "post_process": True,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         out_dir = tmp_project / "output" / "upscaled"
@@ -448,7 +448,7 @@ class TestPillowPostProcess:
                     "workers": 1,
                     "post_process": True,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
         out_dir = tmp_project / "output" / "upscaled"
@@ -530,7 +530,7 @@ class TestAuditMode:
                     "workers": 1,
                     "post_process": False,
                 },
-                "paths": {"bin_waifu2x": _REAL_BIN},
+                "tools": {"waifu2x": {"path": _REAL_BIN}},
             }
         )
 

@@ -100,18 +100,23 @@ class TestLocate:
 
     def test_config_path_override(self, config_factory: Any, root: Path, tmp_path: Path) -> None:
         exe = _exe(tmp_path / "custom" / "waifu")
-        config_factory({"paths": {"bin_waifu2x": str(exe)}})
+        config_factory({"tools": {"waifu2x": {"path": str(exe)}}})
         found = loc.locate(get_tool("waifu2x").primary, get_tool("waifu2x"))
         assert (found.path, found.origin) == (exe, "config")
 
-    def test_config_path_missing_falls_back(self, config_factory: Any, root: Path) -> None:
-        config_factory({"paths": {"bin_waifu2x": "/nonexistent/waifu"}})
+    def test_config_path_missing_is_reported_not_replaced(
+        self, config_factory: Any, root: Path
+    ) -> None:
+        """Sem fallback (D13): o caminho escolhido não existe → erro, não outro binário."""
+        config_factory({"tools": {"waifu2x": {"path": "/nonexistent/waifu"}}})
         with patch("shutil.which", return_value="/usr/bin/waifu2x-ncnn-vulkan"):
             found = loc.locate(get_tool("waifu2x").primary, get_tool("waifu2x"))
-        assert found.origin == "path"
+        assert found.path is None
+        assert found.origin == "config"
+        assert "tools.waifu2x.path" in found.note and "/nonexistent/waifu" in found.note
 
     def test_config_name_override(self, config_factory: Any, root: Path) -> None:
-        config_factory({"compress": {"chdman_bin": "chdman-mame"}})
+        config_factory({"tools": {"chdman": {"path": "chdman-mame"}}})
         with patch(
             "shutil.which", side_effect=lambda n: f"/usr/bin/{n}" if n == "chdman-mame" else None
         ):
@@ -169,7 +174,7 @@ class TestVersionAndStatus:
         assert st.version_ok is False  # 6.9 < 7.0
 
     def test_all_status_lists_every_tool(self, root: Path) -> None:
-        # Sem config (um teste anterior pode ter deixado paths.bin_* apontando para /usr/bin/false).
+        # Sem config: nenhum tools.<id>.path de outro teste influencia a busca.
         with (
             patch("shutil.which", return_value=None),
             patch.object(loc, "_config_value", return_value=None),

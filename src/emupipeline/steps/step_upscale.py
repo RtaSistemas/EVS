@@ -44,15 +44,14 @@ class Upscaler(WholeRunStep):
             )
             return
 
-        bin_attr = "bin_waifu2x" if engine == "waifu2x" else "bin_realesrgan"
-        # Procura em paths.<bin_attr>, na instalação gerenciada, em /opt e no PATH.
+        # Procura em tools.<engine>.path, na instalação gerenciada, em /opt e no PATH.
         bin_path = binary_path(f"{engine}-ncnn-vulkan")
 
         if bin_path is None:
             self.logger.error(f"Binário '{engine}' não encontrado.")
             self.logger.error(
                 f"Instale com: emupipeline tools install {engine} "
-                f"(ou configure paths.{bin_attr} no config.yaml)"
+                f"(ou configure tools.{engine}.path no config.yaml)"
             )
             return
 

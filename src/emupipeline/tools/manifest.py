@@ -83,7 +83,6 @@ class ToolSpec:
     source: Source | None = None
     packages: dict[str, str] = field(default_factory=dict)  # família → comando
     legacy_paths: tuple[str, ...] = ()  # instalações manuais conhecidas
-    config_override: tuple[str, str] | None = None  # (seção, chave) com caminho ou nome
     slim: bool = False  # instala só os executáveis (e a licença), não o pacote inteiro
     pinned: Pin | None = None  # versão testada (só x86_64; em outra arquitetura: None)
     notes: str = ""
@@ -240,7 +239,6 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 "debian": "sudo apt install mame-tools",
                 "arch": "sudo pacman -S mame-tools",
             },
-            config_override=("compress", "chdman_bin"),
             notes="Binário estático do projeto chdman-js (mesmo autor do igir).",
         ),
         ToolSpec(
@@ -254,7 +252,6 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 kind="npm", location=f"@emmercm/dolphin-tool-linux-{npm_arch}", format="npm"
             ),
             packages={"fedora": "sudo dnf install dolphin-emu-tool"},
-            config_override=("compress", "dolphin_bin"),
         ),
         ToolSpec(
             id="maxcso",
@@ -264,7 +261,6 @@ def _base_tools() -> tuple[ToolSpec, ...]:
             used_by=("compress_roms",),
             source=Source(kind="npm", location=f"@emmercm/maxcso-linux-{npm_arch}", format="npm"),
             packages={"arch": "sudo pacman -S maxcso"},
-            config_override=("compress", "maxcso_bin"),
         ),
         ToolSpec(
             id="7zip",
@@ -322,7 +318,6 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 format="zip",
             ),
             legacy_paths=("/opt/waifu2x/waifu2x-ncnn-vulkan",),
-            config_override=("paths", "bin_waifu2x"),
         ),
         ToolSpec(
             id="realesrgan",
@@ -338,7 +333,6 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 format="zip",
             ),
             legacy_paths=("/opt/realesrgan/realesrgan-ncnn-vulkan",),
-            config_override=("paths", "bin_realesrgan"),
         ),
         ToolSpec(
             id="wine",
@@ -351,7 +345,6 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 "debian": "sudo apt install wine",
                 "arch": "sudo pacman -S wine",
             },
-            config_override=("ports", "windows_runner"),
         ),
         ToolSpec(
             id="findmnt",

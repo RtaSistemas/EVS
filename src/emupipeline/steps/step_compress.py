@@ -17,9 +17,6 @@ Configuração (config.yaml → seção compress)
 compress:
   delete_original: false        # apaga original após sucesso
   output_dir: ""                # "" = in-place; caminho = diretório separado
-  chdman_bin:  "chdman"
-  dolphin_bin: "DolphinTool"
-  maxcso_bin:  "maxcso"
   rvz_compression: "zstd"       # zstd | bzip2 | lzma | lzma2 | none
   rvz_level: 5                  # 1–9
   psp_format: "cso"             # cso | zso
@@ -90,9 +87,6 @@ class RomCompressor(WholeRunStep):
         compress_cfg = self.config.get("compress")
         delete_original = getattr(compress_cfg, "delete_original", False)
         output_dir_raw = str(getattr(compress_cfg, "output_dir", ""))
-        chdman_bin = str(getattr(compress_cfg, "chdman_bin", "chdman"))
-        dolphin_bin = str(getattr(compress_cfg, "dolphin_bin", "DolphinTool"))
-        maxcso_bin = str(getattr(compress_cfg, "maxcso_bin", "maxcso"))
         rvz_compression = str(getattr(compress_cfg, "rvz_compression", "zstd"))
         rvz_level = int(getattr(compress_cfg, "rvz_level", 5))
         psp_format = str(getattr(compress_cfg, "psp_format", "cso"))
@@ -109,7 +103,7 @@ class RomCompressor(WholeRunStep):
             "rvz": binary_path("dolphin-tool"),
             "cso": binary_path("maxcso"),
         }
-        bin_names = {"chd": chdman_bin, "rvz": dolphin_bin, "cso": maxcso_bin}
+        bin_names = {"chd": "chdman", "rvz": "dolphin-tool", "cso": "maxcso"}
 
         # 1) Lista de trabalho (para saber o total e mostrar o andamento)
         work: list[tuple[Path, Path, str, str]] = []  # rom, destino, formato, sistema

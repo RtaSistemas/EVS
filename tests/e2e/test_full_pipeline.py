@@ -139,8 +139,6 @@ paths:
   output_dats:     {dirs["output_dats"]}
   output_xml:      {tmp_path / "output" / "gamelist.xml"}
   output_logs:     {tmp_path / "logs"}
-  bin_waifu2x:     /nonexistent/waifu2x
-  bin_realesrgan:  /nonexistent/realesrgan
 
 roms:
   blacklist:          []
@@ -659,7 +657,7 @@ class TestEnvironmentCheckerE2E:
         assert {"ffmpeg", "igir", "chdman", "7zip"} <= names
 
     def test_configured_binary_path_is_found(self, e2e_env, tmp_path, monkeypatch):
-        """Um caminho de binário no config (paths.bin_waifu2x) é achado primeiro."""
+        """Um caminho de binário no config (tools.waifu2x.path) é achado primeiro."""
         from emupipeline.core.config import get_config
 
         cfg = get_config()
@@ -668,7 +666,9 @@ class TestEnvironmentCheckerE2E:
         binary = tmp_path / "waifu2x-ncnn-vulkan"
         binary.write_text("#!/bin/sh\n", encoding="utf-8")
         binary.chmod(0o755)
-        monkeypatch.setattr(cfg.schema.paths, "bin_waifu2x", binary)
+        from emupipeline.core.config_schema import ToolOverride
+
+        monkeypatch.setitem(cfg.schema.tools, "waifu2x", ToolOverride(path=str(binary)))
         results = {r.name: r for r in EnvironmentChecker(cfg.schema).check_all(["upscale_images"])}
         waifu = results["waifu2x"]
         assert waifu.found is True

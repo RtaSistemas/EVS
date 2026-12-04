@@ -10,12 +10,32 @@ import os
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from pydantic.functional_validators import AfterValidator
 
 
 def _expand_path(v: Any) -> Path:
     return Path(os.path.expandvars(str(v))).expanduser().resolve()
+
+
+# Chaves de caminho de programa que foram para tools.<id>.path (schema 2).
+MOVED_BINARY_KEYS: dict[tuple[str, str], str] = {
+    ("compress", "chdman_bin"): "chdman",
+    ("compress", "dolphin_bin"): "dolphin-tool",
+    ("compress", "maxcso_bin"): "maxcso",
+    ("paths", "bin_waifu2x"): "waifu2x",
+    ("paths", "bin_realesrgan"): "realesrgan",
+}
+
+
+def _refuse_moved(data: Any, section: str) -> Any:
+    if isinstance(data, dict):
+        for (sec, key), tool in MOVED_BINARY_KEYS.items():
+            if sec == section and key in data:
+                raise ValueError(
+                    f"{section}.{key} não existe mais; use tools.{tool}.path (EVS-WO-003)"
+                )
+    return data
 
 
 # ===========================================================================
@@ -49,9 +69,12 @@ class PathsConfig(BaseModel):
     videos_dir: ExpandedPath | None = None
     upscale_input: ExpandedPath | None = None
     upscale_output: ExpandedPath | None = None
-    bin_waifu2x: ExpandedPath | None = None
-    bin_realesrgan: ExpandedPath | None = None
     catalog_db: ExpandedPath | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _moved_binary_keys(cls, data: Any) -> Any:
+        return _refuse_moved(data, "paths")
 
 
 class RomsConfig(BaseModel):
@@ -134,11 +157,13 @@ class CompareConfig(BaseModel):
 
 
 class CompressConfig(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _moved_binary_keys(cls, data: Any) -> Any:
+        return _refuse_moved(data, "compress")
+
     delete_original: bool = False
     output_dir: str = ""
-    chdman_bin: str = "chdman"
-    dolphin_bin: str = "DolphinTool"
-    maxcso_bin: str = "maxcso"
     rvz_compression: str = Field(
         default="zstd",
         pattern="^(zstd|bzip2|lzma|lzma2|none)$",
@@ -190,6 +215,14 @@ class PortsConfig(BaseModel):
     windows_environment: dict[str, str] = Field(default_factory=dict)
 
 
+class ToolOverride(BaseModel):
+    """tools.<id>: onde está o programa, quando não é o instalado pelo EmuPipeline."""
+
+    model_config = {"extra": "forbid"}
+    # Caminho completo (/opt/x/chdman, ~/bin/chdman) ou outro nome no PATH (chdman-mame).
+    path: str
+
+
 class ConfigSchema(BaseModel):
     global_: GlobalConfig = Field(alias="global", default_factory=GlobalConfig)
     paths: PathsConfig
@@ -203,7 +236,21 @@ class ConfigSchema(BaseModel):
     compress: CompressConfig = Field(default_factory=CompressConfig)
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
+    tools: dict[str, ToolOverride] = Field(default_factory=dict)
     model_config = {"populate_by_name": True}
+
+    @field_validator("tools")
+    @classmethod
+    def _known_tools(cls, v: dict[str, ToolOverride]) -> dict[str, ToolOverride]:
+        from emupipeline.tools.manifest import TOOLS
+
+        known = sorted(t.id for t in TOOLS)
+        unknown = sorted(set(v) - set(known))
+        if unknown:
+            raise ValueError(
+                f"ferramenta desconhecida: {', '.join(unknown)}. Conhecidas: {', '.join(known)}"
+            )
+        return v
 
 
 def load_and_validate(path: Path, raw: dict[str, Any]) -> ConfigSchema:

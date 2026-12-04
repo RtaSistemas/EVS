@@ -201,7 +201,7 @@ For the `system` destination, run the command with `sudo`, or use the Control Ce
 
 The steps look for each program in this order:
 
-1. the path in `config.yaml` (for example `paths.bin_waifu2x` or `compress.chdman_bin`);
+1. the path in `config.yaml`, section `tools` (for example `tools.chdman.path`). If this file does not exist, the step stops with an error. It does not look for a different copy of the program;
 2. the programs that EmuPipeline installed (`user` first, then `system`);
 3. older manual installations in `/opt` (for example `/opt/ffmpeg/ffmpeg` or `/opt/igir/igir`);
 4. the `PATH`.
@@ -429,7 +429,7 @@ flowchart TD
 | `upscale.scale` | `2` or `4`. Scale `4` needs about four times more video memory. |
 | `upscale.post_process` | If `true`, ImageMagick sharpens each result. |
 
-You need a GPU that supports Vulkan. If the program file in `paths.bin_waifu2x` or `paths.bin_realesrgan` is missing, the step writes an error and stops.
+You need a GPU that supports Vulkan. If the program is missing, the step writes an error and stops.
 
 ### 7.8 Optimize videos (`optimize_videos`)
 
@@ -893,7 +893,6 @@ mindmap
       engine
       scale
     compress
-      chdman_bin
       rvz_compression
       verify_level
     safety
@@ -995,7 +994,7 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | `igir não encontrado` | igir is not installed. | `npm install -g igir`. Or set `roms.enable_igir: false`. |
 | ffmpeg errors | ffmpeg is missing or old. | Install ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
 | `magick: command not found` | ImageMagick 7 is missing. | Install it, or set `upscale.post_process: false`. |
-| Upscale step: program not found | The path in `paths.bin_*` is wrong. | Correct the path. Make the file executable. |
+| A step: program not found | The path in `tools.<id>.path` is wrong. | Correct the path. Make the file executable. Or remove the line, to use the program that `emupipeline tools install` installed. |
 | Many pictures have no match | `fuzzy_threshold` is too high, or names are very different. | Try `0.70`. Read `unmatched_images.txt`. |
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |
 | Compress step skips a system | The tool for that format is missing, or the folder name is not in the list. | Install `chdman`, `DolphinTool`, or `maxcso`. Rename the folder. |

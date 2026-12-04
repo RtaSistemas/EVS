@@ -80,7 +80,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
-            "schema_version": 1,
+            "schema_version": 2,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",
@@ -101,8 +101,6 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "videos_dir": str(base / "source" / "videos"),
                 "upscale_input": str(base / "source" / "images"),
                 "upscale_output": str(base / "output" / "upscaled"),
-                "bin_waifu2x": "/usr/bin/false",
-                "bin_realesrgan": "/usr/bin/false",
             },
             "roms": {
                 "enable_igir": False,
@@ -145,9 +143,6 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
             "compress": {
                 "delete_original": False,
                 "output_dir": "",
-                "chdman_bin": "chdman",
-                "dolphin_bin": "DolphinTool",
-                "maxcso_bin": "maxcso",
                 "rvz_compression": "zstd",
                 "rvz_level": 5,
                 "psp_format": "cso",

@@ -2,7 +2,7 @@
 Onde está cada ferramenta externa.
 
 Ordem de busca de um executável:
-  1. config.yaml — caminho explícito (ex.: paths.bin_waifu2x, compress.chdman_bin);
+  1. config.yaml — tools.<id>.path (se não existir: erro, sem procurar outro);
   2. instalação gerenciada pelo EmuPipeline (~/.local/opt/emupipeline/tools e
      /opt/emupipeline/tools), lida de installed.json;
   3. instalações manuais conhecidas (ex.: /opt/ffmpeg/ffmpeg, feitas por scripts);
@@ -105,17 +105,15 @@ def _is_exec(path: Path) -> bool:
 
 
 def _config_value(tool: ToolSpec) -> str | None:
-    if tool.config_override is None:
-        return None
+    """tools.<id>.path do config, se houver."""
     try:
         from emupipeline.core.config import get_config
 
         cfg = get_config()
     except (FileNotFoundError, SystemExit, OSError, ValueError):
         return None
-    section, key = tool.config_override
-    value = cfg.get(section, key)
-    return str(value) if value else None
+    override = cfg.schema.tools.get(tool.id)
+    return override.path if override is not None else None
 
 
 def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
@@ -130,7 +128,14 @@ def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR
                 path = Path(configured).expanduser()
                 if _is_exec(path):
                     return Located(binary.name, path, "config")
-                note = f"Caminho do config não existe: {path}"
+                # Sem fallback (D13): o caminho escolhido não serve → não achado.
+                return Located(
+                    binary.name,
+                    None,
+                    "config",
+                    note=f"tools.{tool.id}.path aponta para {path}, que não existe "
+                    "ou não é executável",
+                )
             elif configured not in names:
                 names.insert(0, configured)  # nome alternativo vindo do config
 

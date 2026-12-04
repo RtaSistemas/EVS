@@ -29,7 +29,7 @@ import yaml
 from emupipeline.core.config_schema import ConfigSchema, load_and_validate
 
 # Versão do formato do config.yaml. Um arquivo mais novo que o código é recusado.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _migrate_0_to_1(raw: dict[str, Any]) -> str:
@@ -37,8 +37,44 @@ def _migrate_0_to_1(raw: dict[str, Any]) -> str:
     return "config sem schema_version: tratado como versão 0 e lido como versão 1"
 
 
+# Valor padrão antigo de cada chave: igual a ele, não há nada a mover.
+_OLD_BINARY_DEFAULTS = {
+    "chdman_bin": "chdman",
+    "dolphin_bin": "DolphinTool",
+    "maxcso_bin": "maxcso",
+}
+
+
+def _migrate_1_to_2(raw: dict[str, Any]) -> str:
+    """Caminhos de programa espalhados → tools.<id>.path (EVS-WO-003 T3)."""
+    from emupipeline.core.config_schema import MOVED_BINARY_KEYS
+
+    raw["schema_version"] = 2
+    tools = raw.get("tools") or {}
+    moved: list[str] = []
+    for (section, key), tool in MOVED_BINARY_KEYS.items():
+        block = raw.get(section)
+        if not isinstance(block, dict) or key not in block:
+            continue
+        value = block.pop(key)
+        if not value or value == _OLD_BINARY_DEFAULTS.get(key):
+            continue
+        if tool in tools:
+            raise SystemExit(
+                f"\n❌  {section}.{key} e tools.{tool}.path estão os dois no config. "
+                f"Deixe só tools.{tool}.path.\n"
+            )
+        tools[tool] = {"path": str(value)}
+        moved.append(f"{section}.{key} → tools.{tool}.path")
+    if tools:
+        raw["tools"] = tools
+    if not moved:
+        return "config na versão 1: nenhum caminho de programa para mover; lido como versão 2"
+    return "config na versão 1, lido como versão 2: " + "; ".join(moved)
+
+
 # versão de origem → migração para a seguinte (só em memória; o arquivo não muda)
-_MIGRATIONS = {0: _migrate_0_to_1}
+_MIGRATIONS = {0: _migrate_0_to_1, 1: _migrate_1_to_2}
 
 
 class AppConfig:

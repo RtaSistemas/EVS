@@ -245,3 +245,57 @@ class TestConfigSchemaValidation:
 
         with pytest.raises(SystemExit):
             m.load_config()
+
+
+class TestToolsSection:
+    """Caminho de programa num lugar só: tools.<id>.path (EVS-WO-003 T3)."""
+
+    def _v1(self, config_factory, **sections) -> Path:
+        cfg = config_factory()
+        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        raw["schema_version"] = 1
+        raw.pop("tools", None)
+        for section, values in sections.items():
+            raw.setdefault(section, {}).update(values)
+        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
+        return cfg.path
+
+    def test_old_binary_keys_move_to_tools(self, config_factory):
+        import emupipeline.core.config as m
+
+        path = self._v1(
+            config_factory,
+            compress={"chdman_bin": "/opt/mame/chdman", "dolphin_bin": "DolphinTool"},
+            paths={"bin_waifu2x": "/opt/w/waifu2x-ncnn-vulkan"},
+        )
+        loaded = m.load_config(path)
+        tools = loaded.schema.tools
+        assert tools["chdman"].path == "/opt/mame/chdman"
+        assert tools["waifu2x"].path == "/opt/w/waifu2x-ncnn-vulkan"
+        assert "dolphin-tool" not in tools  # valor padrão: nada a mover
+        assert any("compress.chdman_bin → tools.chdman.path" in n for n in loaded.notes)
+        assert not hasattr(loaded.schema.compress, "chdman_bin")
+
+    def test_old_bare_name_is_kept_as_a_name(self, config_factory):
+        import emupipeline.core.config as m
+
+        path = self._v1(config_factory, compress={"chdman_bin": "chdman-mame"})
+        assert m.load_config(path).schema.tools["chdman"].path == "chdman-mame"
+
+    def test_old_and_new_key_together_refused(self, config_factory):
+        import emupipeline.core.config as m
+
+        path = self._v1(config_factory, compress={"chdman_bin": "/a/chdman"})
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw["tools"] = {"chdman": {"path": "/b/chdman"}}
+        path.write_text(yaml.dump(raw), encoding="utf-8")
+        with pytest.raises(SystemExit, match=r"compress\.chdman_bin.*tools\.chdman\.path"):
+            m.load_config(path)
+
+    def test_unknown_tool_refused(self, config_factory):
+        with pytest.raises(SystemExit, match="ffmpgg"):
+            config_factory({"tools": {"ffmpgg": {"path": "/x"}}})
+
+    def test_old_key_in_current_schema_refused(self, config_factory):
+        with pytest.raises(SystemExit, match="chdman_bin"):
+            config_factory({"compress": {"chdman_bin": "/a/chdman"}})
