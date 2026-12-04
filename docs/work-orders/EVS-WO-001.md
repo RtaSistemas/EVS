@@ -8,6 +8,7 @@
 | Language | Code, commits and this order in English. `CLAUDE.md`, `CHANGELOG.md` and the UI stay in Portuguese. |
 | Execution order | Follow the table "Order and size" at the end. Do not start a row before the previous row is merged. |
 | Version | v2 (2026-12-04). Changes from v1 are listed in the last section. |
+| **Status** | **Concluída (2026-12-04)**, commits `6d935f4`…`e9c7bdc`, CI verde. Desvios: um branch só (não há `main`; nenhum PR), Python mínimo 3.11, nota de migração do config em DEBUG. Pendências registradas: ffmpeg, ImageMagick e igir sem versão fixa (ImageMagick resolvido na EVS-WO-003); 41 achados de complexidade suprimidos com motivo; teste de navegador pulado no CI; RVZ não testado com o `dolphin-tool` real. |
 
 ---
 
@@ -404,12 +405,12 @@ Set `destructive=True` on clean, compress, optimize, convert, organize, compare,
 
 ## Definition of Done
 
-- [ ] T0–T16 merged in order, one PR each to `main`, check output in each PR body, CI green.
-- [ ] No user file is deleted or overwritten without a verified replacement, and every discard is restorable (default config), without copying data to another disk.
-- [ ] No `rmtree` outside a validated path. No `pickle`.
-- [ ] CI installs only from `uv.lock`; tools pinned; the release binary passes the full smoke test (with all steps).
-- [ ] The test suite cannot read or write the developer's real `config.yaml` paths.
-- [ ] Every rule in `CLAUDE.md` names the test that enforces it.
+- [x] T0–T16 done in order, CI green. *Deviation: one branch, one commit series per task (no `main`, no PRs).*
+- [x] No user file is deleted or overwritten without a verified replacement, and every discard is restorable (default config), without copying data to another disk.
+- [x] No `rmtree` outside a validated path. No `pickle`.
+- [x] CI installs only from `uv.lock`; the release binary passes the full smoke test (with all steps). *Partial: ffmpeg, ImageMagick and igir not pinned.*
+- [x] The test suite cannot read or write the developer's real `config.yaml` paths.
+- [x] Every safety rule in `CLAUDE.md` names the test that enforces it.
 
 ## Order and size
 

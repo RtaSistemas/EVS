@@ -8,6 +8,7 @@
 | Language | Code, commits and this order in English. `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI stay in Portuguese. |
 | Execution order | Follow the table "Order and size" at the end. Do not start a row before the previous row is merged. |
 | Version | v1 (2026-12-04) |
+| **Status** | **Encerrada sem execução (2026-12-04).** Substituída pela [EVS-WO-003](EVS-WO-003.md): o dono definiu o princípio "uma ferramenta por função, sem fallback" (Pillow sai, ImageMagick fica; um upscaler só). As frentes de imagem desta ordem foram reescritas lá sobre esse princípio. |
 
 **Goal.** Today the project uses images for three things only: convert to WebP, check that the WebP decodes, and apply one fixed sharpen filter after the upscale. This order adds six capabilities, all built on ImageMagick:
 
