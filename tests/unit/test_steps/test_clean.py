@@ -8,10 +8,13 @@ process_file() individual, _find_candidates().
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _make_png(path: Path, size: int = 40) -> None:
@@ -238,11 +241,13 @@ class TestNormalMode:
         with (
             patch("builtins.input", return_value="DELETAR"),
             patch("sys.stdin.isatty", return_value=True),
-            patch.object(Path, "unlink", side_effect=OSError("permissão negada")),
+            # O descarte agora passa pela lixeira (WO-001 T2): o erro vem do os.replace.
+            patch("emupipeline.core.trash.os.replace", side_effect=OSError("permissão negada")),
         ):
             cleaner.run()
 
         assert cleaner.get_stats().get("error", 0) >= 1
+        assert (out / "sf2.png").exists()
 
     def test_no_candidates_returns_early_without_prompt(self, config_factory, tmp_project):
         config_factory()

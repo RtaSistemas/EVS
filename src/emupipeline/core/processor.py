@@ -38,6 +38,7 @@ from emupipeline.core.progress import (
     FileRecord,
     ProgressTracker,
     human_duration,
+    human_size,
     is_skip,
     savings_line,
     stat_label,
@@ -97,6 +98,8 @@ class BaseProcessor(ABC):
         self._dat: DatMaster | None = None
         self.stat_labels: dict[str, str] = dict(type(self).default_stat_labels)
         self._context: RunContext | None = None
+        # Bytes que este step mandou para a lixeira (o espaço ainda está ocupado).
+        self.trashed_bytes = 0
         self._tracker: ProgressTracker | None = None
         self._records: list[FileRecord] = []
         self._records_lock = threading.Lock()
@@ -169,6 +172,20 @@ class BaseProcessor(ABC):
 
             self._context = RunContext.from_current_config()
         return self._context
+
+    def discard(self, path: Path, reason: str) -> Path | None:
+        """
+        Descarta um arquivo do usuário pela lixeira da execução (WO-001 T2).
+
+        Único jeito de um step apagar ou substituir um arquivo do usuário.
+        Arquivos temporários criados pelo próprio step não passam por aqui.
+        """
+        size = Path(path).lstat().st_size
+        held = self.context.trash.discard(path, step=self.name, reason=reason)
+        if held is not None:
+            with self._stats_lock:
+                self.trashed_bytes += size
+        return held
 
     def stat_label(self, key: str) -> str:
         """Nome legível de uma estatística deste step."""
@@ -386,6 +403,11 @@ class BaseProcessor(ABC):
         saved = savings_line(stats)
         if saved:
             self.logger.info(f"  {saved}")
+        if self.trashed_bytes:
+            self.logger.info(
+                f"  Originais na lixeira: {human_size(self.trashed_bytes)}. O espaço só volta "
+                "ao esvaziar a lixeira (emupipeline trash purge)."
+            )
         if self.last_file_report is not None:
             self.logger.info(f"  Relatório por arquivo: {self.last_file_report}")
 

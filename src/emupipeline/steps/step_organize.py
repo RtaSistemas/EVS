@@ -124,8 +124,8 @@ class ImageOrganizer(BaseProcessor):
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         try:
-            if dest.exists():
-                dest.unlink()
+            if dest.exists() or dest.is_symlink():
+                self.discard(dest, reason=f"substituído por {file_path.name}")
 
             if self._mode_img == "symlink":
                 rel = Path(os.path.relpath(file_path, dest.parent))

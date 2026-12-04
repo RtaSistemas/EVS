@@ -36,6 +36,7 @@ from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.trash import TrashError
 from emupipeline.tools.locate import binary_path
 
 # Sistema → (formato_saída, extensões_de_entrada_aceitas)
@@ -198,7 +199,7 @@ class RomCompressor(WholeRunStep):
                     detail=f"→ {dest.name}",
                 )
                 if delete_original:
-                    self._delete_originals(rom_file)
+                    self._delete_originals(rom_file, dest)
             else:
                 self.record_file(rom_file, "error", seconds=seconds, detail=f"falhou → {fmt}")
 
@@ -295,13 +296,14 @@ class RomCompressor(WholeRunStep):
                         companions.append(track)
         return companions
 
-    def _delete_originals(self, src: Path) -> None:
+    def _delete_originals(self, src: Path, dest: Path | None = None) -> None:
         """
-        Apaga o arquivo original e companions (BINs de um CUE, tracks de um GDI).
+        Manda para a lixeira o original e companions (BINs de um CUE, tracks de um GDI).
         """
+        reason = f"comprimido em {dest.name}" if dest is not None else "comprimido"
         for f in self._companions(src):
             try:
-                f.unlink()
-                self.logger.debug(f"Removido original: {f.name}")
-            except OSError as exc:
-                self.logger.warning(f"Não foi possível remover {f.name}: {exc}")
+                self.discard(f, reason=reason)
+                self.logger.debug(f"Original na lixeira: {f.name}")
+            except (OSError, TrashError) as exc:
+                self.logger.warning(f"Não foi possível descartar {f.name}: {exc}")

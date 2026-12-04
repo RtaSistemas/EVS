@@ -107,6 +107,7 @@ class ConfigLoader:
             "ports": schema.ports,
             "compress": schema.compress,
             "catalog": schema.catalog,
+            "safety": schema.safety,
         }
         if section not in section_map:
             return default

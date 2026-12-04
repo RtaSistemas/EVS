@@ -146,6 +146,8 @@ class Job:
     finished: float | None = None
     error: str | None = None
     reports: list[str] = field(default_factory=list)
+    run_id: str = ""
+    trash: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -158,6 +160,8 @@ class Job:
             "finished": self.finished,
             "error": self.error,
             "reports": list(self.reports),
+            "run_id": self.run_id,
+            "trash": dict(self.trash),
             "steps": [s.to_dict() for s in self.steps],
         }
 
@@ -323,6 +327,8 @@ class JobManager:
             result = pipeline.run()
             job.status = result.status
             job.reports = result.reports
+            job.run_id = result.run_id
+            job.trash = result.trash
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"
             job.error = f"{type(exc).__name__}: {exc}"

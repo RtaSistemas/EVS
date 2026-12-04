@@ -333,3 +333,14 @@ catalog:
   # saves, imagens, vídeos, textos…).
   ignore_dirs: []
   ignore_extensions: []
+
+# ===========================================================================
+# SEGURANÇA — o que acontece com arquivos que os steps descartam
+# ===========================================================================
+safety:
+  # trash: o arquivo vai para uma lixeira no MESMO disco (nada é copiado para
+  #        outro disco). Dá para desfazer: emupipeline trash restore <execução>
+  #        ATENÇÃO: o espaço só é liberado ao esvaziar a lixeira:
+  #        emupipeline trash purge --older-than <dias>
+  # permanent: apaga de vez (o manifesto ainda registra o que foi apagado).
+  delete_mode: trash

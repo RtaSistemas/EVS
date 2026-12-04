@@ -1,0 +1,82 @@
+"""
+Estado local da máquina em SQLite: `<base_dir>/.emupipeline/state.db` (decisão D6).
+
+O que fica aqui é produzido pelo programa e vale só para esta máquina:
+
+- `trash_dirs`: onde ficou a lixeira de cada execução (há uma por volume);
+- `dat_cache` / `dat_cache_game` (T10): índice do DAT, sem pickle.
+
+O que fica fora daqui, e por quê:
+
+- `config.yaml` (YAML): o usuário escreve e comenta; muda de máquina para máquina.
+- `catalog.db`: inventário de ROMs, feito para ser copiado entre máquinas.
+- manifesto de cada lixeira (`manifest.jsonl`): fica no mesmo disco dos arquivos,
+  para a restauração funcionar mesmo sem este banco.
+
+Esquema versionado por `PRAGMA user_version`. Um banco mais novo que o código é
+recusado (mesma política do catálogo).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from contextlib import closing, contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+SCHEMA_VERSION = 1
+
+_MIGRATIONS: dict[int, str] = {
+    1: """
+        CREATE TABLE trash_dirs (
+            run_id     TEXT NOT NULL,
+            trash_dir  TEXT NOT NULL,
+            created    TEXT NOT NULL,
+            PRIMARY KEY (run_id, trash_dir)
+        );
+    """,
+}
+
+_lock = threading.Lock()
+
+
+class StateError(RuntimeError):
+    """O banco de estado não pode ser usado (ex.: versão mais nova que o código)."""
+
+
+def state_path(base_dir: Path) -> Path:
+    """Caminho do banco de estado desta máquina."""
+    return Path(base_dir) / ".emupipeline" / "state.db"
+
+
+@contextmanager
+def connect(base_dir: Path) -> Iterator[sqlite3.Connection]:
+    """Conexão curta, já migrada; commit ao sair sem erro. Thread-safe."""
+    path = state_path(base_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _lock, closing(sqlite3.connect(path, timeout=30)) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        _migrate(conn, path)
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+
+def _migrate(conn: sqlite3.Connection, path: Path) -> None:
+    current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if current > SCHEMA_VERSION:
+        raise StateError(
+            f"{path} foi criado por uma versão mais nova do EmuPipeline "
+            f"(esquema {current}, este programa conhece até {SCHEMA_VERSION})."
+        )
+    for version in range(current + 1, SCHEMA_VERSION + 1):
+        conn.executescript(_MIGRATIONS[version])
+        conn.execute(f"PRAGMA user_version = {version}")
+    conn.commit()

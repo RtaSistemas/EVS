@@ -126,7 +126,11 @@ class VideoOptimizer(BaseProcessor):
         try:
             before = file_path.stat().st_size
             start = time.monotonic()
-            with atomic_write(final_out) as tmp:
+            reason = f"reencodado para {_CODEC_PRETTY.get(self.codec, self.codec)}"
+            # .mp4 de origem: a saída tem o mesmo nome; o antigo vai para a lixeira.
+            with atomic_write(
+                final_out, discard_existing=lambda old: self.discard(old, reason=reason)
+            ) as tmp:
                 self._run_ffmpeg(file_path, tmp)
                 # ffmpeg pode sair com 0 e gerar arquivo vazio. Sem esta checagem,
                 # um .mp4 seria trocado por 0 bytes.
@@ -142,7 +146,7 @@ class VideoOptimizer(BaseProcessor):
                 and final_out.exists()
                 and final_out.stat().st_size > 0
             ):
-                file_path.unlink(missing_ok=True)
+                self.discard(file_path, reason=reason)
 
             return "optimized"
 

@@ -557,3 +557,6 @@ button, input, select { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Lixeira depois de uma execução (WO-001 T2) */
+.trash-note { margin: .6rem 0 0; padding: .45rem .6rem; border: 1px dashed var(--border); border-radius: 4px; font-family: var(--font-mono); font-size: .7rem; color: var(--text-dim); word-break: break-word; }

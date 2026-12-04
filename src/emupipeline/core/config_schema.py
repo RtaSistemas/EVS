@@ -159,6 +159,11 @@ if _PYDANTIC:
         def normalize_extensions(cls, v: list[str]) -> list[str]:
             return [(e if e.startswith(".") else f".{e}").lower() for e in v]
 
+    class SafetyConfig(BaseModel):
+        # trash: arquivos descartados vão para a lixeira (restauráveis).
+        # permanent: apaga de vez (o manifesto ainda registra o que foi apagado).
+        delete_mode: str = Field(default="trash", pattern="^(trash|permanent)$")
+
     class PortsConfig(BaseModel):
         source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))
         output_dir: ExpandedPath = Field(default=Path("~/Emulation/tools/ports_launchers"))
@@ -181,6 +186,7 @@ if _PYDANTIC:
         ports: PortsConfig = Field(default_factory=PortsConfig)
         compress: CompressConfig = Field(default_factory=CompressConfig)
         catalog: CatalogConfig = Field(default_factory=CatalogConfig)
+        safety: SafetyConfig = Field(default_factory=SafetyConfig)
         model_config = {"populate_by_name": True}
 
     def load_and_validate(path: Path, raw: dict[str, Any]) -> ConfigSchema:

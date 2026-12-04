@@ -418,9 +418,27 @@ function renderJob() {
         s.error ? el("div", { class: "tl-error", text: s.error }) : null),
       el("span", { class: "tl-time", text: fmtDuration(s.state === "running" && s.progress ? s.progress.elapsed_s : s.duration_s) })));
   }
+  renderTrash(job);
   updateElapsed();
   clearInterval(state.timer);
   if (state.running) state.timer = setInterval(updateElapsed, 1000);
+}
+
+/** "N arquivos na lixeira (X MB)…" depois de uma execução que descartou arquivos. */
+function renderTrash(job) {
+  const box = $("#job-trash");
+  const t = job.trash || {};
+  const kept = (t.files || 0) - (t.permanent || 0);
+  if (!kept && !t.permanent) { box.classList.add("hidden"); return; }
+  const parts = [];
+  if (kept) {
+    parts.push(`${kept} arquivo(s) na lixeira (${fmtSize(t.bytes || 0)}). ` +
+      "O espaço só é liberado ao esvaziar a lixeira: emupipeline trash purge. " +
+      `Para desfazer: emupipeline trash restore ${job.run_id}`);
+  }
+  if (t.permanent) parts.push(`${t.permanent} arquivo(s) apagado(s) de vez (safety.delete_mode: permanent).`);
+  box.textContent = `🗑 ${parts.join(" ")}`;
+  box.classList.remove("hidden");
 }
 
 /** Andamento (step rodando) ou resultado (step terminado) de um step. */

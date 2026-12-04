@@ -71,6 +71,14 @@ def _print_result(result: PipelineResult) -> None:
     print(f"\n  Execução {label}.")
     if result.reports:
         print(f"  Relatórios: {', '.join(result.reports)}")
+    from emupipeline.core.pipeline import trash_summary_line
+
+    t = result.trash
+    line = trash_summary_line(
+        int(t.get("files", 0)), int(t.get("bytes", 0)), int(t.get("permanent", 0)), result.run_id
+    )
+    if line:
+        print(f"  {line}")
 
 
 def _run_step_by_number(
@@ -261,6 +269,11 @@ def main() -> None:
 
         raise SystemExit(catalog_main(sys.argv[2:]))
     # `emupipeline tools …`: verificar e instalar ferramentas externas.
+    if len(sys.argv) > 1 and sys.argv[1] == "trash":
+        from emupipeline.trash.cli import main as trash_main
+
+        raise SystemExit(trash_main(sys.argv[2:]))
+
     if len(sys.argv) > 1 and sys.argv[1] == "tools":
         from emupipeline.tools.cli import main as tools_main
 

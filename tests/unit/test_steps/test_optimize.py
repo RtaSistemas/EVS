@@ -78,7 +78,7 @@ class TestSmartSkip:
 
             with patch(
                 "emupipeline.steps.step_optimize.atomic_write",
-                side_effect=lambda p: nullcontext(dummy_out),
+                side_effect=lambda p, **kw: nullcontext(dummy_out),
             ):
                 optimizer.process_file(video)
 
@@ -104,7 +104,7 @@ class TestSmartSkip:
 
             with patch(
                 "emupipeline.steps.step_optimize.atomic_write",
-                side_effect=lambda p: nullcontext(dummy_out),
+                side_effect=lambda p, **kw: nullcontext(dummy_out),
             ):
                 optimizer.process_file(video)
 
@@ -358,7 +358,7 @@ class TestDeleteOriginalAfterSuccess:
 
         with patch(
             "emupipeline.steps.step_optimize.atomic_write",
-            side_effect=lambda p: nullcontext(dummy_out),
+            side_effect=lambda p, **kw: nullcontext(dummy_out),
         ):
             result = opt.process_file(original)
 
@@ -448,7 +448,7 @@ class TestFileDetails:
 
         opt = VideoOptimizer()
 
-        def fake_write(path):
+        def fake_write(path, **kw):
             path.write_bytes(b"X" * out_size)
             return nullcontext(path)
 

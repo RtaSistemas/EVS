@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
 
 class StagingTransaction:
@@ -97,7 +97,9 @@ class StagingTransaction:
 
 
 @contextmanager
-def atomic_write(dest_path: Path) -> Generator[Path, None, None]:
+def atomic_write(
+    dest_path: Path, *, discard_existing: Callable[[Path], object] | None = None
+) -> Generator[Path, None, None]:
     """
     Context manager para escrita atômica de arquivo único.
 
@@ -105,6 +107,10 @@ def atomic_write(dest_path: Path) -> Generator[Path, None, None]:
         with atomic_write(output / "result.mp4") as tmp:
             run_ffmpeg(..., output=str(tmp))
         # dest_path só existe após saída sem exceção
+
+    Substituir um arquivo do usuário é um descarte (WO-001 T2): passe
+    `discard_existing` (ex.: `self.discard` do step) e o arquivo antigo vai
+    para a lixeira logo antes da troca. Sem isso, o antigo é sobrescrito.
     """
     import os
 
@@ -118,8 +124,10 @@ def atomic_write(dest_path: Path) -> Generator[Path, None, None]:
     os.close(fd)
     try:
         yield tmp
+        if discard_existing is not None and (dest_path.exists() or dest_path.is_symlink()):
+            discard_existing(dest_path)
         tmp.replace(dest_path)  # atômico no mesmo fs
-    except Exception:
+    except BaseException:
         tmp.unlink(missing_ok=True)
         raise
 

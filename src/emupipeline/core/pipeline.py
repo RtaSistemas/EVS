@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.context import run_overrides
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.progress import progress_sink, savings_line, stat_label
+from emupipeline.core.progress import human_size, progress_sink, savings_line, stat_label
 from emupipeline.core.run_context import RunContext
 
 if TYPE_CHECKING:
@@ -84,6 +84,26 @@ class PipelineResult:
     status: str  # done | failed | cancelled
     steps: list[StepRun]
     reports: list[str] = field(default_factory=list)
+    run_id: str = ""
+    # Totais da lixeira desta execução (core.trash.TrashSummary.to_dict()).
+    trash: dict[str, Any] = field(default_factory=dict)
+
+
+def trash_summary_line(files: int, size: int, permanent: int, run_id: str) -> str | None:
+    """Uma linha para o fim da execução; None se nada foi descartado."""
+    if not files:
+        return None
+    parts = []
+    kept = files - permanent
+    if kept:
+        parts.append(
+            f"{kept} arquivo(s) na lixeira ({human_size(size)}). O espaço só é liberado ao "
+            f"esvaziar a lixeira (emupipeline trash purge). Para desfazer: "
+            f"emupipeline trash restore {run_id}"
+        )
+    if permanent:
+        parts.append(f"{permanent} arquivo(s) apagado(s) de vez (safety.delete_mode: permanent)")
+    return " · ".join(parts)
 
 
 class _ErrorCounter(logging.Handler):
@@ -223,7 +243,17 @@ class Pipeline:
             status = "cancelled"
         else:
             status = "done"
-        return PipelineResult(status=status, steps=self.steps, reports=reports)
+        trash = self.context.trash.summary
+        line = trash_summary_line(trash.files, trash.bytes, trash.permanent, self.context.run_id)
+        if line:
+            self.log.info(line)
+        return PipelineResult(
+            status=status,
+            steps=self.steps,
+            reports=reports,
+            run_id=self.context.run_id,
+            trash=trash.to_dict(),
+        )
 
     def _should_continue(self, step: StepRun) -> bool:
         if self.decide_continue is not None:
@@ -279,6 +309,9 @@ class Pipeline:
         label = getattr(instance, "stat_label", None)
         step.labels = {k: (label(k) if callable(label) else stat_label(k)) for k in step.stats}
         step.savings = savings_line(step.stats)
+        trashed = int(getattr(instance, "trashed_bytes", 0) or 0)
+        if step.savings and trashed:
+            step.savings += f" · originais na lixeira ({human_size(trashed)}) até esvaziar"
         report = getattr(instance, "last_file_report", None)
         if isinstance(report, Path):
             step.file_report = report.name

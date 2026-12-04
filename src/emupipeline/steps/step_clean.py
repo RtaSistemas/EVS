@@ -17,6 +17,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.trash import TrashError
 from emupipeline.core.utils import is_valid_webp
 
 if TYPE_CHECKING:
@@ -96,12 +97,12 @@ class OriginalCleaner(BaseProcessor):
                 self.logger.warning("Operação cancelada.")
                 return
 
-        for orig, _ in candidates:
+        for orig, webp in candidates:
             try:
-                orig.unlink()
+                self.discard(orig, reason=f"convertido para {webp.name}")
                 self.update_stat("deleted")
-            except OSError as exc:
-                self.logger.error(f"Não foi possível deletar {orig.name}: {exc}")
+            except (OSError, TrashError) as exc:
+                self.logger.error(f"Não foi possível descartar {orig.name}: {exc}")
                 self.update_stat("error")
 
         stats = self.get_stats()
@@ -140,8 +141,8 @@ class OriginalCleaner(BaseProcessor):
             self.logger.warning(f"Sem confirmação 'DELETAR': {file_path.name} mantido.")
             return "not_confirmed"
         try:
-            file_path.unlink()
+            self.discard(file_path, reason=f"convertido para {webp.name}")
             return "deleted"
-        except OSError as exc:
-            self.logger.error(f"Erro ao deletar {file_path.name}: {exc}")
+        except (OSError, TrashError) as exc:
+            self.logger.error(f"Erro ao descartar {file_path.name}: {exc}")
             return "error"
