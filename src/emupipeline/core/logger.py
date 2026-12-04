@@ -29,6 +29,12 @@ def new_run_id() -> str:
     return _RUN_ID
 
 
+def set_run_id(run_id: str) -> None:
+    """Usa `run_id` (do RunContext) nas linhas de log desta execução."""
+    global _RUN_ID
+    _RUN_ID = run_id
+
+
 def reset_run_id() -> None:
     """Limpa o run_id atual (útil em testes para isolar execuções)."""
     global _RUN_ID

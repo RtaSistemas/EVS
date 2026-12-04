@@ -46,6 +46,7 @@ from emupipeline.core.progress import (
 
 if TYPE_CHECKING:
     from emupipeline.core.dat_manager import DatMaster
+    from emupipeline.core.run_context import RunContext
 
 
 # Detalhes do arquivo em processamento nesta thread (ou processo). `note()` grava
@@ -95,6 +96,7 @@ class BaseProcessor(ABC):
         self._metrics: StepMetrics | None = None
         self._dat: DatMaster | None = None
         self.stat_labels: dict[str, str] = dict(type(self).default_stat_labels)
+        self._context: RunContext | None = None
         self._tracker: ProgressTracker | None = None
         self._records: list[FileRecord] = []
         self._records_lock = threading.Lock()
@@ -150,6 +152,23 @@ class BaseProcessor(ABC):
     def get_stats(self) -> dict[str, int]:
         with self._stats_lock:
             return dict(self._stats)
+
+    # ------------------------------------------------------------------
+    # Contexto da execução (WO-001 T13a)
+    # ------------------------------------------------------------------
+
+    def bind_context(self, context: RunContext) -> None:
+        """Liga o step ao contexto da execução (chamado pelo Pipeline)."""
+        self._context = context
+
+    @property
+    def context(self) -> RunContext:
+        """Contexto da execução; fora do Pipeline, um contexto do config atual."""
+        if self._context is None:
+            from emupipeline.core.run_context import RunContext
+
+            self._context = RunContext.from_current_config()
+        return self._context
 
     def stat_label(self, key: str) -> str:
         """Nome legível de uma estatística deste step."""

@@ -221,3 +221,69 @@ class TestProgress:
         d = step.to_dict()
         assert d["progress"]["total"] == 2
         assert d["file_report"] == step.file_report
+
+
+class TestRunContext:
+    """Um run_id e um config por execução (WO-001 T13a)."""
+
+    def _spy(self, seen: list[Any]) -> Any:
+        def fake_run(self: Any, **kw: Any) -> None:
+            seen.append((self.context.run_id, self.context.config))
+
+        return fake_run
+
+    def test_each_run_has_its_own_id(self, config_factory: Any) -> None:
+        config_factory()
+        seen: list[Any] = []
+        with patch.object(_cls("kpi_report"), "run", self._spy(seen)):
+            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+        assert seen[0][0] != seen[1][0]
+
+    def test_steps_of_one_run_share_id_and_config(self, config_factory: Any) -> None:
+        config_factory()
+        seen: list[Any] = []
+        spy = self._spy(seen)
+        with (
+            patch.object(_cls("kpi_report"), "run", spy),
+            patch.object(_cls("optimize_videos"), "run", spy),
+        ):
+            p = Pipeline([_cls("kpi_report"), _cls("optimize_videos")], ExecutionMode.DRY_RUN)
+            p.run()
+        assert len(seen) == 2
+        assert seen[0][0] == seen[1][0] == p.context.run_id
+        assert seen[0][1] is seen[1][1]
+
+    def test_reload_during_run_does_not_change_the_run(self, config_factory: Any) -> None:
+        import emupipeline.core.config as cfg_module
+
+        config_factory({"global": {"threads": 3}})
+        seen: list[Any] = []
+
+        def first(self: Any, **kw: Any) -> None:
+            cfg_module.cfg.reload()  # como o botão "Recarregar config"
+            seen.append(self.context.config)
+
+        def second(self: Any, **kw: Any) -> None:
+            seen.append(self.context.config)
+
+        with (
+            patch.object(_cls("optimize_videos"), "run", first),
+            patch.object(_cls("kpi_report"), "run", second),
+        ):
+            Pipeline([_cls("optimize_videos"), _cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+        assert seen[0] is seen[1]
+        assert seen[0] is not cfg_module.cfg.schema  # o reload criou outro schema
+
+    def test_run_id_sorts_by_time(self) -> None:
+        import re
+
+        from emupipeline.core.run_context import new_run_id
+
+        assert re.fullmatch(r"\d{8}-\d{6}-[0-9a-f]{6}", new_run_id())
+
+    def test_step_outside_pipeline_gets_a_context(self, config_factory: Any) -> None:
+        config_factory()
+        step = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
+        assert step.context.base_dir == step.config.base_dir
+        assert step.context.section("global").threads == 2

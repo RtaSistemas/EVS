@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from emupipeline.core.context import run_overrides
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.progress import progress_sink, savings_line, stat_label
+from emupipeline.core.run_context import RunContext
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -107,7 +108,11 @@ def sort_steps(classes: Sequence[type]) -> list[type]:
 
 
 def make_step(
-    cls: type, mode: ExecutionMode, audit: AuditReport | None, confirmed: bool = False
+    cls: type,
+    mode: ExecutionMode,
+    audit: AuditReport | None,
+    confirmed: bool = False,
+    context: RunContext | None = None,
 ) -> Any:
     """Instancia o step passando só os argumentos que o construtor aceita."""
     params = inspect.signature(cls).parameters
@@ -118,7 +123,10 @@ def make_step(
         kwargs["audit"] = audit
     if "confirmed" in params:
         kwargs["confirmed"] = confirmed
-    return cls(**kwargs)
+    instance = cls(**kwargs)
+    if context is not None and hasattr(instance, "bind_context"):
+        instance.bind_context(context)
+    return instance
 
 
 def load_dat(log: logging.Logger) -> Any:
@@ -164,6 +172,8 @@ class Pipeline:
         self.on_step = on_step
         self.on_progress = on_progress
         self._file_reports: list[str] = []
+        # Criado no início de run(): um run_id e um config por execução.
+        self.context: RunContext | None = None
         self.decide_continue = decide_continue
         self.export_reports = export_reports
         if logger is None:
@@ -182,12 +192,14 @@ class Pipeline:
 
     def run(self) -> PipelineResult:
         """Executa os steps. Nunca levanta exceção de step: elas viram estado "error"."""
-        from emupipeline.core.logger import add_global_handler, new_run_id, remove_global_handler
+        from emupipeline.core.logger import add_global_handler, remove_global_handler, set_run_id
         from emupipeline.core.metrics import MetricsCollector
 
+        self.context = RunContext.from_current_config()
+        set_run_id(self.context.run_id)
         counter = _ErrorCounter()
         add_global_handler(counter)
-        collector = MetricsCollector(run_id=new_run_id())
+        collector = MetricsCollector(run_id=self.context.run_id)
         stopped = False  # parou por erro (não pelo usuário)
         try:
             with run_overrides(threads=self.threads):
@@ -224,7 +236,7 @@ class Pipeline:
         self._emit(step)
         errors_before = counter.count
         try:
-            instance = make_step(cls, self.mode, self.audit, self.confirmed)
+            instance = make_step(cls, self.mode, self.audit, self.confirmed, self.context)
             if cls.meta.requires_dat:  # type: ignore[attr-defined]
                 if self.dat is None:
                     self.dat = load_dat(self.log)
