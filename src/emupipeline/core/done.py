@@ -1,0 +1,52 @@
+"""
+O que cada step já produziu (EVS-WO-005 T2).
+
+Com o trabalho feito no lugar (uma pasta por mídia), a próxima execução acha o
+resultado da anterior e o processaria de novo (uma ampliação 2× viraria 4×).
+Aqui fica, por step, o SHA-256 de cada arquivo produzido e a chave das
+configurações usadas. Arquivo com o mesmo conteúdo e as mesmas configurações é
+pulado; arquivo mudado (pelo usuário) ou configuração nova roda de novo.
+
+A chave é o conteúdo, não o caminho: mover ou renomear não faz reprocessar.
+Perguntar nunca cria o banco (simular e auditar não gravam nada).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+
+from emupipeline.core import state
+from emupipeline.core.hashing import file_sha256, text_sha256
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+
+def settings_key(settings: Mapping[str, Any]) -> str:
+    """Chave curta das configurações que mudam o resultado (ordem não importa; Path vira texto)."""
+    return text_sha256(json.dumps(settings, sort_keys=True, default=str))[:16]
+
+
+def is_done(base_dir: Path, step: str, path: Path, key: str) -> bool:
+    """`path` é um resultado de `step` com estas configurações? Não cria o banco."""
+    if not path.is_file() or not state.state_path(base_dir).exists():
+        return False
+    with state.connect(base_dir) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM produced WHERE step = ? AND sha256 = ? AND settings = ?",
+            (step, file_sha256(path), key),
+        ).fetchone()
+    return row is not None
+
+
+def mark_done(base_dir: Path, step: str, path: Path, key: str) -> None:
+    """Registra `path` como resultado de `step` com estas configurações."""
+    if not step.strip():
+        raise ValueError("step vazio: diga qual step produziu o arquivo")
+    with state.connect(base_dir) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO produced (step, sha256, settings) VALUES (?, ?, ?)",
+            (step, file_sha256(path), key),
+        )

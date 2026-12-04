@@ -6,6 +6,7 @@ O que fica aqui é produzido pelo programa e vale só para esta máquina:
 - `trash_dirs`: onde ficaram os originais de cada execução (uma pasta por pasta de arquivos);
 - `dat_cache` / `dat_cache_game` (T10): índice do DAT, sem pickle.
 - `image_facts` (WO-003 T8): medidas da triagem por conteúdo (SHA-256) e versão do ImageMagick.
+- `produced` (WO-005 T2): o que cada step já produziu (core/done.py), para não refazer.
 
 O que fica fora daqui, e por quê:
 
@@ -29,7 +30,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -53,6 +54,14 @@ _MIGRATIONS: dict[int, str] = {
             sharpness  REAL NOT NULL,
             dhash      TEXT NOT NULL,
             PRIMARY KEY (sha256, magick)
+        );
+    """,
+    3: """
+        CREATE TABLE produced (
+            step       TEXT NOT NULL,
+            sha256     TEXT NOT NULL,
+            settings   TEXT NOT NULL,
+            PRIMARY KEY (step, sha256, settings)
         );
     """,
 }
