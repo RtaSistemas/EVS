@@ -745,7 +745,7 @@ emupipeline [options]
 | `--dry-run` | Do not change files. |
 | `--audit` | Do not change files. Make an audit report. |
 | `--threads N` | Replace `global.threads` for this run. |
-| `--reverify` | Check the files that a step made before (CHD, RVZ, CSO, WebP). Make again each file that fails the check. |
+| `--reverify` | Step 12 only (compress ROMs): check the CHD, RVZ, and CSO files that exist already, and make again each one that fails the check. The other steps do not read this option. (Step 6 always checks the picture that it made before.) |
 | `--check-env` | Check the external programs, then exit. |
 | `--web` | Open the Control Center in the browser. See [section 10](#10-control-center-web-interface). |
 | `--version` | Show the version. |
@@ -840,7 +840,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A folder picker for paths. The history of versions. | Change and save. A value that is not valid shows its error next to the field, and nothing is saved. In **History**: see what changed in a version, and put it back. |
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
-| **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again what already exists** (`--reverify`: it checks the files that a step made before and makes again each one that fails; it is off at each start) |
+| **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
 | **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 8 automatic steps |
 | **Progress** (center) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run |
 | **Log** (center) | Live log lines | Filter by level, follow, clear |

@@ -248,7 +248,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--reverify",
         action="store_true",
-        help="Confere destinos que já existem (CHD/RVZ/CSO/WebP) e refaz os que falharem",
+        help="Só o step 12 (comprimir): confere os CHD/RVZ/CSO que já existem e refaz os que falharem",
     )
     parser.add_argument(
         "--skip",

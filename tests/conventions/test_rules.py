@@ -354,3 +354,37 @@ def test_no_pickle_in_the_package() -> None:
             if any(n.split(".")[0] in ("pickle", "cPickle", "dill", "shelve") for n in names):
                 bad.append(f"{_rel(path)}:{node.lineno}")
     assert not bad, f"pickle não é permitido (use JSON ou SQLite): {bad}"
+
+
+# ---------------------------------------------------------------------------
+# --reverify: o texto diz só o que o código faz
+# ---------------------------------------------------------------------------
+
+REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": 12}
+
+
+def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
+    """Quem lê `reverify_requested()` e o que o texto promete têm que ser o mesmo conjunto."""
+    readers = {
+        _rel(p)
+        for p in _py(SRC)
+        if p.name != "context.py" and "reverify_requested(" in p.read_text(encoding="utf-8")
+    }
+    assert readers == set(REVERIFY_STEPS), f"mude REVERIFY_STEPS e os textos: {readers}"
+
+    texts = {
+        "cli.py (--help)": _text_after(SRC / "cli.py", '"--reverify"', 4),
+        "index.html (painel)": _text_after(SRC / "web/ui/index.html", 'id="opt-reverify"', 0, -2),
+        "README (tabela de opções)": _text_after(ROOT / "README.md", "| `--reverify`", 0),
+        "README (tela)": _text_after(ROOT / "README.md", "**Check again", 0),
+    }
+    for where, text in texts.items():
+        assert "WebP" not in text, f"{where}: WebP não lê --reverify"
+        for number in REVERIFY_STEPS.values():
+            assert f"step {number}" in text.lower(), f"{where}: diga que vale no step {number}"
+
+
+def _text_after(path: Path, marker: str, lines: int, before: int = 0) -> str:
+    rows = path.read_text(encoding="utf-8").splitlines()
+    at = next(i for i, row in enumerate(rows) if marker in row)
+    return "\n".join(rows[max(0, at + before) : at + lines + 1])

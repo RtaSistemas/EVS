@@ -14,7 +14,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 Decisão do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D24). Uma linha por tarefa:
 
 - **T0 — Originais.** Cartão que lista as execuções com arquivos guardados, restaura (simula e confirma; não troca arquivo existente sem você aceitar) e apaga de vez por idade (mostra o espaço; zero dia exige confirmação própria).
-- **T1 — Reverificar.** Opção "Conferir de novo o que já existe" (`--reverify`), desligada a cada abertura.
+- **T1 — Reverificar.** Opção "Conferir de novo os CHD/RVZ/CSO (step 12)" (`--reverify`), desligada a cada abertura.
 - **T2 — Benchmark do upscale.** `emupipeline upscale-bench` com formulário e saída ao vivo.
 - **T3 — Triagem com miniaturas.** Duplicadas, vazias, borradas e pequenas, com miniaturas servidas pelo painel (a CSP bloqueava o `file://` do relatório HTML).
 - **T4 — Catálogo.** Resumo (volumes, DATs, % identificado por sistema), varredura com seletor de pasta e importação de DAT.
