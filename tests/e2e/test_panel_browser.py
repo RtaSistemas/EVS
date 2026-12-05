@@ -21,6 +21,7 @@ import pytest
 
 SCRIPT = Path(__file__).with_name("browser") / "panel_check.js"
 SETTINGS_SCRIPT = Path(__file__).with_name("browser") / "settings_check.js"
+ORIGINALS_SCRIPT = Path(__file__).with_name("browser") / "originals_check.js"
 
 
 def _node_playwright() -> bool:
@@ -105,3 +106,21 @@ def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatc
     report = _run_with_panel(SETTINGS_SCRIPT, "empty")
     assert report["problems"] == [], report
     assert report["opened"] is True and "Nada configurado" in report["alert"]
+
+
+@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
+    """EVS-WO-007 T0/T1: o cartão lista, pergunta e restaura; reverificar começa desligado."""
+    from emupipeline.core.trash import Trash
+
+    config_factory()
+    src = tmp_project / "output" / "images" / "sf2.png"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_bytes(b"png original")
+    Trash(tmp_project, "20200101-000000-abcdef").discard(src, step="Converter", reason="convertido")
+    report = _run_with_panel(ORIGINALS_SCRIPT)
+    assert report["problems"] == [], report
+    assert "1 arquivo(s)" in report["summary"] and report["reverifyDefault"] is False
+    assert report["after"] == "Nada guardado."
+    assert "Restaurar 20200101-000000-abcdef?" in report["dialogs"][0]
+    assert src.read_bytes() == b"png original"

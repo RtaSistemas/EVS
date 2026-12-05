@@ -329,3 +329,27 @@ class TestProgressEvents:
         assert events[-1]["progress"]["done"] == 1
         last_step = [e for e in mgr.events.since(0) if e["type"] == "step"][-1]["step"]
         assert last_step["savings"].startswith("Economia")
+
+
+class TestReverify:
+    """EVS-WO-007 T1: a opção --reverify também vale no painel."""
+
+    @pytest.mark.parametrize("asked", [True, False])
+    def test_flag_reaches_the_steps(self, config_factory: Any, asked: bool) -> None:
+        from emupipeline.core.context import reverify_requested
+        from emupipeline.core.registry import get_all_steps
+
+        config_factory()
+        seen: list[bool] = []
+        step_cls = get_all_steps()["kpi_report"]
+        original = step_cls.run
+
+        def spy(self: Any, *args: Any, **kwargs: Any) -> Any:
+            seen.append(reverify_requested())
+            return original(self, *args, **kwargs)
+
+        manager = JobManager()
+        with patch.object(step_cls, "run", spy):
+            job = manager.start(["kpi_report"], "dry-run", reverify=asked, wait=True)
+        assert seen == [asked]
+        assert job.to_dict()["reverify"] is asked

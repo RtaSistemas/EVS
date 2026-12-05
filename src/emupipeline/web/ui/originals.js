@@ -1,0 +1,72 @@
+/* ============================================================
+   EmuPipeline Control Center — originals.js  (EVS-WO-007 T0)
+   Originais guardados em .emupipeline-original: ver, restaurar, apagar.
+   Usa $, el, api, toast e fmtSize do app.js (só chamados em uso).
+   ============================================================ */
+"use strict";
+
+async function loadOriginals() {
+  let data;
+  try { data = await api("/api/originals"); } catch (e) { toast(e.message, true); return; }
+  $("#orig-summary").textContent = data.runs.length
+    ? `${data.total_files} arquivo(s) guardado(s) · ${fmtSize(data.total_bytes)} em ${data.runs.length} execução(ões)`
+    : "Nada guardado.";
+  const list = $("#orig-list");
+  list.replaceChildren();
+  for (const r of data.runs) {
+    list.append(el("li", { class: "orig-row" },
+      el("span", { class: "mono", text: r.run_id }),
+      el("span", { text: `${r.files} arquivo(s) · ${fmtSize(r.bytes)}` }),
+      r.missing.length ? el("span", { class: "tag tag-danger", title: r.missing.join("\n"), text: "disco desligado?" }) : el("span"),
+      el("button", { type: "button", class: "btn-chip", onclick: () => restoreOriginals(r) }, "restaurar")));
+  }
+  if (!data.runs.length) list.append(el("li", { class: "muted", text: "Os arquivos que os steps substituem aparecem aqui." }));
+}
+
+function describeRestore(res) {
+  const parts = [`${res.restored.length} a restaurar`];
+  if (res.conflicts.length) parts.push(`${res.conflicts.length} já existem no lugar`);
+  if (res.corrupt.length) parts.push(`${res.corrupt.length} com SHA-256 diferente (não voltam)`);
+  if (res.permanent.length) parts.push(`${res.permanent.length} apagados de vez`);
+  if (res.already.length) parts.push(`${res.already.length} já restaurados`);
+  return parts.join(" · ");
+}
+
+async function restoreOriginals(run) {
+  try {
+    const plan = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id, dry_run: true } });
+    if (!plan.restored.length && !plan.conflicts.length) {
+      toast(`Nada a restaurar em ${run.run_id}: ${describeRestore(plan)}.`);
+      return;
+    }
+    if (!window.confirm(`Restaurar ${run.run_id}?\n${describeRestore(plan)}`)) return;
+    let res = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id } });
+    if (res.conflicts.length && window.confirm(
+      `${res.conflicts.length} arquivo(s) já existem no lugar de origem.\n` +
+      "Trocar pelos originais? O arquivo atual fica guardado antes (dá para desfazer).")) {
+      res = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id, replace_existing: true } });
+    }
+    toast(`Restaurado: ${res.restored.length + res.replaced.length} arquivo(s).`);
+  } catch (e) { toast(e.message, true); }
+  loadOriginals();
+}
+
+async function purgeOriginals() {
+  const days = parseFloat($("#orig-days").value);
+  if (!Number.isFinite(days) || days < 0) { toast("Informe os dias (0 ou mais).", true); return; }
+  const everything = days === 0;
+  try {
+    const plan = await api("/api/originals/purge", { method: "POST", body: { older_than_days: days, dry_run: true, everything } });
+    if (!plan.runs.length) { toast(`Nenhuma execução com mais de ${days} dia(s).`); return; }
+    const what = everything ? "TODOS os originais guardados" : `${plan.runs.length} execução(ões) com mais de ${days} dia(s)`;
+    if (!window.confirm(`Apagar de vez ${what}?\nLibera ${fmtSize(plan.freed_bytes)}. Não dá para desfazer.`)) return;
+    const res = await api("/api/originals/purge", { method: "POST", body: { older_than_days: days, everything } });
+    toast(`Apagado: ${fmtSize(res.freed_bytes)} liberados.`);
+  } catch (e) { toast(e.message, true); }
+  loadOriginals();
+}
+
+function bindOriginals() {
+  $("#btn-orig-refresh").addEventListener("click", loadOriginals);
+  $("#btn-orig-purge").addEventListener("click", purgeOriginals);
+}

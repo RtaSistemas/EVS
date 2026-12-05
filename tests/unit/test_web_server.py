@@ -216,6 +216,13 @@ class TestRun:
         assert status["job"]["status"] == "done"
         assert status["running"] is False
 
+    def test_reverify_is_passed_to_the_job(self, client) -> None:
+        r = client.post(
+            "/api/run", json={"steps": ["kpi_report"], "mode": "dry-run", "reverify": True}
+        )
+        assert r.status_code == 202 and r.json()["job"]["reverify"] is True
+        client.manager.wait(5)
+
     def test_unknown_step_is_bad_request(self, client) -> None:
         r = client.post("/api/run", json={"steps": ["nope"], "mode": "dry-run"})
         assert r.status_code == 400
@@ -438,3 +445,92 @@ class TestOriginAndHeaders:
         assert "<script>" not in html  # só <script src=…>
         assert 'setAttribute("style"' not in js
         assert (ui / "fonts" / "exo-2-latin-400-normal.woff2").exists()
+
+
+# ---------------------------------------------------------------------------
+# Originais (EVS-WO-007 T0)
+# ---------------------------------------------------------------------------
+
+
+class TestOriginals:
+    RUN = "20200101-000000-abcdef"
+
+    @pytest.fixture
+    def kept(self, client, tmp_project: Path) -> Path:
+        """Um arquivo descartado (guardado em .emupipeline-original)."""
+        from emupipeline.core.trash import Trash
+
+        src = tmp_project / "output" / "images" / "sf2.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"x" * 2048)
+        Trash(tmp_project, self.RUN).discard(src, step="Converter", reason="convertido")
+        return src
+
+    def test_empty(self, client) -> None:
+        data = client.get("/api/originals").json()
+        assert (data["runs"], data["total_bytes"], data["total_files"]) == ([], 0, 0)
+
+    def test_list(self, client, kept: Path) -> None:
+        data = client.get("/api/originals").json()
+        (run,) = data["runs"]
+        assert run["run_id"] == self.RUN and run["files"] == 1 and run["bytes"] == 2048
+        assert run["folders"] == [str(kept.parent / ".emupipeline-original" / self.RUN)]
+        assert (data["total_files"], data["total_bytes"]) == (1, 2048)
+
+    def test_restore_dry_run_then_real(self, client, kept: Path) -> None:
+        r = client.post("/api/originals/restore", json={"run_id": self.RUN, "dry_run": True})
+        assert r.status_code == 200 and r.json()["restored"] == [str(kept)]
+        assert not kept.exists()
+        r = client.post("/api/originals/restore", json={"run_id": self.RUN})
+        assert r.json()["restored"] == [str(kept)] and kept.read_bytes() == b"x" * 2048
+        # Uma execução sem nada guardado some da lista (o painel mostra só o que ainda ocupa espaço).
+        assert client.get("/api/originals").json()["runs"] == []
+
+    def test_restore_conflict_is_reported_not_overwritten(self, client, kept: Path) -> None:
+        kept.write_bytes(b"novo")
+        r = client.post("/api/originals/restore", json={"run_id": self.RUN})
+        assert r.json()["conflicts"] == [str(kept)] and kept.read_bytes() == b"novo"
+        r = client.post(
+            "/api/originals/restore", json={"run_id": self.RUN, "replace_existing": True}
+        )
+        assert r.json()["replaced"] == [str(kept)] and kept.read_bytes() == b"x" * 2048
+
+    def test_restore_unknown_run(self, client) -> None:
+        r = client.post("/api/originals/restore", json={"run_id": "nao-existe"})
+        assert r.status_code == 404
+
+    def test_purge_by_age(self, client, kept: Path, tmp_project: Path) -> None:
+        from emupipeline.core import state
+
+        with state.connect(tmp_project) as conn:
+            conn.execute("UPDATE trash_dirs SET created = '2020-01-01T00:00:00'")
+        r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
+        assert r.json()["runs"][0]["run_id"] == self.RUN and r.json()["freed_bytes"] == 2048
+        assert client.get("/api/originals").json()["runs"]  # simulação não apaga
+        r = client.post("/api/originals/purge", json={"older_than_days": 1})
+        assert r.json()["freed_bytes"] == 2048 and r.json()["dry_run"] is False
+        assert client.get("/api/originals").json()["runs"] == []
+
+    def test_purge_zero_days_needs_the_flag(self, client, kept: Path) -> None:
+        """Apagar tudo (0 dias) não é um clique só: o painel manda `everything`."""
+        r = client.post("/api/originals/purge", json={"older_than_days": 0})
+        assert r.status_code == 422
+        r = client.post("/api/originals/purge", json={"older_than_days": 0, "everything": True})
+        assert r.status_code == 200 and r.json()["freed_bytes"] == 2048
+
+    def test_refused_while_a_job_runs(self, client, kept: Path) -> None:
+        with patch.object(type(client.manager), "running", True):
+            assert client.get("/api/originals").status_code == 200  # ler pode
+            for path, body in (
+                ("/api/originals/restore", {"run_id": self.RUN}),
+                ("/api/originals/purge", {"older_than_days": 1}),
+            ):
+                assert client.post(path, json=body).status_code == 409
+
+    def test_from_other_origin_is_refused(self, client, kept: Path) -> None:
+        r = client.post(
+            "/api/originals/purge",
+            json={"older_than_days": 0, "everything": True},
+            headers={"Origin": "https://evil.example"},
+        )
+        assert r.status_code == 403

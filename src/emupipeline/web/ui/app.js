@@ -285,6 +285,7 @@ function buildPayload() {
     mode: currentMode(),
     stop_on_error: $("#opt-errors").value === "stop",
     threads: Number.isFinite(threads) ? threads : null,
+    reverify: $("#opt-reverify").checked,
   };
 }
 
@@ -1033,6 +1034,7 @@ async function init() {
   restorePrefs();
   bindEvents();
   bindSettings();
+  bindOriginals();
   let info = null;
   try {
     [info] = await Promise.all([loadInfo(), loadSteps()]);
@@ -1053,6 +1055,7 @@ async function init() {
   if (!info || info.configured !== false) {
     loadEnv();
     loadPreviewLists();
+    loadOriginals();
   }
 }
 

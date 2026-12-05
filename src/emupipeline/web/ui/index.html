@@ -57,6 +57,9 @@
           <label class="seg seg-danger"><input type="radio" name="mode" value="normal"><span>Executar</span></label>
         </div>
         <p id="mode-help" class="hint"></p>
+        <label class="checkbox-label" title="Confere os arquivos que um step já fez (CHD, RVZ, CSO, WebP) e refaz o que não passar">
+          <input id="opt-reverify" type="checkbox"> Conferir de novo o que já existe
+        </label>
         <div class="field-row">
           <div class="field">
             <label for="opt-threads">Threads</label>
@@ -163,6 +166,24 @@
           <input id="pv-slider" type="range" min="0" max="100" value="50" aria-label="Antes / depois">
           <div class="pv-labels"><span>antes</span><span>depois</span></div>
         </div>
+      </section>
+
+      <section class="card" id="originals-card">
+        <div class="card-title card-title-row">
+          <span>▸ Originais</span>
+          <span class="title-actions">
+            <button id="btn-orig-refresh" class="btn-chip" type="button">↻</button>
+          </span>
+        </div>
+        <p id="orig-summary" class="hint">Carregando…</p>
+        <ul id="orig-list" class="orig-list"></ul>
+        <div class="orig-purge">
+          <label for="orig-days">Apagar com mais de</label>
+          <input id="orig-days" type="number" min="0" step="1" value="30" aria-label="Dias">
+          <span>dias</span>
+          <button id="btn-orig-purge" class="btn-chip" type="button">apagar…</button>
+        </div>
+        <p class="hint">Restaurar devolve o arquivo ao lugar de origem. Só apagar libera espaço.</p>
       </section>
 
       <section class="card card-grow">
@@ -290,6 +311,7 @@
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script src="settings.js"></script>
+<script src="originals.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

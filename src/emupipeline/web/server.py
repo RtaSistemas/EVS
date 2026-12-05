@@ -36,7 +36,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from emupipeline.core import presets as preset_mod
 from emupipeline.core.exec import spawn
 from emupipeline.tools.locate import binary_or_name
-from emupipeline.web import preview, settings_api
+from emupipeline.web import originals_api, preview, settings_api
 from emupipeline.web.runner import (
     JobBusyError,
     JobManager,
@@ -135,6 +135,7 @@ class RunRequest(BaseModel):
     mode: Literal["normal", "dry-run", "audit"] = "dry-run"
     stop_on_error: bool = True
     threads: int | None = Field(None, ge=1, le=64)
+    reverify: bool = False  # confere o que já existe e refaz o que falhar (--reverify)
 
 
 class ToolsRequest(BaseModel):
@@ -166,6 +167,22 @@ class RestoreRequest(BaseModel):
     """Voltar a uma versão antiga da configuração."""
 
     revision: int
+
+
+class RestoreOriginalsRequest(BaseModel):
+    """Restaurar os originais de uma execução."""
+
+    run_id: str = Field(max_length=80)
+    dry_run: bool = False
+    replace_existing: bool = False
+
+
+class PurgeOriginalsRequest(BaseModel):
+    """Apagar de vez as execuções mais velhas que N dias (0 = tudo, com `everything`)."""
+
+    older_than_days: float = Field(ge=0, le=36500)
+    dry_run: bool = False
+    everything: bool = False
 
 
 class OpenFolderRequest(BaseModel):
@@ -312,6 +329,56 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             body["applied"] = _apply_new_config()
         return JSONResponse(body, status_code=status)
 
+    # ── originais guardados (EVS-WO-007 T0) ───────────────────────────
+
+    def _base_or_error() -> tuple[Path | None, JSONResponse | None]:
+        cfg, error = _load_cfg()
+        if cfg is None:
+            return None, JSONResponse({"detail": error}, status_code=500)
+        return Path(cfg.base_dir), None
+
+    def _writing_base() -> tuple[Path | None, JSONResponse | None]:
+        if jobs.running or tool_jobs.running:
+            busy = JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
+            return None, busy
+        return _base_or_error()
+
+    @app.get("/api/originals", response_model=None)
+    def originals() -> dict[str, Any] | JSONResponse:
+        """Execuções com originais guardados (em `.emupipeline-original`) e os totais."""
+        base, error = _base_or_error()
+        if base is None:
+            return error  # type: ignore[return-value]  # — error existe quando base é None
+        return originals_api.listing(base)
+
+    @app.post("/api/originals/restore")
+    def originals_restore(payload: RestoreOriginalsRequest) -> JSONResponse:
+        """Devolve os arquivos de uma execução (nunca sobrescreve sem `replace_existing`)."""
+        base, error = _writing_base()
+        if base is None:
+            return error  # type: ignore[return-value]  # — error existe quando base é None
+        status, body = originals_api.restore(
+            base,
+            payload.run_id,
+            dry_run=payload.dry_run,
+            replace_existing=payload.replace_existing,
+        )
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/originals/purge")
+    def originals_purge(payload: PurgeOriginalsRequest) -> JSONResponse:
+        """Apaga de vez as execuções com mais de N dias (libera o espaço)."""
+        base, error = _writing_base()
+        if base is None:
+            return error  # type: ignore[return-value]  # — error existe quando base é None
+        status, body = originals_api.purge(
+            base,
+            payload.older_than_days,
+            dry_run=payload.dry_run,
+            everything=payload.everything,
+        )
+        return JSONResponse(body, status_code=status)
+
     @app.get("/api/fs/dirs")
     def fs_dirs(path: str = "") -> JSONResponse:
         """Subpastas de uma pasta, para escolher um caminho na tela de Configurações."""
@@ -407,6 +474,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                 payload.mode,
                 stop_on_error=payload.stop_on_error,
                 threads=payload.threads,
+                reverify=payload.reverify,
             )
         except JobBusyError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=409)

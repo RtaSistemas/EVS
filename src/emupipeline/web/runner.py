@@ -140,6 +140,7 @@ class Job:
     stop_on_error: bool
     threads: int | None
     steps: list[StepRun]
+    reverify: bool = False
     status: str = "queued"  # queued | running | done | failed | cancelled
     started: float | None = None
     finished: float | None = None
@@ -154,6 +155,7 @@ class Job:
             "mode": self.mode,
             "stop_on_error": self.stop_on_error,
             "threads": self.threads,
+            "reverify": self.reverify,
             "status": self.status,
             "started": self.started,
             "finished": self.finished,
@@ -207,6 +209,7 @@ class JobManager:
         *,
         stop_on_error: bool = True,
         threads: int | None = None,
+        reverify: bool = False,
         wait: bool = False,
     ) -> Job:
         """
@@ -236,6 +239,7 @@ class JobManager:
             mode=mode,
             stop_on_error=stop_on_error,
             threads=threads,
+            reverify=reverify,
             steps=[
                 StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
                 for c in classes
@@ -301,6 +305,7 @@ class JobManager:
             MODES[job.mode],
             stop_on_error=job.stop_on_error,
             threads=job.threads,
+            reverify=job.reverify,
             cancel=self._cancel,
             on_step=lambda step: self._publish_step(job, step),
             on_progress=lambda step: self._publish_progress(job, step),
