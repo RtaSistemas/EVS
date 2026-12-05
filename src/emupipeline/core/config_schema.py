@@ -6,6 +6,7 @@ Mensagem de erro sempre amigável — sem tracebacks técnicos expostos.
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 from pathlib import Path
@@ -105,7 +106,9 @@ ThreadCount = Annotated[int, Field(ge=1, le=64)]
 class Section(BaseModel):
     """Base das seções: o texto embaixo de cada campo vira a descrição na tela (WO-006)."""
 
-    model_config = ConfigDict(use_attribute_docstrings=True)
+    # extra="forbid": uma chave com erro de digitação é recusada, não ignorada em silêncio.
+    # Os mapas livres (presets, tools, steps, aliases…) são dict, não seção: aceitam qualquer chave.
+    model_config = ConfigDict(use_attribute_docstrings=True, extra="forbid")
 
 
 class GlobalConfig(Section):
@@ -640,7 +643,6 @@ _CHOICES = re.compile(r"^\^\(([\w|-]+)\)\$$")
 # Tipo de erro do pydantic → mensagem em português (o resto mantém a do pydantic).
 _PLAIN: dict[str, str] = {
     "missing": "obrigatório",
-    "extra_forbidden": "chave desconhecida",
     "int_parsing": "deve ser um número inteiro",
     "int_type": "deve ser um número inteiro",
     "int_from_float": "deve ser um número inteiro",
@@ -661,10 +663,40 @@ _BOUNDS: dict[str, str] = {
 }
 
 
+def _section_of(loc: tuple[Any, ...]) -> type[BaseModel] | None:
+    """A seção (classe) que contém a chave `loc[-1]`, ou None se o caminho não é de seções."""
+    model: type[BaseModel] = ConfigSchema
+    for part in loc[:-1]:
+        found = next(
+            (f.annotation for name, f in model.model_fields.items() if part in (name, f.alias)),
+            None,
+        )
+        args = [a for a in getattr(found, "__args__", ()) if a is not type(None)]
+        found = args[0] if args else found
+        if not (isinstance(found, type) and issubclass(found, BaseModel)):
+            return None
+        model = found
+    return model
+
+
+def _unknown_key(loc: tuple[Any, ...]) -> str:
+    """ "chave desconhecida", com "você quis dizer …?" quando há um nome parecido."""
+    section = _section_of(loc)
+    if section is None:
+        return "chave desconhecida"
+    names = {f.alias or name: name for name, f in section.model_fields.items()}
+    close = difflib.get_close_matches(str(loc[-1]), list(names), n=1, cutoff=0.6)
+    if not close:
+        return "chave desconhecida"
+    return f"chave desconhecida; você quis dizer {'.'.join([*map(str, loc[:-1]), close[0]])}?"
+
+
 def _message(err: Any) -> str:
     """A mensagem de um erro do pydantic, em português."""
     kind = err["type"]
     ctx = err.get("ctx") or {}
+    if kind == "extra_forbidden":
+        return _unknown_key(tuple(err["loc"]))
     if kind in _PLAIN:
         return _PLAIN[kind]
     if kind in _BOUNDS:

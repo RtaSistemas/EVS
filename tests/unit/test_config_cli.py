@@ -81,6 +81,15 @@ class TestSet:
         assert code == 2 and "videos.crf" in err
         assert settings.current() == before  # nada gravado
 
+    def test_typo_in_the_key_is_refused_with_a_suggestion(
+        self, config_factory: Any, capsys: Any
+    ) -> None:
+        config_factory()
+        before = settings.current()
+        code, _, err = _run(capsys, "set", "videos.crff=23")
+        assert code == 2 and "você quis dizer videos.crf?" in err
+        assert settings.current() == before
+
     def test_unset_goes_back_to_the_default(self, config_factory: Any, capsys: Any) -> None:
         config_factory({"videos": {"crf": 20}})
         assert _run(capsys, "unset", "videos.crf")[0] == 0

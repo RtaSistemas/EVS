@@ -169,12 +169,6 @@ ports:
   enable_mangohud: false
   windows_runner:  wine
 
-metadata:
-  gamelist_path: {dirs["output_imgs"]}/gamelist.xml
-  image_subdir:  images
-
-kpi:
-  enabled: true
 """
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text(config_yaml, encoding="utf-8")

@@ -581,3 +581,95 @@ class TestRefusalInPortuguese:
             m.parse({"schema_version": m.SCHEMA_VERSION, "paths": {}}, "teste")
         missing = {e.field: e.message for e in info.value.errors}
         assert missing["paths.images"] == "obrigatório"
+
+
+@pytest.fixture
+def client_with_dead_key(config_factory):
+    """/api/settings de um banco cuja última versão tem uma chave que o schema não conhece."""
+    import json
+    import sqlite3
+
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from emupipeline.core import settings
+    from emupipeline.web.server import create_app
+
+    config_factory()
+    data = settings.current().data
+    data["videos"] = {"crff": 23}
+    with sqlite3.connect(settings.settings_path()) as conn:
+        conn.execute(
+            "INSERT INTO revision (saved_at, source, data, notes) VALUES ('x', 'teste', ?, '[]')",
+            (json.dumps(data),),
+        )
+    with TestClient(create_app()) as c:
+        return c.get("/api/settings").json()
+
+
+class TestUnknownKeys:
+    """Chave com erro de digitação é recusada em toda seção (relatório de falhas, item 1)."""
+
+    @pytest.mark.parametrize(
+        ("section", "key", "hint"),
+        [
+            ("videos", "crff", "crf"),
+            ("videos", "codecc", "codec"),
+            ("roms", "blaklist", "blacklist"),
+            ("webp", "qualitty", "quality"),
+            ("upscale", "modell", "model"),
+            ("safety", "delete_mod", "delete_mode"),
+            ("images", "mod", "mode"),
+        ],
+    )
+    def test_typo_is_refused_with_a_suggestion(
+        self, config_factory, section: str, key: str, hint: str
+    ) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({section: {key: 1}})
+        (error,) = info.value.errors
+        assert error.field == f"{section}.{key}"
+        assert error.message == f"chave desconhecida; você quis dizer {section}.{hint}?"
+
+    def test_unknown_section(self, config_factory) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"vidoes": {"crf": 20}})
+        (error,) = info.value.errors
+        assert error.field == "vidoes" and "videos" in error.message
+
+    def test_nested_typo(self, config_factory) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"safety": {"breaker": {"enabld": True}}})
+        (error,) = info.value.errors
+        assert error.field == "safety.breaker.enabld"
+        assert error.message.endswith("safety.breaker.enabled?")
+
+    def test_nothing_close_has_no_suggestion(self, config_factory) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"videos": {"zzzzzz": 1}})
+        assert info.value.errors[0].message == "chave desconhecida"
+
+    def test_free_maps_keep_accepting_any_key(self, config_factory) -> None:
+        cfg = config_factory(
+            {
+                "catalog": {"system_aliases": {"Jogos PS1": "psx"}},
+                "ports": {"windows_environment": {"QUALQUER": "1"}},
+                "safety": {
+                    "breaker": {"steps": {"optimize_videos": {"max_consecutive_errors": 5}}}
+                },
+            }
+        )
+        assert cfg.schema.catalog.system_aliases == {"Jogos PS1": "psx"}
+
+    def test_old_saved_version_with_a_dead_key_is_reported_not_lost(self, client_with_dead_key):
+        data = client_with_dead_key
+        assert data["error"] and data["error"][0]["field"] == "videos.crff"
+        assert data["values"]["videos"]["crff"] == 23  # o que está gravado continua visível
