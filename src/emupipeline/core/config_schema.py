@@ -691,25 +691,32 @@ def _unknown_key(loc: tuple[Any, ...]) -> str:
     return f"chave desconhecida; você quis dizer {'.'.join([*map(str, loc[:-1]), close[0]])}?"
 
 
+def _choice_message(kind: str, ctx: dict[str, Any]) -> str | None:
+    """ "use um destes: …" para padrão fechado ou literal; None se não for esse caso."""
+    if kind == "literal_error":
+        expected = str(ctx.get("expected", "")).replace("'", "").replace(" or ", ", ")
+        return f"use um destes: {expected}"
+    if kind == "string_pattern_mismatch":
+        found = _CHOICES.match(str(ctx.get("pattern", "")))
+        if found:
+            return "use um destes: " + ", ".join(found.group(1).split("|"))
+        return f"formato não aceito (esperado: {ctx.get('pattern')})"
+    return None
+
+
 def _message(err: Any) -> str:
     """A mensagem de um erro do pydantic, em português."""
     kind = err["type"]
     ctx = err.get("ctx") or {}
     if kind == "extra_forbidden":
         return _unknown_key(tuple(err["loc"]))
-    if kind in _PLAIN:
-        return _PLAIN[kind]
     if kind in _BOUNDS:
         return _BOUNDS[kind].format(**ctx)
-    if kind == "string_pattern_mismatch":
-        found = _CHOICES.match(str(ctx.get("pattern", "")))
-        if found:
-            return "use um destes: " + ", ".join(found.group(1).split("|"))
-        return f"formato não aceito (esperado: {ctx.get('pattern')})"
-    if kind == "literal_error":
-        expected = str(ctx.get("expected", "")).replace("'", "").replace(" or ", ", ")
-        return f"use um destes: {expected}"
-    return str(err["msg"]).removeprefix("Value error, ")
+    return (
+        _PLAIN.get(kind)
+        or _choice_message(kind, ctx)
+        or str(err["msg"]).removeprefix("Value error, ")
+    )
 
 
 def load_and_validate(origin: str, raw: dict[str, Any]) -> ConfigSchema:
