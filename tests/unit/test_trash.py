@@ -709,3 +709,50 @@ def _legacy_run(base: Path, src: Path, run_dir: Path) -> tuple[Path, Path]:
             ("r0", str(run_dir), "2020-01-01T00:00:00"),
         )
     return run_dir, held
+
+
+class TestRunLock:
+    """Relatório de falhas, item 4: restaurar e apagar também esperam a outra execução."""
+
+    def _kept(self, tmp_path: Path) -> Path:
+        src = _file(tmp_path / "a.png", b"x" * 10)
+        Trash(tmp_path, "20200101-000000-abcdef").discard(src, step="s", reason="x")
+        return src
+
+    def test_restore_and_purge_are_refused_while_a_run_holds_the_lock(self, tmp_path: Path) -> None:
+        from emupipeline.core import runlock
+
+        src = self._kept(tmp_path)
+        with runlock.hold(tmp_path, "execução de steps"):
+            with pytest.raises(runlock.RunInProgress):
+                restore(tmp_path, "20200101-000000-abcdef")
+            with pytest.raises(runlock.RunInProgress):
+                purge(tmp_path, older_than_days=0)
+        assert not src.exists()  # nada mudou
+
+    def test_dry_run_does_not_need_the_lock(self, tmp_path: Path) -> None:
+        from emupipeline.core import runlock
+
+        self._kept(tmp_path)
+        with runlock.hold(tmp_path, "execução de steps"):
+            assert restore(tmp_path, "20200101-000000-abcdef", dry_run=True).restored
+            assert purge(tmp_path, older_than_days=0, dry_run=True)
+
+    def test_released_after_use(self, tmp_path: Path) -> None:
+        from emupipeline.core import runlock
+
+        src = self._kept(tmp_path)
+        restore(tmp_path, "20200101-000000-abcdef")
+        assert src.exists()
+        with runlock.hold(tmp_path, "depois"):
+            pass
+
+    def test_cli_says_who_holds_it(self, config_factory, tmp_project: Path, capsys) -> None:
+        from emupipeline.core import runlock
+        from emupipeline.trash.cli import main
+
+        config_factory()
+        self._kept(tmp_project)
+        with runlock.hold(tmp_project, "execução de steps"):
+            assert main(["restore", "20200101-000000-abcdef"]) == 2
+        assert "outra execução está mudando os arquivos" in capsys.readouterr().err

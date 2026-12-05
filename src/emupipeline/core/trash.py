@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import state
+from emupipeline.core import runlock, state
 from emupipeline.core.hashing import file_sha256
 
 if TYPE_CHECKING:
@@ -252,12 +252,30 @@ class RestoreResult:
     missing_dirs: list[str] = field(default_factory=list)
 
 
-def restore(  # noqa: C901 — função longa já existente; dividir pede testes por ramo (pendente)
+def restore(
     base_dir: Path,
     run_id: str,
     *,
     dry_run: bool = False,
     replace_existing: bool = False,
+) -> RestoreResult:
+    """Devolve os arquivos de `run_id` aos lugares de origem (ver `_restore`).
+
+    Restaurar de verdade muda arquivos: segura o lock da biblioteca (core.runlock) e
+    recusa com `RunInProgress` se uma execução está mudando os mesmos arquivos.
+    """
+    if dry_run:
+        return _restore(base_dir, run_id, dry_run=True, replace_existing=replace_existing)
+    with runlock.hold(base_dir, f"restaurar {run_id}"):
+        return _restore(base_dir, run_id, dry_run=False, replace_existing=replace_existing)
+
+
+def _restore(  # noqa: C901 — função longa já existente; dividir pede testes por ramo (pendente)
+    base_dir: Path,
+    run_id: str,
+    *,
+    dry_run: bool,
+    replace_existing: bool,
 ) -> RestoreResult:
     """
     Devolve os arquivos de `run_id` aos lugares de origem.
@@ -313,7 +331,17 @@ def _drop_if_empty(root: Path) -> None:
 
 
 def purge(base_dir: Path, *, older_than_days: float, dry_run: bool = False) -> list[RunInfo]:
-    """Apaga de vez as execuções com mais de `older_than_days` dias. Devolve as apagadas."""
+    """Apaga de vez as execuções com mais de `older_than_days` dias. Devolve as apagadas.
+
+    Apagar de verdade segura o lock da biblioteca (core.runlock), como `restore`.
+    """
+    if dry_run:
+        return _purge(base_dir, older_than_days=older_than_days, dry_run=True)
+    with runlock.hold(base_dir, "apagar originais"):
+        return _purge(base_dir, older_than_days=older_than_days, dry_run=False)
+
+
+def _purge(base_dir: Path, *, older_than_days: float, dry_run: bool) -> list[RunInfo]:
     limit = time.time() - older_than_days * 86400
     purged: list[RunInfo] = []
     for info in list_runs(base_dir):

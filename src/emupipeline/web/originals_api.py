@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import trash
+from emupipeline.core import runlock, trash
 from emupipeline.core.state import StateError
 
 if TYPE_CHECKING:
@@ -53,6 +53,8 @@ def restore(
     except trash.TrashError as exc:
         missing = "não encontrada" in str(exc)
         return (404 if missing else 400), {"detail": str(exc)}
+    except runlock.RunInProgress as exc:
+        return 409, {"detail": str(exc)}
     except StateError as exc:
         return 500, {"detail": str(exc)}
     return 200, {**asdict(result), "dry_run": dry_run}
@@ -68,6 +70,8 @@ def purge(
         runs = trash.purge(base_dir, older_than_days=older_than_days, dry_run=dry_run)
     except trash.TrashError as exc:
         return 400, {"detail": str(exc)}
+    except runlock.RunInProgress as exc:
+        return 409, {"detail": str(exc)}
     except StateError as exc:
         return 500, {"detail": str(exc)}
     return 200, {

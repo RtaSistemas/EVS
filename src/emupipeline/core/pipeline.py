@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.core import runlock
 from emupipeline.core.context import run_overrides
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.progress import human_size, progress_sink, savings_line, stat_label
@@ -215,11 +216,23 @@ class Pipeline:
             self.on_step(step)
 
     def run(self) -> PipelineResult:
-        """Executa os steps. Nunca levanta exceção de step: elas viram estado "error"."""
+        """
+        Executa os steps. Nunca levanta exceção de step: elas viram estado "error".
+
+        Raises:
+            RunInProgress: modo normal, e outra execução já muda os arquivos desta biblioteca.
+        """
+        self.context = RunContext.from_current_config(app=self.app_config)
+        if self.mode != ExecutionMode.NORMAL:
+            return self._run_locked()  # simular e auditar não mudam arquivos
+        with runlock.hold(self.context.base_dir, "execução de steps"):
+            return self._run_locked()
+
+    def _run_locked(self) -> PipelineResult:
         from emupipeline.core.logger import add_global_handler, remove_global_handler, set_run_id
         from emupipeline.core.metrics import MetricsCollector
 
-        self.context = RunContext.from_current_config(app=self.app_config)
+        assert self.context is not None  # noqa: S101 — run() criou o contexto antes
         set_run_id(self.context.run_id)
         counter = _ErrorCounter()
         add_global_handler(counter)

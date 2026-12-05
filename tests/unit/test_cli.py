@@ -132,6 +132,18 @@ class TestModesAndOptions:
         err = capsys.readouterr().err
         assert "emupipeline --web" in err and "Traceback" not in err
 
+    def test_run_refused_while_another_process_holds_the_lock(self, config_factory, capsys) -> None:
+        from emupipeline.core import runlock
+        from emupipeline.core.config import get_config
+
+        config_factory()
+        with runlock.hold(get_config().base_dir, "execução no painel"):
+            with pytest.raises(SystemExit) as exc:
+                _main("--step", "10")
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "execução no painel" in err and "Traceback" not in err
+
     def test_config_subcommand_is_dispatched(self, config_factory, capsys) -> None:
         config_factory({"global": {"threads": 7}})
         with pytest.raises(SystemExit) as exc:

@@ -13,6 +13,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - **Chave desconhecida.** Toda seção da configuração recusa chave com erro de digitação, com "você quis dizer …?" (antes só `scan`, `normalize` e `tools`).
 - **`--reverify`.** O texto diz só o que o código faz: step 12 (CHD/RVZ/CSO).
+- **Uma execução por vez, entre processos.** Execução real, restaurar e apagar originais seguram um `flock` em `<base>/.emupipeline/run.lock`; o segundo processo para e diz quem segura (PID, o quê, desde quando). Simular e auditar não precisam.
 - **Sem espaço, não grava.** Os steps que gravam no lugar conferem o espaço antes de cada arquivo e param se não sobrar 1 GB depois (`core/space.py`). A simulação e a auditoria mostram a estimativa.
 
 ### 🖥️ Tudo pelo painel — ordem de serviço EVS-WO-007

@@ -311,3 +311,50 @@ class TestStepConfigComesFromRun:
         app = config_factory()
         assert active_context() is None
         assert _cls("kpi_report")().config is app
+
+
+class TestRunLock:
+    """Relatório de falhas, item 4: duas execuções não mudam a mesma biblioteca ao mesmo tempo."""
+
+    def test_normal_run_is_refused_while_another_holds_the_lock(self, config_factory) -> None:
+        from emupipeline.core import runlock
+        from emupipeline.core.execution_mode import ExecutionMode
+        from emupipeline.core.pipeline import Pipeline
+        from emupipeline.core.registry import get_all_steps
+
+        cfg = config_factory()
+        step_cls = get_all_steps()["kpi_report"]
+        ran: list[bool] = []
+        original = step_cls.run
+
+        def spy(self, *args, **kwargs):
+            ran.append(True)
+            return original(self, *args, **kwargs)
+
+        with runlock.hold(cfg.base_dir, "outro terminal"):
+            with patch.object(step_cls, "run", spy), pytest.raises(runlock.RunInProgress):
+                Pipeline([step_cls], ExecutionMode.NORMAL).run()
+        assert ran == []  # nenhum step começou
+
+    @pytest.mark.parametrize("mode", ["DRY_RUN", "AUDIT"])
+    def test_safe_modes_do_not_need_the_lock(self, config_factory, mode: str) -> None:
+        from emupipeline.core import runlock
+        from emupipeline.core.execution_mode import ExecutionMode
+        from emupipeline.core.pipeline import Pipeline
+        from emupipeline.core.registry import get_all_steps
+
+        cfg = config_factory()
+        with runlock.hold(cfg.base_dir, "outro terminal"):
+            result = Pipeline([get_all_steps()["kpi_report"]], ExecutionMode[mode]).run()
+        assert result.status == "done"
+
+    def test_the_lock_is_released_after_the_run(self, config_factory) -> None:
+        from emupipeline.core import runlock
+        from emupipeline.core.execution_mode import ExecutionMode
+        from emupipeline.core.pipeline import Pipeline
+        from emupipeline.core.registry import get_all_steps
+
+        cfg = config_factory()
+        Pipeline([get_all_steps()["kpi_report"]], ExecutionMode.NORMAL).run()
+        with runlock.hold(cfg.base_dir, "depois"):
+            pass

@@ -115,6 +115,7 @@ def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Executa `emupipeline trash …`. Devolve o código de saída."""
+    from emupipeline.core.runlock import RunInProgress
     from emupipeline.core.state import StateError
     from emupipeline.core.trash import TrashError
 
@@ -126,6 +127,6 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "restore":
             return _cmd_restore(base, args)
         return _cmd_purge(base, args)
-    except (TrashError, StateError) as exc:
+    except (TrashError, StateError, RunInProgress) as exc:
         print(f"✗ {exc}", file=sys.stderr)
         return 2

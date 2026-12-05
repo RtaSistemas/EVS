@@ -305,6 +305,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
     # Determina modo de execução
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+    from emupipeline.core.runlock import RunInProgress
 
     if args.audit:
         mode = ExecutionMode.AUDIT
@@ -385,7 +386,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         print("\nSaindo.")
     except SystemExit:
         raise
-    except NotConfigured as exc:
+    except (NotConfigured, RunInProgress) as exc:
         print(f"\n{exc}", file=sys.stderr)
         sys.exit(2)
     except Exception as exc:  # noqa: BLE001 — última barreira: mostra o erro e sai com código 1

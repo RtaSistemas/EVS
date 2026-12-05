@@ -353,3 +353,14 @@ class TestReverify:
             job = manager.start(["kpi_report"], "dry-run", reverify=asked, wait=True)
         assert seen == [asked]
         assert job.to_dict()["reverify"] is asked
+
+
+class TestRunLock:
+    def test_job_fails_with_who_holds_the_lock(self, config_factory: Any) -> None:
+        from emupipeline.core import runlock
+
+        cfg = config_factory()
+        with runlock.hold(cfg.base_dir, "execução no terminal"):
+            job = JobManager().start(["kpi_report"], "normal", wait=True)
+        assert job.status == "failed"
+        assert job.error is not None and "execução no terminal" in job.error

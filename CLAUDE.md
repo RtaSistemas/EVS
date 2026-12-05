@@ -50,6 +50,8 @@ src/emupipeline/
 │   ├── trash.py            pasta de originais ao lado do arquivo + restore/purge (D21)
 │   ├── state.py            estado local em SQLite (.emupipeline/state.db)
 │   ├── done.py             o que cada step já produziu (não processa duas vezes, D22)
+│   ├── runlock.py          lock da biblioteca entre processos (execução real, restaurar, apagar)
+│   ├── space.py            não grava sem espaço: reserva de 1 GB (replace_in_place)
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
 │   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
 │   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
@@ -141,6 +143,7 @@ Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
 | Verificar a saída **lendo o conteúdo** (`core.verify`) antes de descartar o original; nunca só "código 0" ou tamanho | `tests/unit/test_verify.py`, `tests/unit/test_steps/test_convert.py::TestInPlace` |
 | Caminho vindo do config passa por `core.paths` (`resolve_user_path`, `ensure_within`); pasta que um step apaga fica dentro do `base_dir`; `/` e a home são recusados | `tests/unit/test_paths.py` |
 | Organize: planejar → decidir → colocar; exato vence aproximado; aproximado nunca sobrescreve arquivo que não colocamos | `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace` |
+| Uma execução que muda arquivos por vez, entre processos (`core.runlock`); gravar no lugar confere o espaço antes (`core.space`, reserva de 1 GB) | `tests/unit/test_runlock.py`, `tests/unit/test_pipeline.py::TestRunLock`, `tests/unit/test_space.py`, `tests/unit/test_steps/test_convert.py::TestNoSpace` |
 | Lote em que tudo falha para sozinho (disjuntor, `safety.breaker`); mensagem começa com `aborted_by_breaker:` | `tests/unit/test_processor.py::TestBreaker`, `tests/unit/test_steps/test_compress.py::TestBreaker` |
 | Ferramenta externa: versão e SHA-256 fixados em `tools/manifest.py`; sem checksum, recusa (a não ser `--allow-unverified` no terminal) | `tests/unit/test_tools/test_installer.py::TestPinnedVersions` |
 | Programa externo só por `tools.locate` | `test_rules.py::test_external_programs_only_through_locate` |

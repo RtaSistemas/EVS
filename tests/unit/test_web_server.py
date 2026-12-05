@@ -527,6 +527,18 @@ class TestOriginals:
             ):
                 assert client.post(path, json=body).status_code == 409
 
+    def test_refused_while_another_process_holds_the_lock(
+        self, client, kept: Path, tmp_project: Path
+    ) -> None:
+        from emupipeline.core import runlock
+
+        with runlock.hold(tmp_project, "execução no terminal"):
+            r = client.post("/api/originals/restore", json={"run_id": self.RUN})
+            assert r.status_code == 409 and "execução no terminal" in r.json()["detail"]
+            r = client.post("/api/originals/purge", json={"older_than_days": 0, "everything": True})
+            assert r.status_code == 409
+        assert not kept.exists()
+
     def test_from_other_origin_is_refused(self, client, kept: Path) -> None:
         r = client.post(
             "/api/originals/purge",
