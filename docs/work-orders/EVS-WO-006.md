@@ -10,6 +10,12 @@
 | Version | v1 (2026-12-05) |
 | **Status** | **Done (2026-12-05)**, commits `3efdc8c` (T0–T5) and the T6 commit. Found on the way: a stale `EMUPIPELINE_CONFIG` to a missing file blocked a configured database (fixed); pydantic messages were in English (now Portuguese); with nothing configured, the panel asked for tools and preview and logged 400/500 (now it waits). |
 
+## Resumo (pt-BR)
+
+**Tema:** a configuração sai do `config.yaml` e vai para um banco com histórico, editada no painel.
+
+**O que ficou decidido e feito:** a configuração mora em `~/.config/emupipeline/settings.db`; cada gravação é uma versão e dá para voltar a uma antiga; nada inválido é gravado (o erro aparece campo a campo, em português); tela Configurações no painel, gerada do schema, com seletor de pasta e histórico; `emupipeline config` no terminal; um `config.yaml` antigo é importado uma vez e depois ignorado. **Status:** concluída.
+
 ## Owner decision (2026-12-05)
 
 "Remove the YAML configuration and make it dynamic from the screen. It can be a screen dedicated to configuration, and a database."

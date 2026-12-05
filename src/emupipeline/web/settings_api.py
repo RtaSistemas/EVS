@@ -45,8 +45,8 @@ def read() -> dict[str, Any]:
     body.update(_revision_body(rev))
     body["values"] = rev.data
     try:
-        schema, _data, _notes = parse(rev.data, "configuração")
-        body["effective"] = schema.model_dump(mode="json", by_alias=True)
+        schema, *_ = parse(rev.data, "configuração")  # pragma: no mutate — só na mensagem do SystemExit  # fmt: skip
+        body["effective"] = schema.model_dump(mode="json", by_alias=True)  # pragma: no mutate — o mode ignora maiúsculas e valor desconhecido  # fmt: skip
     except ConfigError as exc:  # gravada por uma versão do programa que aceitava outra coisa
         body["error"] = [e.as_dict() for e in exc.errors]
     return body

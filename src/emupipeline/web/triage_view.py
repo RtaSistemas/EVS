@@ -26,6 +26,7 @@ CLASSES = ("blank", "blurry", "small", "pixel_art")
 PER_CLASS = 200  # miniaturas por classe mostradas de uma vez
 CACHE_FILES = 800
 THUMB = {"width": 160, "height": 120}
+LIBRARY_KEY = "paths.images"  # nome do campo nas mensagens de recusa
 
 
 def thumb_dir(cfg: Any) -> Path:
@@ -35,15 +36,17 @@ def thumb_dir(cfg: Any) -> Path:
 
 def _latest(cfg: Any) -> Path | None:
     reports = Path(str(cfg.get("paths", "output_reports")))
-    found = sorted(reports.glob("triagem-*.csv")) if reports.is_dir() else []
+    found = sorted(reports.glob("triagem-*.csv"))  # pasta ausente: lista vazia
     return found[-1] if found else None
 
 
-def _relative(library: Path, raw: str) -> str | None:
+def _relative(library: Path, raw: str | None) -> str | None:
     """O caminho relativo a `paths.images`, ou None se a linha aponta para fora."""
+    if not raw:
+        return None
     try:
         path = Path(raw).resolve()
-        ensure_within(library, path, key="paths.images")
+        ensure_within(library, path, key=LIBRARY_KEY)  # pragma: no mutate — a mensagem é descartada  # fmt: skip
         return path.relative_to(library).as_posix()
     except (UnsafePathError, ValueError, OSError):
         return None
@@ -69,13 +72,13 @@ def summary(cfg: Any) -> dict[str, Any]:
     groups: dict[str, list[str]] = {}
     with report.open(newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
-            rel = _relative(library, row.get("arquivo", ""))
+            rel = _relative(library, row.get("arquivo"))
             if rel is None:
                 continue
             if row.get("grupo_duplicado"):
                 groups.setdefault(row["grupo_duplicado"], []).append(rel)
             item = {"path": rel, "size": f"{row.get('largura')}x{row.get('altura')}"}
-            for cls in row.get("classes", "").split():
+            for cls in (row.get("classes") or "").split():  # pragma: no mutate — "XXXX" não é uma classe  # fmt: skip
                 if cls in counts:
                     counts[cls] += 1
                     if len(body["items"][cls]) < PER_CLASS:
@@ -92,10 +95,10 @@ def thumbnail(cfg: Any, rel: str) -> Path:
     library = folder_for(cfg, "images")
     src = library / rel
     try:
-        ensure_within(library, src.resolve(), key="paths.images")
+        ensure_within(library, src.resolve(), key=LIBRARY_KEY)
     except UnsafePathError as exc:
         raise PreviewError(str(exc)) from None
-    if not rel or not src.is_file() or src.suffix.lower() not in EXTS:
+    if not src.is_file() or src.suffix.lower() not in EXTS:
         raise PreviewError("Imagem não encontrada.", 404)
     cache = thumb_dir(cfg)
     cache.mkdir(parents=True, exist_ok=True)
@@ -115,4 +118,4 @@ def thumbnail(cfg: Any, rel: str) -> Path:
 def _prune(cache: Path) -> None:
     files = sorted(cache.glob("*.webp"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
     for old in files[CACHE_FILES:]:
-        old.unlink(missing_ok=True)
+        old.unlink(missing_ok=True)  # pragma: no mutate — só muda se o arquivo sumir antes  # fmt: skip

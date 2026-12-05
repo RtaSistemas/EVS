@@ -38,11 +38,12 @@ def _int(value: Any, name: str, low: int, high: int) -> int:
 
 
 def _existing(value: Any, name: str, *, folder: bool) -> str:
-    path = Path(str(value or ""))
+    path = Path(str(value or ""))  # pragma: no mutate — qualquer texto não absoluto recusa igual  # fmt: skip
     if not path.is_absolute():
         raise CommandError(f"{name}: use um caminho absoluto.")
     if not (path.is_dir() if folder else path.is_file()):
-        raise CommandError(f"{name}: {'pasta' if folder else 'arquivo'} não encontrado: {path}")
+        found = "pasta não encontrada" if folder else "arquivo não encontrado"
+        raise CommandError(f"{name}: {found}: {path}")
     return str(path)
 
 
@@ -54,7 +55,7 @@ def _bench_args(params: dict[str, Any]) -> list[str]:
             isinstance(m, str) and _NAME.match(m) for m in models
         ):
             raise CommandError("models: nomes de modelo inválidos.")
-        args += ["--models", ",".join(models)]
+        args.extend(["--models", ",".join(models)])
     if params.get("tiles"):
         tiles = [_int(t, "tiles", 0, 4096) for t in params["tiles"]]
         if any(0 < t < _MIN_TILE for t in tiles):
@@ -92,7 +93,7 @@ def _dat_args(params: dict[str, Any]) -> list[str]:
     files = params.get("files")
     if not isinstance(files, list) or not 1 <= len(files) <= 10:  # noqa: PLR2004 — limite do painel
         raise CommandError("files: de 1 a 10 arquivos DAT.")
-    return [_existing(f, "files", folder=False) for f in files]
+    return [_existing(f, "files", folder=False) for f in files]  # pragma: no mutate — None também é falso  # fmt: skip
 
 
 class CommandJobs:
@@ -157,14 +158,14 @@ class CommandJobs:
     def wait(self, timeout: float | None = None) -> None:
         """Espera o comando atual terminar (usado em testes)."""
         if self._thread is not None:
-            self._thread.join(timeout)
+            self._thread.join(timeout)  # pragma: no mutate — join(None) só muda se o comando travar
 
     def _run(self, job: dict[str, Any], cmd: list[str]) -> None:
         code = -1
         try:
             with output_lines(cmd) as proc:
-                if proc.stdout is None:
-                    raise RuntimeError("estado interno inválido: proc.stdout é None")
+                if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo
+                    raise RuntimeError("estado interno inválido: proc.stdout é None")  # pragma: no mutate — inalcançável  # fmt: skip
                 for line in proc.stdout:
                     text = line.rstrip()
                     if text:

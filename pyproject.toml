@@ -171,6 +171,12 @@ only_mutate = [
     "src/emupipeline/core/run_context.py",
     "src/emupipeline/core/done.py",
     "src/emupipeline/core/settings.py",
+    "src/emupipeline/core/space.py",
+    "src/emupipeline/core/runlock.py",
+    "src/emupipeline/web/originals_api.py",
+    "src/emupipeline/web/command_jobs.py",
+    "src/emupipeline/web/triage_view.py",
+    "src/emupipeline/web/settings_api.py",
 ]
 pytest_add_cli_args_test_selection = ["tests/unit/"]
 pytest_add_cli_args = ["-p", "no:cacheprovider", "-o", "addopts="]

@@ -10,6 +10,12 @@
 | Version | v1 (2026-12-04) |
 | **Status** | **Done (2026-12-04)**, commits `6ae9b6a`…(this T3/T4 commit). Every DoD item is met. Found on the way: `scan()` gave zero files under a hidden parent (Flatpak paths). |
 
+## Resumo (pt-BR)
+
+**Tema:** originais ao lado do arquivo, um só percorredor de pastas, rota do upscale ligada.
+
+**O que ficou decidido e feito:** o arquivo que um step substitui vai para `.emupipeline-original/` na própria pasta (com `noload.txt`, que o ES-DE 3.1 ou mais novo ignora); não existe mais lixeira separada; todas as leituras de pasta passam por `walk_files`; a "rota" do upscale (pula imagem vazia ou já grande, amplia pixel art por vizinho mais próximo) passa a vir ligada. **Status:** concluída.
+
 ## Owner decisions (2026-12-04)
 
 1. Discarded and replaced files go to an **originals folder next to the file**, for every discard (not only originals). This replaces the trash location rule of D1.

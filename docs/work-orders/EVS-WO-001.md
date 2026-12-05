@@ -10,6 +10,12 @@
 | Version | v2 (2026-12-04). Changes from v1 are listed in the last section. |
 | **Status** | **Concluída (2026-12-04)**, commits `6d935f4`…`e9c7bdc`, CI verde. Desvios: um branch só (não há `main`; nenhum PR), Python mínimo 3.11, nota de migração do config em DEBUG. Pendências registradas: ffmpeg, ImageMagick e igir sem versão fixa (ImageMagick resolvido na EVS-WO-003); 41 achados de complexidade suprimidos com motivo; teste de navegador pulado no CI; RVZ não testado com o `dolphin-tool` real. |
 
+## Resumo (pt-BR)
+
+**Tema:** tornar seguras as operações que mexem nos seus arquivos e tornar a compilação reproduzível.
+
+**O que ficou decidido e feito:** nada é apagado direto (vai para uma pasta de originais e dá para restaurar); a saída de um step é conferida lendo o conteúdo antes de descartar o original; caminhos perigosos (`/`, a home) são recusados; um lote em que tudo falha para sozinho (disjuntor); ferramentas externas têm versão e checksum fixados; o painel recusa pedidos de fora (Origin) e não usa nada inline (CSP); a suíte de testes nunca toca a sua configuração real. **Status:** concluída.
+
 ---
 
 ## 0. Rules for whoever executes this order

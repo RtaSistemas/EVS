@@ -264,3 +264,179 @@ class TestTriageView:
     ) -> None:
         programs.on("magick", lambda cmd: (1, "", "falhou"))
         assert client.get("/api/triage/thumb", params={"path": "snes/b.png"}).status_code == 500
+
+
+class TestExactRules:
+    """Limites e mensagens exatas (mutação, WO-007 T2/T4)."""
+
+    def _build(self, kind: str, params: dict[str, Any]) -> list[str]:
+        return cj.CommandJobs(EventLog()).build_command(kind, params)
+
+    def _refused(self, kind: str, params: dict[str, Any]) -> str:
+        with pytest.raises(cj.CommandError) as info:
+            self._build(kind, params)
+        return str(info.value)
+
+    @pytest.mark.parametrize(("key", "low", "high"), [("images", 1, 50), ("scale", 2, 4)])
+    def test_bench_integer_limits(self, key: str, low: int, high: int) -> None:
+        for ok in (low, high):
+            assert self._build("upscale-bench", {key: ok})[-2:] == [f"--{key}", str(ok)]
+        for bad in (low - 1, high + 1, True, "3", 2.5):
+            assert self._refused("upscale-bench", {key: bad}) == (
+                f"{key} deve ser um número inteiro entre {low} e {high}."
+            )
+
+    def test_tile_limits(self) -> None:
+        assert self._build("upscale-bench", {"tiles": [0, 32, 4096]})[-2:] == [
+            "--tiles",
+            "0,32,4096",
+        ]
+        assert (
+            self._refused("upscale-bench", {"tiles": [1]})
+            == "tiles: 0 (automático) ou pelo menos 32."
+        )
+        assert (
+            self._refused("upscale-bench", {"tiles": [31]})
+            == "tiles: 0 (automático) ou pelo menos 32."
+        )
+        assert self._refused("upscale-bench", {"tiles": [4097]}) == (
+            "tiles deve ser um número inteiro entre 0 e 4096."
+        )
+        assert self._refused("upscale-bench", {"tiles": ["x"]}).startswith("tiles deve ser")
+
+    def test_models(self) -> None:
+        assert self._build("upscale-bench", {"models": ["a", "b-1.x"]})[-2:] == [
+            "--models",
+            "a,b-1.x",
+        ]
+        for bad in (["../x"], "a", [1], ["ok", "-x"]):
+            assert (
+                self._refused("upscale-bench", {"models": bad})
+                == "models: nomes de modelo inválidos."
+            )
+
+    def test_scan_exact_messages(self, tmp_path: Path) -> None:
+        assert self._refused("catalog-scan", {"device": "pc"}) == "path: use um caminho absoluto."
+        assert self._refused("catalog-scan", {"path": "rel", "device": "pc"}) == (
+            "path: use um caminho absoluto."
+        )
+        missing = tmp_path / "falta"
+        assert self._refused("catalog-scan", {"path": str(missing), "device": "pc"}) == (
+            f"path: pasta não encontrada: {missing}"
+        )
+        a_file = tmp_path / "f.txt"
+        a_file.write_text("x", encoding="utf-8")
+        assert self._refused("catalog-scan", {"path": str(a_file), "device": "pc"}) == (
+            f"path: pasta não encontrada: {a_file}"  # arquivo não vale como pasta
+        )
+        msg = "device: use letras, números, ponto, traço ou sublinhado (até 40)."
+        for bad in ("", "-x", "a b", "x" * 41, None):
+            assert self._refused("catalog-scan", {"path": str(tmp_path), "device": bad}) == msg
+        assert (
+            self._refused("catalog-scan", {"path": str(tmp_path), "device": "pc", "system": "../x"})
+            == "system: nome inválido."
+        )
+
+    def test_scan_limits_and_flags(self, tmp_path: Path) -> None:
+        base = {"path": str(tmp_path), "device": "x" * 40}
+        assert self._build("catalog-scan", base)[5:] == [str(tmp_path), "--device", "x" * 40]
+        for ok in (1, 16):
+            assert self._build("catalog-scan", {**base, "threads": ok})[-2:] == [
+                "--threads",
+                str(ok),
+            ]
+        for bad in (0, 17):
+            assert self._refused("catalog-scan", {**base, "threads": bad}) == (
+                "threads deve ser um número inteiro entre 1 e 16."
+            )
+        only = self._build("catalog-scan", {**base, "full": True})
+        assert only[-1] == "--full" and "--rescan" not in only and "--dry-run" not in only
+        only = self._build("catalog-scan", {**base, "rescan": True})
+        assert only[-1] == "--rescan" and "--full" not in only
+        only = self._build("catalog-scan", {**base, "dry_run": True})
+        assert only[-1] == "--dry-run" and "--full" not in only
+
+    def test_dat_files(self, tmp_path: Path) -> None:
+        files = []
+        for n in range(11):
+            f = tmp_path / f"{n}.dat"
+            f.write_text("x", encoding="utf-8")
+            files.append(str(f))
+        one = self._build("catalog-import-dat", {"files": files[:1]})
+        assert one == [sys.executable, "-m", "emupipeline", "catalog", "import-dat", files[0]]
+        assert self._build("catalog-import-dat", {"files": files[:10]})[-10:] == files[:10]
+        msg = "files: de 1 a 10 arquivos DAT."
+        for bad in ([], files, "a.dat", None):
+            assert self._refused("catalog-import-dat", {"files": bad}) == msg
+        assert self._refused("catalog-import-dat", {"files": [str(tmp_path)]}) == (
+            f"files: arquivo não encontrado: {tmp_path}"  # pasta não vale como arquivo
+        )
+        assert self._refused("catalog-import-dat", {"files": ["rel.dat"]}) == (
+            "files: use um caminho absoluto."
+        )
+
+
+class TestJobDetails:
+    def test_job_dict_and_events(self) -> None:
+        import re
+        import time
+
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        assert jobs.last is None and jobs.running is False
+        before = time.time()
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc(["linha 1"])):
+            job = jobs.start("upscale-bench", {})
+            jobs.wait(5)
+        assert re.fullmatch(r"cmd-\d{13}", job["id"])
+        assert abs(int(job["id"][4:]) / 1000 - before) < 5
+        assert (job["kind"], job["status"], job["finished"], job["returncode"]) == (
+            "upscale-bench", "running", None, None,
+        )  # fmt: skip
+        assert before <= job["started"] <= time.time()
+        assert jobs.last is not None
+        assert (jobs.last["status"], jobs.last["returncode"]) == ("done", 0)
+        assert jobs.last["finished"] >= jobs.last["started"]
+        (line,) = [e for e in events.since(0) if e["type"] == "cmd"]
+        assert (line["job"], line["line"]) == (job["id"], "linha 1")
+
+    def test_blank_lines_are_not_events_and_the_right_edge_is_trimmed(self) -> None:
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        with patch(
+            "emupipeline.core.exec.subprocess.Popen", return_value=_proc(["a  ", "", "  ", "b"])
+        ):
+            jobs.start("upscale-bench", {})
+            jobs.wait(5)
+        assert [e["line"] for e in events.since(0) if e["type"] == "cmd"] == ["a", "b"]
+
+    def test_thread_is_named_and_daemon(self) -> None:
+        jobs = cj.CommandJobs(EventLog())
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])):
+            jobs.start("upscale-bench", {})
+            thread = jobs._thread
+            jobs.wait(5)
+        assert thread is not None and thread.name == "emupipeline-command" and thread.daemon is True
+
+    def test_second_start_message(self) -> None:
+        jobs = cj.CommandJobs(EventLog())
+        with patch.object(type(jobs), "running", True), pytest.raises(RuntimeError) as info:
+            jobs.start("upscale-bench", {})
+        assert str(info.value) == "Já existe um comando em andamento."
+
+    def test_launch_failure_event_and_code(self) -> None:
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        with patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")):
+            job = jobs.start("upscale-bench", {})
+            jobs.wait(5)
+        (line,) = [e for e in events.since(0) if e["type"] == "cmd"]
+        assert (line["job"], line["line"]) == (job["id"], "Não foi possível iniciar: sem python")
+        assert jobs.last is not None
+        assert (jobs.last["status"], jobs.last["returncode"]) == ("failed", -1)
+        assert jobs.last["finished"] is not None
+
+    def test_unknown_kind_message(self) -> None:
+        with pytest.raises(cj.CommandError) as info:
+            cj.CommandJobs(EventLog()).build_command("rm", {})
+        assert str(info.value) == "Comando desconhecido: rm"

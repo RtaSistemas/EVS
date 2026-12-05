@@ -10,6 +10,12 @@
 | Version | v1 (2026-12-04) |
 | **Status** | **Encerrada sem execução (2026-12-04).** Substituída pela [EVS-WO-003](EVS-WO-003.md): o dono definiu o princípio "uma ferramenta por função, sem fallback" (Pillow sai, ImageMagick fica; um upscaler só). As frentes de imagem desta ordem foram reescritas lá sobre esse princípio. |
 
+## Resumo (pt-BR)
+
+**Tema:** pós-processamento de imagens com ImageMagick.
+
+**Status:** encerrada sem execução. Você definiu o princípio "uma ferramenta por função, sem fallback", e o trabalho foi reescrito na EVS-WO-003.
+
 **Goal.** Today the project uses images for three things only: convert to WebP, check that the WebP decodes, and apply one fixed sharpen filter after the upscale. This order adds six capabilities, all built on ImageMagick:
 
 1. **Triage**: measure each image (size, blank, blur, pixel art, duplicate) and decide what it needs.

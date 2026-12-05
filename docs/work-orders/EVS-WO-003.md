@@ -11,6 +11,12 @@
 | Version | v1 (2026-12-04) |
 | **Status** | **Done (2026-12-04)**, commits `b908727`…(this T16 commit). Every DoD item below is met; mutation testing gates all eight modules, not only `trash`, `paths`, `presets`. Deviations: commit bodies are in Portuguese, following the `CLAUDE.md` examples, not English as this order asked; the D16/D17 commits change no behaviour and have no red run. Open for the owner: trash location (hidden folder next to the file, see D16: ES-DE shows hidden folders by default); `upscale.route` default (`false`; `true` recommended). WebP conversion flattened transparency on white: fixed after closing (the owner called it wrong); the WebP now keeps alpha. |
 
+## Resumo (pt-BR)
+
+**Tema:** uma ferramenta por função e uma implementação por função.
+
+**O que ficou decidido e feito:** imagem só pelo ImageMagick (o Pillow saiu); ampliação só pelo upscayl-bin, com modelos fixados; presets de restauração escolhidos medindo o erro; triagem de imagens (vazias, borradas, pequenas, duplicadas) que só relata; normalizar capas, logos e telas para o tamanho do aparelho; hash, programa externo e leitura de pasta cada um em um lugar só; todo teste nasce vermelho e o teste de mutação dos módulos de segurança fica em zero sobreviventes. **Status:** concluída.
+
 ## The principle (owner's definition)
 
 > Não faz sentido ter duas ferramentas para a mesma coisa e uma de fallback.

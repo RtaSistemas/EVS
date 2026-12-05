@@ -388,3 +388,20 @@ def _text_after(path: Path, marker: str, lines: int, before: int = 0) -> str:
     rows = path.read_text(encoding="utf-8").splitlines()
     at = next(i for i, row in enumerate(rows) if marker in row)
     return "\n".join(rows[max(0, at + before) : at + lines + 1])
+
+
+# ---------------------------------------------------------------------------
+# Ordens de serviço: resumo em português (o dono aprova o resumo)
+# ---------------------------------------------------------------------------
+
+
+def test_every_work_order_has_a_portuguese_summary() -> None:
+    """A OS é escrita em inglês; quem decide lê o resumo em português no topo."""
+    missing = []
+    for path in sorted((ROOT / "docs" / "work-orders").glob("EVS-WO-*.md")):
+        text = path.read_text(encoding="utf-8")
+        head, _, _ = text.partition("\n## ")  # a tabela de cabeçalho vem antes da 1ª seção
+        rest = text[len(head) :]
+        if not rest.startswith("\n## Resumo (pt-BR)"):
+            missing.append(path.name)
+    assert not missing, f"sem '## Resumo (pt-BR)' como primeira seção: {missing}"

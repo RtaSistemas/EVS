@@ -1,0 +1,229 @@
+"""web/triage_view.py: relatório e miniaturas da triagem (mutação, WO-007 T3)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from emupipeline.web import triage_view
+from emupipeline.web.preview import PreviewError
+
+HEADER = "arquivo,classes,grupo_duplicado,largura,altura,cores,desvio,nitidez,dhash\n"
+PNG = (Path(__file__).resolve().parents[1] / "fixtures" / "valid.png").read_bytes()
+
+
+@pytest.fixture
+def lib(config_factory: Any, tmp_project: Path) -> Any:
+    cfg = config_factory()
+    images = Path(str(cfg.get("paths", "images")))
+    images.mkdir(parents=True, exist_ok=True)
+    reports = Path(str(cfg.get("paths", "output_reports")))
+    reports.mkdir(parents=True, exist_ok=True)
+
+    class Lib:
+        pass
+
+    lib = Lib()
+    lib.cfg, lib.images, lib.reports = cfg, images, reports  # type: ignore[attr-defined]  # — objeto de teste
+    return lib
+
+
+def _image(lib: Any, rel: str, extra: bytes = b"") -> Path:
+    path = lib.images / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(PNG + extra + rel.encode())
+    return path
+
+
+def _report(
+    lib: Any, rows: list[str], name: str = "triagem-20200101-000000.csv", head: str = HEADER
+) -> None:
+    (lib.reports / name).write_text(head + "".join(r + "\n" for r in rows), encoding="utf-8")
+
+
+def _row(path: Path, classes: str = "", group: str = "", w: int = 10, h: int = 20) -> str:
+    return f"{path},{classes},{group},{w},{h},5,0.01,0.01,00ff"
+
+
+class TestPaths:
+    def test_thumb_dir(self, lib: Any) -> None:
+        assert triage_view.thumb_dir(lib.cfg) == Path(lib.cfg.base_dir) / ".cache" / "thumbs"
+
+
+class TestSummary:
+    def test_no_report_exact_body(self, lib: Any) -> None:
+        assert triage_view.summary(lib.cfg) == {
+            "report": None, "counts": {}, "groups": [],
+            "items": {"blank": [], "blurry": [], "small": [], "pixel_art": []},
+        }  # fmt: skip
+
+    def test_reports_folder_missing(self, lib: Any) -> None:
+        lib.reports.rmdir()
+        assert triage_view.summary(lib.cfg)["report"] is None
+
+    def test_only_triage_csv_files_count_and_the_newest_wins(self, lib: Any) -> None:
+        a = _image(lib, "a.png")
+        _report(lib, [_row(a, "blank")], "triagem-20200101-000000.csv")
+        _report(lib, [_row(a, "small")], "triagem-20200102-000000.csv")
+        (lib.reports / "triagem-20200109-000000.html").write_text("x", encoding="utf-8")
+        (lib.reports / "zzz.csv").write_text("x", encoding="utf-8")
+        body = triage_view.summary(lib.cfg)
+        assert body["report"] == "triagem-20200102-000000.csv"
+        assert body["counts"] == {"small": 1}
+
+    def test_missing_library_folder(self, lib: Any) -> None:
+        a = _image(lib, "a.png")
+        _report(lib, [_row(a, "blank")])
+        import shutil
+
+        shutil.rmtree(lib.images)
+        body = triage_view.summary(lib.cfg)
+        assert body["report"] is None  # sem a pasta, não há o que mostrar
+
+    def test_exact_items_counts_and_groups(self, lib: Any) -> None:
+        a, b, c, d, e = (_image(lib, f"snes/{n}.png") for n in "abcde")
+        _report(
+            lib,
+            [
+                _row(a, "blank", w=1, h=2),
+                _row(b, "small blurry", w=30, h=40),
+                _row(c, "", "1"),
+                _row(d, "", "1"),
+                _row(e, "pixel_art", "2", w=8, h=8),
+                _row(lib.images.parent / "fora.png", "blank"),  # fora da biblioteca
+            ],
+        )
+        body = triage_view.summary(lib.cfg)
+        assert body["items"] == {
+            "blank": [{"path": "snes/a.png", "size": "1x2"}],
+            "blurry": [{"path": "snes/b.png", "size": "30x40"}],
+            "small": [{"path": "snes/b.png", "size": "30x40"}],
+            "pixel_art": [{"path": "snes/e.png", "size": "8x8"}],
+        }
+        assert body["counts"] == {
+            "blank": 1,
+            "blurry": 1,
+            "small": 1,
+            "pixel_art": 1,
+            "duplicate": 3,
+        }
+        assert body["groups"] == [["snes/c.png", "snes/d.png"], ["snes/e.png"]]
+
+    def test_an_outside_row_first_does_not_hide_the_rest(self, lib: Any) -> None:
+        a = _image(lib, "a.png")
+        _report(lib, [_row(lib.images.parent / "fora.png", "blank"), _row(a, "blank")])
+        assert triage_view.summary(lib.cfg)["counts"] == {"blank": 1}
+
+    def test_unknown_class_is_ignored(self, lib: Any) -> None:
+        a = _image(lib, "a.png")
+        _report(lib, [_row(a, "inventada blank")])
+        assert triage_view.summary(lib.cfg)["counts"] == {"blank": 1}
+
+    def test_counts_are_totals_and_the_list_is_capped(
+        self, lib: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(triage_view, "PER_CLASS", 2)
+        files = [_image(lib, f"{n}.png") for n in range(3)]
+        _report(lib, [_row(f, "blank") for f in files])
+        body = triage_view.summary(lib.cfg)
+        assert body["counts"] == {"blank": 3} and len(body["items"]["blank"]) == 2
+
+    def test_a_report_without_the_file_column(self, lib: Any) -> None:
+        _report(lib, ["5,6"], head="largura,altura\n")
+        assert triage_view.summary(lib.cfg)["counts"] == {}
+
+    def test_a_row_with_an_empty_file(self, lib: Any) -> None:
+        a = _image(lib, "a.png")
+        _report(lib, [",blank,,1,1,1,0,0,0", _row(a, "blank")])
+        assert triage_view.summary(lib.cfg)["counts"] == {"blank": 1}
+
+    def test_a_report_without_the_classes_column(self, lib: Any) -> None:
+        a = _image(lib, "a.png")
+        _report(lib, [f"{a},,5"], head="arquivo,grupo_duplicado,largura\n")
+        body = triage_view.summary(lib.cfg)
+        assert body["counts"] == {} and body["items"]["blank"] == []
+
+    def test_symlink_out_of_the_library_is_not_listed(self, lib: Any, tmp_path: Path) -> None:
+        outside = tmp_path / "fora" / "x.png"
+        outside.parent.mkdir()
+        outside.write_bytes(PNG)
+        link = lib.images / "link.png"
+        link.symlink_to(outside)
+        _report(lib, [_row(link, "blank")])
+        assert triage_view.summary(lib.cfg)["counts"] == {}
+
+
+class TestThumbnail:
+    def test_makes_and_reuses(self, lib: Any, fake_magick: Any, programs: Any) -> None:
+        a = _image(lib, "snes/a.png")
+        thumb = triage_view.thumbnail(lib.cfg, "snes/a.png")
+        assert thumb.parent == triage_view.thumb_dir(lib.cfg) and thumb.suffix == ".webp"
+        assert len(thumb.stem) == 16 and thumb.is_file()
+        resize = [c for c in programs.called("magick") if c[-1].startswith("webp:")][-1]
+        assert resize[resize.index("-resize") + 1].startswith("160x120")
+        calls = len(programs.called("magick"))
+        assert triage_view.thumbnail(lib.cfg, "snes/a.png") == thumb
+        assert len(programs.called("magick")) == calls  # do cache, sem chamar o magick de novo
+        a.write_bytes(PNG + b"mudou")  # outro tamanho: outra miniatura
+        assert triage_view.thumbnail(lib.cfg, "snes/a.png") != thumb
+
+    def test_the_name_follows_the_modification_time(self, lib: Any, fake_magick: Any) -> None:
+        a = _image(lib, "a.png")
+        first = triage_view.thumbnail(lib.cfg, "a.png")
+        stat = a.stat()
+        os.utime(a, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+        assert triage_view.thumbnail(lib.cfg, "a.png") != first
+
+    @pytest.mark.parametrize("bad", ["snes", "nao.png", "texto.txt"])
+    def test_not_found(self, lib: Any, fake_magick: Any, bad: str) -> None:
+        _image(lib, "snes/a.png")
+        (lib.images / "texto.txt").write_text("x", encoding="utf-8")
+        with pytest.raises(PreviewError) as info:
+            triage_view.thumbnail(lib.cfg, bad)
+        assert str(info.value) == "Imagem não encontrada." and info.value.status == 404
+
+    def test_the_library_folder_itself(self, lib: Any, fake_magick: Any) -> None:
+        with pytest.raises(PreviewError) as info:
+            triage_view.thumbnail(lib.cfg, "")
+        assert "própria pasta" in str(info.value) and info.value.status == 400
+
+    def test_outside_the_library(self, lib: Any, fake_magick: Any) -> None:
+        (lib.images.parent / "fora.png").write_bytes(PNG)
+        with pytest.raises(PreviewError) as info:
+            triage_view.thumbnail(lib.cfg, "../fora.png")
+        assert str(info.value).startswith("paths.images = ") and info.value.status == 400
+
+    def test_magick_failure(self, lib: Any, fake_magick: Any, programs: Any) -> None:
+        _image(lib, "a.png")
+        programs.on("magick", lambda cmd: (1, "", "falhou feio"))
+        with pytest.raises(PreviewError) as info:
+            triage_view.thumbnail(lib.cfg, "a.png")
+        assert str(info.value).startswith("O ImageMagick falhou:") and info.value.status == 500
+
+    def test_cache_keeps_only_the_newest(
+        self, lib: Any, fake_magick: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Os que ficam são os de data mais nova, não os de nome maior (a ordem é pela data)."""
+        made = []
+        for n in range(4):
+            _image(lib, f"{n}.png")
+            made.append(triage_view.thumbnail(lib.cfg, f"{n}.png"))
+        by_name = sorted(made)
+        for rank, thumb in enumerate(by_name):  # o menor nome é o mais novo
+            os.utime(thumb, ns=(0, (len(by_name) - rank) * 10**9))
+        monkeypatch.setattr(triage_view, "CACHE_FILES", 2)
+        triage_view._prune(triage_view.thumb_dir(lib.cfg))
+        left = sorted(triage_view.thumb_dir(lib.cfg).glob("*.webp"))
+        assert left == by_name[:2]
+
+    def test_generating_a_thumbnail_prunes_the_cache(
+        self, lib: Any, fake_magick: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(triage_view, "CACHE_FILES", 1)
+        for n in range(3):
+            _image(lib, f"{n}.png")
+            triage_view.thumbnail(lib.cfg, f"{n}.png")
+        assert len(list(triage_view.thumb_dir(lib.cfg).glob("*.webp"))) == 1

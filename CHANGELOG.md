@@ -16,6 +16,9 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Uma execução por vez, entre processos.** Execução real, restaurar e apagar originais seguram um `flock` em `<base>/.emupipeline/run.lock`; o segundo processo para e diz quem segura (PID, o quê, desde quando). Simular e auditar não precisam.
 - **Sem espaço, não grava.** Os steps que gravam no lugar conferem o espaço antes de cada arquivo e param se não sobrar 1 GB depois (`core/space.py`). A simulação e a auditoria mostram a estimativa.
 
+- **Mutação.** `core/space`, `core/runlock` e os módulos do painel que mudam ou mostram arquivos (`originals_api`, `command_jobs`, `triage_view`, `settings_api`) entram no teste de mutação. Apareceu um erro de português ("pasta não encontrado") e várias respostas sem teste de conteúdo exato.
+- **Ordens de serviço.** Cada OS ganha `## Resumo (pt-BR)` no topo (um teste confere).
+
 ### 🖥️ Tudo pelo painel — ordem de serviço EVS-WO-007
 
 Decisão do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D24). Uma linha por tarefa:

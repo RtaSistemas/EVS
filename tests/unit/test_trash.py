@@ -756,3 +756,35 @@ class TestRunLock:
         with runlock.hold(tmp_project, "execução de steps"):
             assert main(["restore", "20200101-000000-abcdef"]) == 2
         assert "outra execução está mudando os arquivos" in capsys.readouterr().err
+
+
+class TestLockDetails:
+    """Quem segura o lock e o dry_run repassado (mutação)."""
+
+    def test_the_lock_says_what_is_being_done(self, tmp_path: Path) -> None:
+        from emupipeline.core import runlock
+
+        _file(tmp_path / "a.png")
+        Trash(tmp_path, "20200101-000000-abcdef").discard(tmp_path / "a.png", step="s", reason="x")
+        seen: list[str] = []
+        real = runlock.hold
+
+        def spy(base: Path, what: str):
+            seen.append(what)
+            return real(base, what)
+
+        with patch.object(trash_mod.runlock, "hold", spy):
+            restore(tmp_path, "20200101-000000-abcdef")
+            purge(tmp_path, older_than_days=0)
+        assert seen == ["restaurar 20200101-000000-abcdef", "apagar originais"]
+
+    def test_real_restore_and_purge_are_not_dry_runs(self, tmp_path: Path) -> None:
+        src = _file(tmp_path / "a.png")
+        Trash(tmp_path, "20200101-000000-abcdef").discard(src, step="s", reason="x")
+        with patch.object(trash_mod, "_restore", wraps=trash_mod._restore) as inner:
+            restore(tmp_path, "20200101-000000-abcdef")
+        assert inner.call_args.kwargs["dry_run"] is False
+        Trash(tmp_path, "20200102-000000-abcdef").discard(src, step="s", reason="x")
+        with patch.object(trash_mod, "_purge", wraps=trash_mod._purge) as inner:
+            purge(tmp_path, older_than_days=0)
+        assert inner.call_args.kwargs["dry_run"] is False

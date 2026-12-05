@@ -107,3 +107,22 @@ class TestFactors:
         config_factory(config)
         step = getattr(importlib.import_module(f"emupipeline.steps.{module}"), cls)()
         assert step.space_factor(Path("x.png")) == factor
+
+
+class TestEstimateDetails:
+    def test_a_missing_file_does_not_stop_the_count(self, tmp_path: Path) -> None:
+        ok = tmp_path / "ok.png"
+        ok.write_bytes(b"x" * 100)
+        ((_dev, (need, _where)),) = space.estimate(
+            [tmp_path / "sumiu.png", ok], lambda p: 1.0
+        ).items()
+        assert need == 100
+
+    def test_the_factor_gets_the_file(self, tmp_path: Path) -> None:
+        png, jpg = tmp_path / "a.png", tmp_path / "b.jpg"
+        png.write_bytes(b"x" * 100)
+        jpg.write_bytes(b"x" * 10)
+        ((_dev, (need, _where)),) = space.estimate(
+            [png, jpg], lambda p: 4.0 if p.suffix == ".png" else 1.0
+        ).items()
+        assert need == 410

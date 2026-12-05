@@ -87,3 +87,37 @@ class TestHold:
         proc.wait(10)
         with runlock.hold(tmp_path, "depois da queda"):
             pass
+
+
+class TestHolderText:
+    def test_unknown_holder_when_the_lock_file_is_empty(self, tmp_path: Path) -> None:
+        import fcntl
+
+        path = runlock.lock_path(tmp_path)
+        path.parent.mkdir(parents=True)
+        with path.open("w") as other:  # alguém segura o lock sem escrever quem é
+            fcntl.flock(other, fcntl.LOCK_EX)
+            with pytest.raises(runlock.RunInProgress) as info, runlock.hold(tmp_path, "x"):
+                pass
+        assert str(info.value) == (
+            "outra execução está mudando os arquivos desta biblioteca (outro processo). "
+            "Espere ela terminar."
+        )
+
+    def test_unreadable_holder_text(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        import fcntl
+
+        path = runlock.lock_path(tmp_path)
+        path.parent.mkdir(parents=True)
+
+        def broken(*a: object) -> bytes:
+            raise OSError("sem leitura")
+
+        monkeypatch.setattr(runlock.os, "pread", broken)
+        with path.open("w") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            with (
+                pytest.raises(runlock.RunInProgress, match=r"\(outro processo\)"),
+                runlock.hold(tmp_path, "x"),
+            ):
+                pass

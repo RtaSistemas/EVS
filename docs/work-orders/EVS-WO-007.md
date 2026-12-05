@@ -10,6 +10,12 @@
 | Version | v1 (2026-12-05) |
 | **Status** | **Done (2026-12-05).** Found on the way: a run that was restored stayed in the originals list with 0 files (now hidden); the triage HTML report used `file://`, which the panel CSP blocks (thumbnails now come from the server). |
 
+## Resumo (pt-BR)
+
+**Tema:** tudo que o terminal faz, também pelo painel.
+
+**O que ficou decidido e feito:** cartão de originais (listar, restaurar, apagar por idade); opção de reverificar; benchmark do upscale; triagem com miniaturas; catálogo (varrer pasta, importar DAT, resumo). O painel não tem lógica própria: chama o mesmo código ou roda o mesmo comando do terminal. **Status:** concluída.
+
 ## Owner decision (2026-12-05)
 
 "Is everything we built reachable from the UX?" It was not. The panel must show what the terminal does, with no logic of its own (D24).

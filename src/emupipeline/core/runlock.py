@@ -38,7 +38,7 @@ def _holder(fd: int) -> str:
     try:
         text = os.pread(fd, 200, 0).decode("utf-8", "replace").strip()
     except OSError:
-        text = ""
+        text = ""  # pragma: no mutate — None também cai no texto genérico abaixo
     return text or "outro processo"
 
 
