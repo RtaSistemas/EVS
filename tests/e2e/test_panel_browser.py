@@ -22,6 +22,7 @@ import pytest
 SCRIPT = Path(__file__).with_name("browser") / "panel_check.js"
 SETTINGS_SCRIPT = Path(__file__).with_name("browser") / "settings_check.js"
 ORIGINALS_SCRIPT = Path(__file__).with_name("browser") / "originals_check.js"
+CATALOG_SCRIPT = Path(__file__).with_name("browser") / "catalog_check.js"
 
 
 def _node_playwright() -> bool:
@@ -124,3 +125,18 @@ def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
     assert report["after"] == "Nada guardado."
     assert "Restaurar 20200101-000000-abcdef?" in report["dialogs"][0]
     assert src.read_bytes() == b"png original"
+
+
+@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+def test_catalog_scan_from_the_panel(config_factory, tmp_path) -> None:
+    """EVS-WO-007 T4: varre uma pasta pelo painel e o resumo aparece no cartão."""
+    config_factory()
+    roms = tmp_path / "Emulation" / "roms" / "snes"
+    roms.mkdir(parents=True)
+    (roms / "jogo.sfc").write_bytes(b"rom" * 100)
+    report = _run_with_panel(CATALOG_SCRIPT, str(roms))
+    assert report["problems"] == [], report
+    assert "Ainda não existe" in report["before"]
+    assert report["benchTitle"] == "Benchmark do upscale" and report["benchFields"] == 4
+    assert "Concluído" in report["log"]
+    assert report["after"].startswith("1 volume(s)") and report["rows"] >= 1

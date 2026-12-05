@@ -44,10 +44,9 @@ def _settings(db_arg: str | None) -> _Settings:
     except (FileNotFoundError, SystemExit):
         return settings
     if settings.db is None:
-        configured = cfg.get("paths", "catalog_db")
-        settings.db = (
-            Path(str(configured)) if configured else cfg.base_dir / "output" / "catalog.db"
-        )
+        from emupipeline.catalog.db import configured_db_path
+
+        settings.db = configured_db_path(cfg)
     section = cfg.get("catalog")
     settings.full_hash_max_mb = int(getattr(section, "full_hash_max_mb", 1024) or 1024)
     settings.aliases = dict(getattr(section, "system_aliases", None) or {})

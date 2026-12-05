@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 SCHEMA_VERSION = 1
 
@@ -165,6 +166,12 @@ CREATE VIEW unit_match AS
 
 class CatalogError(RuntimeError):
     """Problema com o arquivo do catálogo."""
+
+
+def configured_db_path(cfg: Any) -> Path:
+    """O catálogo da configuração: `paths.catalog_db` ou `<base_dir>/output/catalog.db`."""
+    configured = cfg.get("paths", "catalog_db")
+    return Path(str(configured)) if configured else Path(cfg.base_dir) / "output" / "catalog.db"
 
 
 def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:

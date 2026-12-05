@@ -1,0 +1,118 @@
+"""
+Triagem de imagens no painel, com miniaturas (EVS-WO-007 T3). Sem FastAPI aqui.
+
+O relatório HTML do step usa `file://`, que a CSP do painel bloqueia. Aqui o painel
+lê o CSV mais novo (`triagem-*.csv`) e serve miniaturas pelo próprio servidor:
+
+- só imagens dentro de `paths.images` (`core.paths.ensure_within`); linha do CSV que
+  aponta para fora é ignorada, e o pedido de uma miniatura recusa "..", caminho
+  absoluto e link para fora;
+- a miniatura é gerada pelo ImageMagick (`core.imaging`) e guardada em
+  `<base_dir>/.cache/thumbs/` com nome gerado; o cache tem tamanho máximo.
+"""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+from typing import Any
+
+from emupipeline.core import imaging, presets
+from emupipeline.core.hashing import text_sha256
+from emupipeline.core.paths import UnsafePathError, ensure_within
+from emupipeline.web.preview import EXTS, PreviewError, folder_for
+
+CLASSES = ("blank", "blurry", "small", "pixel_art")
+PER_CLASS = 200  # miniaturas por classe mostradas de uma vez
+CACHE_FILES = 800
+THUMB = {"width": 160, "height": 120}
+
+
+def thumb_dir(cfg: Any) -> Path:
+    """Pasta do cache de miniaturas."""
+    return Path(cfg.base_dir) / ".cache" / "thumbs"
+
+
+def _latest(cfg: Any) -> Path | None:
+    reports = Path(str(cfg.get("paths", "output_reports")))
+    found = sorted(reports.glob("triagem-*.csv")) if reports.is_dir() else []
+    return found[-1] if found else None
+
+
+def _relative(library: Path, raw: str) -> str | None:
+    """O caminho relativo a `paths.images`, ou None se a linha aponta para fora."""
+    try:
+        path = Path(raw).resolve()
+        ensure_within(library, path, key="paths.images")
+        return path.relative_to(library).as_posix()
+    except (UnsafePathError, ValueError, OSError):
+        return None
+
+
+def summary(cfg: Any) -> dict[str, Any]:
+    """O relatório de triagem mais novo, pronto para a tela (ou `report: None`)."""
+    body: dict[str, Any] = {
+        "report": None,
+        "counts": {},
+        "groups": [],
+        "items": {c: [] for c in CLASSES},
+    }
+    report = _latest(cfg)
+    if report is None:
+        return body
+    try:
+        library = folder_for(cfg, "images")
+    except PreviewError:
+        return body
+    body["report"] = report.name
+    counts = dict.fromkeys(CLASSES, 0)
+    groups: dict[str, list[str]] = {}
+    with report.open(newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            rel = _relative(library, row.get("arquivo", ""))
+            if rel is None:
+                continue
+            if row.get("grupo_duplicado"):
+                groups.setdefault(row["grupo_duplicado"], []).append(rel)
+            item = {"path": rel, "size": f"{row.get('largura')}x{row.get('altura')}"}
+            for cls in row.get("classes", "").split():
+                if cls in counts:
+                    counts[cls] += 1
+                    if len(body["items"][cls]) < PER_CLASS:
+                        body["items"][cls].append(item)
+    body["counts"] = {c: n for c, n in counts.items() if n}
+    body["groups"] = list(groups.values())
+    if body["groups"]:
+        body["counts"]["duplicate"] = sum(len(g) for g in body["groups"])
+    return body
+
+
+def thumbnail(cfg: Any, rel: str) -> Path:
+    """A miniatura (no cache) de uma imagem de `paths.images`."""
+    library = folder_for(cfg, "images")
+    src = library / rel
+    try:
+        ensure_within(library, src.resolve(), key="paths.images")
+    except UnsafePathError as exc:
+        raise PreviewError(str(exc)) from None
+    if not rel or not src.is_file() or src.suffix.lower() not in EXTS:
+        raise PreviewError("Imagem não encontrada.", 404)
+    cache = thumb_dir(cfg)
+    cache.mkdir(parents=True, exist_ok=True)
+    stat = src.stat()
+    name = text_sha256(f"{src}|{stat.st_mtime_ns}|{stat.st_size}")[:16] + ".webp"
+    dest = cache / name
+    if not dest.is_file():
+        chain = presets.parse([{"resize": THUMB}, "strip"])
+        try:
+            imaging.apply(src, dest, chain, fmt="webp")
+        except imaging.ImagingError as exc:
+            raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
+        _prune(cache)
+    return dest
+
+
+def _prune(cache: Path) -> None:
+    files = sorted(cache.glob("*.webp"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    for old in files[CACHE_FILES:]:
+        old.unlink(missing_ok=True)

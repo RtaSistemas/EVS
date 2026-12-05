@@ -625,3 +625,19 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .orig-row .mono { grid-column: 1 / -1; font-size: .66rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
 .orig-purge { display: flex; align-items: center; gap: .4rem; margin-top: .6rem; font-size: .72rem; color: var(--text-dim); }
 .orig-purge input { width: 4rem; background: var(--bg); border: 1px solid var(--border-hi); border-radius: var(--radius); padding: .15rem .3rem; color: var(--text); }
+
+/* ── Benchmark e catálogo (EVS-WO-007) ──────────────────────────── */
+.cat-wrap { max-height: 12rem; overflow: auto; margin-top: .4rem; }
+.cat-table { font-size: .68rem; }
+.cat-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.cmd-form { display: flex; flex-direction: column; gap: .6rem; }
+.cmd-log { min-height: 9rem; max-height: 40vh; overflow: auto; white-space: pre-wrap; }
+
+/* ── Triagem (EVS-WO-007 T3) ────────────────────────────────────── */
+.tri-body { overflow-y: auto; max-height: 70vh; }
+.tri-h { font-family: var(--font-mono); font-size: .8rem; color: var(--accent); margin: 1rem 0 .4rem; }
+.tri-grid, .tri-group { display: flex; flex-wrap: wrap; gap: .6rem; }
+.tri-group { padding: .4rem; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: .5rem; }
+.tri-item { width: 160px; }
+.tri-item img { display: block; width: 160px; height: 120px; object-fit: contain; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.tri-item figcaption { font-size: .62rem; color: var(--text-dim); word-break: break-all; margin-top: .2rem; }

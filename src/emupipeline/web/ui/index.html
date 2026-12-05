@@ -168,6 +168,40 @@
         </div>
       </section>
 
+      <section class="card" id="triage-card">
+        <div class="card-title card-title-row">
+          <span>▸ Triagem de imagens</span>
+          <span class="title-actions">
+            <button id="btn-tri-refresh" class="btn-chip" type="button">↻</button>
+            <button id="btn-tri-open" class="btn-chip" type="button" disabled>Ver</button>
+          </span>
+        </div>
+        <p id="tri-summary" class="hint">Carregando…</p>
+      </section>
+
+      <section class="card" id="catalog-card">
+        <div class="card-title card-title-row">
+          <span>▸ Catálogo</span>
+          <span class="title-actions">
+            <button id="btn-cat-refresh" class="btn-chip" type="button">↻</button>
+            <button id="btn-cat-dat" class="btn-chip" type="button">DAT…</button>
+            <button id="btn-cat-scan" class="btn-chip" type="button">Varrer…</button>
+          </span>
+        </div>
+        <p id="cat-summary" class="hint">Carregando…</p>
+        <div class="cat-wrap"><table id="cat-table" class="tools-table cat-table"></table></div>
+      </section>
+
+      <section class="card" id="bench-card">
+        <div class="card-title card-title-row">
+          <span>▸ Benchmark do upscale</span>
+          <span class="title-actions">
+            <button id="btn-bench-open" class="btn-chip" type="button">Medir…</button>
+          </span>
+        </div>
+        <p class="hint">Mede tempo e fidelidade de cada modelo na sua GPU, para escolher o modelo e o tile.</p>
+      </section>
+
       <section class="card" id="originals-card">
         <div class="card-title card-title-row">
           <span>▸ Originais</span>
@@ -296,6 +330,31 @@
   </div>
 </div>
 
+<div id="tri-overlay" class="overlay hidden">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="tri-title">
+    <div class="modal-head">
+      <div id="tri-title" class="modal-title">Triagem de imagens</div>
+      <button id="btn-tri-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <div id="tri-body" class="tri-body"></div>
+  </div>
+</div>
+
+<!-- ── Benchmark e catálogo (EVS-WO-007) ───────────────────────────── -->
+<div id="cmd-overlay" class="overlay hidden">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="cmd-title">
+    <div class="modal-head">
+      <div id="cmd-title" class="modal-title">Comando</div>
+      <button id="btn-cmd-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <div id="cmd-form" class="cmd-form"></div>
+    <pre id="cmd-log" class="tools-log mono cmd-log" aria-live="polite"></pre>
+    <div class="modal-actions">
+      <button id="btn-cmd-run" class="btn-primary btn-inline" type="button">Executar</button>
+    </div>
+  </div>
+</div>
+
 <div id="picker-overlay" class="overlay overlay-top hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
     <div id="picker-title" class="modal-title">Escolher pasta</div>
@@ -312,6 +371,8 @@
 
 <script src="settings.js"></script>
 <script src="originals.js"></script>
+<script src="commands.js"></script>
+<script src="triage.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

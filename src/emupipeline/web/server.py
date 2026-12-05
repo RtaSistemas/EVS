@@ -24,6 +24,7 @@ import os
 import threading
 import time
 import webbrowser
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -36,7 +37,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from emupipeline.core import presets as preset_mod
 from emupipeline.core.exec import spawn
 from emupipeline.tools.locate import binary_or_name
-from emupipeline.web import originals_api, preview, settings_api
+from emupipeline.web import originals_api, preview, settings_api, triage_view
+from emupipeline.web.command_jobs import CommandError, CommandJobs
 from emupipeline.web.runner import (
     JobBusyError,
     JobManager,
@@ -185,6 +187,33 @@ class PurgeOriginalsRequest(BaseModel):
     everything: bool = False
 
 
+class BenchRequest(BaseModel):
+    """Benchmark de upscale (as mesmas opções de `emupipeline upscale-bench`)."""
+
+    models: list[str] = Field(default_factory=list, max_length=20)
+    tiles: list[int] = Field(default_factory=list, max_length=10)
+    images: int | None = None
+    scale: int | None = None
+
+
+class CatalogScanRequest(BaseModel):
+    """Varredura do catálogo (as mesmas opções de `emupipeline catalog scan`)."""
+
+    path: str = Field(max_length=1000)
+    device: str = Field(max_length=40)
+    system: str | None = Field(None, max_length=40)
+    full: bool = False
+    rescan: bool = False
+    threads: int | None = None
+    dry_run: bool = False
+
+
+class CatalogImportRequest(BaseModel):
+    """Importar DATs no catálogo."""
+
+    files: list[str] = Field(max_length=10)
+
+
 class OpenFolderRequest(BaseModel):
     """Pedido para abrir uma pasta conhecida do config no gerenciador de arquivos."""
 
@@ -228,6 +257,8 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     app.state.stopping = stopping
     tool_jobs = ToolJobs(jobs.events)
     app.state.tool_jobs = tool_jobs
+    command_jobs = CommandJobs(jobs.events)
+    app.state.command_jobs = command_jobs
 
     # ── informação ─────────────────────────────────────────────────────────
 
@@ -328,6 +359,73 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if status == 200:
             body["applied"] = _apply_new_config()
         return JSONResponse(body, status_code=status)
+
+    # ── benchmark e catálogo (EVS-WO-007 T2/T4) ───────────────────────
+
+    def _start_command(kind: str, params: dict[str, Any]) -> JSONResponse:
+        if jobs.running or tool_jobs.running:
+            return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
+        try:
+            job = command_jobs.start(kind, params)
+        except CommandError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+        except RuntimeError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=409)
+        return JSONResponse({"started": True, "job": job}, status_code=202)
+
+    @app.post("/api/bench")
+    def bench(payload: BenchRequest) -> JSONResponse:
+        """Mede tempo e erro de cada modelo de upscale nesta máquina."""
+        return _start_command("upscale-bench", payload.model_dump(exclude_none=True))
+
+    @app.post("/api/catalog/scan")
+    def catalog_scan(payload: CatalogScanRequest) -> JSONResponse:
+        """Varre uma pasta de ROMs de um dispositivo (só lê; grava no catalog.db)."""
+        return _start_command("catalog-scan", payload.model_dump(exclude_none=True))
+
+    @app.post("/api/catalog/import-dat")
+    def catalog_import(payload: CatalogImportRequest) -> JSONResponse:
+        """Importa DATs no catálogo."""
+        return _start_command("catalog-import-dat", payload.model_dump())
+
+    @app.get("/api/commands")
+    def commands() -> dict[str, Any]:
+        """O último comando (benchmark ou catálogo) e se há um rodando."""
+        return {"running": command_jobs.running, "last": command_jobs.last}
+
+    @app.get("/api/catalog", response_model=None)
+    def catalog_view() -> dict[str, Any] | JSONResponse:
+        """Resumo do catálogo: DATs, volumes e identificação por sistema."""
+        from emupipeline.catalog import status as catalog_status
+        from emupipeline.catalog.db import CatalogError, configured_db_path, connect
+
+        cfg, error = _load_cfg()
+        if cfg is None:
+            return JSONResponse({"detail": error}, status_code=500)
+        db_path = configured_db_path(cfg)
+        body: dict[str, Any] = {
+            "db": str(db_path),
+            "exists": db_path.is_file(),
+            "volumes": [],
+            "dats": [],
+            "systems": [],
+        }
+        if not body["exists"]:
+            return body
+        try:
+            conn = connect(db_path, create=False)
+        except CatalogError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=500)
+        try:
+            body["volumes"] = [asdict(v) for v in catalog_status.volumes(conn)]
+            body["dats"] = [asdict(d) for d in catalog_status.dats(conn)]
+            body["systems"] = [
+                {**asdict(s), "unidentified": s.unidentified}
+                for s in catalog_status.system_summary(conn)
+            ]
+        finally:
+            conn.close()
+        return body
 
     # ── originais guardados (EVS-WO-007 T0) ───────────────────────────
 
@@ -467,6 +565,10 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if tool_jobs.running:
             return JSONResponse(
                 {"detail": "Espere a instalação de ferramentas terminar."}, status_code=409
+            )
+        if command_jobs.running:
+            return JSONResponse(
+                {"detail": "Espere o comando em andamento terminar."}, status_code=409
             )
         try:
             job = jobs.start(
@@ -661,6 +763,25 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             return JSONResponse({"detail": error}, status_code=400)
         try:
             return preview.make_preview(cfg, payload.folder, payload.image, payload.preset)
+        except preview.PreviewError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.get("/api/triage", response_model=None)
+    def triage() -> dict[str, Any] | JSONResponse:
+        """O relatório de triagem mais novo (classes, duplicadas) para a tela."""
+        cfg, error = _load_cfg()
+        if cfg is None:
+            return JSONResponse({"detail": error}, status_code=500)
+        return triage_view.summary(cfg)
+
+    @app.get("/api/triage/thumb", response_model=None)
+    def triage_thumb(path: str = "") -> FileResponse | JSONResponse:
+        """Miniatura de uma imagem de paths.images (gerada pelo ImageMagick, em cache)."""
+        cfg, error = _load_cfg()
+        if cfg is None:
+            return JSONResponse({"detail": error}, status_code=500)
+        try:
+            return FileResponse(triage_view.thumbnail(cfg, path))
         except preview.PreviewError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 

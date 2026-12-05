@@ -550,6 +550,8 @@ function connectEvents() {
   src.addEventListener("job", track((ev) => applyJob(ev.job)));
   src.addEventListener("tool", track((ev) => applyToolEvent(ev.event)));
   src.addEventListener("toolsjob", track((ev) => applyToolsJob(ev.job)));
+  src.addEventListener("cmd", track(applyCmdEvent));
+  src.addEventListener("cmdjob", track((ev) => applyCmdJob(ev.job)));
 }
 
 // O servidor manda "hello" a cada conexão. Se o id mudou, ele reiniciou:
@@ -1035,6 +1037,8 @@ async function init() {
   bindEvents();
   bindSettings();
   bindOriginals();
+  bindCommands();
+  bindTriage();
   let info = null;
   try {
     [info] = await Promise.all([loadInfo(), loadSteps()]);
@@ -1056,6 +1060,8 @@ async function init() {
     loadEnv();
     loadPreviewLists();
     loadOriginals();
+    loadCatalog();
+    loadTriage();
   }
 }
 

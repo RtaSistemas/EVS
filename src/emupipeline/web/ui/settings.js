@@ -377,8 +377,8 @@ async function restoreRevision(revision) {
 
 /* ── seletor de pasta ───────────────────────────────────────────── */
 
-async function openPicker(path, start) {
-  cfgState.picker = { path, current: "" };
+async function openPicker(path, start, onChoose = null) {
+  cfgState.picker = { path, current: "", onChoose };
   $("#picker-overlay").classList.remove("hidden");
   await browsePicker(start && start.startsWith("/") ? start : "");
 }
@@ -413,9 +413,11 @@ async function browsePicker(target) {
 
 function choosePicker() {
   if (!cfgState.picker) return;
-  cfgSet(cfgState.values, cfgState.picker.path, cfgState.picker.current);
-  delete cfgState.errors[cfgState.picker.path.join(".")];
+  const { path, current, onChoose } = cfgState.picker;
   closePicker();
+  if (onChoose) { onChoose(current); return; }  // outro uso do seletor (varredura do catálogo)
+  cfgSet(cfgState.values, path, current);
+  delete cfgState.errors[path.join(".")];
   renderSettings();
 }
 
