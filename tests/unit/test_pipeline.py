@@ -331,9 +331,12 @@ class TestRunLock:
             ran.append(True)
             return original(self, *args, **kwargs)
 
-        with runlock.hold(cfg.base_dir, "outro terminal"):
-            with patch.object(step_cls, "run", spy), pytest.raises(runlock.RunInProgress):
-                Pipeline([step_cls], ExecutionMode.NORMAL).run()
+        with (
+            runlock.hold(cfg.base_dir, "outro terminal"),
+            patch.object(step_cls, "run", spy),
+            pytest.raises(runlock.RunInProgress),
+        ):
+            Pipeline([step_cls], ExecutionMode.NORMAL).run()
         assert ran == []  # nenhum step começou
 
     @pytest.mark.parametrize("mode", ["DRY_RUN", "AUDIT"])

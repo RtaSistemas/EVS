@@ -27,10 +27,12 @@ class TestHold:
     def test_second_holder_is_refused_with_who_and_since_when(self, tmp_path: Path) -> None:
         import os
 
-        with runlock.hold(tmp_path, "execução de steps"):
-            with pytest.raises(runlock.RunInProgress) as info:
-                with runlock.hold(tmp_path, "restaurar originais"):
-                    pass
+        with (
+            runlock.hold(tmp_path, "execução de steps"),
+            pytest.raises(runlock.RunInProgress) as info,
+            runlock.hold(tmp_path, "restaurar originais"),
+        ):
+            pass
         text = str(info.value)
         assert text.startswith("outra execução está mudando os arquivos")
         assert f"PID {os.getpid()}" in text and "execução de steps" in text
@@ -60,9 +62,11 @@ class TestHold:
         )
         try:
             assert proc.stdout is not None and proc.stdout.readline().strip() == "held"
-            with pytest.raises(runlock.RunInProgress, match=f"PID {proc.pid}"):
-                with runlock.hold(tmp_path, "este"):
-                    pass
+            with (
+                pytest.raises(runlock.RunInProgress, match=f"PID {proc.pid}"),
+                runlock.hold(tmp_path, "este"),
+            ):
+                pass
         finally:
             assert proc.stdin is not None
             proc.stdin.close()

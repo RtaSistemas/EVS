@@ -137,9 +137,11 @@ class TestModesAndOptions:
         from emupipeline.core.config import get_config
 
         config_factory()
-        with runlock.hold(get_config().base_dir, "execução no painel"):
-            with pytest.raises(SystemExit) as exc:
-                _main("--step", "10")
+        with (
+            runlock.hold(get_config().base_dir, "execução no painel"),
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main("--step", "10")
         assert exc.value.code == 2
         err = capsys.readouterr().err
         assert "execução no painel" in err and "Traceback" not in err
