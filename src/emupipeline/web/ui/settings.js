@@ -68,7 +68,7 @@ function cfgDefault(spec, path) {
 
 /* Título curto de uma seção: a primeira frase da descrição. */
 function cfgTitle(description, key) {
-  return (description || key).split(". ")[0].replace(/\.$/, "");
+  return (description || key).split(/[.:] /)[0].replace(/[.:]$/, "");
 }
 
 function cfgShow(value) {
