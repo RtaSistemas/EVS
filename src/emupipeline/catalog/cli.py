@@ -7,9 +7,9 @@ Comando `emupipeline catalog`.
     emupipeline catalog devices
     emupipeline catalog status [--device NOME]
 
-O catálogo fica em `paths.catalog_db` do config.yaml, ou em
+O catálogo fica em `paths.catalog_db` da configuração, ou em
 `<base_dir>/output/catalog.db`. Use `--db` para outro arquivo.
-Sem config.yaml, `--db` é obrigatório.
+Sem configuração, `--db` é obrigatório.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class _Settings:
 
 
 def _settings(db_arg: str | None) -> _Settings:
-    """Lê o config.yaml se existir. Sem config, usa os padrões."""
+    """Lê a configuração, se houver. Sem ela, usa os padrões."""
     settings = _Settings(db=Path(db_arg).expanduser() if db_arg else None)
     try:
         from emupipeline.core.config import get_config
@@ -87,7 +87,7 @@ def _open(settings: _Settings, *, create: bool = True) -> Any:
     from emupipeline.catalog.db import connect
 
     if settings.db is None:
-        raise SystemExit("Sem config.yaml. Informe o arquivo do catálogo com --db.")
+        raise SystemExit("Nada configurado. Informe o arquivo do catálogo com --db.")
     return connect(settings.db, create=create)
 
 

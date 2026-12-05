@@ -97,16 +97,6 @@ class TestConfigValidation:
         with pytest.raises(SystemExit, match="paths.videos"):
             config_factory({"paths": {"videos": bad}})
 
-    def test_example_config_loads(self, monkeypatch, tmp_path: Path) -> None:
-        """O config.yaml.example (com paths.videos fora do base_dir) carrega."""
-        from emupipeline.core import config as cfg_module
-
-        example = Path(__file__).resolve().parents[2] / "config.yaml.example"
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(example))
-        loader = cfg_module.load_config()
-        assert loader.get("paths", "videos") is not None
-        assert loader.notes == ()  # o exemplo já está na versão atual do formato
-
 
 class TestRefusalMessage:
     """A recusa diz qual chave, qual caminho e por quê (mutantes de T15 sobreviviam)."""

@@ -108,9 +108,8 @@ class TestSettings:
         assert catalog_cli._settings(None).db == tmp_project / "meu.db"
 
     def test_without_config_needs_db(self, monkeypatch: Any, tmp_path: Path, capsys: Any) -> None:
-        # O config é carregado na primeira chamada: com EMUPIPELINE_CONFIG
-        # apontando para um arquivo inexistente, get_config() levanta FileNotFoundError.
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "missing.yaml"))
+        # Banco de configurações vazio: get_config() levanta NotConfigured (EVS-WO-006).
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
         assert catalog_cli._settings(None).db is None
         with pytest.raises(SystemExit, match="--db"):
             run("init")

@@ -42,7 +42,8 @@ class TestInfo:
     def test_info_reports_config_and_paths(self, client, tmp_project: Path) -> None:
         data = client.get("/api/info").json()
         assert data["config_error"] is None
-        assert data["config_path"].endswith("config.yaml")
+        assert data["configured"] is True
+        assert "settings.db (versão " in data["config_origin"]
         assert data["threads"] == 2
         paths = {p["key"]: p for p in data["paths"]}
         assert paths["input_roms"]["status"] == "ok"
@@ -54,6 +55,18 @@ class TestInfo:
             data = client.get("/api/info").json()
         assert data["config_error"] == "sem config"
         assert data["paths"] == []
+
+    def test_info_without_any_config_says_not_configured(
+        self, client, tmp_path: Path, monkeypatch
+    ) -> None:
+        """Sem configuração o painel abre na tela de Configurações (EVS-WO-006)."""
+        from emupipeline.core.config import reset_config
+
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        reset_config()
+        data = client.get("/api/info").json()
+        assert data["configured"] is False
+        assert "Configurações" in data["config_error"]
 
     def test_steps_lists_all_registered_steps(self, client) -> None:
         data = client.get("/api/steps").json()
@@ -79,6 +92,114 @@ class TestInfo:
         r = client.post("/api/config/reload")
         assert r.status_code == 200
         assert r.json()["reloaded"] is True
+
+
+# ---------------------------------------------------------------------------
+# Configurações (EVS-WO-006)
+# ---------------------------------------------------------------------------
+
+
+class TestSettings:
+    def test_read_has_values_defaults_and_schema(self, client) -> None:
+        from emupipeline.core import settings
+
+        data = client.get("/api/settings").json()
+        assert data["revision"] == settings.current().id
+        assert data["values"]["videos"]["crf"] == 28  # o que está gravado
+        assert data["effective"]["scan"]["recursive"] is True  # o que vale (com padrões)
+        crf = data["schema"]["$defs"]["VideosConfig"]["properties"]["crf"]
+        assert (crf["minimum"], crf["maximum"]) == (0, 51)
+        assert "global" in data["schema"]["properties"]
+
+    def test_save_makes_a_new_version_and_reloads(self, client) -> None:
+        from emupipeline.core import settings
+        from emupipeline.core.config import get_config
+
+        before = client.get("/api/settings").json()
+        values = before["values"]
+        values["videos"]["crf"] = 22
+        r = client.post("/api/settings", json={"values": values, "expected": before["revision"]})
+        assert r.status_code == 200
+        assert r.json()["revision"] == before["revision"] + 1
+        assert settings.current().source == "painel"
+        assert get_config().get("videos", "crf") == 22  # próximas execuções
+
+    def test_invalid_comes_back_field_by_field(self, client) -> None:
+        before = client.get("/api/settings").json()
+        values = before["values"]
+        values["videos"]["crf"] = 99
+        values["paths"]["images"] = "/"
+        r = client.post("/api/settings", json={"values": values, "expected": before["revision"]})
+        assert r.status_code == 422
+        fields = {e["field"] for e in r.json()["errors"]}
+        assert fields == {"videos.crf"}  # o schema recusa antes das guardas de caminho
+        assert client.get("/api/settings").json()["revision"] == before["revision"]
+
+    def test_someone_else_saved_first(self, client) -> None:
+        before = client.get("/api/settings").json()
+        body = {"values": before["values"], "expected": before["revision"]}
+        assert client.post("/api/settings", json=body).status_code == 200
+        r = client.post("/api/settings", json=body)  # mesma versão lida: outra gravação veio antes
+        assert r.status_code == 409
+
+    def test_first_save_on_an_empty_database(self, client, tmp_path: Path, monkeypatch) -> None:
+        from emupipeline.core.config import reset_config
+
+        values = client.get("/api/settings").json()["values"]
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        reset_config()
+        empty = client.get("/api/settings").json()
+        assert (empty["revision"], empty["values"], empty["effective"]) == (None, {}, None)
+        r = client.post("/api/settings", json={"values": values, "expected": 0})
+        assert r.status_code == 200 and r.json()["revision"] == 1
+        assert client.get("/api/info").json()["configured"] is True
+
+    def test_history_revision_and_restore(self, client) -> None:
+        first = client.get("/api/settings").json()
+        values = first["values"]
+        values["videos"]["crf"] = 30
+        client.post("/api/settings", json={"values": values, "expected": first["revision"]})
+        history = client.get("/api/settings/history").json()["revisions"]
+        assert [h["source"] for h in history[:2]] == ["painel", "teste"]
+        old = client.get(f"/api/settings/revision/{first['revision']}").json()
+        assert old["values"]["videos"]["crf"] == 28
+        r = client.post("/api/settings/restore", json={"revision": first["revision"]})
+        assert r.status_code == 200
+        assert client.get("/api/settings").json()["values"]["videos"]["crf"] == 28
+
+    def test_unknown_revision(self, client) -> None:
+        assert client.get("/api/settings/revision/999").status_code == 404
+        assert client.post("/api/settings/restore", json={"revision": 999}).status_code == 404
+
+    def test_save_from_other_origin_is_refused(self, client) -> None:
+        r = client.post(
+            "/api/settings", json={"values": {}}, headers={"Origin": "https://evil.example"}
+        )
+        assert r.status_code == 403
+
+
+class TestFolderPicker:
+    """Escolher pasta no painel: lista só subpastas, sem as ocultas."""
+
+    def test_lists_subfolders(self, client, tmp_path: Path) -> None:
+        root = tmp_path / "escolha"
+        for sub in ("roms", "Bios", ".oculta"):
+            (root / sub).mkdir(parents=True)
+        (root / "arquivo.txt").write_text("x", encoding="utf-8")
+        data = client.get("/api/fs/dirs", params={"path": str(root)}).json()
+        assert data["path"] == str(root)
+        assert data["parent"] == str(tmp_path)
+        assert data["dirs"] == ["Bios", "roms"]
+
+    def test_default_is_home(self, client) -> None:
+        assert client.get("/api/fs/dirs").json()["path"] == str(Path.home())
+
+    def test_missing_folder(self, client, tmp_path: Path) -> None:
+        r = client.get("/api/fs/dirs", params={"path": str(tmp_path / "nao")})
+        assert r.status_code == 404
+
+    def test_relative_path_refused(self, client) -> None:
+        assert client.get("/api/fs/dirs", params={"path": "roms"}).status_code == 400
 
 
 # ---------------------------------------------------------------------------

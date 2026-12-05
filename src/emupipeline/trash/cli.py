@@ -24,7 +24,6 @@ def build_parser() -> argparse.ArgumentParser:
             "cada arquivo, até você apagá-los (purge)."
         ),
     )
-    parser.add_argument("--config", help="Caminho do config.yaml")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="Lista as execuções que têm originais guardados")
@@ -44,11 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _base_dir(config: str | None) -> Path:
-    import os
-
-    if config:
-        os.environ["EMUPIPELINE_CONFIG"] = config
+def _base_dir() -> Path:
     from emupipeline.core.config import get_config
 
     cfg = get_config()
@@ -125,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = build_parser().parse_args(argv)
     try:
-        base = _base_dir(args.config)
+        base = _base_dir()
         if args.command == "list":
             return _cmd_list(base)
         if args.command == "restore":

@@ -27,7 +27,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
 def test_preview_shows_before_and_after(config_factory: Any, tmp_project: Path) -> None:
-    cfg = config_factory()
+    config_factory()
     imgs = tmp_project / "output" / "images"
     imgs.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURES / "valid.png", imgs / "sf2.png")
@@ -36,7 +36,7 @@ def test_preview_shows_before_and_after(config_factory: Any, tmp_project: Path) 
         [sys.executable, "-m", "emupipeline", "--web", "--no-browser", "--port", str(port)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        env={**os.environ, "EMUPIPELINE_CONFIG": str(cfg.path)},
+        env=dict(os.environ),  # EMUPIPELINE_SETTINGS: o banco do teste
     )
     try:
         deadline = time.monotonic() + 30

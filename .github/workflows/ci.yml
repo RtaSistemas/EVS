@@ -170,7 +170,6 @@ jobs:
             --name emupipeline \
             --clean \
             --strip \
-            --add-data "config.yaml.example:." \
             --add-data "src/emupipeline/web/ui:emupipeline/web/ui" \
             --add-data "src/emupipeline/core/magick:emupipeline/core/magick" \
             --collect-submodules emupipeline \

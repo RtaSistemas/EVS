@@ -1,9 +1,9 @@
 """
-A suíte de testes não lê nem grava as pastas do config.yaml real (WO-001 T6).
+A suíte de testes não lê nem grava as pastas da configuração real (WO-001 T6).
 
 Roda a suíte inteira num subprocesso, a partir de uma pasta que tem um
-config.yaml "real" cujas pastas apontam para uma sentinela. No fim, a sentinela
-tem que estar vazia.
+config.yaml "real" e com um banco de configurações "real" (WO-006), ambos com
+as pastas numa sentinela. No fim, a sentinela tem que estar vazia e o banco igual.
 
 A raiz do repositório também recebe esse config.yaml, mas só quando não existe
 nenhum lá (como no CI). Nunca substituímos o config.yaml de quem desenvolve.
@@ -38,7 +38,9 @@ paths:
 
 
 @pytest.mark.slow
-def test_suite_never_touches_the_real_config_paths(tmp_path: Path) -> None:
+def test_suite_never_touches_the_real_config_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     if os.environ.get(INNER):
         pytest.skip("execução interna do próprio guarda")
 
@@ -54,7 +56,18 @@ def test_suite_never_touches_the_real_config_paths(tmp_path: Path) -> None:
     if wrote_repo_config:
         repo_config.write_text(config_text, encoding="utf-8")
 
+    # O banco de configurações "real" (EVS-WO-006), com as mesmas pastas sentinela.
+    import yaml
+
+    from emupipeline.core import settings
+
+    real_db = tmp_path / "xdg" / "emupipeline" / "settings.db"
+    monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(real_db))
+    settings.save({**yaml.safe_load(config_text), "schema_version": 4}, source="máquina real")
+    db_before = real_db.read_bytes()
+
     env = {k: v for k, v in os.environ.items() if not k.startswith("EMUPIPELINE_")}
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "xdg")
     env[INNER] = "1"
     try:
         result = subprocess.run(
@@ -86,3 +99,4 @@ def test_suite_never_touches_the_real_config_paths(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-2000:]
     touched = sorted(str(p.relative_to(sentinel)) for p in sentinel.rglob("*"))
     assert touched == [], f"a suíte gravou nas pastas do config real: {touched}"
+    assert real_db.read_bytes() == db_before, "a suíte mexeu no banco de configurações real"

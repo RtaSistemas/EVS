@@ -100,7 +100,7 @@ def reset_loggers(*, clear_global: bool = False) -> None:
     Desfaz os handlers de console e de arquivo criados por `setup_logger`.
 
     O próximo `setup_logger(name)` lê o config de novo (ex.: depois de
-    recarregar o config.yaml, ou entre testes). Arquivos de log são fechados.
+    recarregar a configuração, ou entre testes). Arquivos de log são fechados.
     """
     for name in list(_configured):
         logger = logging.getLogger(name)

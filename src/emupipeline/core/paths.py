@@ -1,5 +1,5 @@
 """
-Guarda de caminhos vindos do config.yaml (EVS-WO-001, T1).
+Guarda de caminhos vindos da configuração (EVS-WO-001, T1).
 
 Três funções, usadas por todo caminho que o usuário escreve:
 

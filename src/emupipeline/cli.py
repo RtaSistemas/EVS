@@ -218,7 +218,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--audit", action="store_true", help="Gera relatório de operações sem modificar disco"
     )
-    parser.add_argument("--config", metavar="PATH", help="Caminho alternativo para config.yaml")
     parser.add_argument(
         "--web",
         action="store_true",
@@ -278,7 +277,12 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         from emupipeline.catalog.cli import main as catalog_main
 
         raise SystemExit(catalog_main(sys.argv[2:]))
-    # `emupipeline tools …`: verificar e instalar ferramentas externas.
+    # `emupipeline config …`: a configuração no terminal (EVS-WO-006).
+    if len(sys.argv) > 1 and sys.argv[1] == "config":
+        from emupipeline.config.cli import main as config_main
+
+        raise SystemExit(config_main(sys.argv[2:]))
+
     if len(sys.argv) > 1 and sys.argv[1] == "trash":
         from emupipeline.trash.cli import main as trash_main
 
@@ -289,6 +293,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
         raise SystemExit(bench_main(sys.argv[2:]))
 
+    # `emupipeline tools …`: verificar e instalar ferramentas externas.
     if len(sys.argv) > 1 and sys.argv[1] == "tools":
         from emupipeline.tools.cli import main as tools_main
 
@@ -296,14 +301,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
     args = parse_args()
 
-    # Config alternativo
-    if args.config:
-        import os
-
-        os.environ["EMUPIPELINE_CONFIG"] = args.config
-        from emupipeline.core.config import reload_config
-
-        reload_config()
+    from emupipeline.core.config import NotConfigured
 
     # Determina modo de execução
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -387,6 +385,9 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         print("\nSaindo.")
     except SystemExit:
         raise
+    except NotConfigured as exc:
+        print(f"\n{exc}", file=sys.stderr)
+        sys.exit(2)
     except Exception as exc:  # noqa: BLE001 — última barreira: mostra o erro e sai com código 1
         print(f"\nErro fatal: {exc}", file=sys.stderr)
         traceback.print_exc()

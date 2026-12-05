@@ -15,6 +15,7 @@
     <span class="logo">EMU<span>PIPELINE</span></span>
     <span id="app-version" class="version">v…</span>
     <span class="sep"></span>
+    <button id="btn-settings-open" class="btn-ghost" type="button">⚙ Configurações</button>
     <button id="env-badge" class="badge badge-dim badge-btn" type="button" title="Abrir ferramentas">● FERRAMENTAS …</button>
     <span id="server-status" class="badge badge-dim" role="status">● CONECTANDO</span>
   </header>
@@ -29,7 +30,7 @@
       <section class="card">
         <div class="card-title">▸ Configuração</div>
         <div class="kv">
-          <span class="kv-label">Arquivo</span>
+          <span class="kv-label">Origem</span>
           <span id="config-path" class="kv-value mono" title="">—</span>
         </div>
         <div class="kv">
@@ -37,14 +38,15 @@
           <span id="base-dir" class="kv-value mono" title="">—</span>
         </div>
         <div class="card-actions">
-          <button id="btn-reload" class="btn-ghost" type="button">↻ Recarregar config</button>
+          <button id="btn-settings-edit" class="btn-ghost" type="button">⚙ Editar</button>
+          <button id="btn-reload" class="btn-ghost" type="button" title="Relê a configuração gravada por outro lugar (terminal, outra aba)">↻ Recarregar</button>
         </div>
       </section>
 
       <section class="card">
         <div class="card-title">▸ Pastas</div>
         <ul id="path-list" class="path-list"><li class="muted">Carregando…</li></ul>
-        <p class="hint">Para mudar uma pasta, edite o config.yaml e clique em Recarregar.</p>
+        <p class="hint">Para mudar uma pasta: ⚙ Editar.</p>
       </section>
 
       <section class="card">
@@ -253,8 +255,41 @@
   </div>
 </div>
 
+<!-- ── Configurações (EVS-WO-006) ──────────────────────────────────── -->
+<div id="settings-overlay" class="overlay hidden">
+  <div class="modal modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-head">
+      <div id="settings-title" class="modal-title">Configurações</div>
+      <button id="btn-settings-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <p id="settings-where" class="modal-text muted mono"></p>
+    <div class="settings-layout">
+      <nav id="settings-nav" class="settings-nav" aria-label="Seções"></nav>
+      <div id="settings-body" class="settings-body"></div>
+    </div>
+    <div class="modal-actions">
+      <span id="settings-dirty" class="settings-dirty hidden">mudanças não gravadas</span>
+      <button id="btn-settings-discard" class="btn-secondary" type="button">Descartar</button>
+      <button id="btn-settings-save" class="btn-primary btn-inline" type="button">Gravar</button>
+    </div>
+  </div>
+</div>
+
+<div id="picker-overlay" class="overlay overlay-top hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div id="picker-title" class="modal-title">Escolher pasta</div>
+    <p id="picker-path" class="modal-text mono"></p>
+    <ul id="picker-list" class="picker-list"></ul>
+    <div class="modal-actions">
+      <button id="btn-picker-cancel" class="btn-secondary" type="button">Voltar</button>
+      <button id="btn-picker-choose" class="btn-primary btn-inline" type="button">Escolher esta pasta</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden" role="status"></div>
 
+<script src="settings.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

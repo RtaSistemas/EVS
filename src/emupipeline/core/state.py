@@ -10,7 +10,8 @@ O que fica aqui é produzido pelo programa e vale só para esta máquina:
 
 O que fica fora daqui, e por quê:
 
-- `config.yaml` (YAML): o usuário escreve e comenta; muda de máquina para máquina.
+- a configuração (`settings.db`, core/settings.py): tem histórico próprio e vai de uma
+  máquina para outra por `emupipeline config export/import` (D23).
 - `catalog.db`: inventário de ROMs, feito para ser copiado entre máquinas.
 - manifesto de cada pasta de originais (`manifest.jsonl`): fica no mesmo disco dos arquivos,
   para a restauração funcionar mesmo sem este banco.

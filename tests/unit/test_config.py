@@ -13,6 +13,15 @@ import pytest
 import yaml
 
 
+def _as_file(cfg: object) -> Path:
+    """A versão atual do banco num config.yaml (para os testes de migração)."""
+    from emupipeline.core import settings
+
+    path = cfg.base_dir / "config.yaml"  # type: ignore[attr-defined]  # — AppConfig
+    path.write_text(yaml.dump(settings.current().data), encoding="utf-8")
+    return path
+
+
 class TestConfigLoader:
     def test_loads_valid_config(self, config_factory, tmp_project):
         cfg = config_factory()
@@ -23,11 +32,12 @@ class TestConfigLoader:
         assert isinstance(cfg.base_dir, Path)
         assert cfg.base_dir == tmp_project
 
-    def test_path_points_to_loaded_file(self, config_factory, tmp_project):
+    def test_origin_is_the_settings_database(self, config_factory):
+        from emupipeline.core import settings
+
         cfg = config_factory()
-        assert cfg.path.is_absolute()
-        assert cfg.path.name == "config.yaml"
-        assert cfg.path.is_file()
+        assert cfg.revision == settings.current().id
+        assert cfg.origin == f"{settings.settings_path()} (versão {cfg.revision})"
 
     def test_paths_are_absolute(self, config_factory):
         cfg = config_factory()
@@ -69,18 +79,19 @@ class TestConfigLoader:
         import emupipeline.core.config as m
 
         m.reset_config()
-        cfg2 = m.get_config()  # relê via EMUPIPELINE_CONFIG
+        cfg2 = m.get_config()  # relê do banco
         assert cfg2 is not cfg1
         assert cfg2.get("global", "threads") == 2
 
     def test_reload_replaces_but_keeps_old_object_intact(self, config_factory, tmp_project):
+        from emupipeline.core import settings
+
         cfg1 = config_factory({"global": {"threads": 3}})
         import emupipeline.core.config as m
 
-        path = cfg1.path
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        raw["global"]["threads"] = 5
-        path.write_text(yaml.dump(raw), encoding="utf-8")
+        data = settings.current().data
+        data["global"]["threads"] = 5
+        settings.save(data, source="painel")
         cfg2 = m.reload_config()
         assert cfg2.get("global", "threads") == 5
         assert cfg1.get("global", "threads") == 3  # quem já tinha o antigo não muda
@@ -92,35 +103,105 @@ class TestConfigLoader:
         cfg = config_factory()
         clone = pickle.loads(pickle.dumps(cfg))  # noqa: S301 — dado gerado aqui mesmo
         assert clone.get("global", "threads") == 2
-        assert clone.path == cfg.path
+        assert (clone.origin, clone.revision) == (cfg.origin, cfg.revision)
 
-    def test_cwd_config_found(self, tmp_project, monkeypatch, config_factory):
-        cfg = config_factory()
+
+class TestLegacyFile:
+    """O config.yaml antigo é importado uma vez e depois ignorado (EVS-WO-006)."""
+
+    @staticmethod
+    def _empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        db = tmp_path / "vazio" / "settings.db"
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(db))
+        return db
+
+    def _yaml(self, config_factory, where: Path) -> Path:
+        path = _as_file(config_factory({"global": {"threads": 3}}))
+        where.mkdir(parents=True, exist_ok=True)
+        target = where / "config.yaml"
+        target.write_bytes(path.read_bytes())
+        return target
+
+    def test_cwd_config_is_imported_once_and_left_alone(
+        self, config_factory, tmp_path, monkeypatch
+    ):
+        import emupipeline.core.config as m
+        from emupipeline.core import settings
+
+        legacy = self._yaml(config_factory, tmp_path / "proj")
+        self._empty(tmp_path, monkeypatch)
+        before = legacy.read_bytes()
+        monkeypatch.chdir(legacy.parent)
+        loaded = m.load_config()
+        assert loaded.get("global", "threads") == 3
+        assert [r.source for r in settings.history()] == [f"importada de {legacy}"]
+        assert loaded.notes[0].startswith(m.LEGACY_NOTE) and "importado" in loaded.notes[0]
+        assert legacy.read_bytes() == before
+        again = m.load_config()  # segunda vez: o banco vale, o arquivo é ignorado
+        assert len(settings.history()) == 1
+        assert "ignorado" in again.notes[0]
+
+    def test_env_variable_points_to_the_old_file(self, config_factory, tmp_path, monkeypatch):
         import emupipeline.core.config as m
 
-        monkeypatch.delenv("EMUPIPELINE_CONFIG")
-        monkeypatch.chdir(cfg.path.parent)
-        assert m.find_config_path() == Path.cwd() / "config.yaml"
+        legacy = self._yaml(config_factory, tmp_path / "alt")
+        self._empty(tmp_path, monkeypatch)
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(legacy))
+        assert m.load_config().get("global", "threads") == 3
 
-    def test_no_config_anywhere(self, tmp_path, monkeypatch):
+    def test_env_variable_to_a_missing_file(self, tmp_path, monkeypatch):
         import emupipeline.core.config as m
 
-        monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
-        monkeypatch.chdir(tmp_path)
+        self._empty(tmp_path, monkeypatch)
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "nonexistent.yaml"))
         with pytest.raises(FileNotFoundError, match="EMUPIPELINE_CONFIG"):
-            m.find_config_path()
+            m.load_config()
+
+    def test_stale_variable_does_not_block_a_configured_database(
+        self, config_factory, tmp_path, monkeypatch
+    ):
+        """EMUPIPELINE_CONFIG velho, para um arquivo que sumiu: o banco vale, sem erro."""
+        import emupipeline.core.config as m
+
+        config_factory({"global": {"threads": 3}})
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "sumiu.yaml"))
+        assert m.load_config().get("global", "threads") == 3
+
+    def test_nothing_configured(self, tmp_path, monkeypatch):
+        import emupipeline.core.config as m
+
+        empty = self._empty(tmp_path, monkeypatch)
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(m.NotConfigured, match="Configurações"):
+            m.load_config()
+        assert not empty.exists()
+
+    def test_ignored_file_is_a_warning_in_the_log(self, config_factory, tmp_path, monkeypatch):
+        import emupipeline.core.config as m
+
+        legacy = self._yaml(config_factory, tmp_path / "proj")
+        monkeypatch.chdir(legacy.parent)
+        m.reset_config()
+        warned: list[str] = []
+        import logging
+
+        monkeypatch.setattr(
+            logging.Logger, "warning", lambda self, msg, *a, **k: warned.append(msg)
+        )
+        m.get_config()
+        assert len(warned) == 1 and "ignorado" in warned[0]
 
 
 class TestSchemaVersion:
     def _write(self, config_factory, version: object) -> Path:
-        cfg = config_factory()
-        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        path = _as_file(config_factory())
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         if version is None:
             raw.pop("schema_version", None)
         else:
             raw["schema_version"] = version
-        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
-        return cfg.path
+        path.write_text(yaml.dump(raw), encoding="utf-8")
+        return path
 
     def test_missing_version_is_migrated_in_memory(self, config_factory):
         import emupipeline.core.config as m
@@ -152,46 +233,13 @@ class TestSchemaVersion:
         with pytest.raises(SystemExit, match="schema_version inválida"):
             m.load_config(path)
 
-    def test_process_config_keeps_migration_notes(self, config_factory):
+    def test_refusal_names_the_field(self, config_factory):
         import emupipeline.core.config as m
 
-        path = self._write(config_factory, None)
-        m.reset_config()
-        assert path == m.get_config().path
-        assert m.get_config().notes
-
-
-class TestConfigLookup:
-    def test_env_variable_config_path(self, tmp_project, monkeypatch):
-        config_data = {
-            "global": {"base_dir": str(tmp_project), "threads": 3},
-            "paths": {
-                "dat_file": str(tmp_project / "dats" / "test.dat"),
-                "input_roms": str(tmp_project / "source" / "roms"),
-                "input_imgs": str(tmp_project / "source" / "images"),
-                "output_roms": str(tmp_project / "output" / "roms"),
-                "output_imgs": str(tmp_project / "output" / "images"),
-                "output_xml": str(tmp_project / "output" / "gamelist.xml"),
-                "output_dats": str(tmp_project / "output" / "dats"),
-                "output_reports": str(tmp_project / "output" / "reports"),
-                "output_logs": str(tmp_project / "output" / "logs"),
-            },
-        }
-        cfg_path = tmp_project / "alt_config.yaml"
-        cfg_path.write_text(yaml.dump(config_data), encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
-
-        import emupipeline.core.config as m
-
-        cfg = m.load_config()
-        assert cfg.get("global", "threads") == 3
-
-    def test_missing_config_raises(self, monkeypatch, tmp_path):
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "nonexistent.yaml"))
-        import emupipeline.core.config as m
-
-        with pytest.raises(FileNotFoundError):
-            m.load_config()
+        path = self._write(config_factory, m.SCHEMA_VERSION + 1)
+        with pytest.raises(m.ConfigError) as info:
+            m.load_config(path)
+        assert [e.field for e in info.value.errors] == ["schema_version"]
 
 
 class TestConfigSchemaValidation:
@@ -216,10 +264,9 @@ class TestConfigSchemaValidation:
         }
         cfg_path = tmp_project / "bad_config.yaml"
         cfg_path.write_text(yaml.dump(config), encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
 
-        with pytest.raises(SystemExit):
-            m.load_config()
+        with pytest.raises(SystemExit, match="crf"):
+            m.load_config(cfg_path)
 
     def test_invalid_fuzzy_threshold_raises(self, tmp_project, monkeypatch):
         import emupipeline.core.config as m
@@ -241,24 +288,23 @@ class TestConfigSchemaValidation:
         }
         cfg_path = tmp_project / "bad_config2.yaml"
         cfg_path.write_text(yaml.dump(config), encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
 
-        with pytest.raises(SystemExit):
-            m.load_config()
+        with pytest.raises(SystemExit, match="fuzzy_threshold"):
+            m.load_config(cfg_path)
 
 
 class TestToolsSection:
     """Caminho de programa num lugar só: tools.<id>.path (EVS-WO-003 T3)."""
 
     def _v1(self, config_factory, **sections) -> Path:
-        cfg = config_factory()
-        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        path = _as_file(config_factory())
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         raw["schema_version"] = 1
         raw.pop("tools", None)
         for section, values in sections.items():
             raw.setdefault(section, {}).update(values)
-        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
-        return cfg.path
+        path.write_text(yaml.dump(raw), encoding="utf-8")
+        return path
 
     def test_old_binary_keys_move_to_tools(self, config_factory):
         import emupipeline.core.config as m
@@ -307,14 +353,14 @@ class TestUpscaleSchema3:
     """Um upscaler só: `upscale.model` no lugar de `upscale.engine` (EVS-WO-003 T6)."""
 
     def _v2(self, config_factory, upscale: dict, tools: dict | None = None) -> Path:
-        cfg = config_factory()
-        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        path = _as_file(config_factory())
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         raw["schema_version"] = 2
         raw["upscale"] = upscale
         if tools is not None:
             raw["tools"] = tools
-        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
-        return cfg.path
+        path.write_text(yaml.dump(raw), encoding="utf-8")
+        return path
 
     @pytest.mark.parametrize(
         ("engine", "scale", "model"),
@@ -364,12 +410,12 @@ class TestUpscaleSchema4:
     """Nitidez do upscale só por preset: upscale.post_preset (EVS-WO-003 T10)."""
 
     def _v3(self, config_factory, upscale: dict) -> Path:
-        cfg = config_factory()
-        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        path = _as_file(config_factory())
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         raw["schema_version"] = 3
         raw["upscale"] = upscale
-        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
-        return cfg.path
+        path.write_text(yaml.dump(raw), encoding="utf-8")
+        return path
 
     @pytest.mark.parametrize(
         ("old", "preset", "custom"),
@@ -403,8 +449,8 @@ class TestOneFolderPerMedia:
     """Schema 5: uma pasta por mídia (EVS-WO-005 T1)."""
 
     def _v4(self, config_factory, tmp_path: Path, **sections) -> Path:
-        cfg = config_factory()
-        raw = yaml.safe_load(cfg.path.read_text(encoding="utf-8"))
+        path = _as_file(config_factory())
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         raw["schema_version"] = 4
         for key in ("images", "images_inbox", "videos"):
             raw["paths"].pop(key, None)
@@ -419,8 +465,8 @@ class TestOneFolderPerMedia:
         )
         for section, values in sections.items():
             raw.setdefault(section, {}).update(values)
-        cfg.path.write_text(yaml.dump(raw), encoding="utf-8")
-        return cfg.path
+        path.write_text(yaml.dump(raw), encoding="utf-8")
+        return path
 
     def test_paths_are_merged(self, config_factory, tmp_path):
         import emupipeline.core.config as m
@@ -484,3 +530,54 @@ class TestOneFolderPerMedia:
     def test_old_key_in_a_v5_config_is_refused(self, config_factory, section, values, message):
         with pytest.raises(SystemExit, match=message):
             config_factory({section: values})
+
+
+class TestDescriptions:
+    """A tela de Configurações explica cada campo pelo próprio schema (EVS-WO-006 T4)."""
+
+    def test_every_field_and_section_has_a_description(self) -> None:
+        from emupipeline.core.config_schema import ConfigSchema
+
+        schema = ConfigSchema.model_json_schema(by_alias=True)
+        missing = []
+        for name, model in [("(raiz)", schema), *schema["$defs"].items()]:
+            if not model.get("description") and name != "(raiz)":
+                missing.append(name)
+            for prop, spec in model.get("properties", {}).items():
+                if not spec.get("description"):
+                    missing.append(f"{name}.{prop}")
+        assert missing == []
+
+
+class TestRefusalInPortuguese:
+    """A recusa aparece na tela e no terminal em português (EVS-WO-006 T4)."""
+
+    @pytest.mark.parametrize(
+        ("section", "values", "field", "message"),
+        [
+            ("videos", {"crf": 99}, "videos.crf", "no máximo 51"),
+            ("videos", {"crf": -1}, "videos.crf", "no mínimo 0"),
+            ("videos", {"crf": "alto"}, "videos.crf", "número inteiro"),
+            ("images", {"fuzzy_threshold": "x"}, "images.fuzzy_threshold", "número"),
+            ("videos", {"codec": "vp9"}, "videos.codec", "libx265, libx264"),
+            ("imaging", {"normalize": {"device": "pc"}}, "imaging.normalize.device", "deck, tv"),
+            ("scan", {"profundo": True}, "scan.profundo", "chave desconhecida"),
+            ("videos", {"smart_skip": "talvez"}, "videos.smart_skip", "verdadeiro ou falso"),
+        ],
+    )
+    def test_message(self, config_factory, section, values, field, message) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({section: values})
+        (error,) = info.value.errors
+        assert error.field == field
+        assert message in error.message
+
+    def test_missing_required_path(self, tmp_path) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            m.parse({"schema_version": m.SCHEMA_VERSION, "paths": {}}, "teste")
+        missing = {e.field: e.message for e in info.value.errors}
+        assert missing["paths.images"] == "obrigatório"

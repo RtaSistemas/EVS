@@ -157,14 +157,16 @@ async function loadInfo() {
   $("#app-version").textContent = `v${info.version}`;
   const alert = $("#config-alert");
   if (info.config_error) {
-    alert.textContent = `Config não carregado: ${info.config_error}`;
+    alert.textContent = info.configured === false
+      ? "Nada configurado ainda: preencha as Configurações (as pastas, no mínimo) e grave."
+      : `Configuração com problema: ${info.config_error}`;
     alert.classList.remove("hidden");
   } else {
     alert.classList.add("hidden");
   }
   const cfgPath = $("#config-path");
-  cfgPath.textContent = shortPath(info.config_path, 40);
-  cfgPath.title = info.config_path || "";
+  cfgPath.textContent = shortPath(info.config_origin, 40);
+  cfgPath.title = info.config_origin || "";
   const base = $("#base-dir");
   base.textContent = shortPath(info.base_dir, 40);
   base.title = info.base_dir || "";
@@ -173,8 +175,8 @@ async function loadInfo() {
   const list = $("#path-list");
   list.replaceChildren();
   if (!info.paths.length) {
-    list.append(el("li", { class: "muted", text: "Sem config." }));
-    return;
+    list.append(el("li", { class: "muted", text: "Sem configuração." }));
+    return info;
   }
   const statusText = { ok: "existe", missing: "não existe", pending: "será criado", unset: "não configurado" };
   for (const p of info.paths) {
@@ -189,6 +191,7 @@ async function loadInfo() {
         : el("span"));
     list.append(row);
   }
+  return info;
 }
 
 async function openFolder(key) {
@@ -718,7 +721,7 @@ const toolsState = {
   bars: new Map(),   // tool → elemento da barra
 };
 
-const ORIGIN = { config: "config.yaml", managed: "EmuPipeline", legacy: "/opt (manual)", path: "sistema" };
+const ORIGIN = { config: "Configurações", managed: "EmuPipeline", legacy: "/opt (manual)", path: "sistema" };
 
 function currentPrefix() {
   const r = document.querySelector('input[name="tools-prefix"]:checked');
@@ -1013,7 +1016,9 @@ function bindEvents() {
   $("#confirm-overlay").addEventListener("click", (e) => { if (e.target.id === "confirm-overlay") closeConfirm(); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
+    if (!$("#picker-overlay").classList.contains("hidden")) closePicker();
+    else if (!$("#settings-overlay").classList.contains("hidden")) closeSettings();
+    else if (!$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
     else if (!$("#missing-overlay").classList.contains("hidden")) closeMissing();
     else if (!$("#tools-overlay").classList.contains("hidden")) closeTools();
   });
@@ -1027,11 +1032,15 @@ function bindEvents() {
 async function init() {
   restorePrefs();
   bindEvents();
+  bindSettings();
+  let info = null;
   try {
-    await Promise.all([loadInfo(), loadSteps()]);
+    [info] = await Promise.all([loadInfo(), loadSteps()]);
   } catch (e) {
     toast(`Falha ao carregar: ${e.message}`, true);
   }
+  // Sem configuração: abre direto nas Configurações (EVS-WO-006).
+  if (info && info.configured === false) openSettings("paths").catch((e) => toast(e.message, true));
   try {
     const snap = await api("/api/status");
     state.lastSeq = snap.last_seq;
@@ -1040,8 +1049,11 @@ async function init() {
   } catch { /* servidor fora do ar: o SSE mostra o estado */ }
   connectEvents();
   loadReports();
-  loadEnv();
-  loadPreviewLists();
+  // Sem configuração, ferramentas e prévia não têm o que mostrar (voltam ao gravar).
+  if (!info || info.configured !== false) {
+    loadEnv();
+    loadPreviewLists();
+  }
 }
 
 init();

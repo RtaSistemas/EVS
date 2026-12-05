@@ -121,16 +121,22 @@ class TestModesAndOptions:
         assert "RELATORIO" in out
         assert ("tools install --missing" in out) is critical
 
-    def test_config_option_loads_that_file(self, config_factory, tmp_path, monkeypatch) -> None:
-        import emupipeline.core.config as cfg_module
+    def test_nothing_configured_says_where_to_configure(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        """Sem configuração: instrução curta, sem traceback (EVS-WO-006)."""
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        with pytest.raises(SystemExit) as exc:
+            _main("--pipeline")
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "emupipeline --web" in err and "Traceback" not in err
 
-        app = config_factory({"global": {"threads": 7}})
-        other = tmp_path / "outro.yaml"
-        other.write_text(app.path.read_text(encoding="utf-8"), encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(app.path))  # restaurado ao fim
-        with patch.object(cli, "interactive_menu"):
-            _main("--config", str(other))
-        assert cfg_module.get_config().path == other.resolve()
+    def test_config_subcommand_is_dispatched(self, config_factory, capsys) -> None:
+        config_factory({"global": {"threads": 7}})
+        with pytest.raises(SystemExit) as exc:
+            _main("config", "get", "global.threads")
+        assert exc.value.code == 0 and capsys.readouterr().out == "7\n"
 
     @pytest.mark.parametrize(("flag", "mode"), [("--dry-run", "DRY_RUN"), ("--audit", "AUDIT")])
     def test_step_in_safe_mode(self, config_factory, capsys, flag: str, mode: str) -> None:

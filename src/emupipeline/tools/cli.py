@@ -40,7 +40,7 @@ from emupipeline.tools.prefix import (
 from emupipeline.tools.sources import SourceError
 
 ORIGIN_LABEL = {
-    "config": "config.yaml",
+    "config": "configuração",
     "managed": "EmuPipeline",
     "legacy": "/opt (manual)",
     "path": "sistema (PATH)",

@@ -2,7 +2,7 @@
 Fixtures globais para todos os testes.
 
 Design:
-  - config_factory: cria config.yaml mínimo em tmp_path e aponta o singleton
+  - config_factory: grava um config no banco de configurações do teste e aponta o singleton
   - sample_dat: DAT XML com 3 jogos (sf2 parent, sf2ce clone, kof97)
   - tmp_project: estrutura de diretórios do projeto
 """
@@ -68,7 +68,7 @@ def sample_dat(tmp_project: Path) -> Path:
 @pytest.fixture
 def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
     """
-    Fábrica de config.yaml para testes.
+    Fábrica de config para testes (grava uma versão no banco do teste).
 
     Uso:
         def test_foo(config_factory):
@@ -161,14 +161,13 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 else:
                     config[section] = values
 
-        cfg_path = tmp_project / "config.yaml"
-        cfg_path.write_text(yaml.dump(config), encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(cfg_path))
-
-        # Torna este o config do processo (get_config() passa a devolvê-lo).
+        # Grava no banco de configurações do teste (EVS-WO-006) e torna este o
+        # config do processo (get_config() passa a devolvê-lo).
+        from emupipeline.core import settings
         from emupipeline.core.config import load_config, set_config
 
-        app = load_config(cfg_path)
+        settings.save(config, source="teste")
+        app = load_config()
         set_config(app)
         return app
 
@@ -189,6 +188,15 @@ paths:
   output_reports: "output/reports"
   output_logs: "output/logs"
 """
+
+
+def _seed_settings(root: Path) -> None:
+    """Grava o config mínimo no banco de configurações da máquina falsa (WO-006)."""
+    from emupipeline.core import settings
+
+    settings.save(
+        yaml.safe_load(_MINIMAL_CONFIG.format(base=root / "base")), source="máquina de teste"
+    )
 
 
 _SESSION_ENV: dict[str, str | None] = {}
@@ -290,15 +298,14 @@ def _fake_machine(root: Path) -> dict[str, str]:
     """Cria home, XDG, pasta atual e config mínimo em `root`; devolve o ambiente."""
     for sub in ("home", "cwd", "base", "xdg/config", "xdg/data", "xdg/cache", "xdg/state"):
         (root / sub).mkdir(parents=True, exist_ok=True)
-    cfg_file = root / "config.yaml"
-    cfg_file.write_text(_MINIMAL_CONFIG.format(base=root / "base"), encoding="utf-8")
     return {
         "HOME": str(root / "home"),
         "XDG_CONFIG_HOME": str(root / "xdg" / "config"),
         "XDG_DATA_HOME": str(root / "xdg" / "data"),
         "XDG_CACHE_HOME": str(root / "xdg" / "cache"),
         "XDG_STATE_HOME": str(root / "xdg" / "state"),
-        "EMUPIPELINE_CONFIG": str(cfg_file),
+        # Banco com o config mínimo (_seed_settings); config_factory grava outra versão.
+        "EMUPIPELINE_SETTINGS": str(root / "settings.db"),
         "EMUPIPELINE_TOOLS_ROOTS": str(root / "no-tools"),
     }
 
@@ -307,9 +314,9 @@ def pytest_configure(config: pytest.Config) -> None:
     """
     Isola a sessão antes da coleta (WO-001 T6).
 
-    Módulos que criam logger ao serem importados leem o config.yaml durante a
-    coleta, antes de qualquer fixture. Sem isto, o log ia para as pastas do
-    config.yaml da pasta atual (o real, na máquina de quem desenvolve).
+    Módulos que criam logger ao serem importados leem o config durante a coleta,
+    antes de qualquer fixture. Sem isto, o log ia para as pastas da configuração
+    real de quem desenvolve.
     """
     import os
     import tempfile
@@ -319,6 +326,9 @@ def pytest_configure(config: pytest.Config) -> None:
     for key, value in _fake_machine(root).items():
         _SESSION_ENV.setdefault(key, os.environ.get(key))
         os.environ[key] = value
+    # Um config.yaml antigo apontado pelo ambiente seria importado (EVS-WO-006).
+    _SESSION_ENV.setdefault("EMUPIPELINE_CONFIG", os.environ.pop("EMUPIPELINE_CONFIG", None))
+    _seed_settings(root)
     _SESSION_CWD.append(str(Path.cwd()))
     os.chdir(root / "cwd")
 
@@ -342,15 +352,17 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     """
     Nenhum teste enxerga a máquina real (WO-001 T6).
 
-    - EMUPIPELINE_CONFIG aponta para um config mínimo numa pasta temporária;
+    - EMUPIPELINE_SETTINGS aponta para um banco temporário com um config mínimo;
     - HOME e XDG_* apontam para pastas temporárias;
-    - a pasta atual é temporária (o loader lê ./config.yaml);
+    - a pasta atual é temporária (um ./config.yaml antigo seria importado);
     - o singleton do config e os handlers de log são refeitos antes e depois;
     - ferramentas gerenciadas da máquina não são encontradas.
     """
     root = tmp_path_factory.mktemp("machine")
     for key, value in _fake_machine(root).items():
         monkeypatch.setenv(key, value)
+    monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
+    _seed_settings(root)
     monkeypatch.chdir(root / "cwd")
 
     # Sem rede nos testes: quem precisa de download simula o urlopen no próprio teste.

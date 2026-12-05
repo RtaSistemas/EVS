@@ -17,6 +17,7 @@ on:
       - "src/emupipeline/core/exec.py"
       - "src/emupipeline/core/run_context.py"
       - "src/emupipeline/core/done.py"
+      - "src/emupipeline/core/settings.py"
       - "tests/unit/**"
       - "tests/conftest.py"
       - "pyproject.toml"

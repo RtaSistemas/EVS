@@ -12,7 +12,7 @@ CHD  : ps1 / psx / ps2 / dreamcast / saturn / segacd / 3do / neogeocd /
 RVZ  : gamecube / wii
 CSO  : psp
 
-Configuração (config.yaml → seção compress)
+Configuração (seção compress)
 --------------------------------------------
 compress:
   delete_original: false        # apaga original após sucesso

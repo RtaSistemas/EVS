@@ -95,7 +95,7 @@ class TestNormalMode:
 
         RomValidator(dat=dat).run()
         assert list(reports.iterdir())  # o relatório está lá
-        assert {p.name for p in tmp_project.iterdir() if p.is_file()} == {"config.yaml"}
+        assert not [p.name for p in tmp_project.iterdir() if p.is_file()]  # nada no base_dir
 
 
 # ---------------------------------------------------------------------------

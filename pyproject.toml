@@ -74,7 +74,7 @@ emupipeline     = "emupipeline.cli:main"
 packages = ["src/emupipeline"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/", "tests/", "pyproject.toml", "README.md", "CHANGELOG.md", "config.yaml.example"]
+include = ["src/", "tests/", "pyproject.toml", "README.md", "CHANGELOG.md"]
 
 # ===========================================================================
 # RUFF — linter + formatter
@@ -170,8 +170,8 @@ only_mutate = [
     "src/emupipeline/core/exec.py",
     "src/emupipeline/core/run_context.py",
     "src/emupipeline/core/done.py",
+    "src/emupipeline/core/settings.py",
 ]
-also_copy = ["config.yaml.example"]
 pytest_add_cli_args_test_selection = ["tests/unit/"]
 pytest_add_cli_args = ["-p", "no:cacheprovider", "-o", "addopts="]
 # Linhas cujos mutantes não mudam comportamento (equivalentes):

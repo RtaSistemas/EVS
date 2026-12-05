@@ -36,7 +36,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from emupipeline.core import presets as preset_mod
 from emupipeline.core.exec import spawn
 from emupipeline.tools.locate import binary_or_name
-from emupipeline.web import preview
+from emupipeline.web import preview, settings_api
 from emupipeline.web.runner import (
     JobBusyError,
     JobManager,
@@ -76,13 +76,15 @@ def _app_version() -> str:
 
 def _load_cfg() -> tuple[Any, str | None]:
     """Devolve (cfg, erro). Nunca levanta: o painel precisa abrir mesmo sem config."""
+    from emupipeline.core.settings import SettingsError
+
     try:
         from emupipeline.core.config import get_config
 
         cfg = get_config()
 
         return cfg, None
-    except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
+    except (FileNotFoundError, SystemExit, OSError, ValueError, SettingsError) as exc:
         return None, str(exc).strip()
 
 
@@ -153,6 +155,19 @@ class PreviewRequest(BaseModel):
     preset: str = Field(max_length=80)
 
 
+class SettingsRequest(BaseModel):
+    """Gravar a configuração: os valores e a versão que o painel leu (0 = nenhuma)."""
+
+    values: dict[str, Any]
+    expected: int | None = None
+
+
+class RestoreRequest(BaseModel):
+    """Voltar a uma versão antiga da configuração."""
+
+    revision: int
+
+
 class OpenFolderRequest(BaseModel):
     """Pedido para abrir uma pasta conhecida do config no gerenciador de arquivos."""
 
@@ -206,14 +221,15 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         data: dict[str, Any] = {
             "version": _app_version(),
             "config_error": error,
-            "config_path": None,
+            "configured": cfg is not None,
+            "config_origin": None,
             "base_dir": None,
             "paths": [],
             "threads": None,
         }
         if cfg is None:
             return data
-        data["config_path"] = str(cfg.path)
+        data["config_origin"] = cfg.origin
         data["base_dir"] = str(cfg.base_dir)
         data["threads"] = cfg.get("global", "threads")
         for key, label, kind in PATH_FIELDS:
@@ -242,7 +258,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/config/reload")
     def reload_config() -> JSONResponse:
-        """Relê o config.yaml do disco."""
+        """Relê a configuração do banco (gravada por outro lugar: terminal, outra aba)."""
         if jobs.running:
             return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
         cfg, error = _load_cfg()
@@ -260,7 +276,62 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         from emupipeline.core.logger import reset_loggers
 
         reset_loggers()
-        return JSONResponse({"reloaded": True, "config_path": str(cfg.path)})
+        return JSONResponse({"reloaded": True, "config_origin": cfg.origin})
+
+    # ── configurações (EVS-WO-006) ─────────────────────────────────────
+
+    @app.get("/api/settings")
+    def settings_read() -> dict[str, Any]:
+        """Versão atual: o que está gravado, o que vale (com padrões) e o schema da tela."""
+        return settings_api.read()
+
+    @app.post("/api/settings")
+    def settings_save(payload: SettingsRequest) -> JSONResponse:
+        """Grava uma versão nova. Nada inválido é gravado (422, campo a campo)."""
+        status, body = settings_api.save(payload.values, payload.expected)
+        if status == 200:
+            body["applied"] = _apply_new_config()
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/settings/history")
+    def settings_history() -> dict[str, Any]:
+        """Versões gravadas, da mais nova para a mais antiga."""
+        return settings_api.history()
+
+    @app.get("/api/settings/revision/{revision}")
+    def settings_revision(revision: int) -> JSONResponse:
+        """Os valores de uma versão (para mostrar o que mudou)."""
+        status, body = settings_api.revision(revision)
+        return JSONResponse(body, status_code=status)
+
+    @app.post("/api/settings/restore")
+    def settings_restore(payload: RestoreRequest) -> JSONResponse:
+        """Volta a uma versão antiga (vira uma versão nova)."""
+        status, body = settings_api.restore(payload.revision)
+        if status == 200:
+            body["applied"] = _apply_new_config()
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/fs/dirs")
+    def fs_dirs(path: str = "") -> JSONResponse:
+        """Subpastas de uma pasta, para escolher um caminho na tela de Configurações."""
+        status, body = settings_api.list_dirs(path)
+        return JSONResponse(body, status_code=status)
+
+    def _apply_new_config() -> str:
+        """Config novo para as próximas execuções. "now" ou "next_run" (há uma rodando)."""
+        from emupipeline.core.config import reset_config
+
+        if jobs.running:
+            reset_config()  # a execução atual continua com o config dela (RunContext)
+            return "next_run"
+        reset_config()
+        cfg, _error = _load_cfg()
+        if cfg is not None:
+            from emupipeline.core.logger import reset_loggers
+
+            reset_loggers()  # o log passa a ir para a pasta do config novo
+        return "now"
 
     @app.get("/api/steps")
     def steps() -> dict[str, Any]:

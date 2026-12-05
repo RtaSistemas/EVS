@@ -1,10 +1,12 @@
 """
-Configuração: `load_config()` lê e valida o config.yaml (EVS-WO-001, T13b).
+Configuração: `load_config()` lê e valida (EVS-WO-001 T13b; banco pela EVS-WO-006).
 
-O arquivo continua YAML (decisão D5): é o que o usuário escreve e comenta.
+A configuração mora num banco SQLite com histórico (`core.settings`, D23); o
+painel e `emupipeline config` gravam nele. O config.yaml antigo só é importado.
 
-- `load_config(path)`: função pura. Lê, migra versões antigas em memória,
-  resolve caminhos, valida e devolve um `AppConfig` imutável.
+- `parse(raw, origin)`: migra versões antigas, resolve caminhos e valida. Recusa
+  com `ConfigError`, um campo por erro.
+- `load_config()`: a versão atual do banco (`load_config(path)`: um arquivo).
 - `get_config()`: o config do processo, carregado na primeira chamada (nunca na
   importação). Quem carrega são os pontos de entrada (cli, painel, catálogo,
   ferramentas); o `Pipeline` congela o config de cada execução no `RunContext`.
@@ -12,12 +14,13 @@ O arquivo continua YAML (decisão D5): é o que o usuário escreve e comenta.
   andamento continua com o config com que começou.
 - `cfg`: nome antigo, mantido por uma versão. Emite DeprecationWarning.
 
-Onde procurar o arquivo: `EMUPIPELINE_CONFIG`, depois `./config.yaml`.
 Caminhos relativos em `paths` são resolvidos contra `global.base_dir`.
 """
 
 from __future__ import annotations
 
+import copy
+import json
 import os
 import threading
 import warnings
@@ -26,10 +29,23 @@ from typing import Any
 
 import yaml
 
-from emupipeline.core.config_schema import ConfigSchema, load_and_validate
+from emupipeline.core.config_schema import (
+    ConfigError,
+    ConfigSchema,
+    FieldError,
+    load_and_validate,
+)
 
-# Versão do formato do config.yaml. Um arquivo mais novo que o código é recusado.
+# Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
 SCHEMA_VERSION = 5
+
+
+class _Refused(Exception):
+    """Uma migração não consegue decidir sozinha (vira ConfigError)."""
+
+    def __init__(self, field: str, value: Any, message: str) -> None:
+        super().__init__(message)
+        self.error = FieldError(field, value, message)
 
 
 def _migrate_0_to_1(raw: dict[str, Any]) -> str:
@@ -60,9 +76,11 @@ def _migrate_1_to_2(raw: dict[str, Any]) -> str:
         if not value or value == _OLD_BINARY_DEFAULTS.get(key):
             continue
         if tool in tools:
-            raise SystemExit(
-                f"\n❌  {section}.{key} e tools.{tool}.path estão os dois no config. "
-                f"Deixe só tools.{tool}.path.\n"
+            raise _Refused(
+                f"tools.{tool}.path",
+                value,
+                f"{section}.{key} e tools.{tool}.path estão os dois no config. "
+                f"Deixe só tools.{tool}.path.",
             )
         tools[tool] = {"path": str(value)}
         moved.append(f"{section}.{key} → tools.{tool}.path")
@@ -170,7 +188,7 @@ def _migrate_4_to_5(raw: dict[str, Any]) -> str:
     return "; ".join(notes) or "config na versão 4, lido como versão 5 (nada a mudar)"
 
 
-# versão de origem → migração para a seguinte (só em memória; o arquivo não muda)
+# versão de origem → migração para a seguinte (em memória; o arquivo não muda)
 _MIGRATIONS = {
     0: _migrate_0_to_1,
     1: _migrate_1_to_2,
@@ -181,14 +199,21 @@ _MIGRATIONS = {
 
 
 class AppConfig:
-    """Config carregado. Imutável: para mudar, carregue outro (load_config)."""
+    """Config carregado. Imutável: para mudar, grave outra versão e carregue de novo."""
 
-    __slots__ = ("_notes", "_path", "_schema")
+    __slots__ = ("_notes", "_origin", "_revision", "_schema")
 
-    def __init__(self, schema: ConfigSchema, path: Path, notes: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self,
+        schema: ConfigSchema,
+        origin: str,
+        notes: tuple[str, ...] = (),
+        revision: int | None = None,
+    ) -> None:
         self._schema = schema
-        self._path = path
+        self._origin = origin
         self._notes = notes
+        self._revision = revision
 
     @property
     def schema(self) -> ConfigSchema:
@@ -196,9 +221,14 @@ class AppConfig:
         return self._schema
 
     @property
-    def path(self) -> Path:
-        """Caminho absoluto do config.yaml carregado."""
-        return self._path
+    def origin(self) -> str:
+        """De onde veio: o banco (com a versão) ou o arquivo lido."""
+        return self._origin
+
+    @property
+    def revision(self) -> int | None:
+        """Versão no banco de configurações (None: lido de um arquivo)."""
+        return self._revision
 
     @property
     def notes(self) -> tuple[str, ...]:
@@ -228,16 +258,30 @@ class AppConfig:
 
     def __getstate__(self) -> dict[str, Any]:
         """AppConfig atravessa processos (ExecutorType.PROCESS)."""
-        return {"schema": self._schema, "path": self._path, "notes": self._notes}
+        return {
+            "schema": self._schema,
+            "origin": self._origin,
+            "notes": self._notes,
+            "revision": self._revision,
+        }
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self._schema = state["schema"]
-        self._path = state["path"]
+        self._origin = state["origin"]
         self._notes = state["notes"]
+        self._revision = state["revision"]
 
 
-def find_config_path() -> Path:
-    """EMUPIPELINE_CONFIG, ou ./config.yaml."""
+# Começo das notas sobre um config.yaml antigo: o log mostra como aviso.
+LEGACY_NOTE = "config.yaml antigo:"
+
+
+class NotConfigured(FileNotFoundError):
+    """Ainda não há configuração: nem no banco, nem um config.yaml antigo para importar."""
+
+
+def legacy_config_path() -> Path | None:
+    """O config.yaml antigo (EMUPIPELINE_CONFIG ou ./config.yaml), se existir."""
     env = os.environ.get("EMUPIPELINE_CONFIG")
     if env:
         p = Path(env)
@@ -247,57 +291,120 @@ def find_config_path() -> Path:
     # Só a pasta atual. Antes havia também a raiz do repositório, o que fazia
     # a suíte de testes ler o config.yaml real do desenvolvedor (WO-001 T6).
     candidate = Path.cwd() / "config.yaml"
-    if candidate.exists():
-        return candidate
-    raise FileNotFoundError(
-        "config.yaml não encontrado.\n"
-        "Defina EMUPIPELINE_CONFIG=<caminho> ou rode do diretório do projeto."
-    )
+    return candidate if candidate.exists() else None
 
 
-def load_config(path: Path | None = None) -> AppConfig:
+def read_file(path: Path) -> dict[str, Any]:
+    """Lê um config em arquivo: JSON (exportado) ou YAML (o formato antigo)."""
+    text = Path(path).read_text(encoding="utf-8")
+    raw = json.loads(text) if Path(path).suffix.lower() == ".json" else yaml.safe_load(text)
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ConfigError(Path(path).name, [FieldError("(config)", raw, "não é um dicionário")])
+    return raw
+
+
+def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any], list[str]]:
     """
-    Lê, migra, resolve e valida o config.yaml. Não guarda nada em lugar nenhum.
+    Migra, resolve e valida, sem mexer em `raw`.
 
-    Raises:
-        FileNotFoundError: arquivo não encontrado.
-        SystemExit: valor inválido, caminho perigoso ou schema_version mais nova.
+    Devolve o schema, os dados migrados (o que se guarda, com `schema_version`) e
+    as notas da migração. Recusa com `ConfigError` (campo por campo).
     """
-    path = Path(path) if path is not None else find_config_path()
-    with path.open(encoding="utf-8") as fh:
-        raw: dict[str, Any] = yaml.safe_load(fh) or {}
-
-    notes = _migrate(raw, path)
+    migrated = copy.deepcopy(raw)
+    notes = _migrate(migrated, origin)
+    work = copy.deepcopy(migrated)
 
     # Resolve caminhos relativos em `paths` contra base_dir
-    base_dir_raw = raw.get("global", {}).get("base_dir", "~/emupipeline")
-    base = Path(base_dir_raw).expanduser().resolve()
-    paths_raw = raw.get("paths", {})
+    base_dir_raw = (work.get("global") or {}).get("base_dir", "~/emupipeline")
+    base = Path(str(base_dir_raw)).expanduser().resolve()
+    paths_raw = work.get("paths") or {}
     for key, val in paths_raw.items():
         # Vazio fica como está: o schema recusa (base / "" seria o próprio base_dir).
         if isinstance(val, str) and val.strip() and not val.startswith(("/", "~")):
             paths_raw[key] = str(base / val)
 
-    raw.pop("schema_version", None)
-    schema = load_and_validate(path, raw)
-    _check_safe_paths(schema, path)
-    return AppConfig(schema, path.resolve(), tuple(notes))
+    work.pop("schema_version", None)
+    schema = load_and_validate(origin, work)
+    _check_safe_paths(schema, origin)
+    return schema, migrated, notes
 
 
-def _migrate(raw: dict[str, Any], path: Path) -> list[str]:
+def load_config(path: Path | None = None) -> AppConfig:
+    """
+    O config: de um arquivo (`path`) ou, sem `path`, do banco de configurações.
+
+    Sem nada no banco, um config.yaml antigo é importado uma vez (o arquivo fica
+    como está). Depois disso o banco vale e o arquivo é ignorado, com aviso.
+
+    Raises:
+        NotConfigured: nada no banco e nenhum config.yaml para importar.
+        ConfigError (SystemExit): valor inválido, caminho perigoso ou versão mais nova.
+    """
+    if path is not None:
+        schema, _data, migration = parse(read_file(Path(path)), Path(path).name)
+        return AppConfig(schema, str(Path(path).resolve()), tuple(migration))
+
+    from emupipeline.core import settings
+
+    rev = settings.current()
+    if rev is None:
+        legacy = legacy_config_path()
+        if legacy is None:
+            raise NotConfigured(
+                "Nada configurado ainda.\n"
+                "Abra o painel (emupipeline --web) e preencha Configurações, ou importe um "
+                "arquivo: emupipeline config import <arquivo>."
+            )
+        rev = settings.import_file(legacy)
+        notes: tuple[str, ...] = (
+            f"{LEGACY_NOTE} {legacy} importado para {settings.settings_path()} "
+            f"(versão {rev.id}); de agora em diante vale o banco.",
+        )
+    else:
+        notes = ()
+        try:
+            legacy = legacy_config_path()
+        except FileNotFoundError:  # variável velha: o banco vale, não há o que avisar
+            legacy = None
+        if legacy is not None:
+            notes = (
+                f"{LEGACY_NOTE} {legacy} ignorado: a configuração está em "
+                f"{settings.settings_path()}. Para usar o arquivo: "
+                f"emupipeline config import {legacy}",
+            )
+    origin = f"{settings.settings_path()} (versão {rev.id})"
+    schema, _data, migration = parse(rev.data, origin)
+    return AppConfig(schema, origin, notes + rev.notes + tuple(migration), rev.id)
+
+
+def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
     version = raw.get("schema_version", 0)
-    if not isinstance(version, int) or version < 0:
-        raise SystemExit(f"\n❌  {path.name}: schema_version inválida: {version!r}\n")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 0:
+        raise ConfigError(
+            origin, [FieldError("schema_version", version, "schema_version inválida")]
+        )
     if version > SCHEMA_VERSION:
-        raise SystemExit(
-            f"\n❌  {path.name} é de uma versão mais nova do EmuPipeline "
-            f"(schema_version {version}; este programa lê até {SCHEMA_VERSION}).\n"
-            "    Atualize o programa.\n"
+        raise ConfigError(
+            origin,
+            [
+                FieldError(
+                    "schema_version",
+                    version,
+                    "configuração de uma versão mais nova do EmuPipeline (este programa "
+                    f"lê até {SCHEMA_VERSION}). Atualize o programa.",
+                )
+            ],
         )
     notes = []
-    while version < SCHEMA_VERSION:
-        notes.append(_MIGRATIONS[version](raw))
-        version += 1
+    try:
+        while version < SCHEMA_VERSION:
+            notes.append(_MIGRATIONS[version](raw))
+            version += 1
+    except _Refused as exc:
+        raise ConfigError(origin, [exc.error]) from None
+    raw["schema_version"] = SCHEMA_VERSION
     return notes
 
 
@@ -321,9 +428,11 @@ def get_config() -> AppConfig:
         from emupipeline.core.logger import setup_logger
 
         # DEBUG: a saída --json das ferramentas não pode ganhar linhas extras, e
-        # ler um arquivo antigo não pede ação do usuário.
+        # ler uma versão antiga não pede ação do usuário. Um config.yaml que
+        # ficou para trás (ignorado ou acabado de importar) pede: WARNING.
+        log = setup_logger("Config")
         for note in loaded.notes:
-            setup_logger("Config").debug(note)
+            (log.warning if note.startswith(LEGACY_NOTE) else log.debug)(note)
     return loaded
 
 
@@ -335,7 +444,7 @@ def set_config(config: AppConfig | None) -> None:
 
 
 def reload_config() -> AppConfig:
-    """Lê o config.yaml de novo para as próximas execuções."""
+    """Lê a configuração de novo para as próximas execuções."""
     config = load_config()
     set_config(config)
     return config
@@ -358,7 +467,7 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def _check_safe_paths(schema: Any, config_path: Path) -> None:
+def _check_safe_paths(schema: Any, origin: str) -> None:
     """
     Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
 
@@ -381,10 +490,7 @@ def _check_safe_paths(schema: Any, config_path: Path) -> None:
         if out:
             ensure_within(base, resolve_user_path(base, out), key="compare.output_dir")
     except UnsafePathError as exc:
-        raise SystemExit(
-            f"\n❌  ERRO DE CONFIGURAÇÃO em {config_path.name}\n\n"
-            f"  Campo : {exc.key}\n  Valor : {exc.value!r}\n  Erro  : {exc.reason}\n"
-        ) from None
+        raise ConfigError(origin, [FieldError(exc.key, exc.value, exc.reason)]) from None
 
 
 def _iter_dirs(schema: Any) -> list[tuple[str, Any]]:

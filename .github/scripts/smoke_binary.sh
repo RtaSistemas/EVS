@@ -8,16 +8,27 @@ BIN="$(realpath "$1")"
 WORK="$(mktemp -d)"
 trap 'kill "${WEB_PID:-0}" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
-# Config mínimo, isolado (base_dir dentro de $WORK).
-sed "s#^  base_dir: .*#  base_dir: \"$WORK/base\"#" config.yaml.example > "$WORK/config.yaml"
+# Configuração mínima, isolada: banco em $WORK, importada pelo próprio binário (WO-006).
+export EMUPIPELINE_SETTINGS="$WORK/settings.db"
+cat > "$WORK/config.json" <<JSON
+{"schema_version": 5,
+ "global": {"base_dir": "$WORK/base"},
+ "paths": {"dat_file": "dats/arcade.dat", "input_roms": "roms", "output_roms": "out/roms",
+           "images": "media", "output_xml": "out/gamelist.xml", "output_dats": "out/dats",
+           "output_reports": "output/reports", "output_logs": "out/logs"}}
+JSON
 mkdir -p "$WORK/base/output/reports"
-export EMUPIPELINE_CONFIG="$WORK/config.yaml"
 
 echo "== versão"
 expected="emupipeline $(uv run --frozen python -c 'import emupipeline; print(emupipeline.__version__)')"
 got="$("$BIN" --version)"
 echo "binário: $got | pacote: $expected"
 [ "$got" = "$expected" ]
+
+echo "== configuração pelo binário (import, set, get)"
+"$BIN" config import "$WORK/config.json"
+"$BIN" config set videos.crf=23
+[ "$("$BIN" config get videos.crf)" = "23" ]
 
 echo "== steps registrados (binário x instalação dev)"
 list_ids() { awk '$1 ~ /^[0-9]+$/ {print $2}' | sort; }

@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).with_name("browser") / "panel_check.js"
+SETTINGS_SCRIPT = Path(__file__).with_name("browser") / "settings_check.js"
 
 
 def _node_playwright() -> bool:
@@ -38,15 +39,16 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
-def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
-    cfg = config_factory()
+def _run_with_panel(script: Path, *args: str) -> dict:
+    """Sobe o painel (o banco de configurações do teste), roda o script e lê o relatório."""
+    import os
+
     port = _free_port()
     server = subprocess.Popen(
         [sys.executable, "-m", "emupipeline", "--web", "--no-browser", "--port", str(port)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        env={**__import__("os").environ, "EMUPIPELINE_CONFIG": str(cfg.path)},
+        env=dict(os.environ),  # EMUPIPELINE_SETTINGS: o banco do teste
     )
     try:
         deadline = time.monotonic() + 30
@@ -56,7 +58,7 @@ def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
                     break
             time.sleep(0.2)
         result = subprocess.run(
-            [shutil.which("node") or "node", str(SCRIPT), f"http://127.0.0.1:{port}/"],
+            [shutil.which("node") or "node", str(script), f"http://127.0.0.1:{port}/", *args],
             capture_output=True,
             text=True,
             timeout=120,
@@ -65,7 +67,41 @@ def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
     finally:
         server.terminate()
         server.wait(timeout=10)
-    report = json.loads(result.stdout.strip().splitlines()[-1])
+    report: dict = json.loads(result.stdout.strip().splitlines()[-1])
+    return report
+
+
+@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
+    config_factory()
+    report = _run_with_panel(SCRIPT)
     assert report["problems"] == [], report
     assert report["fontsOk"] is True
     assert "SIMULA" in report["badge"]
+
+
+@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+def test_settings_screen_refuses_saves_and_shows_history(config_factory) -> None:
+    """EVS-WO-006 T4: a tela recusa campo a campo, grava, mostra o que mudou."""
+    from emupipeline.core import settings
+
+    cfg = config_factory()
+    (cfg.get("paths", "images") / "snes").mkdir(parents=True)  # o seletor começa aqui
+    report = _run_with_panel(SETTINGS_SCRIPT, "edit")
+    assert report["problems"] == [], report
+    assert "51" in report["refused"]  # o limite do schema
+    assert report["where"].startswith(f"Versão {report['before'] + 1} ")
+    assert "(painel)" in report["where"]
+    assert report["revisions"] == report["before"] + 1
+    assert report["diff"] == "videos.crf 28 → 22"
+    assert report["picked"] is True and report["dirty"] is True  # escolhido, ainda não gravado
+    now = settings.current()
+    assert now is not None and now.data["videos"]["crf"] == 22
+
+
+@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+    report = _run_with_panel(SETTINGS_SCRIPT, "empty")
+    assert report["problems"] == [], report
+    assert report["opened"] is True and "Nada configurado" in report["alert"]

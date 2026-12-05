@@ -1,0 +1,434 @@
+/* ============================================================
+   EmuPipeline Control Center — settings.js  (EVS-WO-006)
+   Tela de Configurações gerada a partir do schema (pydantic → JSON Schema).
+   Usa $, el, api e toast do app.js (carregado depois; só chamados em uso).
+   ============================================================ */
+"use strict";
+
+const cfgState = {
+  schema: null,      // JSON Schema da configuração
+  saved: {},         // valores gravados na versão atual
+  values: {},        // cópia em edição
+  effective: null,   // o que vale (com padrões); null sem configuração
+  revision: null,    // versão lida (null: nada gravado)
+  errors: {},        // campo → mensagem (da última gravação recusada)
+  section: null,     // seção mostrada
+  view: "edit",      // edit | history
+  picker: null,      // { input, path } do seletor de pasta aberto
+};
+
+/* ── utilidades do schema ───────────────────────────────────────── */
+
+function cfgResolve(spec) {
+  if (spec && spec.$ref) return cfgState.schema.$defs[spec.$ref.split("/").pop()];
+  return spec || {};
+}
+
+/* {anyOf: [X, {type: null}]} → [X, true] */
+function cfgUnwrap(spec) {
+  const s = cfgResolve(spec);
+  if (Array.isArray(s.anyOf)) {
+    const real = s.anyOf.filter((x) => x.type !== "null");
+    if (real.length === 1) {
+      return [{ ...cfgResolve(real[0]), description: s.description, default: s.default }, true];
+    }
+  }
+  return [s, false];
+}
+
+function cfgChoices(spec) {
+  if (Array.isArray(spec.enum)) return spec.enum;
+  const m = /^\^\(([\w|-]+)\)\$$/.exec(spec.pattern || "");
+  return m ? m[1].split("|") : null;
+}
+
+function cfgGet(obj, path) {
+  let cur = obj;
+  for (const part of path) {
+    if (cur === null || typeof cur !== "object" || !(part in cur)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function cfgSet(obj, path, value) {
+  let cur = obj;
+  for (const part of path.slice(0, -1)) {
+    if (cur[part] === null || typeof cur[part] !== "object") cur[part] = {};
+    cur = cur[part];
+  }
+  if (value === undefined) delete cur[path[path.length - 1]];
+  else cur[path[path.length - 1]] = value;
+}
+
+function cfgDefault(spec, path) {
+  const eff = cfgState.effective ? cfgGet(cfgState.effective, path) : undefined;
+  return eff !== undefined ? eff : spec.default;
+}
+
+/* Título curto de uma seção: a primeira frase da descrição. */
+function cfgTitle(description, key) {
+  return (description || key).split(". ")[0].replace(/\.$/, "");
+}
+
+function cfgShow(value) {
+  if (value === undefined || value === null || value === "") return "vazio";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+/* ── abrir, ler e gravar ────────────────────────────────────────── */
+
+async function openSettings(section = null) {
+  $("#settings-overlay").classList.remove("hidden");
+  await loadSettings();
+  if (section) cfgState.section = section;
+  cfgState.view = "edit";
+  renderSettings();
+  $("#btn-settings-close").focus();
+}
+
+function closeSettings() {
+  if (cfgDirty() && !window.confirm("Descartar as mudanças que não foram gravadas?")) return;
+  $("#settings-overlay").classList.add("hidden");
+  closePicker();
+}
+
+async function loadSettings() {
+  const data = await api("/api/settings");
+  cfgState.schema = data.schema;
+  cfgState.saved = data.values || {};
+  cfgState.values = structuredClone(cfgState.saved);
+  cfgState.effective = data.effective;
+  cfgState.revision = data.revision;
+  cfgState.errors = {};
+  for (const e of data.error || []) cfgState.errors[e.field] = e.message;
+  if (!cfgState.section) cfgState.section = Object.keys(data.schema.properties)[0];
+  $("#settings-where").textContent = data.revision
+    ? `Versão ${data.revision} · gravada ${fmtStamp(data.saved_at)} (${data.source}) · ${data.settings_path}`
+    : `Nada gravado ainda · ${data.settings_path}`;
+}
+
+function fmtStamp(iso) {
+  try { return new Date(iso).toLocaleString("pt-BR"); } catch { return iso; }
+}
+
+function cfgDirty() {
+  return JSON.stringify(cfgState.values) !== JSON.stringify(cfgState.saved);
+}
+
+async function saveSettings() {
+  const btn = $("#btn-settings-save");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ values: cfgState.values, expected: cfgState.revision || 0 }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 422) {
+      cfgState.errors = {};
+      for (const e of data.errors || []) cfgState.errors[e.field] = e.message;
+      const first = Object.keys(cfgState.errors)[0];
+      if (first) cfgState.section = first.split(".")[0];
+      renderSettings();
+      toast(`Nada gravado: ${Object.keys(cfgState.errors).length} campo(s) recusado(s).`, true);
+      return;
+    }
+    if (!res.ok) throw new Error(data.detail || `Erro ${res.status}`);
+    toast(data.applied === "next_run"
+      ? `Versão ${data.revision} gravada. Vale a partir da próxima execução.`
+      : `Versão ${data.revision} gravada.`);
+    await afterNewVersion();
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* O resto do painel lê a configuração nova (pastas, ferramentas, prévia). */
+async function afterNewVersion() {
+  await loadSettings();
+  renderSettings();
+  await loadInfo();
+  loadEnv();
+  loadPreviewLists();
+}
+
+/* ── desenho ────────────────────────────────────────────────────── */
+
+function renderSettings() {
+  const nav = $("#settings-nav");
+  nav.replaceChildren();
+  const props = cfgState.schema.properties;
+  for (const [key, spec] of Object.entries(props)) {
+    const bad = Object.keys(cfgState.errors).some((f) => f === key || f.startsWith(`${key}.`));
+    nav.append(el("button", {
+      type: "button",
+      class: `nav-item${cfgState.view === "edit" && cfgState.section === key ? " active" : ""}${bad ? " bad" : ""}`,
+      onclick: () => { cfgState.view = "edit"; cfgState.section = key; renderSettings(); },
+    }, cfgTitle(spec.description, key)));
+  }
+  nav.append(el("button", {
+    type: "button", class: `nav-item nav-history${cfgState.view === "history" ? " active" : ""}`,
+    onclick: () => { cfgState.view = "history"; renderSettings(); },
+  }, "Histórico"));
+
+  const body = $("#settings-body");
+  body.replaceChildren();
+  if (cfgState.view === "history") {
+    renderHistory(body);
+  } else {
+    const [spec] = cfgUnwrap(props[cfgState.section]);
+    if (spec.properties) {
+      if (spec.description) body.append(el("p", { class: "cfg-intro", text: spec.description }));
+      body.append(renderGroup(spec, [cfgState.section]));
+    } else {  // seção que é um mapa (tools): um campo só
+      body.append(el("div", { class: "cfg-group" }, renderField(props[cfgState.section], [cfgState.section], false)));
+    }
+  }
+  const dirty = cfgDirty();
+  $("#btn-settings-save").disabled = !dirty && cfgState.revision !== null;
+  $("#btn-settings-discard").disabled = !dirty;
+  $("#settings-dirty").classList.toggle("hidden", !dirty);
+}
+
+function renderGroup(spec, path) {
+  const box = el("div", { class: "cfg-group" });
+  const required = new Set(spec.required || []);
+  for (const [key, child] of Object.entries(spec.properties || {})) {
+    const [inner] = cfgUnwrap(child);
+    if (inner.properties) {
+      box.append(el("fieldset", { class: "cfg-sub" },
+        el("legend", { text: inner.description || key }),
+        renderGroup(inner, [...path, key])));
+    } else {
+      box.append(renderField(child, [...path, key], required.has(key)));
+    }
+  }
+  return box;
+}
+
+function renderField(rawSpec, path, required) {
+  const [spec, nullable] = cfgUnwrap(rawSpec);
+  const id = `cfg-${path.join("-")}`;
+  const dotted = path.join(".");
+  const stored = cfgGet(cfgState.values, path);
+  const fallback = cfgDefault(spec, path);
+  const error = cfgState.errors[dotted];
+  const control = renderControl(spec, path, id, stored, fallback, nullable);
+  const reset = stored !== undefined && !required
+    ? el("button", { type: "button", class: "btn-chip", title: "Voltar ao padrão",
+                     "aria-label": `Voltar ${dotted} ao padrão`,
+                     onclick: () => { cfgSet(cfgState.values, path, undefined); renderSettings(); } }, "↺")
+    : null;
+  const label = path[path.length - 1];
+  return el("div", { class: `cfg-field${error ? " has-error" : ""}${stored !== undefined ? " is-set" : ""}` },
+    el("div", { class: "cfg-head" },
+      el("label", { for: id, class: "cfg-label mono", text: required ? `${label} *` : label }),
+      reset),
+    control,
+    rawSpec.description || spec.description
+      ? el("div", { class: "cfg-help", text: rawSpec.description || spec.description }) : null,
+    el("div", { class: "cfg-default", text: stored === undefined
+      ? (required ? "obrigatório" : `padrão: ${cfgShow(fallback)}`)
+      : `padrão: ${cfgShow(spec.default)}` }),
+    error ? el("div", { class: "cfg-error", role: "alert", text: error }) : null);
+}
+
+function isPathSpec(spec) {
+  return spec.format === "path";
+}
+
+function renderControl(spec, path, id, stored, fallback, nullable) {
+  const set = (value) => { cfgSet(cfgState.values, path, value); delete cfgState.errors[path.join(".")]; renderSettings(); };
+  const choices = cfgChoices(spec);
+
+  if (spec.type === "boolean") {
+    const box = el("input", { id, type: "checkbox", class: "cfg-switch" });
+    box.checked = stored !== undefined ? Boolean(stored) : Boolean(fallback);
+    box.addEventListener("change", () => set(box.checked));
+    return el("label", { class: "checkbox-label" }, box, box.checked ? "ligado" : "desligado");
+  }
+  if (choices) {
+    const sel = el("select", { id, class: "cfg-input" },
+      ...(nullable ? [el("option", { value: "", text: "(vazio)" })] : []),
+      ...choices.map((c) => el("option", { value: c, text: c })));
+    sel.value = stored !== undefined ? (stored ?? "") : (fallback ?? "");
+    sel.addEventListener("change", () => set(sel.value === "" ? null : sel.value));
+    return sel;
+  }
+  if (spec.type === "integer" || spec.type === "number") {
+    const input = el("input", {
+      id, type: "number", class: "cfg-input",
+      min: spec.minimum ?? spec.exclusiveMinimum, max: spec.maximum ?? spec.exclusiveMaximum,
+      step: spec.type === "integer" ? 1 : "any", placeholder: cfgShow(fallback),
+    });
+    if (stored !== undefined && stored !== null) input.value = stored;
+    input.addEventListener("change", () => {
+      if (input.value === "") set(nullable && stored !== undefined ? null : undefined);
+      else set(spec.type === "integer" ? parseInt(input.value, 10) : parseFloat(input.value));
+    });
+    return input;
+  }
+  if (spec.type === "array" && cfgResolve(spec.items).type === "string") {
+    const area = el("textarea", { id, class: "cfg-input cfg-list", rows: 3,
+                                  placeholder: (fallback || []).join("\n") });
+    if (Array.isArray(stored)) area.value = stored.join("\n");
+    area.addEventListener("change", () => {
+      const items = area.value.split("\n").map((x) => x.trim()).filter(Boolean);
+      set(area.value.trim() === "" ? undefined : items);
+    });
+    return el("div", {}, area, el("div", { class: "cfg-hint", text: "Um item por linha." }));
+  }
+  if (spec.type === "object" || spec.type === "array") {
+    const area = el("textarea", { id, class: "cfg-input cfg-json mono", rows: 4,
+                                  placeholder: JSON.stringify(fallback ?? {}, null, 1) });
+    if (stored !== undefined) area.value = JSON.stringify(stored, null, 1);
+    area.addEventListener("change", () => {
+      if (area.value.trim() === "") { set(undefined); return; }
+      try { set(JSON.parse(area.value)); }
+      catch { cfgState.errors[path.join(".")] = "JSON inválido"; renderSettings(); }
+    });
+    return el("div", {}, area, el("div", { class: "cfg-hint", text: "Em JSON." }));
+  }
+  const input = el("input", { id, type: "text", class: "cfg-input mono", placeholder: cfgShow(fallback),
+                              spellcheck: "false" });
+  if (stored !== undefined && stored !== null) input.value = stored;
+  input.addEventListener("change", () => {
+    const v = input.value.trim();
+    set(v === "" ? (nullable && stored !== undefined ? null : undefined) : v);
+  });
+  if (!isPathSpec(spec)) return input;
+  return el("div", { class: "cfg-path" }, input,
+    el("button", { type: "button", class: "btn-chip", title: "Escolher pasta",
+                   "aria-label": `Escolher pasta para ${path.join(".")}`,
+                   onclick: () => openPicker(path, input.value || (typeof fallback === "string" ? fallback : "")) },
+       "📁"));
+}
+
+/* ── histórico ──────────────────────────────────────────────────── */
+
+function flatten(obj, prefix = "", out = {}) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === "object" && !Array.isArray(v)) flatten(v, key, out);
+    else out[key] = v;
+  }
+  return out;
+}
+
+async function renderHistory(body) {
+  body.append(el("p", { class: "cfg-intro",
+    text: "Cada gravação é uma versão. Restaurar grava os valores antigos como uma versão nova." }));
+  const list = el("ol", { class: "cfg-history" });
+  body.append(list);
+  let data;
+  try { data = await api("/api/settings/history"); } catch (e) { toast(e.message, true); return; }
+  if (!data.revisions.length) list.append(el("li", { class: "muted", text: "Nenhuma versão gravada." }));
+  for (const r of data.revisions) {
+    const changes = el("div", { class: "cfg-changes hidden" });
+    const current = r.revision === cfgState.revision;
+    const item = el("li", { class: "cfg-rev" },
+      el("div", { class: "cfg-rev-head" },
+        el("span", { class: "mono", text: `v${r.revision}` }),
+        el("span", { text: fmtStamp(r.saved_at) }),
+        el("span", { class: "muted", text: r.source }),
+        el("span", { class: "title-actions" },
+          el("button", { type: "button", class: "btn-chip", onclick: () => showChanges(r.revision, changes) },
+             "o que muda"),
+          current ? el("span", { class: "tag", text: "atual" })
+            : el("button", { type: "button", class: "btn-chip", onclick: () => restoreRevision(r.revision) },
+                 "restaurar"))),
+      changes);
+    list.append(item);
+  }
+}
+
+async function showChanges(revision, box) {
+  if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
+  const old = await api(`/api/settings/revision/${revision}`);
+  const a = flatten(old.values);
+  const b = flatten(cfgState.saved);
+  box.replaceChildren();
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== "schema_version").sort();
+  const diff = keys.filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  if (!diff.length) box.append(el("div", { class: "muted", text: "Igual à versão atual." }));
+  for (const k of diff) {
+    box.append(el("div", { class: "cfg-diff mono" },
+      el("span", { text: k }), " ",
+      el("span", { class: "cfg-diff-old", text: cfgShow(a[k]) }), " → ",
+      el("span", { class: "cfg-diff-new", text: cfgShow(b[k]) })));
+  }
+  box.prepend(el("div", { class: "cfg-hint", text: `Versão ${revision} → versão atual:` }));
+  box.classList.remove("hidden");
+}
+
+async function restoreRevision(revision) {
+  if (cfgDirty() && !window.confirm("Há mudanças não gravadas. Descartar e restaurar?")) return;
+  try {
+    const r = await api("/api/settings/restore", { method: "POST", body: { revision } });
+    toast(`Versão ${revision} restaurada como versão ${r.revision}.`);
+    await afterNewVersion();
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ── seletor de pasta ───────────────────────────────────────────── */
+
+async function openPicker(path, start) {
+  cfgState.picker = { path, current: "" };
+  $("#picker-overlay").classList.remove("hidden");
+  await browsePicker(start && start.startsWith("/") ? start : "");
+}
+
+function closePicker() {
+  cfgState.picker = null;
+  $("#picker-overlay").classList.add("hidden");
+}
+
+async function browsePicker(target) {
+  let data;
+  try {
+    data = await api(`/api/fs/dirs?path=${encodeURIComponent(target)}`);
+  } catch (e) {
+    if (target) { toast(`${e.message} Mostrando a home.`, true); return browsePicker(""); }
+    toast(e.message, true);
+    return;
+  }
+  cfgState.picker.current = data.path;
+  $("#picker-path").textContent = data.path;
+  const list = $("#picker-list");
+  list.replaceChildren();
+  if (data.path !== data.parent) {
+    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(data.parent) }, "⬆ ..")));
+  }
+  for (const name of data.dirs) {
+    const full = data.path.endsWith("/") ? `${data.path}${name}` : `${data.path}/${name}`;
+    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(full) }, `📁 ${name}`)));
+  }
+  if (!data.dirs.length) list.append(el("li", { class: "muted", text: "Sem subpastas." }));
+}
+
+function choosePicker() {
+  if (!cfgState.picker) return;
+  cfgSet(cfgState.values, cfgState.picker.path, cfgState.picker.current);
+  delete cfgState.errors[cfgState.picker.path.join(".")];
+  closePicker();
+  renderSettings();
+}
+
+function bindSettings() {
+  $("#btn-settings-open").addEventListener("click", () => openSettings());
+  $("#btn-settings-edit").addEventListener("click", () => openSettings("paths"));
+  $("#btn-settings-close").addEventListener("click", closeSettings);
+  $("#btn-settings-save").addEventListener("click", saveSettings);
+  $("#btn-settings-discard").addEventListener("click", () => {
+    cfgState.values = structuredClone(cfgState.saved);
+    cfgState.errors = {};
+    renderSettings();
+  });
+  $("#btn-picker-cancel").addEventListener("click", closePicker);
+  $("#btn-picker-choose").addEventListener("click", choosePicker);
+}

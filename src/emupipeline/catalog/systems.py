@@ -8,7 +8,7 @@ Cada dispositivo chama a mesma plataforma de um jeito: `psx`, `ps1`, `PS1`,
 Regras:
   - A comparação ignora maiúsculas, espaços, hífens, pontos e sublinhados.
   - Pastas que não estão na tabela ficam com o próprio nome normalizado.
-  - `catalog.system_aliases` no config.yaml completa ou troca a tabela.
+  - `catalog.system_aliases` na configuração completa ou troca a tabela.
 
 Sets de arcade de versões diferentes (`mame`, `mame2003plus`, `fbneo`) não
 são juntados: um zip de uma versão não serve para a outra.

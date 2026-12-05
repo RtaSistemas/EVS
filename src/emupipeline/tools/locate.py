@@ -2,7 +2,7 @@
 Onde está cada ferramenta externa.
 
 Ordem de busca de um executável:
-  1. config.yaml — tools.<id>.path (se não existir: erro, sem procurar outro);
+  1. configuração — tools.<id>.path (se não existir: erro, sem procurar outro);
   2. instalação gerenciada pelo EmuPipeline (~/.local/opt/emupipeline/tools e
      /opt/emupipeline/tools), lida de installed.json;
   3. instalações manuais conhecidas (ex.: /opt/ffmpeg/ffmpeg, feitas por scripts);
