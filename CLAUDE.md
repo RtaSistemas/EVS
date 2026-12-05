@@ -92,7 +92,11 @@ src/emupipeline/
     ├── security.py         checagem de Origin + CSP e cabeçalhos em toda resposta
     ├── preview.py          prévia antes/depois de um preset (só pastas do config, cache limitado)
     ├── settings_api.py     tela Configurações: ler, gravar (422/409), histórico, seletor de pasta
-    └── ui/                 index.html, app.js, settings.js, style.css (sem framework, sem build)
+    ├── originals_api.py    originais: listar, restaurar, apagar (o mesmo core.trash do terminal)
+    ├── command_jobs.py     upscale-bench e catalog scan/import-dat como subprocesso (3 comandos fixos)
+    ├── triage_view.py      triagem: CSV mais novo + miniaturas (ImageMagick) em cache limitado
+    └── ui/                 index.html, app.js, settings.js, originals.js, commands.js, triage.js,
+                            style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
@@ -366,6 +370,14 @@ Nos testes, conteúdos iguais contam como o mesmo arquivo (a chave é o SHA-256)
 dê bytes diferentes a cada imagem (`PNG + b"nome"`). `paths.images` no
 `config_factory` é `tmp_project/output/images`; a caixa de entrada do step 5 é
 `source/images`.
+
+### Painel web: comandos longos rodam como subprocesso
+
+O painel não faz o trabalho de `upscale-bench` nem de `catalog scan` no próprio
+processo: `web/command_jobs.py` roda o mesmo comando do terminal e repassa a saída.
+Comando novo no painel = um `kind` com os parâmetros validados em `build_command`
+(nada do navegador vira argumento sem regra). Imagem na tela: nunca `file://` (a
+CSP bloqueia); sirva pelo servidor, dentro de `paths.images` (`triage_view.thumbnail`).
 
 ### Painel web: steps não podem pedir input()
 

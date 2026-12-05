@@ -840,12 +840,16 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A folder picker for paths. The history of versions. | Change and save. A value that is not valid shows its error next to the field, and nothing is saved. In **History**: see what changed in a version, and put it back. |
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
-| **Mode** (left) | Simulate, Audit, or Execute | Set threads, and stop or continue after an error |
+| **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again what already exists** (`--reverify`: it checks the files that a step made before and makes again each one that fails; it is off at each start) |
 | **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 8 automatic steps |
 | **Progress** (center) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run |
 | **Log** (center) | Live log lines | Filter by level, follow, clear |
 | **Tools** (right) | Result of the external tools check | Check again, or click **Manage** |
 | **Tools window** (badge at the top, or **Manage**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
+| **Image triage** (right) | The newest triage report (step 15): empty, blurry, small, and duplicate pictures, with thumbnails | **View** opens the thumbnails. The triage only reports: nothing changes. |
+| **Catalog** (right) | The ROM catalog: volumes, DATs, and the share of identified files per system | **DAT…** imports DATs. **Scan…** reads a ROM folder of a device (folder picker, device name, threads, full hash). The output of the command shows live. |
+| **Upscale benchmark** (right) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
+| **Originals** (right) | The files that steps replaced and kept in `.emupipeline-original/`, by run, with the space used | **Restore** (it shows what will come back; a file that already exists is replaced only if you agree, and the current one is kept first). **Delete…** removes runs older than N days for good (it shows the space first; `0` deletes all). Both wait while a run is active. |
 | **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab |
 
 A step that needs a missing program shows the tag `falta <program>`. If you start it, the Control Center offers **Install now** first.

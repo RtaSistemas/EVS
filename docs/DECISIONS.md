@@ -280,6 +280,15 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_settings.py`; `tests/unit/test_config.py::TestLegacyFile`, `::TestDescriptions`, `::TestRefusalInPortuguese`; `tests/unit/test_config_cli.py`; `tests/unit/test_web_server.py::TestSettings`; `tests/e2e/test_panel_browser.py::test_settings_screen_refuses_saves_and_shows_history`.
 
+## D24. O painel mostra o que o terminal faz, sem lógica própria
+
+- **Decisão (dono, EVS-WO-007).** Tudo que o terminal faz pode ser feito no painel: originais (listar, restaurar, apagar), `--reverify`, benchmark do upscale, triagem com miniaturas e catálogo. O painel não tem lógica própria: chama o mesmo código (`core.trash`) ou roda o mesmo comando como subprocesso (`web/command_jobs.py`, só `upscale-bench`, `catalog scan` e `catalog import-dat`).
+- **Por quê.** Uma implementação por função (D14): o que o painel mostra é, por construção, o que o terminal faria. O subprocesso mantém o servidor leve e a saída ao vivo; o mesmo padrão já valia para as ferramentas.
+- **Condições.** Parâmetro do navegador só vira argumento depois da validação (modelo, tile, caminho absoluto existente, dispositivo); um comando ou execução por vez; ações que mudam arquivos (restaurar, apagar) pedem confirmação e antes simulam; imagens vão pelo servidor (a CSP bloqueia `file://`), só de `paths.images`, com miniaturas em cache limitado.
+- **Custo aceito.** Apagar originais pelo painel é um clique a mais perto do perigo: por isso mostra o espaço, pede confirmação, e "apagar tudo" (0 dias) exige um campo próprio na API.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_web_server.py::TestOriginals`; `tests/unit/test_web_commands.py`; `tests/e2e/test_panel_browser.py`; `tests/integration/test_triage_browser.py`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

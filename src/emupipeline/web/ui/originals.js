@@ -16,8 +16,8 @@ async function loadOriginals() {
   for (const r of data.runs) {
     list.append(el("li", { class: "orig-row" },
       el("span", { class: "mono", text: r.run_id }),
-      el("span", { text: `${r.files} arquivo(s) · ${fmtSize(r.bytes)}` }),
-      r.missing.length ? el("span", { class: "tag tag-danger", title: r.missing.join("\n"), text: "disco desligado?" }) : el("span"),
+      el("span", { class: "orig-size", text: `${r.files} arquivo(s) · ${fmtSize(r.bytes)}` }),
+      r.missing.length ? el("span", { class: "tag tag-danger", title: r.missing.join("\n"), text: "disco desligado?" }) : null,
       el("button", { type: "button", class: "btn-chip", onclick: () => restoreOriginals(r) }, "restaurar")));
   }
   if (!data.runs.length) list.append(el("li", { class: "muted", text: "Os arquivos que os steps substituem aparecem aqui." }));

@@ -24,8 +24,8 @@ async function loadTriage() {
     return;
   }
   const c = data.counts;
-  const parts = Object.entries(TRIAGE_TITLES).filter(([k]) => c[k]).map(([k, t]) => `${c[k]} ${t.toLowerCase()}`);
-  if (c.duplicate) parts.push(`${data.groups.length} grupo(s) de duplicadas`);
+  const parts = Object.entries(TRIAGE_TITLES).filter(([k]) => c[k]).map(([k, t]) => `${t.toLowerCase()}: ${c[k]}`);
+  if (c.duplicate) parts.push(`duplicadas: ${data.groups.length} grupo(s)`);
   sum.textContent = parts.length ? parts.join(" · ") : "Nada a apontar.";
   $("#btn-tri-open").disabled = false;
   cmdState.triage = data;

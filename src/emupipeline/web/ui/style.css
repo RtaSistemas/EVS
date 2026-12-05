@@ -641,3 +641,6 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .tri-item { width: 160px; }
 .tri-item img { display: block; width: 160px; height: 120px; object-fit: contain; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
 .tri-item figcaption { font-size: .62rem; color: var(--text-dim); word-break: break-all; margin-top: .2rem; }
+.orig-row .btn-chip { justify-self: end; }
+.cat-table th, .cat-table td { padding: .15rem .3rem; white-space: nowrap; }
+.cat-table { width: 100%; font-size: .62rem; }

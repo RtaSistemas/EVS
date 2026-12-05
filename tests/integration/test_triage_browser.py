@@ -35,6 +35,6 @@ def test_triage_thumbnails_load_in_the_panel(config_factory: Any, tmp_project: P
     (reports / "triagem-20200101-000000.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
     report = _run_with_panel(SCRIPT)
     assert report["problems"] == [], report
-    assert "1 vazias" in report["summary"] and "1 grupo(s) de duplicadas" in report["summary"]
+    assert "vazias: 1" in report["summary"] and "duplicadas: 1 grupo(s)" in report["summary"]
     assert report["images"] == 3
     assert any(h.startswith("Duplicadas") for h in report["headings"])

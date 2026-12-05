@@ -15,7 +15,7 @@ const { chromium } = require("playwright");
       console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   });
   await page.goto(url);
-  await page.waitForFunction(() => /vazias|duplicadas/.test(document.querySelector("#tri-summary").textContent));
+  await page.waitForFunction(() => /vazias: |duplicadas: /.test(document.querySelector("#tri-summary").textContent));
   out.summary = await page.textContent("#tri-summary");
   await page.click("#btn-tri-open");
   await page.waitForSelector("#tri-overlay:not(.hidden) .tri-item img");
