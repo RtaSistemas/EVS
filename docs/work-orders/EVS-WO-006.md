@@ -8,7 +8,7 @@
 | Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese. |
 | Rules | D13, D14, D15 (every test is born red; mutation gate stays at zero). |
 | Version | v1 (2026-12-05) |
-| **Status** | In progress. |
+| **Status** | **Done (2026-12-05)**, commits `3efdc8c` (T0–T5) and the T6 commit. Found on the way: a stale `EMUPIPELINE_CONFIG` to a missing file blocked a configured database (fixed); pydantic messages were in English (now Portuguese); with nothing configured, the panel asked for tools and preview and logged 400/500 (now it waits). |
 
 ## Owner decision (2026-12-05)
 
@@ -56,7 +56,7 @@ D23 (replaces D5), README, `CLAUDE.md`, `CHANGELOG.md`; `config.yaml.example` an
 
 ## Definition of Done
 
-- [ ] No command reads a YAML file as its configuration (only `config import` and the one-time import).
-- [ ] Every setting can be changed in the panel, with the same refusals as the terminal.
-- [ ] History and restore work in the panel and in the terminal.
-- [ ] Mutation gate at zero (with `core/settings.py`); CI green.
+- [x] No command reads a YAML file as its configuration (only `config import` and the one-time import).
+- [x] Every setting can be changed in the panel, with the same refusals as the terminal.
+- [x] History and restore work in the panel and in the terminal.
+- [x] Mutation gate at zero (with `core/settings.py`); CI green.

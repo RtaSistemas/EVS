@@ -35,8 +35,9 @@ mypy src/emupipeline/
 ```
 src/emupipeline/
 ├── core/           biblioteca interna — não editar sem testes
-│   ├── config.py           load_config() → AppConfig imutável; get_config() preguiçoso
-│   ├── config_schema.py    schema pydantic do config.yaml
+│   ├── config.py           parse() valida; load_config() → AppConfig imutável (do banco)
+│   ├── config_schema.py    schema pydantic: cada campo com descrição (a tela é gerada daqui)
+│   ├── settings.py         banco de configurações com histórico (~/.config/emupipeline, D23)
 │   ├── dat_manager.py      DatMaster: busca exata/fuzzy (search_scored) + identity
 │   ├── dat_cache.py        cache de DAT em SQLite (.cache/dat-cache.db)
 │   ├── dat_parser.py       Leitor de DAT em streaming (rom/disk com size/crc/sha1/md5)
@@ -75,6 +76,7 @@ src/emupipeline/
 │   ├── systems.py          nome de pasta → sistema (PS1 → psx)
 │   ├── status.py           consultas de resumo
 │   └── cli.py              subcomandos (despachado por cli.main quando argv[1] == "catalog")
+├── config/cli.py   emupipeline config show|get|set|unset|history|restore|import|export
 ├── trash/cli.py    emupipeline trash list | restore | purge
 ├── steps/
 │   ├── step_*.py           Cada step herda BaseProcessor + usa @register
@@ -89,17 +91,18 @@ src/emupipeline/
     ├── tools_jobs.py       roda `python -m emupipeline tools … --json` (com pkexec p/ /opt)
     ├── security.py         checagem de Origin + CSP e cabeçalhos em toda resposta
     ├── preview.py          prévia antes/depois de um preset (só pastas do config, cache limitado)
-    └── ui/                 index.html, app.js, style.css (sem framework, sem build)
+    ├── settings_api.py     tela Configurações: ler, gravar (422/409), histórico, seletor de pasta
+    └── ui/                 index.html, app.js, settings.js, style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
 ├── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
 ├── conventions/    regras deste arquivo checadas por AST (test_rules.py, test_single_source.py)
-└── test_isolation_guard.py   a suíte não toca o config real do desenvolvedor
+└── test_isolation_guard.py   a suíte não toca a configuração real (config.yaml e settings.db)
 scripts/bench_fuzzy.py  benchmark difflib × rapidfuzz (D17)
 ```
 
-Decisões de projeto (lixeira, verificação, pins, YAML × SQLite…): `docs/DECISIONS.md`.
+Decisões de projeto (lixeira, verificação, pins, configuração no banco…): `docs/DECISIONS.md`.
 
 ## Princípios (EVS-WO-003)
 
@@ -140,7 +143,8 @@ Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
 | Painel: pedido que muda algo com `Origin` de fora → 403; CSP sem nada inline | `tests/unit/test_web_server.py::TestOriginAndHeaders` |
 | Um step lê o config da execução (`self.config` / `self.context`); recarregar no meio não muda a execução | `tests/unit/test_pipeline.py::TestRunContext`, `::TestStepConfigComesFromRun` |
 | Nada de `pickle` (cache e estado em SQLite; ver D6) | `test_rules.py::test_no_pickle_in_the_package` |
-| A suíte nunca lê o `config.yaml` real nem acessa a rede | `tests/test_isolation_guard.py` |
+| A suíte nunca lê a configuração real (`config.yaml` nem `settings.db`) nem acessa a rede | `tests/test_isolation_guard.py` |
+| Configuração só pelo `core.settings` (painel e `emupipeline config`): nada inválido é gravado, recusa campo a campo | `tests/unit/test_settings.py`, `tests/unit/test_web_server.py::TestSettings` |
 
 ## Regras de código
 
@@ -292,7 +296,7 @@ with StagingTransaction(dest_dir) as txn:
 ### Config: `get_config()` nos pontos de entrada, `self.config` nos steps
 
 ```python
-# ❌ NUNCA no topo de um módulo (carregaria o config.yaml na importação)
+# ❌ NUNCA no topo de um módulo (leria o banco de configurações na importação)
 from emupipeline.core.config import cfg          # nome antigo: DeprecationWarning
 
 # ✅ Step: o Pipeline ativa o RunContext; self.config é o config DESTA execução
@@ -305,9 +309,18 @@ class MeuStep(BaseProcessor):
 from emupipeline.core.config import get_config, reload_config
 ```
 
-`load_config(path)` é pura (lê, migra `schema_version`, valida, devolve `AppConfig`
-imutável). `reload_config()` vale só para as próximas execuções. Testes: use o
-fixture `config_factory`; o conftest chama `reset_config()` entre testes.
+A configuração mora em `settings.db` (`core/settings.py`, D23): cada gravação é uma
+versão. `parse(raw, origin)` é a validação única (migra `schema_version`, resolve,
+valida, guarda de caminhos) e recusa com `ConfigError` (um `FieldError` por campo).
+`load_config()` lê a versão atual; `load_config(path)` lê um arquivo (importação,
+testes). `reload_config()` vale só para as próximas execuções.
+
+Campo novo no schema: escreva a descrição embaixo dele (docstring do atributo); a
+tela Configurações mostra (`test_config.py::TestDescriptions`).
+
+Testes: use o fixture `config_factory` (grava uma versão no banco do teste;
+`EMUPIPELINE_SETTINGS` aponta para um banco por teste, já com um config mínimo); o
+conftest chama `reset_config()` entre testes.
 (`test_rules.py::test_no_module_level_cfg_import`)
 
 ### Imagem: só pelo `core/imaging.py` (ImageMagick)

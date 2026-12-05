@@ -76,7 +76,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Reabrir se.** Essas fontes publicarem versões fixas com checksum.
 - **Testes.** `tests/unit/test_tools/test_installer.py::TestPinnedVersions`.
 
-## D5. O config continua em YAML
+## D5. O config continua em YAML — **substituída pela D23**
 
 - **Decisão.** `config.yaml` não vai para o SQLite. O arquivo ganhou
   `schema_version`; versões antigas são convertidas só em memória e versões mais
@@ -265,6 +265,20 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Custo aceito.** Normalizar deixa a biblioteca no tamanho de um aparelho; trocar de aparelho pede restaurar antes. O espaço dos originais só volta com `emupipeline trash purge`.
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_done.py`; `tests/unit/test_processor.py::TestInPlace`; `TestNotTwice` em `test_upscale.py`, `test_presets.py`, `test_normalize.py`; `tests/unit/test_steps/test_convert.py::TestInPlace`; `tests/unit/test_config.py::TestOneFolderPerMedia`.
+
+## D23. A configuração mora num banco com histórico, editada no painel (substitui a D5)
+
+- **Decisão (dono, EVS-WO-006).** A configuração sai do `config.yaml` e vai para `~/.config/emupipeline/settings.db` (`EMUPIPELINE_SETTINGS` aponta para outro). O painel tem uma tela Configurações gerada do schema; o terminal tem `emupipeline config show|get|set|unset|history|restore|import|export`. Cada gravação é uma versão; restaurar grava a antiga como nova. `--config` saiu.
+- **Por quê.** A D5 dizia "reabrir se o painel passar a ser o jeito de configurar". O dono pediu exatamente isso: configurar pela tela, sem editar arquivo. O que a D5 protegia continua: a explicação de cada campo agora está no schema (a tela mostra), e o histórico substitui o "comentar a linha antiga".
+- **Condições.**
+  - Uma validação só: o painel, o terminal e o carregamento passam por `core.config.parse` (schema + guardas de caminho). Nada inválido é gravado; a recusa vem campo a campo, em português.
+  - Gravar durante uma execução muda só as próximas (`RunContext`).
+  - Duas abas: quem grava diz a versão que leu; se outra veio antes, a gravação é recusada (409).
+  - Migração: com o banco vazio, um `config.yaml` antigo (`EMUPIPELINE_CONFIG` ou `./config.yaml`) é importado uma vez e fica intocado; depois é ignorado, com aviso no log.
+  - Outra máquina ou cópia de segurança: `config export` / `config import` (JSON).
+- **Custo aceito.** Não dá mais para comentar uma linha no arquivo; o motivo de cada escolha fica no histórico (quem gravou e quando). O `config.yaml.example` saiu.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_settings.py`; `tests/unit/test_config.py::TestLegacyFile`, `::TestDescriptions`, `::TestRefusalInPortuguese`; `tests/unit/test_config_cli.py`; `tests/unit/test_web_server.py::TestSettings`; `tests/e2e/test_panel_browser.py::test_settings_screen_refuses_saves_and_shows_history`.
 
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 

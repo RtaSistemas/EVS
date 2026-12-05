@@ -105,9 +105,10 @@ cd evs
 # 2. Install the program with all Python extras
 pip install -e ".[full]"
 
-# 3. Make your config file, then edit it
-cp config.yaml.example config.yaml
-$EDITOR config.yaml
+# 3. Fill in the settings: open the Control Center (it opens on the Settings
+#    screen when nothing is set), or import a file from another computer
+emupipeline --web
+#   or: emupipeline config import my-settings.json
 
 # 4. Check the external programs, and install the missing ones
 emupipeline tools check
@@ -130,7 +131,7 @@ If you are not sure, run `emupipeline` with no options. A menu opens. Choose one
 
 ### 4.1 Python packages
 
-EmuPipeline needs `pyyaml` and `pydantic` (the check of `config.yaml`). Only the Control Center is optional.
+EmuPipeline needs `pydantic` (the check of the settings) and `pyyaml` (the import of an old `config.yaml`). Only the Control Center is optional.
 
 | Command | What it adds | Why you need it |
 |---|---|---|
@@ -200,7 +201,7 @@ For the `system` destination, run the command with `sudo`, or use the Control Ce
 
 The steps look for each program in this order:
 
-1. the path in `config.yaml`, section `tools` (for example `tools.chdman.path`). If this file does not exist, the step stops with an error. It does not look for a different copy of the program;
+1. the path in the settings, section `tools` (for example `tools.chdman.path`). If this file does not exist, the step stops with an error. It does not look for a different copy of the program;
 2. the programs that EmuPipeline installed (`user` first, then `system`);
 3. older manual installations in `/opt` (for example `/opt/ffmpeg/ffmpeg` or `/opt/igir/igir`);
 4. the `PATH`.
@@ -211,11 +212,11 @@ Thus a step finds a program that EmuPipeline installed, also when the link folde
 
 ## 5. Prepare your folders
 
-EmuPipeline reads the paths from `config.yaml`. Paths that are not absolute start from `global.base_dir`.
+EmuPipeline reads the paths from its settings (Control Center → **Settings**, or `emupipeline config`). Paths that are not absolute start from `global.base_dir`.
 
 **One folder for each media type.** Pictures and videos are changed **in place**. When a step replaces a file, the previous file goes to the hidden folder `.emupipeline-original/` in the same folder ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)). Thus there is no "output" folder for pictures or videos.
 
-This is the layout in `config.yaml.example`:
+This is a typical layout:
 
 ```text
 ~/Emulation/tools/downloaded_media/   <- paths.images (the ES-DE media folder)
@@ -743,7 +744,6 @@ emupipeline [options]
 | `--continue-on-error` | With `--pipeline`: run the next step after an error. |
 | `--dry-run` | Do not change files. |
 | `--audit` | Do not change files. Make an audit report. |
-| `--config PATH` | Use this config file. |
 | `--threads N` | Replace `global.threads` for this run. |
 | `--reverify` | Check the files that a step made before (CHD, RVZ, CSO, WebP). Make again each file that fails the check. |
 | `--check-env` | Check the external programs, then exit. |
@@ -754,6 +754,7 @@ Other commands:
 
 | Command | Meaning |
 |---|---|
+| `emupipeline config …` | Show, change, import, and export the settings. See [section 12](#12-configuration-reference). |
 | `emupipeline tools …` | Check and install the external programs. See [section 4.2](#42-external-programs). |
 | `emupipeline trash list \| restore \| purge` | Put back or delete the files in the trash. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder). |
 | `emupipeline catalog …` | The ROM catalog. See [section 11](#11-rom-catalog-compare-devices). |
@@ -771,8 +772,9 @@ emupipeline --pipeline --skip 8
 # Convert pictures with 12 workers
 emupipeline --step 6 --threads 12
 
-# Use a different config file
-emupipeline --config ~/other/config.yaml --pipeline
+# Change one setting, then see it
+emupipeline config set videos.crf=23
+emupipeline config get videos.crf
 
 # Open the menu
 emupipeline
@@ -786,33 +788,24 @@ The menu shows all steps in groups. Type a number and press Enter.
 - `99` runs the full pipeline. It first checks the tools. If a step fails, it asks if it must continue.
 - `0` exits.
 
-### How the program finds `config.yaml`
+### Where the settings are
+
+The settings are in a small database: `~/.config/emupipeline/settings.db` (or `$XDG_CONFIG_HOME/emupipeline/settings.db`). To use a different file, set `EMUPIPELINE_SETTINGS`.
 
 ```mermaid
 flowchart TD
-    A["Start"] --> B{"Did you use --config<br/>or set EMUPIPELINE_CONFIG?"}
-    B -- Yes --> C{"Does that file exist?"}
-    C -- Yes --> L["Load it"]
-    C -- No --> ERR["Error: file not found"]
-    B -- No --> D{"Is there config.yaml in<br/>the current folder?"}
-    D -- Yes --> L
-    D -- No --> ERR
-    L --> F["Check all values (Pydantic)"]
+    A["Start"] --> B{"Is there a version<br/>in settings.db?"}
+    B -- Yes --> L["Use the newest version"]
+    B -- No --> C{"Is there an old config.yaml?<br/>(EMUPIPELINE_CONFIG or ./config.yaml)"}
+    C -- Yes --> I["Import it one time<br/>(the file does not change)"] --> L
+    C -- No --> N["Nothing is set:<br/>the Control Center opens on Settings"]
+    L --> F["Check all values"]
 ```
 
-The program looks in only two places, in this order:
-
-1. the file in `--config` or `EMUPIPELINE_CONFIG`;
-2. `config.yaml` in the current folder.
-
-It does not look in the folder where the program is installed. Put the file in the folder where you start the program, or give its path with `--config` or `EMUPIPELINE_CONFIG`.
-
-The first line of the file is `schema_version: 1`. Do not change it. It tells the program the format of the file:
-
-- An older file (or a file with no `schema_version`) loads. The program changes the format in memory only. It does not change your file.
-- A file from a newer EmuPipeline does not load. Update the program.
-
-If a value is wrong, the program shows the field name, the value, and the reason. It then stops before any work starts.
+- Each save makes a new **version**. The program keeps all versions: who saved (Control Center, terminal, import) and when. You can put back an old version.
+- After the one-time import, the program ignores `config.yaml` and writes a warning in the log. Change the settings in the Control Center or with `emupipeline config set`.
+- A value that is not valid is never saved. The program shows the field name, the value, and the reason.
+- A change that you save while a run is active applies to the next run.
 
 ---
 
@@ -836,7 +829,6 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | `--port N` | Use a different port. The default is `8765`. |
 | `--no-browser` | Do not open the browser. Open the address yourself. |
 | `--host ADDRESS` | Listen on a different address. The default is `127.0.0.1` (this computer only). |
-| `--config PATH` | Use this config file, as with all other commands. |
 
 > **Warning:** The Control Center has no login. Do not use `--host 0.0.0.0` on a network that you do not trust. With that option, all people on the network can start runs and delete files.
 
@@ -844,8 +836,9 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 
 | Area | What it shows | What you can do |
 |---|---|---|
-| Header | Version, external tools status, server status | — |
-| **Configuration** (left) | The `config.yaml` in use and its base folder | Reload the file after you edit it |
+| Header | Version, external tools status, server status | Open **Settings** |
+| **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A folder picker for paths. The history of versions. | Change and save. A value that is not valid shows its error next to the field, and nothing is saved. In **History**: see what changed in a version, and put it back. |
+| **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
 | **Mode** (left) | Simulate, Audit, or Execute | Set threads, and stop or continue after an error |
 | **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 8 automatic steps |
@@ -933,7 +926,7 @@ emupipeline catalog status --device steamdeck-sd
 | `--rescan` | Read all files again, also the files that did not change. |
 | `--no-detect-root` | Do not look for `Emulation/roms` or `roms` in the folder. |
 
-The catalog file is `paths.catalog_db` from `config.yaml`, or `<base_dir>/output/catalog.db`. Use `--db FILE` to use a different file. Without a `config.yaml`, `--db` is necessary.
+The catalog file is `paths.catalog_db` from the settings, or `<base_dir>/output/catalog.db`. Use `--db FILE` to use a different file. When nothing is set, `--db` is necessary.
 
 ### What the scan does with each file
 
@@ -984,63 +977,73 @@ The full table is in `src/emupipeline/catalog/systems.py`. Arcade sets of differ
 
 ## 12. Configuration reference
 
-The file `config.yaml.example` has a comment for each setting. Copy it to `config.yaml` and change the values.
+Change the settings in the Control Center (**Settings**). Each field shows its explanation, its range, and its default. In the terminal:
+
+| Command | Meaning |
+|---|---|
+| `emupipeline config show [--json]` | Show the current version. |
+| `emupipeline config get videos.crf` | Show one value (with the default if you did not set it). |
+| `emupipeline config set videos.crf=23 scan.max_depth=2` | Save a new version. The value is read as JSON (`23`, `true`, `null`, `[".png"]`); other text stays text. |
+| `emupipeline config unset videos.crf` | Use the default again. |
+| `emupipeline config history` | List the versions. |
+| `emupipeline config restore 3` | Put back version 3 (as a new version). |
+| `emupipeline config export backup.json` | Write the current version to a file (backup, or another computer). |
+| `emupipeline config import backup.json` | Save a file as a new version. An old `config.yaml` also works. |
 
 ```mermaid
 mindmap
-  root((config.yaml))
+  root((settings))
     global
       base_dir
       logging_level
       threads
-      structured_logging
     paths
       dat_file
-      catver_ini
+      images, images_inbox, videos
       input and output folders
-      binary paths
+    scan
+      recursive
+      max_depth
     roms
       merge_mode
       filter_regions
-      exclude_clones
       blacklist
     images
       mode
       fuzzy_threshold
     webp
       quality
+    upscale
+      model
+      scale
     videos
       codec
       crf
-      smart_skip
-    upscale
-      engine
-      scale
+    imaging
+      presets
+      triage
+      normalize
     compress
-      rvz_compression
       verify_level
     safety
       delete_mode
       breaker
     catalog
-      full_hash_max_mb
-      system_aliases
-    compare
-    ports
+    tools
 ```
 
 ### Main settings
 
-| Section | Key | Default in example | Meaning |
+| Section | Key | Default | Meaning |
 |---|---|---|---|
-| `global` | `base_dir` | `~/Documents/emupipeline` | Root folder. Relative paths start here. |
+| `global` | `base_dir` | `~/emupipeline` | Root folder. Relative paths start here. |
 | `global` | `logging_level` | `INFO` | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. |
-| `global` | `threads` | `8` | Number of parallel workers. Use your CPU core count. |
+| `global` | `threads` | `4` | Number of parallel workers. Use your CPU core count. |
 | `global` | `structured_logging` | `false` | `true` writes the log file as JSON. |
 | `roms` | `merge_mode` | `nonmerged` | `nonmerged`, `split`, or `merged`. |
-| `roms` | `filter_regions` | `WORLD,BRA,USA,EUR,JPN` | Region order of preference. |
+| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference. |
 | `roms` | `exclude_clones` | `true` | Remove clone games. |
-| `roms` | `blacklist` | list of words | Remove games with these words in the title. |
+| `roms` | `blacklist` | empty | Remove games with these words in the title. |
 | `roms` | `threads_io` | `4` | IGIR threads. Use 2–4 for an HDD, up to 8 for an SSD. |
 | `images` | `mode` | `symlink` | `symlink` or `copy`. Use `copy` for external disks. |
 | `images` | `organization_mode` | `subfolders` | `subfolders` (by driver) or `flat`. |
@@ -1066,9 +1069,9 @@ mindmap
 | `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
 | `safety` | `breaker.steps` | `{}` | Different limits for one step. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. |
 | `safety` | `breaker.enabled` | `true` | `false`: never stop a step for errors. |
-| `paths` | `images` | `~/Emulation/tools/downloaded_media` | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
-| `paths` | `images_inbox` | `source/images` | Loose pictures that step 5 puts into `paths.images`. Not set: step 5 does not run. |
-| `paths` | `videos` | `~/Emulation/tools/downloaded_media/ports/videos` | Videos. Step 8 works here, in place. |
+| `paths` | `images` | must be set | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
+| `paths` | `images_inbox` | not set | Loose pictures that step 5 puts into `paths.images`. Not set: step 5 does not run. |
+| `paths` | `videos` | not set | Videos. Step 8 works here, in place. |
 | `paths` | `catalog_db` | not set | File of the ROM catalog. Not set: `<base_dir>/output/catalog.db`. |
 | `catalog` | `full_hash_max_mb` | `1024` | Larger files get only a quick fingerprint. `0`: all files. |
 | `catalog` | `system_aliases` | `{}` | Your folder names, for example `"Jogos PS1": psx`. |
@@ -1081,7 +1084,8 @@ mindmap
 
 | Variable | Meaning |
 |---|---|
-| `EMUPIPELINE_CONFIG` | Full path to a config file. The `--config` option sets this variable. |
+| `EMUPIPELINE_SETTINGS` | Full path to the settings database. Default: `~/.config/emupipeline/settings.db`. |
+| `EMUPIPELINE_CONFIG` | An old `config.yaml` to import one time, when the database is empty. |
 
 ---
 
@@ -1116,9 +1120,10 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 
 | Problem | Cause | Solution |
 |---|---|---|
-| `EMUPIPELINE_CONFIG aponta para arquivo inexistente` | The path in the variable is wrong. | Correct the path, or use `--config`. |
-| Config file not found | No `config.yaml` in any search location. | Run the command in the folder with `config.yaml`, or use `--config`. |
-| `ERRO DE CONFIGURAÇÃO` with a field name | A value in `config.yaml` is not valid. | Read the field name and message. Correct the value. |
+| `Nada configurado ainda` | The settings database is empty, and there is no old `config.yaml` to import. | Open `emupipeline --web` and fill in **Settings**, or run `emupipeline config import <file>`. |
+| `config.yaml antigo: … ignorado` in the log | The settings are in the database now. The program does not read the file again. | Change the settings in the Control Center or with `emupipeline config set`. To use the file: `emupipeline config import config.yaml`. |
+| `ERRO DE CONFIGURAÇÃO` with a field name | A value is not valid. Nothing was saved. | Read the field name and message. Correct the value. |
+| "a configuração mudou … depois que você leu" | Somebody saved a version (another tab, the terminal) after you opened Settings. | Close and open Settings again, then do your change again. |
 | `igir não encontrado` | igir is not installed. | `npm install -g igir`. Or set `roms.enable_igir: false`. |
 | ffmpeg errors | ffmpeg is missing or old. | Install ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
 | `ImageMagick (magick) não encontrado` | ImageMagick 7 is missing. The picture steps do not work without it. | `emupipeline tools install imagemagick` |

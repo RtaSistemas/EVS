@@ -9,6 +9,25 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### ⚙️ Configuração no banco, editada no painel — ordem de serviço EVS-WO-006
+
+Decisão do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D23, substitui a D5). Uma linha por tarefa:
+
+- **T0 — Banco de configurações.** `~/.config/emupipeline/settings.db`; cada gravação é uma versão (quando, quem: painel, terminal, importação).
+- **T1 — Carregamento pelo banco.** Validação única, recusa campo a campo; o `config.yaml` antigo é importado uma vez e depois ignorado com aviso.
+- **T2 — Terminal.** `emupipeline config show|get|set|unset|history|restore|import|export`.
+- **T3 — API do painel.** Ler, gravar (422 campo a campo, 409 em conflito), histórico, restaurar, seletor de pasta.
+- **T4 — Tela Configurações.** Gerada do schema: faixa, escolhas, padrão e explicação de cada campo; seletor de pasta; histórico com "o que muda"; abre sozinha quando nada está configurado.
+- **T5 — Testes.** Cada teste tem o seu banco; o guarda de isolamento confere também um banco "real"; `core/settings.py` no teste de mutação.
+- **T6 — Documentação.** D23, README, CLAUDE.md.
+
+### ⚠️ Mudanças incompatíveis (WO-006)
+
+- O `config.yaml` não é mais lido a cada execução: é importado uma vez (o arquivo não muda). Depois, mude pelo painel ou por `emupipeline config set`.
+- `--config` saiu de `emupipeline` e de `emupipeline trash`. Outro banco: `EMUPIPELINE_SETTINGS=<arquivo>`.
+- `config.yaml.example` saiu: a explicação de cada campo está na tela (e em `emupipeline config show`).
+- Mensagens de recusa da configuração em português; o campo é escrito com pontos (`videos.crf`).
+
 ### 🗂️ Uma pasta por mídia — ordem de serviço EVS-WO-005
 
 Decisões do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D22). Uma linha por tarefa:
