@@ -173,6 +173,10 @@ class Upscaler(BaseProcessor):
             return False
         return True
 
+    def space_factor(self, src: Path) -> float:
+        """A saída tem scale² vezes os pixels da entrada (e o PNG pode crescer junto)."""
+        return float(self._scale**2)
+
     def run(self, **kwargs: Any) -> None:
         src = self._resolve_dir(
             self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
@@ -187,6 +191,7 @@ class Upscaler(BaseProcessor):
              "post": self._post_name, "route": self._route}
         )  # fmt: skip
         files = self.scan(src.resolve(), extensions=IMAGE_EXTS)
+        self.announce_space(files)
         if not files:
             self.logger.info(f"Nenhuma imagem em {src}.")
             return

@@ -28,7 +28,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from emupipeline.core import done
+from emupipeline.core import done, space
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
@@ -113,6 +113,8 @@ class BaseProcessor(ABC):
         self.trashed_bytes = 0
         # Motivo, se o disjuntor parou o último lote (WO-001 T8).
         self.aborted_by_breaker: str | None = None
+        # Motivo, se faltou espaço e o lote parou (relatório de falhas, item 3).
+        self.aborted_no_space: str | None = None
         self._tracker: ProgressTracker | None = None
         self._records: list[FileRecord] = []
         self._records_lock = threading.Lock()
@@ -213,13 +215,57 @@ class BaseProcessor(ABC):
         `dest` pode ser o próprio `src` ou ele com outra extensão (sf2.png →
         sf2.webp); nesse caso `src` também é guardado. Se `write` levantar, nada
         muda. Conferir a saída (decodificar) é dentro de `write`.
+
+        Antes de gravar, confere o espaço (`core.space`): o anterior fica guardado ao
+        lado, então o novo arquivo é espaço a mais. Sem espaço (com a reserva), levanta
+        `NotEnoughSpace` e o lote para.
         """
+        try:
+            space.require(dest.parent, int(src.stat().st_size * self.space_factor(src)))
+        except space.NotEnoughSpace as exc:
+            self._stop_for_space(str(exc))
+            raise
         with atomic_write(
             dest, discard_existing=lambda old: self.discard(old, reason=reason)
         ) as tmp:
             write(tmp)
         if dest != src and (src.exists() or src.is_symlink()):
             self.discard(src, reason=reason)
+
+    def space_factor(self, src: Path) -> float:
+        """Quantas vezes o tamanho de `src` o resultado pode ocupar (estimativa conservadora)."""
+        return 1.0
+
+    def _stop_for_space(self, reason: str) -> None:
+        """Faltou espaço: o primeiro motivo vale e o lote não começa mais nenhum arquivo."""
+        with self._stats_lock:
+            if self.aborted_no_space is None:
+                self.aborted_no_space = reason
+        if self._tracker is not None:
+            self._tracker.stop(reason)
+
+    def announce_space(self, files: list[Path]) -> None:
+        """
+        Na simulação e na auditoria: quanto a execução real grava e quanto há livre.
+
+        É um teto: o que um step já fez antes (core.done) não será gravado de novo.
+        """
+        if self._mode == ExecutionMode.NORMAL:
+            return
+        for need, where in space.estimate(files, self.space_factor).values():
+            free = space.free_bytes(where)
+            line = (
+                f"Espaço: a execução real grava até {human_size(need)} em {where} "
+                f"({human_size(free)} livres; o que já foi feito antes não conta)"
+            )
+            if free - need < space.RESERVE:
+                self.logger.warning(
+                    f"{line}. Pode parar por falta de espaço (reserva de "
+                    f"{human_size(space.RESERVE)}): apague originais antigos "
+                    "(emupipeline trash purge) ou libere espaço."
+                )
+            else:
+                self.logger.info(line)
 
     def _step_id(self) -> str:
         meta = getattr(type(self), "meta", None)
@@ -358,6 +404,10 @@ class BaseProcessor(ABC):
         """Roda `process_file` e devolve (resultado, segundos, detalhes de `note()`)."""
         _file_note.info = {}
         start = time.monotonic()
+        if self.aborted_no_space is not None:
+            # Já faltou espaço neste lote: o que ainda não começou nem tenta (sem ruído no log).
+            _file_note.info = None
+            return "skipped_no_space", 0.0, {}
         try:
             status = self.process_file(file_path)
         except Exception as exc:
@@ -396,6 +446,7 @@ class BaseProcessor(ABC):
         with self._records_lock:
             self._records = []
         self.last_file_report = None
+        self.aborted_no_space = None
         self._files_started = time.monotonic()
         self._tracker = ProgressTracker(
             self.name,
@@ -475,15 +526,24 @@ class BaseProcessor(ABC):
         elapsed = time.monotonic() - self._files_started
         tripped = self._tracker.tripped if self._tracker is not None else None
         if tripped is not None:
-            self.aborted_by_breaker = tripped
             done = self._tracker.snapshot()["done"] if self._tracker is not None else 0
             left = (self._tracker.total if self._tracker is not None else 0) - done
-            self.logger.error(
-                f"aborted_by_breaker: {tripped}. {left} arquivo(s) não foram processados "
-                "(ajuste em safety.breaker)."
-            )
-            if self._metrics is not None:
-                self._metrics.extra["aborted_by_breaker"] = True
+            if self.aborted_no_space is not None:
+                self.logger.error(
+                    f"Parou por falta de espaço: {tripped}. {left} arquivo(s) não foram "
+                    "processados. Apague originais antigos (emupipeline trash purge) ou "
+                    "libere espaço e rode de novo."
+                )
+                if self._metrics is not None:
+                    self._metrics.extra["aborted_no_space"] = True
+            else:
+                self.aborted_by_breaker = tripped
+                self.logger.error(
+                    f"aborted_by_breaker: {tripped}. {left} arquivo(s) não foram processados "
+                    "(ajuste em safety.breaker)."
+                )
+                if self._metrics is not None:
+                    self._metrics.extra["aborted_by_breaker"] = True
         stats = self.get_stats()
         if self._metrics:
             self._metrics.files_processed = sum(

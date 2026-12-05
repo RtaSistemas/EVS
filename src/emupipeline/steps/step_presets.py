@@ -47,6 +47,10 @@ class ImagePresets(BaseProcessor):
         self._chain = presets.Chain()
         self._key = ""
 
+    def space_factor(self, src: Path) -> float:
+        """A saída é PNG: de um JPEG, pode ser bem maior."""
+        return 2.0
+
     def run(self, **kwargs: Any) -> None:
         folder = self._resolve_dir(
             self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
@@ -57,6 +61,7 @@ class ImagePresets(BaseProcessor):
         # O preset é a configuração: mudar as operações dele faz aplicar de novo.
         self._key = done.settings_key({"preset": self._name, "args": self._chain.args()})
         files = self.scan(folder.resolve(), extensions=EXTS)
+        self.announce_space(files)
         self.logger.info(f"Preset {self._name}: {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
 

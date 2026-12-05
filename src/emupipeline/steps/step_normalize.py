@@ -52,6 +52,10 @@ class ImageNormalize(BaseProcessor):
         self._src = Path()
         self._chains: dict[str, tuple[str, presets.Chain, str]] = {}
 
+    def space_factor(self, src: Path) -> float:
+        """A saída é PNG: de um JPEG, pode ser bem maior."""
+        return 2.0
+
     def run(self, **kwargs: Any) -> None:
         folder = self._resolve_dir(
             self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
@@ -66,6 +70,7 @@ class ImageNormalize(BaseProcessor):
             key = done.settings_key({"preset": name, "args": chain.args()})
             self._chains[media] = (name, chain, key)
         files = self.scan(self._src, extensions=EXTS)
+        self.announce_space(files)
         self.logger.info(f"Normalizar ({self._device}): {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
 

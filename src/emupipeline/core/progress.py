@@ -72,6 +72,7 @@ def current_sink() -> Callable[[dict[str, Any]], None] | None:
 
 STAT_LABELS: dict[str, str] = {
     "error": "erros",
+    "skipped_no_space": "não processados (sem espaço)",
     "dry_run": "simulados (nada mudou)",
     "audit_recorded": "registrados na auditoria",
     "not_applicable": "não se aplica",
@@ -360,6 +361,12 @@ class ProgressTracker:
             if reason is not None:
                 self.tripped = f"{reason}; último: {PurePath(name).name}"
             return self.tripped
+
+    def stop(self, reason: str) -> None:
+        """Para o lote por um motivo que não é erro de arquivo (ex.: sem espaço). A 1ª razão vale."""
+        with self._lock:
+            if self.tripped is None:
+                self.tripped = reason
 
     def tick(self, force: bool = False) -> None:
         """Avisa o painel e escreve no log, se já passou tempo suficiente."""

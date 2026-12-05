@@ -103,6 +103,7 @@ class VideoOptimizer(BaseProcessor):
                     f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s)."
                 )
         files = self.scan(videos_dir, extensions=self._extensions)
+        self.announce_space(files)
         self.run_parallel(files, threads=self._python_workers)
 
     def process_file(self, file_path: Path) -> str:  # noqa: C901, PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)

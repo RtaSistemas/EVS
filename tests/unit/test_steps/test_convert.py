@@ -175,3 +175,99 @@ class TestExecutor:
         clone = pickle.loads(pickle.dumps(conv))  # noqa: S301 — dado criado pelo próprio teste
         clone.update_stat("converted")
         assert clone.get_stats() == {"converted": 1}
+
+
+class TestNoSpace:
+    """Relatório de falhas, item 3: sem espaço (com a reserva), o step para e nada muda."""
+
+    @pytest.fixture
+    def many(self, imgs: Path) -> list[Path]:
+        files = []
+        for i in range(6):
+            p = imgs / f"g{i}.png"
+            p.write_bytes(_VALID_PNG + str(i).encode())
+            files.append(p)
+        return files
+
+    def test_blocks_before_writing_and_changes_nothing(
+        self, config_factory, many, fake_magick, programs, monkeypatch
+    ):
+        from emupipeline.core import space
+
+        config_factory()
+        monkeypatch.setattr(space, "free_bytes", lambda path: 0)
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        with patch.object(conv.logger, "error") as error:
+            conv.run()
+        assert _visible(many[0].parent) == sorted(
+            p.name for p in many
+        )  # nenhum WebP, nenhum PNG tirado
+        assert not [c for c in programs.called("magick") if c[-1].startswith("webp:")]
+        assert not list(many[0].parent.glob(".emupipeline-original/*/files/*"))
+        messages = " | ".join(str(c.args[0]) for c in error.call_args_list)
+        assert "sem espaço" in messages and "Parou por falta de espaço" in messages
+        assert conv.aborted_no_space is not None
+        assert conv.aborted_by_breaker is None  # não é o disjuntor
+
+    def test_stops_the_batch_after_the_first_refusal(
+        self, config_factory, many, fake_magick, monkeypatch
+    ):
+        """Depois da primeira recusa, o resto do lote nem tenta: poucos erros, sem ruído."""
+        from emupipeline.core import space
+
+        config_factory()  # threads: 2
+        monkeypatch.setattr(space, "free_bytes", lambda path: 0)
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        conv.run()
+        stats = conv.get_stats()
+        # Os que ainda não tinham começado são cancelados (não entram nas contagens).
+        assert 1 <= stats["error"] <= 2  # no máximo um por thread já em andamento
+        assert stats["error"] + stats.get("skipped_no_space", 0) <= len(many)
+        assert conv.aborted_no_space is not None
+
+    def test_converts_when_there_is_room(self, config_factory, many, fake_magick, monkeypatch):
+        from emupipeline.core import space
+
+        config_factory()
+        monkeypatch.setattr(space, "free_bytes", lambda path: 100 * 1024**3)
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        conv.run()
+        assert conv.get_stats()["converted"] == len(many) and conv.aborted_no_space is None
+
+    def test_the_need_follows_the_file_size(self, config_factory, imgs, fake_magick, monkeypatch):
+        """Livre = reserva + (tamanho do arquivo − 1): falta 1 byte, bloqueia."""
+        from emupipeline.core import space
+
+        config_factory()
+        img = imgs / "um.png"
+        img.write_bytes(_VALID_PNG)
+        size = img.stat().st_size
+        monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + size - 1)
+        assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(img) == "error"
+        monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + size)
+        assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(img) == "converted"
+
+    def test_dry_run_announces_the_estimate(self, config_factory, many, monkeypatch):
+        from emupipeline.core import space
+
+        config_factory()
+        monkeypatch.setattr(space, "free_bytes", lambda path: 100 * 1024**3)
+        conv = WebPConverter(mode=ExecutionMode.DRY_RUN)
+        with (
+            patch.object(conv.logger, "info") as info,
+            patch.object(conv.logger, "warning") as warn,
+        ):
+            conv.run()
+        lines = [str(c.args[0]) for c in info.call_args_list]
+        assert any(line.startswith("Espaço: a execução real grava até") for line in lines)
+        assert not [c for c in warn.call_args_list if "falta de espaço" in str(c.args[0])]
+
+    def test_dry_run_warns_when_it_would_not_fit(self, config_factory, many, monkeypatch):
+        from emupipeline.core import space
+
+        config_factory()
+        monkeypatch.setattr(space, "free_bytes", lambda path: 10)
+        conv = WebPConverter(mode=ExecutionMode.DRY_RUN)
+        with patch.object(conv.logger, "warning") as warn:
+            conv.run()
+        assert any("falta de espaço" in str(c.args[0]) for c in warn.call_args_list)

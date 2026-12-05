@@ -1,0 +1,109 @@
+"""core/space.py: não gravar sem espaço (relatório de falhas, item 3)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from emupipeline.core import space
+
+GIB = 1024**3
+
+
+class TestFree:
+    def test_uses_the_nearest_existing_folder(self, tmp_path: Path) -> None:
+        assert space.free_bytes(tmp_path / "nao" / "existe" / "ainda") > 0
+
+    def test_reads_the_volume_of_the_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[Path] = []
+
+        class Usage:
+            free = 5
+
+        def fake(path: Path) -> Usage:
+            seen.append(Path(path))
+            return Usage()
+
+        monkeypatch.setattr(space.shutil, "disk_usage", fake)
+        assert space.free_bytes(tmp_path / "a" / "b") == 5
+        assert seen == [tmp_path]
+
+
+class TestRequire:
+    @pytest.fixture
+    def free(self, monkeypatch: pytest.MonkeyPatch):
+        def set_free(value: int) -> None:
+            monkeypatch.setattr(space, "free_bytes", lambda path: value)
+
+        return set_free
+
+    def test_enough_space_passes(self, free, tmp_path: Path) -> None:
+        free(10 * GIB)
+        space.require(tmp_path, 5 * GIB)
+
+    def test_the_reserve_is_kept_free(self, free, tmp_path: Path) -> None:
+        """Livre − necessário tem que sobrar a reserva (1 GiB): o sistema não pode chegar a zero."""
+        free(5 * GIB + space.RESERVE)
+        space.require(tmp_path, 5 * GIB)  # sobra exatamente a reserva: passa
+        free(5 * GIB + space.RESERVE - 1)
+        with pytest.raises(space.NotEnoughSpace):
+            space.require(tmp_path, 5 * GIB)
+
+    def test_message_says_how_much_and_where(self, free, tmp_path: Path) -> None:
+        free(2 * GIB)
+        with pytest.raises(space.NotEnoughSpace) as info:
+            space.require(tmp_path, 3 * GIB)
+        text = str(info.value)
+        assert text.startswith("sem espaço:")
+        assert "3.0 GB" in text and "1.0 GB de reserva" in text and "2.0 GB livres" in text
+        assert str(tmp_path) in text
+
+    def test_is_an_os_error(self, free, tmp_path: Path) -> None:
+        """Os steps já tratam OSError como erro do arquivo: nada fica pela metade."""
+        free(0)
+        with pytest.raises(OSError, match="sem espaço"):
+            space.require(tmp_path, 1)
+
+    def test_zero_bytes_needs_only_the_reserve(self, free, tmp_path: Path) -> None:
+        free(space.RESERVE)
+        space.require(tmp_path, 0)
+
+
+class TestEstimate:
+    def test_sums_by_volume(self, tmp_path: Path) -> None:
+        a = tmp_path / "a.png"
+        a.write_bytes(b"x" * 100)
+        b = tmp_path / "b.png"
+        b.write_bytes(b"x" * 300)
+        ((_dev, (need, where)),) = space.estimate([a, b], lambda p: 2.0).items()
+        assert need == 800 and where == tmp_path
+
+    def test_missing_file_counts_zero(self, tmp_path: Path) -> None:
+        assert space.estimate([tmp_path / "sumiu.png"], lambda p: 1.0) == {}
+
+
+class TestFactors:
+    """Quanto cada step pode ocupar a mais (estimativa conservadora, por tipo de saída)."""
+
+    @pytest.mark.parametrize(
+        ("module", "cls", "config", "factor"),
+        [
+            ("step_convert", "WebPConverter", {}, 1.0),
+            ("step_upscale", "Upscaler", {"upscale": {"scale": 3}}, 9.0),
+            ("step_upscale", "Upscaler", {"upscale": {"scale": 2}}, 4.0),
+            ("step_presets", "ImagePresets", {}, 2.0),
+            ("step_normalize", "ImageNormalize", {}, 2.0),
+            ("step_optimize", "VideoOptimizer", {}, 1.0),
+        ],
+    )
+    def test_factor(
+        self, config_factory, module: str, cls: str, config: dict, factor: float
+    ) -> None:
+        import importlib
+
+        config_factory(config)
+        step = getattr(importlib.import_module(f"emupipeline.steps.{module}"), cls)()
+        assert step.space_factor(Path("x.png")) == factor

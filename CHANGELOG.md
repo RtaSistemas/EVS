@@ -9,6 +9,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Correções do relatório de falhas (grupo 1)
+
+- **Chave desconhecida.** Toda seção da configuração recusa chave com erro de digitação, com "você quis dizer …?" (antes só `scan`, `normalize` e `tools`).
+- **`--reverify`.** O texto diz só o que o código faz: step 12 (CHD/RVZ/CSO).
+- **Sem espaço, não grava.** Os steps que gravam no lugar conferem o espaço antes de cada arquivo e param se não sobrar 1 GB depois (`core/space.py`). A simulação e a auditoria mostram a estimativa.
+
 ### 🖥️ Tudo pelo painel — ordem de serviço EVS-WO-007
 
 Decisão do dono; registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D24). Uma linha por tarefa:

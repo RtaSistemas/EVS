@@ -62,6 +62,7 @@ EmuPipeline can delete and replace files. Therefore it has these protections:
 - **An originals folder.** A step does not delete your file. It moves the file to the hidden folder `.emupipeline-original/` next to it (same disk; ES-DE does not show it). You can put the file back. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder).
 - **A check before a delete.** A step deletes an original only after it reads the new file and finds no problem.
 - **A stop on many errors.** When most files fail (for example, a program is missing), the step stops.
+- **A stop when the disk is full.** The previous file stays next to the new one, so a step that changes files in place needs more space (up to 4× the size of the pictures that step makes). Before it writes each file, the step checks that 1 GB stays free after the write. If not, the step stops, nothing is half written, and the log says how much it needs and how much is free. A simulation or an audit shows the estimate. To free space: `emupipeline trash purge`.
 
 ```mermaid
 flowchart LR
