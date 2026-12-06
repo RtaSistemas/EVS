@@ -3,7 +3,7 @@ Benchmark de upscale e varredura do catálogo a partir do painel (EVS-WO-007 T2/
 
 Como a instalação de ferramentas (`tools_jobs.py`), o painel não faz o trabalho no
 próprio processo: roda o mesmo comando do terminal como subprocesso e repassa cada
-linha da saída ao navegador (evento `cmd`). Só quatro comandos, com parâmetros
+linha da saída ao navegador (evento `cmd`). Só cinco comandos, com parâmetros
 validados aqui; nenhum texto do navegador vira argumento sem passar pelas regras.
 """
 
@@ -21,10 +21,13 @@ from emupipeline.core.exec import lines as output_lines
 if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
 
-KINDS = ("upscale-bench", "catalog-scan", "catalog-import-dat")
+KINDS = ("upscale-bench", "catalog-scan", "catalog-import-dat", "dats-fetch", "archive-pack")
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _DEVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
 _MIN_TILE = 32
+_DAT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ().,'&+_\[\]!~-]{0,199}\.(dat|xml)$", re.IGNORECASE)
+_MATCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ().,'&+_\[\]!~-]{0,99}$")
+_MAX_NAMES = 10
 
 
 class CommandError(ValueError):
@@ -96,6 +99,28 @@ def _dat_args(params: dict[str, Any]) -> list[str]:
     return [_existing(f, "files", folder=False) for f in files]  # pragma: no mutate — None também é falso  # fmt: skip
 
 
+def _dats_args(params: dict[str, Any]) -> list[str]:
+    from emupipeline.dats.manifest import SOURCES
+
+    source = params.get("source")
+    if source not in [s.id for s in SOURCES]:
+        raise CommandError("source: fonte de DAT desconhecida.")
+    names = params.get("names") or []
+    if (
+        not isinstance(names, list)
+        or len(names) > _MAX_NAMES
+        or not all(isinstance(n, str) and _DAT_NAME.match(n) for n in names)
+    ):
+        raise CommandError("names: até 10 nomes de arquivo DAT válidos.")
+    args = [str(source), *names]
+    match = params.get("match")
+    if match:
+        if not isinstance(match, str) or not _MATCH.match(match):
+            raise CommandError("match: texto simples de até 100 caracteres.")
+        args += ["--match", match]
+    return args
+
+
 class CommandJobs:
     """Um comando por vez, com eventos no EventLog do painel."""
 
@@ -124,6 +149,10 @@ class CommandJobs:
             return [*base, "catalog", "scan", *_scan_args(params)]
         if kind == "catalog-import-dat":
             return [*base, "catalog", "import-dat", *_dat_args(params)]
+        if kind == "dats-fetch":
+            return [*base, "dats", "fetch", *_dats_args(params)]
+        if kind == "archive-pack":
+            return [*base, "archive", "pack", *(["--dry-run"] if params.get("dry_run") else [])]
         raise CommandError(f"Comando desconhecido: {kind}")
 
     def start(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:

@@ -1061,6 +1061,7 @@ async function init() {
     loadPreviewLists();
     loadOriginals();
     loadCatalog();
+    loadDats();
     loadTriage();
   }
 }

@@ -214,6 +214,20 @@ class CatalogImportRequest(BaseModel):
     files: list[str] = Field(max_length=10)
 
 
+class DatsFetchRequest(BaseModel):
+    """Baixar DATs (as mesmas opções de `emupipeline dats fetch`)."""
+
+    source: str = Field(max_length=40)
+    names: list[str] = Field(default_factory=list, max_length=10)
+    match: str | None = Field(None, max_length=100)
+
+
+class ArchivePackRequest(BaseModel):
+    """Empacotar o que foi baixado (`emupipeline archive pack`); nada é enviado."""
+
+    dry_run: bool = False
+
+
 class MakeDirRequest(BaseModel):
     """Criar uma pasta nova dentro de outra, no seletor de pasta."""
 
@@ -394,6 +408,41 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     def catalog_import(payload: CatalogImportRequest) -> JSONResponse:
         """Importa DATs no catálogo."""
         return _start_command("catalog-import-dat", payload.model_dump())
+
+    @app.post("/api/dats/fetch")
+    def dats_fetch(payload: DatsFetchRequest) -> JSONResponse:
+        """Baixa DATs de uma fonte (FBNeo, libretro, MAME)."""
+        return _start_command("dats-fetch", payload.model_dump(exclude_none=True))
+
+    @app.post("/api/archive/pack")
+    def archive_pack(payload: ArchivePackRequest) -> JSONResponse:
+        """Empacota ferramentas e DATs baixados numa pasta de backup. Não envia nada."""
+        return _start_command("archive-pack", payload.model_dump())
+
+    @app.get("/api/dats", response_model=None)
+    def dats_view() -> dict[str, Any] | JSONResponse:
+        """As fontes de DAT e o que já foi baixado, com o estado de cada arquivo."""
+        from emupipeline.dats.manifest import SOURCES
+        from emupipeline.dats.store import DatStore, dats_root
+
+        cfg, error = _load_cfg()
+        if cfg is None:
+            return JSONResponse({"detail": error}, status_code=500)
+        root = dats_root(cfg)
+        return {
+            "root": str(root),
+            "sources": [
+                {
+                    "id": s.id,
+                    "label": s.label,
+                    "kind": s.kind,
+                    "note": s.note,
+                    "default_names": list(s.default_names),
+                }
+                for s in SOURCES
+            ],
+            "downloaded": [asdict(r) | {"path": str(r.path)} for r in DatStore(root).status()],
+        }
 
     @app.get("/api/commands")
     def commands() -> dict[str, Any]:

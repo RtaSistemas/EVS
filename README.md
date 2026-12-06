@@ -992,7 +992,7 @@ emupipeline archive pack [--out DIR] [--dry-run]   collect what was downloaded (
 emupipeline archive verify DIR                 check a pack against its manifest
 ```
 
-DATs go to `paths.dats_dir` (default `<base_dir>/dats`). An older version is never deleted; it is kept in `versions/`. `archive pack` writes `MANIFEST.json` (where each file came from), `SHA256SUMS` and a README. It only packs: **nothing is uploaded**. The pack grants no license; each file keeps its authors' license.
+DATs go to `paths.dats_dir` (default `<base_dir>/dats`). An older version is never deleted; it is kept in `versions/`. `archive pack` writes `MANIFEST.json` (where each file came from), `SHA256SUMS` and a README. The Control Center has a card for both (download, per-file state, pack with "only show" on by default). It only packs: **nothing is uploaded**. The pack grants no license; each file keeps its authors' license.
 
 ## 12. Configuration reference
 

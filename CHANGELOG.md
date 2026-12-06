@@ -15,6 +15,7 @@ Registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D25).
 
 - **`emupipeline dats`** (`list`, `fetch`, `status`, `check`): baixa DATs do FBNeo, libretro e MAME; confere que é DAT; guarda as versões antigas em `versions/`; registra em `dats.lock.json`. `paths.dats_dir` escolhe a pasta (padrão `<base>/dats`).
 - **`emupipeline archive pack|verify`**: reúne ferramentas e DATs baixados numa pasta com `MANIFEST.json`, `SHA256SUMS` e README; confere antes e depois. Nada é enviado a lugar nenhum.
+- **Painel.** Cartão "DATs da internet": baixar (fonte, nomes ou trecho do nome), ver o estado de cada DAT (ok, alterado, ausente) e empacotar (com "só mostrar o que entraria" ligado por padrão). Roda os mesmos comandos do terminal.
 - **Mutação.** `dats/store.py` e `archive/pack.py` entram no teste de mutação.
 
 ### 🛡️ Correções do relatório de falhas (grupo 1)

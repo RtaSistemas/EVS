@@ -97,7 +97,7 @@ src/emupipeline/
     ├── preview.py          prévia antes/depois de um preset (só pastas do config, cache limitado)
     ├── settings_api.py     tela Configurações: ler, gravar (422/409), histórico, seletor de pasta
     ├── originals_api.py    originais: listar, restaurar, apagar (o mesmo core.trash do terminal)
-    ├── command_jobs.py     upscale-bench e catalog scan/import-dat como subprocesso (3 comandos fixos)
+    ├── command_jobs.py     upscale-bench, catalog scan/import-dat, dats fetch, archive pack como subprocesso (5 comandos fixos)
     ├── triage_view.py      triagem: CSV mais novo + miniaturas (ImageMagick) em cache limitado
     └── ui/                 index.html, app.js, settings.js, originals.js, commands.js, triage.js,
                             style.css (sem framework, sem build)

@@ -12,7 +12,11 @@ const CMD_TITLE = {
   "upscale-bench": "Benchmark do upscale",
   "catalog-scan": "Catálogo: varrer uma pasta",
   "catalog-import-dat": "Catálogo: importar DAT",
+  "dats-fetch": "Baixar DATs da internet",
+  "archive-pack": "Empacotar o que foi baixado",
 };
+
+let datsSources = [];
 
 function field(label, input, help) {
   return el("div", { class: "field" }, el("label", { text: label }), input,
@@ -44,6 +48,18 @@ function openCommand(kind) {
       el("label", { class: "checkbox-label" }, el("input", { id: "cmd-full", type: "checkbox" }), " Hash completo também dos arquivos grandes (lento)"),
       el("label", { class: "checkbox-label" }, el("input", { id: "cmd-rescan", type: "checkbox" }), " Reler tudo, mesmo o que não mudou"),
       el("label", { class: "checkbox-label" }, el("input", { id: "cmd-dry", type: "checkbox" }), " Só contar os arquivos (não lê o conteúdo)"));
+  } else if (kind === "dats-fetch") {
+    const source = el("select", { id: "cmd-source", class: "cfg-input" },
+      ...datsSources.map((x) => el("option", { value: x.id, text: `${x.label} (${x.id})` })));
+    form.append(
+      el("p", { class: "hint", text: "Baixa o DAT, confere que é um DAT de verdade e guarda. A versão antiga nunca é apagada. No libretro, informe o nome do arquivo ou um trecho dele." }),
+      field("Fonte", source),
+      field("Nomes dos arquivos (um por linha; vazio: o padrão da fonte)", el("textarea", { id: "cmd-names", class: "cfg-input mono", rows: 3, placeholder: "Nintendo - Super Nintendo Entertainment System.dat" })),
+      field("Ou todos os nomes que contêm…", el("input", { id: "cmd-match", type: "text", class: "cfg-input mono", placeholder: "Sony" }), "No máximo 25 arquivos."));
+  } else if (kind === "archive-pack") {
+    form.append(
+      el("p", { class: "hint", text: "Reúne as ferramentas e os DATs baixados numa pasta, com MANIFEST.json (de onde veio cada arquivo), SHA256SUMS e um README, e confere tudo. Só empacota: nada é enviado para a internet. O pacote não dá licença de uso; cada arquivo mantém a dos autores." }),
+      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-dry", type: "checkbox", checked: true }), " Só mostrar o que entraria (não grava nada)"));
   } else {
     const dats = el("textarea", { id: "cmd-dats", class: "cfg-input mono", rows: 3, placeholder: "/home/deck/dats/Nintendo - SNES.dat" });
     form.append(
@@ -79,6 +95,13 @@ function commandBody() {
       rescan: $("#cmd-rescan").checked, dry_run: $("#cmd-dry").checked,
     }];
   }
+  if (cmdState.kind === "dats-fetch") {
+    return ["/api/dats/fetch", {
+      source: v("cmd-source"), match: v("cmd-match") || null,
+      names: v("cmd-names").split("\n").map((x) => x.trim()).filter(Boolean),
+    }];
+  }
+  if (cmdState.kind === "archive-pack") return ["/api/archive/pack", { dry_run: $("#cmd-dry").checked }];
   return ["/api/catalog/import-dat", { files: v("cmd-dats").split("\n").map((x) => x.trim()).filter(Boolean) }];
 }
 
@@ -104,7 +127,7 @@ function applyCmdJob(job) {
   if (job.status === "running") return;
   const ok = job.status === "done";
   $("#cmd-log").textContent += ok ? "\n✓ Concluído.\n" : `\n✗ Terminou com erro (código ${job.returncode}).\n`;
-  if (ok) loadCatalog();
+  if (ok) { loadCatalog(); loadDats(); }
 }
 
 /* ── resumo do catálogo ─────────────────────────────────────────── */
@@ -127,7 +150,29 @@ async function loadCatalog() {
     el("tbody", {}, ...rows));
 }
 
+/* ── DATs baixados ──────────────────────────────────────────────── */
+
+async function loadDats() {
+  let data;
+  try { data = await api("/api/dats"); } catch (e) { $("#dats-summary").textContent = e.message; return; }
+  datsSources = data.sources;
+  const bad = data.downloaded.filter((d) => d.state !== "ok").length;
+  $("#dats-summary").textContent = data.downloaded.length
+    ? `${data.downloaded.length} DAT(s) em ${shortPath(data.root)}${bad ? ` · ${bad} com problema` : ""}`
+    : `Nenhum DAT baixado. Pasta: ${shortPath(data.root)}`;
+  const rows = data.downloaded.map((d) => el("tr", {},
+    el("td", { text: d.source }), el("td", { text: d.name }), el("td", { text: d.dat_version }),
+    el("td", { class: "num", text: d.games }), el("td", { text: d.fetched_at.slice(0, 10) }),
+    el("td", { text: d.state === "ok" ? "ok" : d.state === "alterado" ? "⚠ alterado" : "⚠ ausente" })));
+  $("#dats-table").replaceChildren(
+    el("thead", {}, el("tr", {}, ...["Fonte", "Arquivo", "Versão", "Jogos", "Baixado", "Estado"].map((h) => el("th", { text: h })))),
+    el("tbody", {}, ...rows));
+}
+
 function bindCommands() {
+  $("#btn-dats-fetch").addEventListener("click", () => openCommand("dats-fetch"));
+  $("#btn-dats-pack").addEventListener("click", () => openCommand("archive-pack"));
+  $("#btn-dats-refresh").addEventListener("click", loadDats);
   $("#btn-bench-open").addEventListener("click", () => openCommand("upscale-bench"));
   $("#btn-cat-scan").addEventListener("click", () => openCommand("catalog-scan"));
   $("#btn-cat-dat").addEventListener("click", () => openCommand("catalog-import-dat"));
