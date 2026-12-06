@@ -277,6 +277,12 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         from emupipeline.catalog.cli import main as catalog_main
 
         raise SystemExit(catalog_main(sys.argv[2:]))
+    # `emupipeline archive …`: empacotar o que foi baixado (EVS-WO-008).
+    if len(sys.argv) > 1 and sys.argv[1] == "archive":
+        from emupipeline.archive.cli import main as archive_main
+
+        raise SystemExit(archive_main(sys.argv[2:]))
+
     # `emupipeline dats …`: baixar e conferir DATs (EVS-WO-008).
     if len(sys.argv) > 1 and sys.argv[1] == "dats":
         from emupipeline.dats.cli import main as dats_main

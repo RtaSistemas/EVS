@@ -1,0 +1,219 @@
+"""
+Empacotar o que foi baixado da internet (EVS-WO-008, D25).
+
+Junta, numa pasta, os arquivos que o EmuPipeline buscou (os pacotes baixados das
+ferramentas e os DATs, com as versões antigas), com um manifesto (de onde veio cada
+um, versão, tamanho, SHA-256) e as somas (`SHA256SUMS`). A pasta serve de backup
+ou de lote para enviar a outro lugar, **mas este módulo não envia nada**.
+
+- Não afirma licença nenhuma: o README diz que cada arquivo mantém a dos autores.
+- Os arquivos entram por link físico quando a pasta de saída está no mesmo disco, ou
+  por cópia; antes de colocar, cada origem é conferida de novo (SHA-256) e o pacote
+  inteiro é conferido depois (`verify`).
+- Uma pasta de saída que já tem coisa dentro é recusada.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from emupipeline import __version__
+from emupipeline.core import space
+from emupipeline.core.hashing import file_sha256
+from emupipeline.core.paths import walk_files
+from emupipeline.dats.store import LOCK_FILE as DATS_LOCK
+from emupipeline.dats.store import DatStore
+from emupipeline.tools.installer import cache_dir
+from emupipeline.tools.locate import LOCK_FILE as TOOLS_LOCK
+from emupipeline.tools.prefix import resolve_prefix
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+LOCK_WHAT = "empacotar backup"
+MANIFEST = "MANIFEST.json"
+SUMS = "SHA256SUMS"
+README = "README.txt"
+SCHEMA_VERSION = 1
+
+
+class PackError(RuntimeError):
+    """O pacote não pôde ser feito (ou conferido); a mensagem diz por quê."""
+
+
+@dataclass(frozen=True)
+class Item:
+    """Um arquivo do pacote: de onde sai (`source`), onde fica (`rel`) e o que se sabe dele."""
+
+    kind: str  # tool | dat | registry
+    rel: str  # caminho dentro do pacote, com /
+    source: Path
+    sha256: str
+    size: int
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+def pack_name(created: str) -> str:
+    """`emupipeline-backup-AAAAMMDD-HHMMSS` a partir de `2026-12-06T12:34:56Z`."""
+    stamp = created.replace("-", "").replace(":", "").replace("T", "-").rstrip("Z")
+    return f"emupipeline-backup-{stamp}"
+
+
+def _registrations() -> list[tuple[str, dict[str, Any]]]:
+    """(ferramenta, registro) de cada tools.lock.json dos destinos user e system."""
+    found: list[tuple[str, dict[str, Any]]] = []
+    for kind in ("user", "system"):
+        path = resolve_prefix(kind).root / TOOLS_LOCK
+        try:
+            lock = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(lock, dict):
+            found += [(tool, entry) for tool, entry in lock.items() if isinstance(entry, dict)]
+    return found
+
+
+def _tool_items() -> list[Item]:
+    root = cache_dir()
+    if not root.is_dir():
+        return []
+    registrations = _registrations()
+    items = []
+    for tool_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+        for path in walk_files(tool_dir, recursive=False):
+            if path.suffix == ".part":
+                continue  # download que não terminou
+            sha = file_sha256(path)
+            match = next(
+                (e for t, e in registrations if t == tool_dir.name and e.get("sha256") == sha), None
+            )
+            meta = {
+                "tool": tool_dir.name,
+                "version": match.get("version") if match else None,
+                "url": match.get("url") if match else None,
+                "registered": match is not None,
+            }
+            items.append(
+                Item(
+                    "tool",
+                    f"tools/{tool_dir.name}/{path.name}",
+                    path,
+                    sha,
+                    path.stat().st_size,
+                    meta,
+                )
+            )
+    return items
+
+
+def _dat_items(root: Path) -> list[Item]:
+    if not root.is_dir():
+        return []
+    entries = {e["path"]: e for e in DatStore(root).entries().values() if "path" in e}
+    items = []
+    for path in walk_files(root):
+        rel = path.relative_to(root).as_posix()
+        if rel == DATS_LOCK:
+            kind, meta = "registry", {}
+        else:
+            entry = entries.get(rel)
+            kind = "dat"
+            if entry:
+                meta = {
+                    "source": entry["source"],
+                    "name": entry["name"],
+                    "url": entry.get("url"),
+                    "dat_version": entry.get("dat_version", ""),
+                    "current": True,
+                }
+            else:
+                meta = {"source": rel.split("/", 1)[0], "current": False}
+        items.append(Item(kind, f"dats/{rel}", path, file_sha256(path), path.stat().st_size, meta))
+    return items
+
+
+def collect(dats_root: Path) -> list[Item]:
+    """Tudo que foi baixado (ferramentas e DATs), ordenado pelo caminho no pacote."""
+    return sorted([*_tool_items(), *_dat_items(dats_root)], key=lambda i: i.rel)
+
+
+def _place(source: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(source, dest)  # mesmo disco: não ocupa espaço
+    except OSError:
+        shutil.copy2(source, dest)
+
+
+def _readme(created: str) -> str:
+    return (
+        "EmuPipeline backup\n"
+        "==================\n\n"
+        "These are files that EmuPipeline downloaded from the internet (tools and DAT files),\n"
+        "kept exactly as they were downloaded.\n\n"
+        "  MANIFEST.json  where each file came from (URL), its version, size and SHA-256\n"
+        "  SHA256SUMS     check them all with:  sha256sum -c SHA256SUMS\n"
+        "  tools/         the downloaded packages of external tools (AppImage, tar, zip)\n"
+        "  dats/          the DAT files and their older versions (dats/dats.lock.json\n"
+        "                 is the registry of what was downloaded and when)\n\n"
+        "This pack does not grant any license. Every file keeps the license of its original\n"
+        "authors: read them before you share this pack.\n\n"
+        f"Made by emupipeline {__version__} on {created}.\n"
+    )
+
+
+def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:
+    """
+    Monta o pacote em `out` e devolve o manifesto.
+
+    Raises:
+        PackError: `out` já tem coisa, ou um arquivo mudou desde que foi listado.
+        NotEnoughSpace: não cabe (a conta é a de uma cópia inteira, com a reserva do sistema).
+    """
+    if out.exists() and any(out.iterdir()):
+        raise PackError(f"a pasta {out} já existe e não está vazia; escolha outro nome")
+    for item in items:  # nada é colocado antes de conferir tudo
+        if file_sha256(item.source) != item.sha256:
+            raise PackError(f"{item.source} mudou depois de listado; refaça o pacote")
+    total = sum(i.size for i in items)
+    space.require(out.parent, total)
+    out.mkdir(parents=True, exist_ok=True)
+    for item in items:
+        _place(item.source, out / item.rel)
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "generator": f"emupipeline {__version__}",
+        "created": created,
+        "items": [
+            {"kind": i.kind, "path": i.rel, "sha256": i.sha256, "size": i.size, "meta": i.meta}
+            for i in items
+        ],
+        "totals": {"files": len(items), "bytes": total},
+    }
+    (out / MANIFEST).write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    sums = "".join(f"{i.sha256}  {i.rel}\n" for i in sorted(items, key=lambda i: i.rel))
+    (out / SUMS).write_text(sums, encoding="utf-8")
+    (out / README).write_text(_readme(created), encoding="utf-8")
+    return manifest
+
+
+def verify(out: Path) -> list[str]:
+    """Confere o pacote contra o próprio manifesto: lista o que sumiu ou mudou (vazia = ok)."""
+    try:
+        manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PackError(f"{out / MANIFEST} não pôde ser lido: {exc}") from exc
+    problems = []
+    for item in manifest["items"]:
+        path = out / item["path"]
+        if not path.is_file():
+            problems.append(f"ausente: {item['path']}")
+        elif file_sha256(path) != item["sha256"]:
+            problems.append(f"alterado: {item['path']}")
+    return problems

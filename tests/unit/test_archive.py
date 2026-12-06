@@ -1,0 +1,267 @@
+"""archive/: empacotar o que foi baixado da internet para um backup (EVS-WO-008).
+
+Só empacota (arquivos, manifesto e somas). Nada é enviado a lugar nenhum.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from emupipeline import __version__
+from emupipeline.archive import pack
+from emupipeline.core import runlock, space
+from emupipeline.tools.installer import cache_dir
+from emupipeline.tools.prefix import resolve_prefix
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@pytest.fixture
+def downloads() -> Path:
+    """A pasta de downloads das ferramentas (a máquina falsa do teste)."""
+    return cache_dir()
+
+
+def _tool(downloads: Path, tool: str, filename: str, data: bytes) -> Path:
+    path = downloads / tool / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def _register(tool: str, data: bytes, version: str, url: str, kind: str = "user") -> None:
+    lock = resolve_prefix(kind).root / "tools.lock.json"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    known = json.loads(lock.read_text(encoding="utf-8")) if lock.exists() else {}
+    known[tool] = {"version": version, "url": url, "sha256": _sha(data), "verified": True,
+                   "installed_at": "2026-12-01T10:00:00"}  # fmt: skip
+    lock.write_text(json.dumps(known), encoding="utf-8")
+
+
+@pytest.fixture
+def dats_root(tmp_path: Path) -> Path:
+    root = tmp_path / "dats"
+    (root / "fbneo" / "versions" / "A").mkdir(parents=True)
+    (root / "fbneo" / "A.dat").write_bytes(b"<datafile>novo</datafile>")
+    (root / "fbneo" / "versions" / "A" / "20261101T000000Z-abcd1234.dat").write_bytes(
+        b"<datafile>velho</datafile>"
+    )
+    (root / ".download-x").mkdir()
+    (root / ".download-x" / "temp").write_bytes(b"lixo")
+    (root / "dats.lock.json").write_text(
+        json.dumps({"schema_version": 1, "entries": {"fbneo/A.dat": {
+            "source": "fbneo", "name": "A.dat", "url": "https://u/A.dat", "sha256": _sha(b"<datafile>novo</datafile>"),
+            "version": "", "dat_version": "7", "path": "fbneo/A.dat", "fetched_at": "2026-12-01T10:00:00Z"}}}),
+        encoding="utf-8",
+    )  # fmt: skip
+    return root
+
+
+class TestCollect:
+    def test_tools_with_their_registration(self, downloads: Path, dats_root: Path) -> None:
+        data = b"appimage"
+        _tool(downloads, "ffmpeg", "ffmpeg-7.tar.xz", data)
+        _register("ffmpeg", data, "7.0", "https://u/ffmpeg-7.tar.xz")
+        items = {i.rel: i for i in pack.collect(dats_root)}
+        item = items["tools/ffmpeg/ffmpeg-7.tar.xz"]
+        assert (item.kind, item.size, item.sha256) == ("tool", len(data), _sha(data))
+        assert item.meta == {
+            "tool": "ffmpeg",
+            "version": "7.0",
+            "url": "https://u/ffmpeg-7.tar.xz",
+            "registered": True,
+        }
+
+    def test_a_tool_file_without_registration_is_kept_and_flagged(
+        self, downloads: Path, dats_root: Path
+    ) -> None:
+        _tool(downloads, "chdman", "chdman.zip", b"x")
+        item = next(i for i in pack.collect(dats_root) if i.kind == "tool")
+        assert item.meta == {"tool": "chdman", "version": None, "url": None, "registered": False}
+
+    def test_a_registration_for_other_content_does_not_match(
+        self, downloads: Path, dats_root: Path
+    ) -> None:
+        _tool(downloads, "ffmpeg", "novo.tar.xz", b"conteudo novo")
+        _register("ffmpeg", b"conteudo antigo", "6.0", "https://u/velho")
+        item = next(i for i in pack.collect(dats_root) if i.kind == "tool")
+        assert item.meta["registered"] is False and item.meta["url"] is None
+
+    def test_system_prefix_registration_also_counts(self, downloads: Path, dats_root: Path) -> None:
+        _tool(downloads, "igir", "igir.tgz", b"igir")
+        _register("igir", b"igir", "4.0", "https://u/igir.tgz", kind="system")
+        item = next(i for i in pack.collect(dats_root) if i.kind == "tool")
+        assert item.meta["registered"] is True and item.meta["version"] == "4.0"
+
+    def test_partial_downloads_are_left_out(self, downloads: Path, dats_root: Path) -> None:
+        _tool(downloads, "ffmpeg", "x.tar.xz.part", b"pela metade")
+        assert [i for i in pack.collect(dats_root) if i.kind == "tool"] == []
+
+    def test_dats_current_old_versions_and_the_registry(self, dats_root: Path) -> None:
+        items = {i.rel: i for i in pack.collect(dats_root)}
+        assert sorted(items) == [
+            "dats/dats.lock.json",
+            "dats/fbneo/A.dat",
+            "dats/fbneo/versions/A/20261101T000000Z-abcd1234.dat",
+        ]  # a pasta de temporários (.download-) não entra
+        current = items["dats/fbneo/A.dat"]
+        assert current.kind == "dat"
+        assert current.meta == {
+            "source": "fbneo",
+            "name": "A.dat",
+            "url": "https://u/A.dat",
+            "dat_version": "7",
+            "current": True,
+        }
+        old = items["dats/fbneo/versions/A/20261101T000000Z-abcd1234.dat"]
+        assert old.meta["current"] is False and old.meta["source"] == "fbneo"
+        assert items["dats/dats.lock.json"].kind == "registry"
+
+    def test_nothing_downloaded(self, tmp_path: Path) -> None:
+        assert pack.collect(tmp_path / "nao-existe") == []
+
+    def test_sorted_by_path(self, downloads: Path, dats_root: Path) -> None:
+        _tool(downloads, "b", "x", b"1")
+        _tool(downloads, "a", "x", b"2")
+        rels = [i.rel for i in pack.collect(dats_root)]
+        assert rels == sorted(rels)
+
+
+class TestBuild:
+    def _items(self, downloads: Path, dats_root: Path) -> list[pack.Item]:
+        data = b"appimage"
+        _tool(downloads, "ffmpeg", "ffmpeg-7.tar.xz", data)
+        _register("ffmpeg", data, "7.0", "https://u/ffmpeg-7.tar.xz")
+        return pack.collect(dats_root)
+
+    def test_layout_manifest_and_sums(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        items = self._items(downloads, dats_root)
+        out = tmp_path / "out" / "backup"
+        manifest = pack.build(items, out, created="2026-12-06T12:00:00Z")
+        for item in items:
+            assert (out / item.rel).read_bytes() == item.source.read_bytes()
+        on_disk = json.loads((out / "MANIFEST.json").read_text(encoding="utf-8"))
+        assert on_disk == manifest
+        assert manifest["schema_version"] == 1 and manifest["created"] == "2026-12-06T12:00:00Z"
+        assert manifest["generator"] == f"emupipeline {__version__}"
+        assert manifest["totals"] == {"files": len(items), "bytes": sum(i.size for i in items)}
+        first = manifest["items"][0]
+        assert set(first) == {"kind", "path", "sha256", "size", "meta"}
+        sums = (out / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        assert sums == [f"{i.sha256}  {i.rel}" for i in sorted(items, key=lambda i: i.rel)]
+
+    def test_readme_says_what_it_is_and_that_nothing_was_sent(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "out" / "backup"
+        pack.build(self._items(downloads, dats_root), out, created="2026-12-06T12:00:00Z")
+        text = (out / "README.txt").read_text(encoding="utf-8")
+        assert "EmuPipeline" in text and "MANIFEST.json" in text and "SHA256SUMS" in text
+        assert "does not grant any license" in text  # o pacote não afirma licença nenhuma
+
+    def test_hard_links_when_possible(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        items = self._items(downloads, dats_root)
+        out = tmp_path / "out" / "backup"
+        pack.build(items, out, created="x")
+        dat = next(i for i in items if i.rel == "dats/fbneo/A.dat")
+        same_device = (dat.source).stat().st_dev == (out / dat.rel).stat().st_dev
+        assert ((dat.source).stat().st_ino == (out / dat.rel).stat().st_ino) is same_device
+
+    def test_copies_when_linking_is_not_possible(
+        self, downloads: Path, dats_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def no_link(*a: Any, **k: Any) -> None:
+            raise OSError(18, "Invalid cross-device link")
+
+        monkeypatch.setattr(pack.os, "link", no_link)
+        items = self._items(downloads, dats_root)
+        out = tmp_path / "out" / "backup"
+        pack.build(items, out, created="x")
+        for item in items:
+            assert (out / item.rel).read_bytes() == item.source.read_bytes()
+            assert (out / item.rel).stat().st_ino != (item.source).stat().st_ino
+
+    def test_refuses_an_existing_folder(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "out"
+        out.mkdir()
+        (out / "algo").write_text("x", encoding="utf-8")
+        with pytest.raises(pack.PackError, match="já existe"):
+            pack.build(self._items(downloads, dats_root), out, created="x")
+        assert [p.name for p in out.iterdir()] == ["algo"]
+
+    def test_an_empty_existing_folder_is_fine(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "out"
+        out.mkdir()
+        pack.build(self._items(downloads, dats_root), out, created="x")
+        assert (out / "MANIFEST.json").is_file()
+
+    def test_a_file_that_changed_after_collecting_is_refused(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        items = self._items(downloads, dats_root)
+        items[0].source.write_bytes(b"mudou depois de listar")
+        with pytest.raises(pack.PackError, match="mudou"):
+            pack.build(items, tmp_path / "out", created="x")
+
+
+class TestVerify:
+    def _built(self, downloads: Path, dats_root: Path, tmp_path: Path) -> Path:
+        _tool(downloads, "ffmpeg", "f.tar.xz", b"abc")
+        out = tmp_path / "out"
+        pack.build(pack.collect(dats_root), out, created="x")
+        return out
+
+    def test_a_good_pack(self, downloads: Path, dats_root: Path, tmp_path: Path) -> None:
+        assert pack.verify(self._built(downloads, dats_root, tmp_path)) == []
+
+    def test_altered_and_missing_files(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (out / "tools" / "ffmpeg" / "f.tar.xz").unlink()
+        (out / "dats" / "fbneo" / "A.dat").unlink()
+        (out / "dats" / "fbneo" / "A.dat").write_bytes(b"outra coisa")
+        problems = pack.verify(out)
+        assert problems == [
+            "alterado: dats/fbneo/A.dat",
+            "ausente: tools/ffmpeg/f.tar.xz",
+        ]
+
+    def test_no_manifest(self, tmp_path: Path) -> None:
+        with pytest.raises(pack.PackError, match="MANIFEST.json"):
+            pack.verify(tmp_path)
+
+
+class TestDefaults:
+    def test_stamp(self) -> None:
+        assert pack.pack_name("2026-12-06T12:34:56Z") == "emupipeline-backup-20261206-123456"
+
+    def test_space_is_checked_for_a_copy(
+        self, downloads: Path, dats_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _tool(downloads, "ffmpeg", "f", b"x" * 100)
+        monkeypatch.setattr(space, "free_bytes", lambda p: 0)
+        with pytest.raises(space.NotEnoughSpace):
+            pack.build(pack.collect(dats_root), tmp_path / "out", created="x")
+        assert not (tmp_path / "out").exists()
+
+    def test_lock_name_is_stable(self) -> None:
+        assert pack.LOCK_WHAT == "empacotar backup"
+        assert runlock is not None
