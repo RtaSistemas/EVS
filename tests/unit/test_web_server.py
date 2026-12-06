@@ -191,6 +191,42 @@ class TestFolderPicker:
         assert data["parent"] == str(tmp_path)
         assert data["dirs"] == ["Bios", "roms"]
 
+    def test_files_and_hidden_are_opt_in(self, client, tmp_path: Path) -> None:
+        root = tmp_path / "escolha2"
+        (root / "pasta").mkdir(parents=True)
+        (root / ".oculta").mkdir()
+        (root / "a.dat").write_text("x", encoding="utf-8")
+        plain = client.get("/api/fs/dirs", params={"path": str(root)}).json()
+        assert "files" not in plain and plain["dirs"] == ["pasta"]
+        full = client.get(
+            "/api/fs/dirs", params={"path": str(root), "files": "true", "hidden": "true"}
+        ).json()
+        assert full["dirs"] == [".oculta", "pasta"] and full["files"] == ["a.dat"]
+
+    def test_make_a_folder(self, client, tmp_path: Path) -> None:
+        r = client.post("/api/fs/mkdir", json={"parent": str(tmp_path), "name": "Nova"})
+        assert r.status_code == 200 and (tmp_path / "Nova").is_dir()
+        assert (
+            client.post("/api/fs/mkdir", json={"parent": str(tmp_path), "name": "Nova"}).status_code
+            == 409
+        )
+        assert (
+            client.post("/api/fs/mkdir", json={"parent": str(tmp_path), "name": "../x"}).status_code
+            == 400
+        )
+
+    def test_make_a_folder_from_other_origin_is_refused(self, client, tmp_path: Path) -> None:
+        r = client.post(
+            "/api/fs/mkdir",
+            json={"parent": str(tmp_path), "name": "x"},
+            headers={"Origin": "https://evil.example"},
+        )
+        assert r.status_code == 403 and not (tmp_path / "x").exists()
+
+    def test_shortcuts_start_with_the_home(self, client) -> None:
+        first = client.get("/api/fs/shortcuts").json()["shortcuts"][0]
+        assert first == {"label": "Início", "path": str(Path.home())}
+
     def test_default_is_home(self, client) -> None:
         assert client.get("/api/fs/dirs").json()["path"] == str(Path.home())
 

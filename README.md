@@ -839,7 +839,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | Area | What it shows | What you can do |
 |---|---|---|
 | Header | Version, external tools status, server status | Open **Settings** |
-| **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A folder picker for paths. The history of versions. | Change and save. A value that is not valid shows its error next to the field, and nothing is saved. In **History**: see what changed in a version, and put it back. |
+| **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field, and nothing is saved. In **History**: see what changed in a version, and put it back. |
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
 | **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |

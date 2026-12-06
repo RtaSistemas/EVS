@@ -644,3 +644,5 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .orig-row .btn-chip { justify-self: end; }
 .cat-table th, .cat-table td { padding: .15rem .3rem; white-space: nowrap; }
 .cat-table { width: 100%; font-size: .62rem; }
+.picker-shortcuts { display: flex; flex-wrap: wrap; gap: .35rem; }
+.picker-file { color: var(--accent2); }

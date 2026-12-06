@@ -45,9 +45,12 @@ function openCommand(kind) {
       el("label", { class: "checkbox-label" }, el("input", { id: "cmd-rescan", type: "checkbox" }), " Reler tudo, mesmo o que não mudou"),
       el("label", { class: "checkbox-label" }, el("input", { id: "cmd-dry", type: "checkbox" }), " Só contar os arquivos (não lê o conteúdo)"));
   } else {
+    const dats = el("textarea", { id: "cmd-dats", class: "cfg-input mono", rows: 3, placeholder: "/home/deck/dats/Nintendo - SNES.dat" });
     form.append(
       el("p", { class: "hint", text: "Sem DAT, nada é identificado. Aceita No-Intro, Redump, MAME e FBNeo." }),
-      field("Arquivos DAT (um caminho por linha)", el("textarea", { id: "cmd-dats", class: "cfg-input mono", rows: 3, placeholder: "/home/deck/dats/Nintendo - SNES.dat" })));
+      field("Arquivos DAT (um caminho por linha)", el("div", { class: "cfg-path" }, dats,
+        el("button", { type: "button", class: "btn-chip", "aria-label": "Escolher arquivo DAT", title: "Adiciona o arquivo escolhido",
+          onclick: () => openPicker(["cmd"], "", (v) => { dats.value = (dats.value.trim() ? `${dats.value.trim()}\n` : "") + v; }, "file") }, "📄"))));
   }
   $("#cmd-log").textContent = "";
   $("#cmd-overlay").classList.remove("hidden");

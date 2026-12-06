@@ -673,3 +673,47 @@ class TestUnknownKeys:
         data = client_with_dead_key
         assert data["error"] and data["error"][0]["field"] == "videos.crff"
         assert data["values"]["videos"]["crff"] == 23  # o que está gravado continua visível
+
+
+class TestPickerKinds:
+    """A tela escolhe arquivo ou pasta conforme o schema (seletor de pasta, WO-006 T4)."""
+
+    def _fields(self) -> dict[str, dict]:
+        from emupipeline.core.config_schema import ConfigSchema
+
+        schema = ConfigSchema.model_json_schema(by_alias=True)
+        found = {}
+        for section, spec in schema["properties"].items():
+            ref = spec.get("$ref")
+            model = schema["$defs"][ref.split("/")[-1]] if ref else spec
+            for key, prop in model.get("properties", {}).items():
+                inner = next((p for p in prop.get("anyOf", []) if p.get("type") != "null"), prop)
+                found[f"{section}.{key}"] = {
+                    **inner,
+                    **{k: v for k, v in prop.items() if k == "kind"},
+                }
+        return found
+
+    def test_files_are_marked_as_files(self) -> None:
+        fields = self._fields()
+        files = {
+            k for k, v in fields.items() if v.get("format") == "path" and v.get("kind") == "file"
+        }
+        assert files == {
+            "paths.dat_file",
+            "paths.catver_ini",
+            "paths.catalog_db",
+            "paths.output_xml",
+        }
+
+    def test_every_other_path_is_a_folder(self) -> None:
+        fields = self._fields()
+        folders = {
+            k for k, v in fields.items() if v.get("format") == "path" and v.get("kind") != "file"
+        }
+        assert folders == {
+            "global.base_dir", "paths.input_roms", "paths.output_roms", "paths.images",
+            "paths.images_inbox", "paths.videos", "paths.output_dats", "paths.output_reports",
+            "paths.output_logs", "upscale.models_dir", "ports.source_dir", "ports.output_dir",
+            "compare.source_a", "compare.source_b", "compare.output_dir", "compress.output_dir",
+        }  # fmt: skip

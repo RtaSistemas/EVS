@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from emupipeline.core import settings
 from emupipeline.core.config_schema import ConfigError, FieldError
 from emupipeline.web import settings_api
-
-if TYPE_CHECKING:
-    import pytest
 
 
 class TestRead:
@@ -181,3 +180,147 @@ class TestListDirs:
     def test_empty_is_the_home(self) -> None:
         status, body = settings_api.list_dirs("")
         assert status == 200 and body["path"] == str(Path.home().resolve())
+
+
+class TestPickerFiles:
+    """Escolher arquivo (DAT, catver.ini, gamelist.xml, catalog.db), não só pasta."""
+
+    def _tree(self, root: Path) -> None:
+        for name in ("pasta", ".oculta"):
+            (root / name).mkdir()
+        for name in ("B.dat", "a.dat", ".escondido.dat"):
+            (root / name).write_text("x", encoding="utf-8")
+
+    def test_files_are_listed_only_when_asked(self, tmp_path: Path) -> None:
+        self._tree(tmp_path)
+        _, plain = settings_api.list_dirs(str(tmp_path))
+        assert "files" not in plain and plain["dirs"] == ["pasta"]
+        status, body = settings_api.list_dirs(str(tmp_path), files=True)
+        assert status == 200 and body["dirs"] == ["pasta"]
+        assert body["files"] == ["a.dat", "B.dat"]  # sem ocultos, ordem sem maiúsculas
+
+    def test_hidden_entries_on_request(self, tmp_path: Path) -> None:
+        self._tree(tmp_path)
+        _, body = settings_api.list_dirs(str(tmp_path), files=True, hidden=True)
+        assert body["dirs"] == [".oculta", "pasta"]
+        assert body["files"] == [".escondido.dat", "a.dat", "B.dat"]
+        _, only_dirs = settings_api.list_dirs(str(tmp_path), hidden=True)
+        assert only_dirs["dirs"] == [".oculta", "pasta"] and "files" not in only_dirs
+
+    def test_a_file_is_not_a_dir_entry(self, tmp_path: Path) -> None:
+        self._tree(tmp_path)
+        _, body = settings_api.list_dirs(str(tmp_path), files=True)
+        assert "b.dat" not in body["dirs"] and "pasta" not in body["files"]
+
+
+class TestMakeDir:
+    def test_creates_the_folder(self, tmp_path: Path) -> None:
+        status, body = settings_api.make_dir(str(tmp_path), "Nova pasta")
+        assert (status, body) == (200, {"path": str(tmp_path / "Nova pasta")})
+        assert (tmp_path / "Nova pasta").is_dir()
+
+    @pytest.mark.parametrize("name", ["", "  ", ".", "..", "a/b", "a\\b", "x" * 201, "..hidden/x"])
+    def test_bad_names(self, tmp_path: Path, name: str) -> None:
+        status, body = settings_api.make_dir(str(tmp_path), name)
+        assert status == 400
+        assert body == {"detail": "nome inválido: use um nome simples, sem barras"}
+        assert list(tmp_path.iterdir()) == []
+
+    def test_the_name_limit_is_200_characters(self, tmp_path: Path) -> None:
+        assert settings_api.make_dir(str(tmp_path), "x" * 200)[0] == 200
+        assert settings_api.make_dir(str(tmp_path), "y" * 201)[0] == 400
+
+    def test_name_is_trimmed(self, tmp_path: Path) -> None:
+        assert settings_api.make_dir(str(tmp_path), "  roms  ")[1] == {
+            "path": str(tmp_path / "roms")
+        }
+
+    def test_parent_must_be_absolute_and_exist(self, tmp_path: Path) -> None:
+        assert settings_api.make_dir("rel", "x") == (400, {"detail": "use um caminho absoluto"})
+        gone = tmp_path / "nao"
+        assert settings_api.make_dir(str(gone), "x") == (
+            404, {"detail": f"pasta não encontrada: {gone}"}
+        )  # fmt: skip
+
+    def test_existing_name_is_409(self, tmp_path: Path) -> None:
+        (tmp_path / "roms").mkdir()
+        assert settings_api.make_dir(str(tmp_path), "roms") == (
+            409, {"detail": f"já existe: {tmp_path / 'roms'}"}
+        )  # fmt: skip
+
+    def test_existing_file_with_that_name_is_409(self, tmp_path: Path) -> None:
+        (tmp_path / "roms").write_text("x", encoding="utf-8")
+        assert settings_api.make_dir(str(tmp_path), "roms")[0] == 409
+
+    def test_no_permission_is_403(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        def denied(self: Path, *a: Any, **k: Any) -> None:
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(Path, "mkdir", denied)
+        assert settings_api.make_dir(str(tmp_path), "x") == (
+            403, {"detail": f"sem permissão em {tmp_path}: Permission denied"}
+        )  # fmt: skip
+
+    def test_a_symlink_parent_is_resolved(self, tmp_path: Path) -> None:
+        real = tmp_path / "real"
+        real.mkdir()
+        (tmp_path / "link").symlink_to(real)
+        status, body = settings_api.make_dir(str(tmp_path / "link"), "x")
+        assert status == 200 and body == {"path": str(real / "x")}
+
+
+class TestShortcuts:
+    def test_home_and_mounts(self, tmp_path: Path) -> None:
+        home = tmp_path / "home"
+        media = tmp_path / "media"
+        (media / "B-cartao").mkdir(parents=True)
+        (media / "a-disco").mkdir()
+        (media / "arquivo").write_text("x", encoding="utf-8")
+        home.mkdir()
+        assert settings_api.shortcuts(home, (media, tmp_path / "nao-existe")) == [
+            {"label": "Início", "path": str(home)},
+            {"label": "a-disco", "path": str(media / "a-disco")},
+            {"label": "B-cartao", "path": str(media / "B-cartao")},
+        ]
+
+    def test_without_mounts(self, tmp_path: Path) -> None:
+        assert settings_api.shortcuts(tmp_path, ()) == [{"label": "Início", "path": str(tmp_path)}]
+
+    def test_unreadable_mount_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mount = tmp_path / "m"
+        mount.mkdir()
+        real = Path.iterdir
+
+        def deny(self: Path) -> Any:
+            if self == mount:
+                raise PermissionError(13, "negado")
+            return real(self)
+
+        monkeypatch.setattr(Path, "iterdir", deny)
+        assert settings_api.shortcuts(tmp_path, (mount,)) == [
+            {"label": "Início", "path": str(tmp_path)}
+        ]
+
+    def test_an_unreadable_mount_does_not_hide_the_next_ones(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bad, good = tmp_path / "ruim", tmp_path / "bom"
+        (good / "SD").mkdir(parents=True)
+        bad.mkdir()
+        real = Path.iterdir
+
+        def deny(self: Path) -> Any:
+            if self == bad:
+                raise PermissionError(13, "negado")
+            return real(self)
+
+        monkeypatch.setattr(Path, "iterdir", deny)
+        assert settings_api.shortcuts(tmp_path, (bad, good)) == [
+            {"label": "Início", "path": str(tmp_path)},
+            {"label": "SD", "path": str(good / "SD")},
+        ]
+
+    def test_default_mounts_are_the_usual_ones(self) -> None:
+        assert [str(m) for m in settings_api.MOUNT_ROOTS] == ["/run/media", "/mnt", "/media"]

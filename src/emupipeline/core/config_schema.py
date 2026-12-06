@@ -133,9 +133,9 @@ class PathsConfig(Section):
     def _moved_binary_keys(cls, data: Any) -> Any:
         return _refuse_moved(data, "paths")
 
-    dat_file: ExpandedPath
+    dat_file: ExpandedPath = Field(json_schema_extra={"kind": "file"})
     """DAT mestre no formato ClrMame Pro XML (FinalBurn Neo, MAME…)."""
-    catver_ini: ExpandedPath | None = None
+    catver_ini: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
     """catver.ini com os gêneros (opcional; enriquece o gamelist.xml)."""
     input_roms: ExpandedPath
     """Seus ROMs como estão (entrada do IGIR)."""
@@ -148,7 +148,7 @@ class PathsConfig(Section):
     Vazio: o step 5 não roda."""
     videos: ExpandedPath | None = None
     """Pasta dos vídeos (pode ficar fora da pasta base)."""
-    output_xml: ExpandedPath
+    output_xml: ExpandedPath = Field(json_schema_extra={"kind": "file"})
     """gamelist.xml gerado para o ES-DE."""
     output_dats: ExpandedPath
     """Onde ficam os DATs gerados (um por driver)."""
@@ -156,7 +156,7 @@ class PathsConfig(Section):
     """Relatórios (CSV por arquivo, auditoria, triagem, KPIs)."""
     output_logs: ExpandedPath
     """Arquivos de log."""
-    catalog_db: ExpandedPath | None = None
+    catalog_db: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
     """Banco do catálogo de ROMs (emupipeline catalog). Vazio: <base>/output/catalog.db."""
 
 
@@ -292,11 +292,11 @@ class UpscaleConfig(Section):
 class CompareConfig(Section):
     """Comparar duas pastas de ROMs (step 9)."""
 
-    source_a: str = ""
+    source_a: str = Field(default="", json_schema_extra={"format": "path"})
     """Primeira pasta."""
-    source_b: str = ""
+    source_b: str = Field(default="", json_schema_extra={"format": "path"})
     """Segunda pasta."""
-    output_dir: str = "output/common_files"
+    output_dir: str = Field(default="output/common_files", json_schema_extra={"format": "path"})
     """Para onde vão os arquivos em comum. ATENÇÃO: apagada e recriada a cada execução;
     fica dentro da pasta base."""
     copy_common: bool = True
@@ -313,7 +313,7 @@ class CompressConfig(Section):
 
     delete_original: bool = False
     """Descarta o original depois da compressão conferida."""
-    output_dir: str = ""
+    output_dir: str = Field(default="", json_schema_extra={"format": "path"})
     """Vazio: grava ao lado do original. Senão, esta pasta."""
     rvz_compression: str = Field(
         default="zstd",

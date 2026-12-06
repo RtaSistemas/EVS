@@ -30,7 +30,7 @@ function cfgUnwrap(spec) {
   if (Array.isArray(s.anyOf)) {
     const real = s.anyOf.filter((x) => x.type !== "null");
     if (real.length === 1) {
-      return [{ ...cfgResolve(real[0]), description: s.description, default: s.default }, true];
+      return [{ ...cfgResolve(real[0]), description: s.description, default: s.default, kind: s.kind }, true];
     }
   }
   return [s, false];
@@ -302,11 +302,13 @@ function renderControl(spec, path, id, stored, fallback, nullable) {
     set(v === "" ? (nullable && stored !== undefined ? null : undefined) : v);
   });
   if (!isPathSpec(spec)) return input;
+  const kind = spec.kind === "file" ? "file" : "dir";
+  const noun = kind === "file" ? "arquivo" : "pasta";
   return el("div", { class: "cfg-path" }, input,
-    el("button", { type: "button", class: "btn-chip", title: "Escolher pasta",
-                   "aria-label": `Escolher pasta para ${path.join(".")}`,
-                   onclick: () => openPicker(path, input.value || (typeof fallback === "string" ? fallback : "")) },
-       "📁"));
+    el("button", { type: "button", class: "btn-chip", title: `Escolher ${noun}`,
+                   "aria-label": `Escolher ${noun} para ${path.join(".")}`,
+                   onclick: () => openPicker(path, input.value || (typeof fallback === "string" ? fallback : ""), null, kind) },
+       kind === "file" ? "📄" : "📁"));
 }
 
 /* ── histórico ──────────────────────────────────────────────────── */
@@ -377,10 +379,17 @@ async function restoreRevision(revision) {
 
 /* ── seletor de pasta ───────────────────────────────────────────── */
 
-async function openPicker(path, start, onChoose = null) {
-  cfgState.picker = { path, current: "", onChoose };
+async function openPicker(path, start, onChoose = null, kind = "dir") {
+  cfgState.picker = { path, current: "", onChoose, kind };
+  const file = kind === "file";
+  $("#picker-title").textContent = file ? "Escolher arquivo" : "Escolher pasta";
+  $("#btn-picker-choose").classList.toggle("hidden", file);  // arquivo: escolhe-se clicando nele
+  $("#btn-picker-mkdir").classList.toggle("hidden", file);
   $("#picker-overlay").classList.remove("hidden");
-  await browsePicker(start && start.startsWith("/") ? start : "");
+  loadShortcuts();
+  // Num campo de arquivo, o valor atual é o arquivo: abre na pasta dele.
+  const from = file && start ? start.replace(/\/[^/]*$/, "") || "/" : start;
+  await browsePicker(from && from.startsWith("/") ? from : "");
 }
 
 function closePicker() {
@@ -388,27 +397,54 @@ function closePicker() {
   $("#picker-overlay").classList.add("hidden");
 }
 
+async function loadShortcuts() {
+  const box = $("#picker-shortcuts");
+  try {
+    const data = await api("/api/fs/shortcuts");
+    box.replaceChildren(...data.shortcuts.map((s) =>
+      el("button", { type: "button", class: "btn-chip", title: s.path, onclick: () => browsePicker(s.path) }, s.label)));
+  } catch { box.replaceChildren(); }
+}
+
 async function browsePicker(target) {
+  const picker = cfgState.picker;
+  const file = picker.kind === "file";
+  const hidden = $("#picker-hidden").checked;
   let data;
   try {
-    data = await api(`/api/fs/dirs?path=${encodeURIComponent(target)}`);
+    data = await api(`/api/fs/dirs?path=${encodeURIComponent(target)}&files=${file}&hidden=${hidden}`);
   } catch (e) {
     if (target) { toast(`${e.message} Mostrando a home.`, true); return browsePicker(""); }
     toast(e.message, true);
     return;
   }
-  cfgState.picker.current = data.path;
+  picker.current = data.path;
   $("#picker-path").textContent = data.path;
+  $("#picker-goto").value = data.path;
+  const join = (name) => (data.path.endsWith("/") ? `${data.path}${name}` : `${data.path}/${name}`);
   const list = $("#picker-list");
   list.replaceChildren();
   if (data.path !== data.parent) {
     list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(data.parent) }, "⬆ ..")));
   }
   for (const name of data.dirs) {
-    const full = data.path.endsWith("/") ? `${data.path}${name}` : `${data.path}/${name}`;
-    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(full) }, `📁 ${name}`)));
+    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(join(name)) }, `📁 ${name}`)));
   }
-  if (!data.dirs.length) list.append(el("li", { class: "muted", text: "Sem subpastas." }));
+  for (const name of data.files || []) {
+    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir picker-file", onclick: () => { picker.current = join(name); choosePicker(); } }, `📄 ${name}`)));
+  }
+  if (!data.dirs.length && !(data.files || []).length) list.append(el("li", { class: "muted", text: file ? "Nada aqui." : "Sem subpastas." }));
+}
+
+async function makeFolder() {
+  const picker = cfgState.picker;
+  if (!picker) return;
+  const name = window.prompt("Nome da pasta nova:");
+  if (!name) return;
+  try {
+    const made = await api("/api/fs/mkdir", { method: "POST", body: { parent: picker.current, name } });
+    await browsePicker(made.path);
+  } catch (e) { toast(e.message, true); }
 }
 
 function choosePicker() {
@@ -433,4 +469,7 @@ function bindSettings() {
   });
   $("#btn-picker-cancel").addEventListener("click", closePicker);
   $("#btn-picker-choose").addEventListener("click", choosePicker);
+  $("#btn-picker-mkdir").addEventListener("click", makeFolder);
+  $("#picker-hidden").addEventListener("change", () => browsePicker(cfgState.picker.current));
+  $("#picker-goto").addEventListener("keydown", (e) => { if (e.key === "Enter") browsePicker(e.target.value.trim()); });
 }

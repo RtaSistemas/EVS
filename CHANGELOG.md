@@ -16,6 +16,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Uma execução por vez, entre processos.** Execução real, restaurar e apagar originais seguram um `flock` em `<base>/.emupipeline/run.lock`; o segundo processo para e diz quem segura (PID, o quê, desde quando). Simular e auditar não precisam.
 - **Sem espaço, não grava.** Os steps que gravam no lugar conferem o espaço antes de cada arquivo e param se não sobrar 1 GB depois (`core/space.py`). A simulação e a auditoria mostram a estimativa.
 
+- **Escolher pastas e arquivos pela tela.** O seletor das Configurações agora escolhe também arquivos (DAT, catver.ini, gamelist.xml, catalog.db marcam `kind: file` no schema), cria pasta nova, mostra atalhos para a home e para cartões SD e discos montados, aceita um caminho digitado e mostra ocultos sob pedido. Os campos de texto que guardam pasta (`compare.source_a/b`, `compare.output_dir`, `compress.output_dir`) ganharam o seletor, e a importação de DAT do catálogo escolhe o arquivo. Antes, os campos de arquivo recebiam uma pasta.
 - **Mutação.** `core/space`, `core/runlock` e os módulos do painel que mudam ou mostram arquivos (`originals_api`, `command_jobs`, `triage_view`, `settings_api`) entram no teste de mutação. Apareceu um erro de português ("pasta não encontrado") e várias respostas sem teste de conteúdo exato.
 - **Ordens de serviço.** Cada OS ganha `## Resumo (pt-BR)` no topo (um teste confere).
 

@@ -90,19 +90,77 @@ def restore(revision_id: int) -> tuple[int, dict[str, Any]]:
     return 200, _revision_body(rev)
 
 
-def list_dirs(raw: str) -> tuple[int, dict[str, Any]]:
-    """Subpastas visíveis de uma pasta (absoluta; vazio = a home)."""
+# Onde ficam cartões SD e discos externos (SteamOS/Linux), para atalhos no seletor.
+MOUNT_ROOTS = (Path("/run/media"), Path("/mnt"), Path("/media"))
+_NAME_MAX = 200
+
+
+def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
+    """A pasta absoluta e existente de `raw` (vazio = a home), ou a recusa."""
     path = Path(raw).expanduser() if raw else Path.home()
     if not path.is_absolute():
-        return 400, {"detail": "use um caminho absoluto"}
+        return None, (400, {"detail": "use um caminho absoluto"})
     path = path.resolve()
     if not path.is_dir():
-        return 404, {"detail": f"pasta não encontrada: {path}"}
+        return None, (404, {"detail": f"pasta não encontrada: {path}"})
+    return path, None
+
+
+def list_dirs(raw: str, *, files: bool = False, hidden: bool = False) -> tuple[int, dict[str, Any]]:
+    """
+    Subpastas de uma pasta (absoluta; vazio = a home). Com `files`, também os arquivos
+    (seletor de DAT, catver.ini…). Ocultos (nome começa com ponto) só com `hidden`.
+    """
+    path, refused = _folder(raw)
+    if path is None:
+        return refused  # type: ignore[return-value]  # — refused existe quando path é None
+
+    def shown(entry: Path) -> bool:
+        return hidden or not entry.name.startswith(".")
+
     try:
-        dirs = sorted(
-            (e.name for e in path.iterdir() if e.is_dir() and not e.name.startswith(".")),
-            key=str.casefold,
-        )
+        entries = [e for e in path.iterdir() if shown(e)]
     except OSError as exc:
         return 403, {"detail": f"sem acesso a {path}: {exc.strerror}"}
-    return 200, {"path": str(path), "parent": str(path.parent), "dirs": dirs}
+    body: dict[str, Any] = {
+        "path": str(path),
+        "parent": str(path.parent),
+        "dirs": sorted((e.name for e in entries if e.is_dir()), key=str.casefold),
+    }
+    if files:
+        body["files"] = sorted((e.name for e in entries if e.is_file()), key=str.casefold)
+    return 200, body
+
+
+def make_dir(parent: str, name: str) -> tuple[int, dict[str, Any]]:
+    """Cria uma pasta nova dentro de `parent` (só criar; nunca apaga nem renomeia)."""
+    name = name.strip()
+    if not name or name in {".", ".."} or "/" in name or "\\" in name or len(name) > _NAME_MAX:
+        return 400, {"detail": "nome inválido: use um nome simples, sem barras"}
+    base, refused = _folder(parent)
+    if base is None:
+        return refused  # type: ignore[return-value]  # — refused existe quando base é None
+    target = base / name
+    try:
+        target.mkdir()
+    except FileExistsError:
+        return 409, {"detail": f"já existe: {target}"}
+    except OSError as exc:
+        return 403, {"detail": f"sem permissão em {base}: {exc.strerror}"}
+    return 200, {"path": str(target)}
+
+
+def shortcuts(
+    home: Path | None = None, mounts: tuple[Path, ...] | None = None
+) -> list[dict[str, str]]:
+    """Atalhos do seletor: a home e cada disco ou cartão montado (um nível)."""
+    found = [{"label": "Início", "path": str(home or Path.home())}]
+    for root in MOUNT_ROOTS if mounts is None else mounts:
+        try:
+            volumes = sorted(
+                (e for e in root.iterdir() if e.is_dir()), key=lambda e: e.name.casefold()
+            )
+        except OSError:
+            continue  # não existe ou sem acesso
+        found += [{"label": v.name, "path": str(v)} for v in volumes]
+    return found

@@ -214,6 +214,13 @@ class CatalogImportRequest(BaseModel):
     files: list[str] = Field(max_length=10)
 
 
+class MakeDirRequest(BaseModel):
+    """Criar uma pasta nova dentro de outra, no seletor de pasta."""
+
+    parent: str = Field(max_length=1000)
+    name: str = Field(max_length=300)
+
+
 class OpenFolderRequest(BaseModel):
     """Pedido para abrir uma pasta conhecida do config no gerenciador de arquivos."""
 
@@ -478,10 +485,21 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/fs/dirs")
-    def fs_dirs(path: str = "") -> JSONResponse:
-        """Subpastas de uma pasta, para escolher um caminho na tela de Configurações."""
-        status, body = settings_api.list_dirs(path)
+    def fs_dirs(path: str = "", files: bool = False, hidden: bool = False) -> JSONResponse:
+        """Subpastas (e arquivos, com `files`) para escolher um caminho nas Configurações."""
+        status, body = settings_api.list_dirs(path, files=files, hidden=hidden)
         return JSONResponse(body, status_code=status)
+
+    @app.post("/api/fs/mkdir")
+    def fs_mkdir(payload: MakeDirRequest) -> JSONResponse:
+        """Cria uma pasta nova no seletor (só criar)."""
+        status, body = settings_api.make_dir(payload.parent, payload.name)
+        return JSONResponse(body, status_code=status)
+
+    @app.get("/api/fs/shortcuts")
+    def fs_shortcuts() -> dict[str, Any]:
+        """A home e os discos ou cartões montados."""
+        return {"shortcuts": settings_api.shortcuts()}
 
     def _apply_new_config() -> str:
         """Config novo para as próximas execuções. "now" ou "next_run" (há uma rodando)."""

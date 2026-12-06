@@ -23,6 +23,7 @@ SCRIPT = Path(__file__).with_name("browser") / "panel_check.js"
 SETTINGS_SCRIPT = Path(__file__).with_name("browser") / "settings_check.js"
 ORIGINALS_SCRIPT = Path(__file__).with_name("browser") / "originals_check.js"
 CATALOG_SCRIPT = Path(__file__).with_name("browser") / "catalog_check.js"
+PICKER_SCRIPT = Path(__file__).with_name("browser") / "picker_check.js"
 
 
 def _node_playwright() -> bool:
@@ -140,3 +141,20 @@ def test_catalog_scan_from_the_panel(config_factory, tmp_path) -> None:
     assert report["benchTitle"] == "Benchmark do upscale" and report["benchFields"] == 4
     assert "Concluído" in report["log"]
     assert report["after"].startswith("1 volume(s)") and report["rows"] >= 1
+
+
+@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+def test_pickers_choose_a_file_and_make_a_folder(config_factory, tmp_path) -> None:
+    """Seletor: arquivo (DAT) clicando nele, pasta com "Nova pasta…", e ocultos sob pedido."""
+    config_factory()
+    root = tmp_path / "escolher"
+    (root / ".oculta").mkdir(parents=True)
+    (root / "a.dat").write_text("<datafile/>", encoding="utf-8")
+    report = _run_with_panel(PICKER_SCRIPT, str(root))
+    assert report["problems"] == [], report
+    assert report["title"] == "Escolher arquivo" and report["chooseHidden"] is True
+    assert (report["hiddenBefore"], report["hiddenAfter"]) == (0, 1)
+    assert report["datValue"] == str(root / "a.dat")
+    assert report["folderTitle"] == "Escolher pasta" and report["mkdirVisible"] is True
+    assert report["shortcuts"] >= 1
+    assert report["imagesValue"] == str(root / "Nova pasta") and (root / "Nova pasta").is_dir()
