@@ -94,6 +94,7 @@ ALLOW_DELETE = {
     ("src/emupipeline/steps/step_compress.py", "run"): "game.partial.<ext> do próprio step",
     ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
     ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
+    ("src/emupipeline/tools/sources.py", "download_file"): "o .part do próprio download",
     ("src/emupipeline/web/preview.py", "_prune"): "arquivos do próprio cache de prévias",
     ("src/emupipeline/web/triage_view.py", "_prune"): "miniaturas do próprio cache (.cache/thumbs)",
 }

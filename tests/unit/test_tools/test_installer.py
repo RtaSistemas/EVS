@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tarfile
+import urllib.request
 import zipfile
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
@@ -78,7 +79,7 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
             allow_unverified=True,
         )
         patcher_open = patch.object(
-            inst_mod.urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
         )
         patcher_rel = patch.object(inst_mod, "latest_release", return_value=release)
         patcher_open.start()
@@ -292,7 +293,7 @@ class TestFailures:
         inst = Installer(prefix, downloads=tmp_path / "cache")
         rel = Release("chdman", "1.0", "https://e.org/c.tgz", "c.tgz", "npm")
         with (
-            patch.object(inst_mod.urllib.request, "urlopen", side_effect=OSError("rede caiu")),
+            patch.object(urllib.request, "urlopen", side_effect=OSError("rede caiu")),
             pytest.raises(InstallError, match="Falha no download"),
         ):
             inst.install("chdman", release=rel)
@@ -331,7 +332,7 @@ class TestPinnedVersions:
     def _installer(self, prefix, tmp_path, payload, **kw):
         installer = Installer(prefix, downloads=tmp_path / "cache", **kw)
         return installer, patch.object(
-            inst_mod.urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
         )
 
     def _pinned_tool(self, payload: bytes):
@@ -444,7 +445,7 @@ class TestDataPacks:
         )
         with (
             patch.object(
-                inst_mod.urllib.request,
+                urllib.request,
                 "urlopen",
                 side_effect=lambda req, *a, **k: _Resp(payloads[req.full_url]),
             ),

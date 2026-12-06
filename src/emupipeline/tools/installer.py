@@ -29,8 +29,6 @@ import subprocess
 import tarfile
 import tempfile
 import time
-import urllib.error
-import urllib.request
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,11 +39,10 @@ from emupipeline.core.hashing import file_digest, file_sha256
 from emupipeline.tools.locate import INSTALLED_FILE, LOCK_FILE, read_installed, read_version
 from emupipeline.tools.manifest import DataPack, ToolSpec, get_tool
 from emupipeline.tools.sources import (
-    TIMEOUT,
     Release,
     SourceError,
-    _request,
     checksum_from_list,
+    download_file,
     fetch_text,
     latest_release,
     pinned_release,
@@ -56,7 +53,6 @@ if TYPE_CHECKING:
 
     from emupipeline.tools.prefix import Prefix
 
-CHUNK = 256 * 1024
 KEEP_VERSIONS = 2  # a atual e a anterior
 
 
@@ -308,34 +304,15 @@ class Installer:
 
     def _download(self, rel: Release) -> Path:
         dest = self.downloads / rel.tool_id / rel.filename
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
         self._log(rel.tool_id, f"Baixando {rel.url}")
+
+        def progress(done: int, total: int) -> None:
+            self._emit("progress", tool=rel.tool_id, phase="download", done=done, total=total)
+
         try:
-            with urllib.request.urlopen(_request(rel.url), timeout=TIMEOUT) as resp:  # noqa: S310 — só URLs https (Release.url é validado)
-                total = int(resp.headers.get("Content-Length") or 0) or rel.size or 0
-                done = 0
-                last = 0.0
-                with tmp.open("wb") as fh:
-                    while chunk := resp.read(CHUNK):
-                        fh.write(chunk)
-                        done += len(chunk)
-                        now = time.monotonic()
-                        if now - last > 0.25:
-                            last = now
-                            self._emit(
-                                "progress",
-                                tool=rel.tool_id,
-                                phase="download",
-                                done=done,
-                                total=total,
-                            )
-        except (urllib.error.URLError, OSError) as exc:
-            tmp.unlink(missing_ok=True)
-            raise InstallError(f"Falha no download de {rel.url}: {exc}") from exc
-        tmp.replace(dest)
-        self._emit("progress", tool=rel.tool_id, phase="download", done=done, total=done)
-        return dest
+            return download_file(rel.url, dest, size_hint=rel.size, on_progress=progress)
+        except SourceError as exc:
+            raise InstallError(str(exc)) from exc
 
     def _write_lock(self, tool_id: str, rel: Release, archive: Path) -> None:
         """tools.lock.json: o SHA-256 do que foi instalado (para conferir depois)."""

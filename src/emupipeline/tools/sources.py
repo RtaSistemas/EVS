@@ -17,6 +17,7 @@ import base64
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,6 +25,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
     from emupipeline.tools.manifest import Source, ToolSpec
 
 USER_AGENT = "emupipeline-tools"
@@ -81,6 +85,51 @@ def fetch_text(url: str) -> str:
             return data.decode("utf-8", errors="replace")
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise SourceError(f"Falha ao acessar {url}: {exc}") from exc
+
+
+CHUNK = 256 * 1024
+_PROGRESS_EVERY = 0.25  # segundos entre avisos de andamento
+
+
+def download_file(
+    url: str,
+    dest: Path,
+    *,
+    size_hint: int | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> Path:
+    """
+    Baixa `url` para `dest` (HTTPS só), por um arquivo `.part` que vira `dest` no fim.
+
+    É o único lugar que baixa arquivo grande (ferramentas e DATs: D14). Em qualquer
+    falha o `.part` é apagado e `dest` não existe. `on_progress(feito, total)` é
+    chamado a cada ~0,25 s e no fim com o total igual ao feito.
+
+    Raises:
+        SourceError: URL que não é HTTPS, ou falha de rede.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".part")
+    done = 0
+    try:
+        with urllib.request.urlopen(_request(url), timeout=TIMEOUT) as resp:  # noqa: S310 — só https (_request recusa o resto)
+            total = int(resp.headers.get("Content-Length") or 0) or size_hint or 0
+            last = 0.0
+            with tmp.open("wb") as fh:
+                while chunk := resp.read(CHUNK):
+                    fh.write(chunk)
+                    done += len(chunk)
+                    now = time.monotonic()
+                    if on_progress is not None and now - last > _PROGRESS_EVERY:
+                        last = now
+                        on_progress(done, total)
+    except (urllib.error.URLError, OSError) as exc:
+        tmp.unlink(missing_ok=True)
+        raise SourceError(f"Falha no download de {url}: {exc}") from exc
+    tmp.replace(dest)
+    if on_progress is not None:
+        on_progress(done, done)
+    return dest
 
 
 def fetch_json(url: str) -> Any:
