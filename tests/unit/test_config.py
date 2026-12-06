@@ -714,6 +714,6 @@ class TestPickerKinds:
         assert folders == {
             "global.base_dir", "paths.input_roms", "paths.output_roms", "paths.images",
             "paths.images_inbox", "paths.videos", "paths.output_dats", "paths.output_reports",
-            "paths.output_logs", "upscale.models_dir", "ports.source_dir", "ports.output_dir",
+            "paths.output_logs", "paths.dats_dir", "upscale.models_dir", "ports.source_dir", "ports.output_dir",
             "compare.source_a", "compare.source_b", "compare.output_dir", "compress.output_dir",
         }  # fmt: skip

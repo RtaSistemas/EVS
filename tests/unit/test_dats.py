@@ -1,0 +1,406 @@
+"""dats/: buscar DATs na internet, conferir e guardar versões (EVS-WO-008)."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from emupipeline.core import space
+from emupipeline.dats import manifest, store
+
+FBNEO = manifest.get_source("fbneo")
+MAME = manifest.get_source("mame")
+NAME = "FinalBurn Neo (ClrMame Pro XML, Arcade only).dat"
+
+
+def _dat(version: str = "1.0", games: int = 2) -> bytes:
+    rows = "".join(
+        f'<game name="g{n}"><description>G{n}</description><rom name="a{n}.bin" size="{n}" crc="0000000{n}"/></game>'
+        for n in range(1, games + 1)
+    )
+    return (
+        f'<?xml version="1.0"?><datafile><header><name>FinalBurn Neo - Arcade</name>'
+        f"<version>{version}</version></header>{rows}</datafile>"
+    ).encode()
+
+
+def _listxml() -> bytes:
+    return b'<?xml version="1.0"?><mame build="0.271"><machine name="sf2"><rom name="a" size="1" crc="00000001"/></machine></mame>'
+
+
+def _zip(members: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+class Net:
+    """A rede simulada: o que cada URL devolve e quais URLs foram pedidas."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.files: dict[str, bytes] = {}
+        self.asked: list[str] = []
+        self.api: dict[str, Any] = {}
+        self.assets: Any = None  # o que latest_asset devolve
+        self.fail: str | None = None
+        monkeypatch.setattr(store, "download_file", self._download)
+        monkeypatch.setattr(store, "fetch_json", self._json)
+        monkeypatch.setattr(store, "latest_asset", lambda loc, pat: self.assets)
+
+    def _download(self, url: str, dest: Path, **_: Any) -> Path:
+        self.asked.append(url)
+        if self.fail:
+            raise store.SourceError(self.fail)
+        dest.write_bytes(self.files[url])
+        return dest
+
+    def _json(self, url: str) -> Any:
+        self.asked.append(url)
+        if self.fail:
+            raise store.SourceError(self.fail)
+        return self.api[url]
+
+
+@pytest.fixture
+def net(monkeypatch: pytest.MonkeyPatch) -> Net:
+    return Net(monkeypatch)
+
+
+@pytest.fixture
+def dats(tmp_path: Path) -> store.DatStore:
+    return store.DatStore(tmp_path / "dats")
+
+
+def _url(name: str = NAME) -> str:
+    from urllib.parse import quote
+
+    return f"https://raw.githubusercontent.com/finalburnneo/FBNeo/master/dats/{quote(name)}"
+
+
+class TestManifest:
+    def test_the_three_sources(self) -> None:
+        assert [s.id for s in manifest.SOURCES] == ["fbneo", "libretro", "mame"]
+        assert FBNEO.default_names == (NAME,)
+        assert manifest.get_source("libretro").default_names == ()
+        assert (FBNEO.kind, MAME.kind) == ("repo-files", "release-asset")
+
+    def test_unknown_source(self) -> None:
+        with pytest.raises(KeyError, match="nada"):
+            manifest.get_source("nada")
+
+    def test_every_location_is_a_github_repository(self) -> None:
+        import re
+
+        for source in manifest.SOURCES:
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+", source.location)
+
+
+class TestNames:
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "",
+            "..",
+            "a/b.dat",
+            "a\\b.dat",
+            "sem-extensao",
+            ".oculto.dat",
+            "x" * 300 + ".dat",
+            "a;b.dat",
+            "../x.dat",
+        ],
+    )
+    def test_refused_without_touching_the_network(
+        self, dats: store.DatStore, net: Net, name: str
+    ) -> None:
+        with pytest.raises(store.DatError, match="nome inválido"):
+            dats.fetch(FBNEO, name)
+        assert net.asked == []
+
+    def test_usual_names_are_accepted(self, dats: store.DatStore, net: Net) -> None:
+        for name in (NAME, "Sony - PlayStation.dat", "Nintendo - Game Boy (Private).dat", "x.XML"):
+            net.files[_url(name)] = _dat()
+            dats.fetch(FBNEO, name)
+
+
+class TestFetchRepoFile:
+    def test_new_file(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
+        net.files[_url()] = _dat("7.1")
+        result = dats.fetch(FBNEO)  # sem nome: o padrão da fonte
+        current = tmp_path / "dats" / "fbneo" / NAME
+        assert (result.status, result.path) == ("new", current)
+        assert current.read_bytes() == _dat("7.1")
+        assert net.asked == [_url()]
+        entry = result.entry
+        import hashlib
+
+        assert entry["sha256"] == hashlib.sha256(_dat("7.1")).hexdigest()
+        assert (entry["source"], entry["name"], entry["url"]) == ("fbneo", NAME, _url())
+        assert (entry["size"], entry["games"]) == (len(_dat("7.1")), 2)
+        assert (entry["dat_name"], entry["dat_version"]) == ("FinalBurn Neo - Arcade", "7.1")
+        assert entry["path"] == f"fbneo/{NAME}"
+        assert entry["fetched_at"].endswith("Z") and entry["checked_at"] == entry["fetched_at"]
+
+    def test_the_lock_file_is_written(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
+        net.files[_url()] = _dat()
+        dats.fetch(FBNEO)
+        lock = json.loads((tmp_path / "dats" / "dats.lock.json").read_text(encoding="utf-8"))
+        assert lock["schema_version"] == 1
+        assert list(lock["entries"]) == [f"fbneo/{NAME}"]
+
+    def test_unchanged_touches_nothing_but_the_check_time(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        net.files[_url()] = _dat()
+        first = dats.fetch(FBNEO)
+        second = dats.fetch(FBNEO)
+        assert second.status == "unchanged" and second.path == first.path
+        assert second.entry["fetched_at"] == first.entry["fetched_at"]
+        assert second.entry["checked_at"] >= first.entry["checked_at"]
+        assert not (tmp_path / "dats" / "fbneo" / "versions").exists()
+
+    def test_a_new_version_keeps_the_old_one(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        import hashlib
+
+        net.files[_url()] = _dat("1.0")
+        first = dats.fetch(FBNEO)
+        net.files[_url()] = _dat("2.0", games=3)
+        second = dats.fetch(FBNEO)
+        assert second.status == "updated"
+        current = tmp_path / "dats" / "fbneo" / NAME
+        assert current.read_bytes() == _dat("2.0", games=3)
+        old_sha = hashlib.sha256(_dat("1.0")).hexdigest()
+        stamp = first.entry["fetched_at"].replace(":", "").replace("-", "")
+        kept = (
+            tmp_path
+            / "dats"
+            / "fbneo"
+            / "versions"
+            / Path(NAME).stem
+            / f"{stamp}-{old_sha[:8]}.dat"
+        )
+        assert kept.read_bytes() == _dat("1.0")
+        assert second.entry["games"] == 3 and second.entry["dat_version"] == "2.0"
+        assert second.entry["sha256"] != old_sha
+
+    def test_two_updates_keep_both_old_versions(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        for version in ("1", "2", "3"):
+            net.files[_url()] = _dat(version)
+            dats.fetch(FBNEO)
+        kept = list((tmp_path / "dats" / "fbneo" / "versions" / Path(NAME).stem).iterdir())
+        assert len(kept) == 2
+
+    def test_a_deleted_current_file_is_fetched_again(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        net.files[_url()] = _dat()
+        dats.fetch(FBNEO)
+        (tmp_path / "dats" / "fbneo" / NAME).unlink()
+        assert dats.fetch(FBNEO).status == "new"
+        assert (tmp_path / "dats" / "fbneo" / NAME).is_file()
+
+    def test_progress_is_forwarded(
+        self, dats: store.DatStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[Any] = []
+
+        def fake(url: str, dest: Path, *, size_hint: Any = None, on_progress: Any = None) -> Path:
+            dest.write_bytes(_dat())
+            on_progress(5, 10)
+            return dest
+
+        monkeypatch.setattr(store, "download_file", fake)
+        dats.fetch(FBNEO, on_progress=lambda *a: seen.append(a))
+        assert seen == [(5, 10)]
+
+
+class TestRefusals:
+    def _nothing_changed(self, tmp_path: Path) -> None:
+        root = tmp_path / "dats"
+        assert not (root / "fbneo").exists() or list((root / "fbneo").iterdir()) == []
+        assert not (root / "dats.lock.json").exists()
+        assert [p.name for p in root.iterdir() if p.name.startswith(".download")] == []
+
+    def test_html_instead_of_a_dat(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
+        net.files[_url()] = b"<html><body>Rate limit</body></html>"
+        with pytest.raises(store.DatError, match=r"não é um DAT válido"):
+            dats.fetch(FBNEO)
+        self._nothing_changed(tmp_path)
+
+    def test_a_dat_without_games(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
+        net.files[_url()] = b"<datafile><header><name>x</name></header></datafile>"
+        with pytest.raises(store.DatError, match="nenhum jogo"):
+            dats.fetch(FBNEO)
+        self._nothing_changed(tmp_path)
+
+    def test_garbage_does_not_replace_a_good_file(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        net.files[_url()] = _dat("1.0")
+        dats.fetch(FBNEO)
+        net.files[_url()] = b"isto nao e xml"
+        with pytest.raises(store.DatError):
+            dats.fetch(FBNEO)
+        assert (tmp_path / "dats" / "fbneo" / NAME).read_bytes() == _dat("1.0")
+        assert not (tmp_path / "dats" / "fbneo" / "versions").exists()
+
+    def test_download_failure(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
+        net.fail = "Falha no download de x: rede caiu"
+        with pytest.raises(store.DatError, match="rede caiu"):
+            dats.fetch(FBNEO)
+        self._nothing_changed(tmp_path)
+
+    def test_not_enough_space(
+        self, dats: store.DatStore, net: Net, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        net.files[_url()] = _dat()
+        monkeypatch.setattr(space, "free_bytes", lambda path: 0)
+        with pytest.raises(space.NotEnoughSpace):
+            dats.fetch(FBNEO)
+        self._nothing_changed(tmp_path)
+
+
+class TestFetchMame:
+    URL = "https://github.com/mamedev/mame/releases/download/mame0271/mame0271lx.zip"
+
+    def _asset(self) -> Any:
+        return (
+            {"tag_name": "mame0271", "published_at": "2026-11-26T00:00:00Z"},
+            {"name": "mame0271lx.zip", "size": 100, "browser_download_url": self.URL},
+        )
+
+    def test_extracts_the_xml_and_records_the_version(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        net.assets = self._asset()
+        net.files[self.URL] = _zip({"mame0271.xml": _listxml(), "LEIAME.txt": b"x"})
+        result = dats.fetch(MAME)
+        assert result.status == "new" and result.path == tmp_path / "dats" / "mame" / "mame.xml"
+        assert result.path.read_bytes() == _listxml()
+        assert result.entry["url"] == self.URL
+        assert (result.entry["name"], result.entry["version"]) == ("mame.xml", "0271")
+        assert (result.entry["dat_name"], result.entry["dat_version"]) == ("MAME", "0.271")
+
+    def test_no_asset_in_the_latest_releases(self, dats: store.DatStore, net: Net) -> None:
+        net.assets = None
+        with pytest.raises(store.DatError, match="dats check"):
+            dats.fetch(MAME)
+
+    def test_a_zip_without_a_dat(self, dats: store.DatStore, net: Net) -> None:
+        net.assets = self._asset()
+        net.files[self.URL] = _zip({"LEIAME.txt": b"x"})
+        with pytest.raises(store.DatError, match="o zip não tem .xml nem .dat"):
+            dats.fetch(MAME)
+
+    def test_a_broken_zip(self, dats: store.DatStore, net: Net) -> None:
+        net.assets = self._asset()
+        net.files[self.URL] = b"nao e zip"
+        with pytest.raises(store.DatError, match="zip inválido"):
+            dats.fetch(MAME)
+
+    def test_an_oversized_member_is_refused(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        net.assets = self._asset()
+        net.files[self.URL] = _zip({"mame.xml": _listxml()})
+        monkeypatch.setattr(store, "MAX_UNZIPPED", 10)
+        with pytest.raises(store.DatError, match="grande demais"):
+            dats.fetch(MAME)
+
+    def test_a_github_api_failure(
+        self, dats: store.DatStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(loc: str, pat: Any) -> Any:
+            raise store.SourceError("limite da API")
+
+        monkeypatch.setattr(store, "latest_asset", boom)
+        with pytest.raises(store.DatError, match="limite da API"):
+            dats.fetch(MAME)
+
+
+class TestRemote:
+    def test_list_names(self, dats: store.DatStore, net: Net) -> None:
+        net.api["https://api.github.com/repos/finalburnneo/FBNeo/contents/dats?ref=master"] = [
+            {"name": "b.dat", "type": "file"},
+            {"name": "A.dat", "type": "file"},
+            {"name": "leia.txt", "type": "file"},
+            {"name": "sub", "type": "dir"},
+            {"name": "c.XML", "type": "file"},
+        ]
+        assert store.list_remote(FBNEO) == ["A.dat", "b.dat", "c.XML"]
+
+    def test_list_names_for_a_release_source(self, dats: store.DatStore, net: Net) -> None:
+        net.assets = TestFetchMame()._asset()
+        assert store.list_remote(MAME) == ["mame0271lx.zip"]
+        net.assets = None
+        assert store.list_remote(MAME) == []
+
+    def test_unexpected_listing(self, dats: store.DatStore, net: Net) -> None:
+        net.api["https://api.github.com/repos/finalburnneo/FBNeo/contents/dats?ref=master"] = {
+            "message": "x"
+        }
+        with pytest.raises(store.DatError, match="resposta inesperada"):
+            store.list_remote(FBNEO)
+
+    def test_check_reports_each_source(self, dats: store.DatStore, net: Net) -> None:
+        net.api["https://api.github.com/repos/finalburnneo/FBNeo/contents/dats?ref=master"] = [
+            {"name": NAME, "type": "file"},
+            {"name": "outro.dat", "type": "file"},
+        ]
+        row = store.check(FBNEO)
+        assert (row.ok, row.detail) == (True, "2 arquivo(s); o padrão está na lista")
+        net.api["https://api.github.com/repos/finalburnneo/FBNeo/contents/dats?ref=master"] = [
+            {"name": "z.dat", "type": "file"}
+        ]
+        row = store.check(FBNEO)
+        assert (row.ok, row.detail) == (False, "1 arquivo(s), mas o padrão não está na lista")
+        net.fail = "sem rede"
+        row = store.check(FBNEO)
+        assert (row.ok, row.detail) == (False, "sem rede")
+
+    def test_check_a_release_source(self, dats: store.DatStore, net: Net) -> None:
+        net.assets = TestFetchMame()._asset()
+        assert store.check(MAME) == store.CheckRow("mame", True, "mame0271lx.zip (mame0271)")
+        net.assets = None
+        row = store.check(MAME)
+        assert row.ok is False and "nenhum arquivo" in row.detail
+
+
+class TestStatus:
+    def test_integrity(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
+        net.files[_url()] = _dat()
+        dats.fetch(FBNEO)
+        (row,) = dats.status()
+        assert (row.source, row.name, row.state) == ("fbneo", NAME, "ok")
+        assert row.dat_version == "1.0" and row.games == 2
+        (tmp_path / "dats" / "fbneo" / NAME).write_bytes(b"alterado")
+        assert dats.status()[0].state == "alterado"
+        (tmp_path / "dats" / "fbneo" / NAME).unlink()
+        assert dats.status()[0].state == "ausente"
+
+    def test_empty(self, dats: store.DatStore) -> None:
+        assert dats.status() == []
+
+    def test_a_broken_lock_file_reads_as_empty(self, dats: store.DatStore, tmp_path: Path) -> None:
+        (tmp_path / "dats").mkdir()
+        (tmp_path / "dats" / "dats.lock.json").write_text("{nao json", encoding="utf-8")
+        assert dats.status() == []
+
+
+class TestRoot:
+    def test_default_and_configured(self, config_factory: Any, tmp_project: Path) -> None:
+        cfg = config_factory()
+        assert store.dats_root(cfg) == tmp_project / "dats"
+        cfg = config_factory({"paths": {"dats_dir": str(tmp_project / "meus-dats")}})
+        assert store.dats_root(cfg) == tmp_project / "meus-dats"

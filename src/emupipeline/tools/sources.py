@@ -149,43 +149,61 @@ def _version_tuple(text: str) -> tuple[int, ...]:
 # ---------------------------------------------------------------------------
 
 
+def latest_asset(
+    location: str, pattern: re.Pattern[str]
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """
+    (release, arquivo) do primeiro arquivo que casa com `pattern` nas últimas 10 releases.
+
+    Ignora rascunhos e pré-lançamentos. None se nenhum casa. É o único lugar que lê a
+    API de releases do GitHub (ferramentas e DATs).
+
+    Raises:
+        SourceError: a API não respondeu ou a resposta não é uma lista de releases.
+    """
+    releases = fetch_json(f"https://api.github.com/repos/{location}/releases?per_page=10")
+    if not isinstance(releases, list):
+        raise SourceError(f"Resposta inesperada da API do GitHub para {location}")
+    for rel in releases:
+        if rel.get("draft") or rel.get("prerelease"):
+            continue
+        for asset in rel.get("assets") or []:
+            if pattern.search(asset.get("name", "")):
+                return rel, asset
+    return None
+
+
 def _github(tool: ToolSpec, src: Source) -> Release:
     pattern = re.compile(src.asset)
     try:
-        releases = fetch_json(f"https://api.github.com/repos/{src.location}/releases?per_page=10")
-        if not isinstance(releases, list):
-            raise SourceError(f"Resposta inesperada da API do GitHub para {src.location}")
+        found = latest_asset(src.location, pattern)
     except SourceError as exc:
         if src.fallback_url:
             return _fallback(tool, src, reason=str(exc))
         raise
-
-    for rel in releases:
-        if rel.get("draft") or rel.get("prerelease"):
-            continue
-        assets = rel.get("assets") or []
-        by_name = {a.get("name", ""): a for a in assets}
-        for asset in assets:
-            name = asset.get("name", "")
-            match = pattern.search(name)
-            if not match:
-                continue
-            version = match.groupdict().get("version") or rel.get("tag_name") or "?"
-            if version == "latest":
-                version = (rel.get("published_at") or "")[:10].replace("-", "") or "latest"
-            sums = by_name.get(src.checksums_asset or "")
-            return Release(
-                tool_id=tool.id,
-                version=str(version).lstrip("v"),
-                url=asset["browser_download_url"],
-                filename=name,
-                format=src.format,
-                size=asset.get("size"),
-                checksum_url=sums["browser_download_url"] if sums else None,
-            )
-    if src.fallback_url:
-        return _fallback(tool, src, reason="nenhum arquivo compatível nas últimas releases")
-    raise SourceError(f"Nenhum arquivo para esta máquina nas últimas releases de {src.location}.")
+    if found is None:
+        if src.fallback_url:
+            return _fallback(tool, src, reason="nenhum arquivo compatível nas últimas releases")
+        raise SourceError(
+            f"Nenhum arquivo para esta máquina nas últimas releases de {src.location}."
+        )
+    rel, asset = found
+    name = asset["name"]
+    match = pattern.search(name)
+    version = (match.groupdict().get("version") if match else None) or rel.get("tag_name") or "?"
+    if version == "latest":
+        version = (rel.get("published_at") or "")[:10].replace("-", "") or "latest"
+    by_name = {a.get("name", ""): a for a in rel.get("assets") or []}
+    sums = by_name.get(src.checksums_asset or "")
+    return Release(
+        tool_id=tool.id,
+        version=str(version).lstrip("v"),
+        url=asset["browser_download_url"],
+        filename=name,
+        format=src.format,
+        size=asset.get("size"),
+        checksum_url=sums["browser_download_url"] if sums else None,
+    )
 
 
 def _fallback(tool: ToolSpec, src: Source, reason: str) -> Release:

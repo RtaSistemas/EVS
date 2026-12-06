@@ -234,3 +234,50 @@ class TestDownloadFile:
     def test_only_https(self, tmp_path: Path) -> None:
         with pytest.raises(SourceError, match="Só HTTPS"):
             src_mod.download_file("http://exemplo/a", tmp_path / "a")
+
+
+class TestLatestAsset:
+    """Achar o arquivo de uma release do GitHub: ferramentas e DATs usam o mesmo código."""
+
+    def _patch(self, releases: Any) -> Any:
+        return patch.object(src_mod, "fetch_json", return_value=releases)
+
+    def test_first_matching_asset_of_the_newest_release(self) -> None:
+        import re
+
+        newest = _gh_release("v2", ["x.txt", "mame0271lx.zip"])
+        older = _gh_release("v1", ["mame0270lx.zip"])
+        with self._patch([newest, older]):
+            release, asset = src_mod.latest_asset("mamedev/mame", re.compile(r"^mame\d+lx\.zip$"))
+        assert release["tag_name"] == "v2" and asset["name"] == "mame0271lx.zip"
+
+    def test_asks_the_releases_api_of_that_repository(self) -> None:
+        import re
+
+        with patch.object(src_mod, "fetch_json", return_value=[]) as fetch:
+            src_mod.latest_asset("dono/repo", re.compile("x"))
+        fetch.assert_called_once_with("https://api.github.com/repos/dono/repo/releases?per_page=10")
+
+    def test_drafts_and_prereleases_are_skipped(self) -> None:
+        import re
+
+        releases = [
+            _gh_release("rc", ["a.zip"], prerelease=True),
+            _gh_release("d", ["a.zip"], draft=True),
+            _gh_release("ok", ["a.zip"]),
+        ]
+        with self._patch(releases):
+            release, _ = src_mod.latest_asset("o/r", re.compile(r"a\.zip"))
+        assert release["tag_name"] == "ok"
+
+    def test_nothing_matches(self) -> None:
+        import re
+
+        with self._patch([_gh_release("v1", ["b.zip"])]):
+            assert src_mod.latest_asset("o/r", re.compile(r"a\.zip")) is None
+
+    def test_unexpected_answer(self) -> None:
+        import re
+
+        with self._patch({"message": "limite"}), pytest.raises(SourceError, match="o/r"):
+            src_mod.latest_asset("o/r", re.compile("x"))

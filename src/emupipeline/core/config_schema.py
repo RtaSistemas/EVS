@@ -158,6 +158,8 @@ class PathsConfig(Section):
     """Arquivos de log."""
     catalog_db: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
     """Banco do catálogo de ROMs (emupipeline catalog). Vazio: <base>/output/catalog.db."""
+    dats_dir: ExpandedPath | None = None
+    """Onde ficam os DATs baixados (emupipeline dats). Vazio: <base>/dats."""
 
 
 class RomsConfig(Section):
