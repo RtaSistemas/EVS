@@ -24,6 +24,8 @@ on:
       - "src/emupipeline/web/command_jobs.py"
       - "src/emupipeline/web/triage_view.py"
       - "src/emupipeline/web/settings_api.py"
+      - "src/emupipeline/dats/store.py"
+      - "src/emupipeline/archive/pack.py"
       - "tests/unit/**"
       - "tests/conftest.py"
       - "pyproject.toml"

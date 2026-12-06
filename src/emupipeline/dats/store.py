@@ -112,6 +112,16 @@ def _valid_name(name: str) -> str:
 # ── o que a fonte oferece ─────────────────────────────────────────────
 
 
+def _is_dat_file(entry: Any) -> bool:
+    """Uma linha da listagem do GitHub: arquivo com nome terminado em .dat/.xml."""
+    name = entry.get("name")
+    return bool(
+        entry.get("type") == "file"
+        and isinstance(name, str)
+        and name.lower().endswith(_DAT_SUFFIXES)
+    )
+
+
 def list_remote(source: DatSource) -> list[str]:
     """Os nomes que a fonte oferece (arquivos .dat/.xml da pasta, ou o arquivo da release)."""
     if source.kind == "release-asset":
@@ -126,11 +136,7 @@ def list_remote(source: DatSource) -> list[str]:
         raise DatError(str(exc)) from exc
     if not isinstance(listing, list):
         raise DatError(f"resposta inesperada da API do GitHub para {source.location}")
-    names = [
-        e["name"]
-        for e in listing
-        if e.get("type") == "file" and str(e.get("name", "")).lower().endswith(_DAT_SUFFIXES)
-    ]
+    names = [str(e["name"]) for e in listing if _is_dat_file(e)]
     return sorted(names, key=str.casefold)
 
 
@@ -142,7 +148,7 @@ def check(source: DatSource) -> CheckRow:
         return CheckRow(source.id, False, str(exc))
     if source.kind == "release-asset":
         found = _latest(source)
-        if not names or found is None:
+        if found is None:
             return CheckRow(
                 source.id, False, f"nenhum arquivo como {source.asset} nas últimas releases"
             )
@@ -184,7 +190,7 @@ class DatStore:
         return entries if isinstance(entries, dict) else {}
 
     def _write_lock(self, entries: dict[str, dict[str, Any]]) -> None:
-        tmp = self.lock_path.with_suffix(".json.tmp")
+        tmp = self.lock_path.with_suffix(".json.tmp")  # pragma: no mutate — o nome do temporário é trocado logo  # fmt: skip
         body = {"schema_version": LOCK_VERSION, "entries": dict(sorted(entries.items()))}
         tmp.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         tmp.replace(self.lock_path)
@@ -284,10 +290,10 @@ class DatStore:
                 )
                 if member is None:
                     raise DatError("o zip não tem .xml nem .dat")
-                out = into / "member"
+                out = into / "member"  # pragma: no mutate — o nome do temporário não aparece  # fmt: skip
                 written = 0
                 with zf.open(member) as src, out.open("wb") as dst:
-                    while chunk := src.read(1024 * 1024):
+                    while chunk := src.read(1024 * 1024):  # pragma: no mutate — só o tamanho do pedaço lido  # fmt: skip
                         written += len(chunk)
                         if written > MAX_UNZIPPED:
                             raise DatError("o arquivo dentro do zip é grande demais para um DAT")
@@ -333,7 +339,7 @@ class DatStore:
             self._write_lock(entries)
             return FetchResult(source.id, name, "unchanged", current, entries[key])
         space.require(self.root, size * 2)  # o novo e, se houver, o que sai de uso
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)  # pragma: no mutate — a raiz já existe  # fmt: skip
         status = "new"
         if old and current.is_file():
             status = "updated"

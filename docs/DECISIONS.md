@@ -289,6 +289,15 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_web_server.py::TestOriginals`; `tests/unit/test_web_commands.py`; `tests/e2e/test_panel_browser.py`; `tests/integration/test_triage_browser.py`.
 
+## D25. DATs baixados e empacotados localmente; envio só por ordem do dono
+
+- **Decisão (dono, EVS-WO-008).** O EmuPipeline busca DATs (FBNeo, libretro, MAME) como busca ferramentas, e empacota o que baixou para um backup. O envio ao Internet Archive não faz parte desta entrega.
+- **Por quê.** DATs mudam e somem; guardar cada versão com a origem e a soma permite refazer um catálogo antigo. O pacote é uma pasta comum com `MANIFEST.json` e `SHA256SUMS`: qualquer um confere com `sha256sum -c`.
+- **Condições.** Só GitHub por HTTPS; um arquivo só vira DAT depois de ser lido como DAT; a versão antiga nunca é apagada; o pacote não concede licença (cada arquivo mantém a dos autores) e o README diz isso; publicar é decisão do dono, com a conta dele, depois de conferir as licenças.
+- **Custo aceito.** URLs e o padrão do arquivo do MAME não foram vistos de onde foi escrito: `emupipeline dats check` os confere.
+- **Data.** 2026-12.
+- **Testes.** `tests/unit/test_dats.py`, `test_dats_cli.py`, `test_dats_details.py`, `test_archive.py`, `test_archive_cli.py`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

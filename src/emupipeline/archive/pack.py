@@ -59,7 +59,7 @@ class Item:
 
 def pack_name(created: str) -> str:
     """`emupipeline-backup-AAAAMMDD-HHMMSS` a partir de `2026-12-06T12:34:56Z`."""
-    stamp = created.replace("-", "").replace(":", "").replace("T", "-").rstrip("Z")
+    stamp = created.replace("-", "").replace(":", "").replace("T", "-").removesuffix("Z")
     return f"emupipeline-backup-{stamp}"
 
 
@@ -84,7 +84,7 @@ def _tool_items() -> list[Item]:
     registrations = _registrations()
     items = []
     for tool_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-        for path in walk_files(tool_dir, recursive=False):
+        for path in walk_files(tool_dir, recursive=False):  # pragma: no mutate — None e False são o mesmo  # fmt: skip
             if path.suffix == ".part":
                 continue  # download que não terminou
             sha = file_sha256(path)
@@ -131,7 +131,7 @@ def _dat_items(root: Path) -> list[Item]:
                     "current": True,
                 }
             else:
-                meta = {"source": rel.split("/", 1)[0], "current": False}
+                meta = {"source": rel.partition("/")[0], "current": False}
         items.append(Item(kind, f"dats/{rel}", path, file_sha256(path), path.stat().st_size, meta))
     return items
 
@@ -149,21 +149,24 @@ def _place(source: Path, dest: Path) -> None:
         shutil.copy2(source, dest)
 
 
+README_TEXT = (
+    "EmuPipeline backup\n"
+    "==================\n\n"
+    "These are files that EmuPipeline downloaded from the internet (tools and DAT files),\n"
+    "kept exactly as they were downloaded.\n\n"
+    "  MANIFEST.json  where each file came from (URL), its version, size and SHA-256\n"
+    "  SHA256SUMS     check them all with:  sha256sum -c SHA256SUMS\n"
+    "  tools/         the downloaded packages of external tools (AppImage, tar, zip)\n"
+    "  dats/          the DAT files and their older versions (dats/dats.lock.json\n"
+    "                 is the registry of what was downloaded and when)\n\n"
+    "This pack does not grant any license. Every file keeps the license of its original\n"
+    "authors: read them before you share this pack.\n\n"
+    "Made by emupipeline {version} on {created}.\n"
+)
+
+
 def _readme(created: str) -> str:
-    return (
-        "EmuPipeline backup\n"
-        "==================\n\n"
-        "These are files that EmuPipeline downloaded from the internet (tools and DAT files),\n"
-        "kept exactly as they were downloaded.\n\n"
-        "  MANIFEST.json  where each file came from (URL), its version, size and SHA-256\n"
-        "  SHA256SUMS     check them all with:  sha256sum -c SHA256SUMS\n"
-        "  tools/         the downloaded packages of external tools (AppImage, tar, zip)\n"
-        "  dats/          the DAT files and their older versions (dats/dats.lock.json\n"
-        "                 is the registry of what was downloaded and when)\n\n"
-        "This pack does not grant any license. Every file keeps the license of its original\n"
-        "authors: read them before you share this pack.\n\n"
-        f"Made by emupipeline {__version__} on {created}.\n"
-    )
+    return README_TEXT.format(version=__version__, created=created)
 
 
 def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:

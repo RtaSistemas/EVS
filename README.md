@@ -981,6 +981,19 @@ The full table is in `src/emupipeline/catalog/systems.py`. Arcade sets of differ
 
 ---
 
+### DAT files and backup packs
+
+```text
+emupipeline dats list [source]                 what each source offers (fbneo, libretro, mame)
+emupipeline dats fetch fbneo                   download the default DAT (libretro needs names or --match)
+emupipeline dats status                        what you have, and whether the files are intact
+emupipeline dats check [source]                do the sources still answer? (needs internet)
+emupipeline archive pack [--out DIR] [--dry-run]   collect what was downloaded (tools and DATs)
+emupipeline archive verify DIR                 check a pack against its manifest
+```
+
+DATs go to `paths.dats_dir` (default `<base_dir>/dats`). An older version is never deleted; it is kept in `versions/`. `archive pack` writes `MANIFEST.json` (where each file came from), `SHA256SUMS` and a README. It only packs: **nothing is uploaded**. The pack grants no license; each file keeps its authors' license.
+
 ## 12. Configuration reference
 
 Change the settings in the Control Center (**Settings**). Each field shows its explanation, its range, and its default. In the terminal:

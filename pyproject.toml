@@ -177,6 +177,8 @@ only_mutate = [
     "src/emupipeline/web/command_jobs.py",
     "src/emupipeline/web/triage_view.py",
     "src/emupipeline/web/settings_api.py",
+    "src/emupipeline/dats/store.py",
+    "src/emupipeline/archive/pack.py",
 ]
 pytest_add_cli_args_test_selection = ["tests/unit/"]
 pytest_add_cli_args = ["-p", "no:cacheprovider", "-o", "addopts="]

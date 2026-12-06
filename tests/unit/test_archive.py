@@ -265,3 +265,51 @@ class TestDefaults:
     def test_lock_name_is_stable(self) -> None:
         assert pack.LOCK_WHAT == "empacotar backup"
         assert runlock is not None
+
+
+class TestMutationDetails:
+    """O que a mutação mostrou que faltava provar no pacote."""
+
+    def test_partial_download_does_not_hide_the_ones_after_it(
+        self, downloads: Path, tmp_path: Path
+    ) -> None:
+        _tool(downloads, "t", "0.part", b"parcial")
+        _tool(downloads, "t", "z.tar", b"inteiro")
+        assert [i.rel for i in pack.collect(tmp_path / "nada")] == ["tools/t/z.tar"]
+
+    def test_only_the_files_directly_in_the_tool_folder(
+        self, downloads: Path, tmp_path: Path
+    ) -> None:
+        _tool(downloads, "t", "a.tar", b"a")
+        _tool(downloads, "t", "sub/b.tar", b"b")
+        assert [i.rel for i in pack.collect(tmp_path / "nada")] == ["tools/t/a.tar"]
+
+    def test_old_version_meta_names_the_source_folder(self, dats_root: Path) -> None:
+        old = next(i for i in pack.collect(dats_root) if "versions" in i.rel)
+        assert old.meta == {"source": "fbneo", "current": False}
+
+    def test_a_registered_dat_without_version_has_an_empty_one(self, tmp_path: Path) -> None:
+        root = tmp_path / "dats"
+        (root / "fbneo").mkdir(parents=True)
+        (root / "fbneo" / "A.dat").write_bytes(b"x")
+        entry = {"source": "fbneo", "name": "A.dat", "path": "fbneo/A.dat", "sha256": "0"}
+        (root / "dats.lock.json").write_text(
+            json.dumps({"entries": {"fbneo/A.dat": entry}}), encoding="utf-8"
+        )
+        dat = next(i for i in pack.collect(root) if i.rel == "dats/fbneo/A.dat")
+        assert dat.meta["dat_version"] == "" and dat.meta["url"] is None
+
+    def test_two_files_in_the_same_folder_are_placed(self, downloads: Path, tmp_path: Path) -> None:
+        _tool(downloads, "t", "a.tar", b"a")
+        _tool(downloads, "t", "b.tar", b"b")
+        out = tmp_path / "out" / "p"
+        pack.build(pack.collect(tmp_path / "nada"), out, created="x")
+        assert (out / "tools/t/a.tar").read_bytes() == b"a"
+        assert (out / "tools/t/b.tar").read_bytes() == b"b"
+
+    def test_readme_text_is_exact(self) -> None:
+        text = pack._readme("2026-12-06T10:00:00Z")
+        assert text == pack.README_TEXT.format(version=__version__, created="2026-12-06T10:00:00Z")
+        assert text.startswith("EmuPipeline backup\n==================\n\n")
+        assert "This pack does not grant any license. Every file keeps the license of its" in text
+        assert text.endswith(f"Made by emupipeline {__version__} on 2026-12-06T10:00:00Z.\n")
