@@ -87,6 +87,8 @@ jobs:
     env:
       # Teste de navegador sem Playwright falha aqui, em vez de ser pulado (browser_ready).
       EMUPIPELINE_REQUIRE_BROWSER: "1"
+      # Lugar fixo do Chromium: os testes trocam XDG_CACHE_HOME por uma máquina falsa.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

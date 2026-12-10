@@ -54,6 +54,9 @@ def test_ci_installs_a_pinned_playwright_and_requires_the_browser() -> None:
     assert 'npm install -g "playwright@${PLAYWRIGHT_VERSION}"' in text
     assert "playwright install --with-deps chromium" in text
     assert job.get("env", {}).get(REQUIRE) == "1"
+    # Os testes trocam XDG_CACHE_HOME por uma máquina falsa; sem um lugar fixo, o
+    # Playwright procura o Chromium lá e não acha (CI de 17fb42c).
+    assert "runner.temp" in str(job.get("env", {}).get("PLAYWRIGHT_BROWSERS_PATH", ""))
     assert "tests/integration/" in text and "tests/e2e/test_panel_browser.py" in text
 
 
