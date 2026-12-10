@@ -31,9 +31,15 @@ async function loadTriage() {
   cmdState.triage = data;
 }
 
+function closeTriage() {
+  $("#tri-overlay").classList.add("hidden");
+  restoreFocus("tri");
+}
+
 function openTriage() {
   const data = cmdState.triage;
   if (!data) return;
+  rememberOpener("tri");
   const body = $("#tri-body");
   body.replaceChildren(el("p", { class: "hint", text: `Relatório ${data.report}. A triagem só relata: nada foi alterado. Decida você o que fazer com cada imagem.` }));
   if (data.groups.length) {
@@ -50,10 +56,11 @@ function openTriage() {
       el("div", { class: "tri-grid" }, ...items.map(thumbCell)));
   }
   $("#tri-overlay").classList.remove("hidden");
+  $("#btn-tri-close").focus();
 }
 
 function bindTriage() {
   $("#btn-tri-open").addEventListener("click", openTriage);
   $("#btn-tri-refresh").addEventListener("click", loadTriage);
-  $("#btn-tri-close").addEventListener("click", () => $("#tri-overlay").classList.add("hidden"));
+  $("#btn-tri-close").addEventListener("click", closeTriage);
 }

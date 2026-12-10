@@ -6,7 +6,7 @@
    ============================================================ */
 "use strict";
 
-const cmdState = { kind: null, running: false };
+const cmdState = { kind: null, running: false, starting: false, finished: new Set() };
 
 const CMD_TITLE = {
   "upscale-bench": "Benchmark do upscale",
@@ -19,11 +19,23 @@ const CMD_TITLE = {
 let datsSources = [];
 
 function field(label, input, help) {
-  return el("div", { class: "field" }, el("label", { text: label }), input,
+  // O rótulo aponta para o campo (nome acessível; clicar no rótulo foca o campo).
+  const target = input.matches("input, select, textarea") ? input : input.querySelector("input, select, textarea");
+  return el("div", { class: "field" }, el("label", { text: label, for: target && target.id ? target.id : null }), input,
     help ? el("div", { class: "cfg-hint", text: help }) : null);
 }
 
+// Estado real no servidor (recarregou a página, ou o servidor reiniciou).
+async function syncCommandState() {
+  try {
+    const data = await api("/api/commands");
+    cmdState.running = data.running;
+    refreshCommandButton();
+  } catch { /* o SSE tenta de novo */ }
+}
+
 function openCommand(kind) {
+  rememberOpener("cmd");
   cmdState.kind = kind;
   $("#cmd-title").textContent = CMD_TITLE[kind];
   const form = $("#cmd-form");
@@ -72,13 +84,18 @@ function openCommand(kind) {
   $("#cmd-log").textContent = "";
   $("#cmd-overlay").classList.remove("hidden");
   refreshCommandButton();
+  $("#btn-cmd-close").focus();
 }
 
-function closeCommand() { $("#cmd-overlay").classList.add("hidden"); }
+function closeCommand() {
+  $("#cmd-overlay").classList.add("hidden");
+  restoreFocus("cmd");
+}
 
 function refreshCommandButton() {
-  $("#btn-cmd-run").disabled = cmdState.running;
-  $("#btn-cmd-run").textContent = cmdState.running ? "Rodando…" : "Executar";
+  const busy = cmdState.running || cmdState.starting;
+  $("#btn-cmd-run").disabled = busy;
+  $("#btn-cmd-run").textContent = busy ? "Rodando…" : "Executar";
   $("#btn-cmd-cancel").classList.toggle("hidden", !cmdState.running);
 }
 
@@ -136,14 +153,21 @@ function commandBody() {
 }
 
 async function runCommand() {
+  if (cmdState.running || cmdState.starting) return;  // clique duplo: um comando só
   const [url, body] = commandBody();
+  cmdState.starting = true;
+  refreshCommandButton();
   cmdPending.length = 0;
   $("#cmd-log").textContent = "";
   try {
-    await api(url, { method: "POST", body });
-    cmdState.running = true;
-    refreshCommandButton();
+    const r = await api(url, { method: "POST", body });
+    // O SSE pode ter trazido o fim do comando antes desta resposta.
+    cmdState.running = !cmdState.finished.has(r.job.id);
   } catch (e) { toast(e.message, true); }
+  finally {
+    cmdState.starting = false;
+    refreshCommandButton();
+  }
 }
 
 function applyCmdEvent(ev) {
@@ -152,6 +176,7 @@ function applyCmdEvent(ev) {
 
 function applyCmdJob(job) {
   cmdState.running = job.status === "running";
+  if (!cmdState.running) cmdState.finished.add(job.id);
   refreshCommandButton();
   if (job.status === "running") return;
   const ok = job.status === "done";

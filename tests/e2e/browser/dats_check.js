@@ -29,9 +29,17 @@ const { chromium } = require("playwright");
   out.dryChecked = await page.isChecked("#cmd-dry");
   if (shots) await page.screenshot({ path: `${shots}/dats.png` });
   out.cancelHiddenIdle = (await page.locator("#btn-cmd-cancel").count()) === 1 && await page.isHidden("#btn-cmd-cancel");
-  await page.click("#btn-cmd-run");
+  let packPosts = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/archive/pack")) packPosts += 1; });
+  await page.dblclick("#btn-cmd-run");  // clique duplo: um comando só
   await page.waitForFunction(() => /Concluído|Terminou com erro/.test(document.querySelector("#cmd-log").textContent), null, { timeout: 60000 });
   out.log = await page.textContent("#cmd-log");
+  out.packPosts = packPosts;
+  // Cada campo do diálogo de comando tem um <label for> (nome acessível; clicar foca).
+  await page.click("#btn-cmd-close");
+  await page.click("#btn-dats-fetch");
+  out.unlabeled = await page.evaluate(() => [...document.querySelectorAll("#cmd-form input, #cmd-form select, #cmd-form textarea")]
+    .filter((e) => e.type !== "checkbox" && !(e.id && document.querySelector(`label[for="${e.id}"]`))).map((e) => e.id || e.name));
   await browser.close();
   console.log(JSON.stringify({ ...out, problems }));
   process.exit(problems.length ? 1 : 0);

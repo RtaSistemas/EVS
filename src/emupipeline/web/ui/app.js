@@ -73,9 +73,23 @@ async function api(path, options = {}) {
   if (!res.ok) {
     let detail = data && data.detail;
     if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join("; ");
+    if (!detail && data && Array.isArray(data.errors)) {
+      detail = data.errors.map((e) => `${e.field}: ${e.message}`).join("; ");
+    }
     throw new Error(detail || `Erro ${res.status}`);
   }
   return data;
+}
+
+// Diálogos pelo teclado: cada um lembra quem o abriu e devolve o foco ao fechar.
+const dialogOpeners = new Map();
+function rememberOpener(overlay) {
+  if (!dialogOpeners.has(overlay)) dialogOpeners.set(overlay, document.activeElement);
+}
+function restoreFocus(overlay) {
+  const opener = dialogOpeners.get(overlay);
+  dialogOpeners.delete(overlay);
+  if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
 }
 
 let toastTimer = null;
@@ -289,9 +303,21 @@ function buildPayload() {
   };
 }
 
-function onRunClick() {
+async function onRunClick() {
+  if (state.preparing) return;  // clique duplo: um pedido só
   const payload = buildPayload();
   if (!payload.steps.length) return;
+  state.preparing = true;
+  try {
+    // Avisos ("apaga arquivos") e ferramentas que faltam vêm da config de AGORA:
+    // ela pode ter mudado depois que a página abriu (Configurações, outra aba, terminal).
+    await loadSteps();
+  } catch (e) {
+    toast(`Não consegui conferir os steps: ${e.message}`, true);
+    return;
+  } finally {
+    state.preparing = false;
+  }
   const missing = state.steps.filter((s) => payload.steps.includes(s.id) && (s.missing_tools || []).length);
   if (missing.length) {
     openMissing(payload, missing);
@@ -367,6 +393,8 @@ function applyJob(job) {
     const msg = { done: "Execução concluída.", failed: "Execução terminou com erro.", cancelled: "Execução cancelada." }[job.status];
     if (msg) toast(msg, job.status === "failed");
     loadReports();
+    loadOriginals();
+    loadTriage();
   }
 }
 
@@ -586,6 +614,8 @@ async function onHello(hello) {
   renderJob();
   refreshRunButton();
   toast("O servidor reiniciou. A tela foi atualizada.");
+  toolsState.busy = false;
+  syncCommandState();
   try {
     await Promise.all([loadInfo(), loadSteps()]);
     const snap = await api("/api/status");
@@ -661,29 +691,35 @@ async function loadReports() {
   }
 }
 
+let previewListRequest = 0;
+
 async function loadPreviewLists() {
+  const mine = ++previewListRequest;
   try {
     const folder = $("#pv-folder").value;
     const [imgs, pres] = await Promise.all([
       api(`/api/imaging/images?folder=${encodeURIComponent(folder)}`),
       api("/api/imaging/presets"),
     ]);
+    if (mine !== previewListRequest) return;  // trocaram de pasta enquanto carregava
     $("#pv-image").replaceChildren(...imgs.images.map((i) => el("option", { value: i, text: i })));
     const current = $("#pv-preset").value;
     $("#pv-preset").replaceChildren(...pres.presets.map((p) => el("option", { value: p, text: p })));
     if (current) $("#pv-preset").value = current;
   } catch (e) {
-    $("#pv-image").replaceChildren(el("option", { value: "", text: e.message }));
+    if (mine === previewListRequest) $("#pv-image").replaceChildren(el("option", { value: "", text: e.message }));
   }
 }
 
 async function showPreview() {
   const btn = $("#btn-preview");
   btn.disabled = true;
+  const asked = { folder: $("#pv-folder").value, image: $("#pv-image").value, preset: $("#pv-preset").value };
   try {
-    const data = await api("/api/imaging/preview", { method: "POST", body: {
-      folder: $("#pv-folder").value, image: $("#pv-image").value, preset: $("#pv-preset").value,
-    } });
+    const data = await api("/api/imaging/preview", { method: "POST", body: asked });
+    // A escolha mudou enquanto o ImageMagick trabalhava: não mostra a prévia de outra imagem.
+    if (asked.folder !== $("#pv-folder").value || asked.image !== $("#pv-image").value
+        || asked.preset !== $("#pv-preset").value) return;
     $("#pv-before").src = `/api/imaging/preview/${data.before}`;
     $("#pv-after").src = `/api/imaging/preview/${data.after}`;
     $("#pv-compare").classList.remove("hidden");
@@ -751,6 +787,7 @@ function currentPrefix() {
 }
 
 async function openTools(preselect = []) {
+  rememberOpener("tools");
   $("#tools-overlay").classList.remove("hidden");
   toolsState.selected = new Set(preselect);
   resetPlan();
@@ -762,6 +799,7 @@ async function openTools(preselect = []) {
 function closeTools() {
   $("#tools-overlay").classList.add("hidden");
   resetPlan();
+  restoreFocus("tools");
 }
 
 async function loadTools() {
@@ -871,6 +909,7 @@ function updateToolsPrimary() {
 }
 
 function resetPlan() {
+  planRequest += 1;  // um plano que ainda está chegando não vale mais
   toolsState.plan = null;
   $("#tools-plan").classList.add("hidden");
   $("#tools-plan").replaceChildren();
@@ -878,20 +917,28 @@ function resetPlan() {
 }
 
 function onToolsPrimary() {
-  if (toolsState.plan) runTools(toolsState.plan.action, toolsState.plan.plans.filter((p) => !p.up_to_date).map((p) => p.tool));
+  const plan = toolsState.plan;
+  if (plan) runTools(plan.action, plan.plans.filter((p) => !p.up_to_date).map((p) => p.tool), plan.prefix, plan.latest);
   else requestPlan("install");
 }
+
+let planRequest = 0;
 
 async function requestPlan(action) {
   const tools = [...toolsState.selected];
   if (!tools.length) return;
+  const mine = ++planRequest;
+  const prefix = currentPrefix();
+  const latest = $("#tools-latest").checked;
   const box = $("#tools-plan");
   box.classList.remove("hidden");
   box.replaceChildren(el("div", { class: "muted", text: "Consultando a versão mais nova…" }));
   try {
-    const data = await api("/api/tools/plan", { method: "POST", body: { action, tools, prefix: currentPrefix(), latest: $("#tools-latest").checked } });
+    const data = await api("/api/tools/plan", { method: "POST", body: { action, tools, prefix, latest } });
+    if (mine !== planRequest) return;  // outro plano foi pedido (ou o diálogo fechou)
     const needsPassword = data.prefix.needs_root && !toolsState.data.prefix.is_root;
-    toolsState.plan = { action, plans: data.plans, needsPassword };
+    // O destino e a versão do plano são os que serão instalados (não os da tela na hora do clique).
+    toolsState.plan = { action, plans: data.plans, needsPassword, prefix, latest };
     box.replaceChildren(el("div", { class: "card-title", text: "▸ Plano — confira antes de instalar" }));
     for (const p of data.plans) {
       const state = p.up_to_date ? "já está na versão mais nova" : (p.installed_version ? `atualiza de ${p.installed_version}` : "nova instalação");
@@ -909,6 +956,7 @@ async function requestPlan(action) {
     }
     if (needsPassword) box.append(el("div", { class: "plan-warn", text: "🔒 O sistema vai pedir a senha de administrador." }));
   } catch (e) {
+    if (mine !== planRequest) return;
     toolsState.plan = null;
     box.replaceChildren(el("div", { class: "plan-item err", text: e.message }));
   }
@@ -920,13 +968,13 @@ async function removeTool(t) {
   await runTools("remove", [t.id]);
 }
 
-async function runTools(action, tools) {
-  if (!tools.length) return;
+async function runTools(action, tools, prefix = currentPrefix(), latest = $("#tools-latest").checked) {
+  if (!tools.length || toolsState.busy) return;
   try {
     $("#tools-bars").replaceChildren();
     $("#tools-log").replaceChildren();
     toolsState.bars.clear();
-    await api("/api/tools/run", { method: "POST", body: { action, tools, prefix: currentPrefix(), latest: $("#tools-latest").checked } });
+    await api("/api/tools/run", { method: "POST", body: { action, tools, prefix, latest } });
     $("#tools-progress").classList.remove("hidden");
     toolsState.busy = true;
     resetPlan();
@@ -1025,6 +1073,10 @@ function bindEvents() {
   $("#btn-run").addEventListener("click", onRunClick);
   $("#btn-cancel").addEventListener("click", cancelRun);
   $("#btn-tools-cancel").addEventListener("click", cancelTools);
+  // Trocar o destino ou "versão mais nova" invalida o plano mostrado: confira de novo.
+  for (const input of document.querySelectorAll('input[name="tools-prefix"], #tools-latest')) {
+    input.addEventListener("change", resetPlan);
+  }
   $("#btn-reload").addEventListener("click", reloadConfig);
   $("#btn-env").addEventListener("click", loadEnv);
   $("#env-badge").addEventListener("click", () => openTools());
@@ -1054,6 +1106,8 @@ function bindEvents() {
     else if (!$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
     else if (!$("#missing-overlay").classList.contains("hidden")) closeMissing();
     else if (!$("#tools-overlay").classList.contains("hidden")) closeTools();
+    else if (!$("#cmd-overlay").classList.contains("hidden")) closeCommand();
+    else if (!$("#tri-overlay").classList.contains("hidden")) closeTriage();
   });
   for (const r of document.querySelectorAll('input[name="mode"]')) {
     r.addEventListener("change", () => { savePrefs(); refreshRunButton(); });
@@ -1084,6 +1138,7 @@ async function init() {
     if (snap.job) applyJob(snap.job);
   } catch { /* servidor fora do ar: o SSE mostra o estado */ }
   connectEvents();
+  syncCommandState();
   loadReports();
   // Sem configuração, ferramentas e prévia não têm o que mostrar (voltam ao gravar).
   if (!info || info.configured !== false) {

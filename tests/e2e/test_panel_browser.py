@@ -25,6 +25,7 @@ ORIGINALS_SCRIPT = Path(__file__).with_name("browser") / "originals_check.js"
 CATALOG_SCRIPT = Path(__file__).with_name("browser") / "catalog_check.js"
 PICKER_SCRIPT = Path(__file__).with_name("browser") / "picker_check.js"
 DATS_SCRIPT = Path(__file__).with_name("browser") / "dats_check.js"
+DIALOGS_SCRIPT = Path(__file__).with_name("browser") / "dialogs_check.js"
 
 
 def _free_port() -> int:
@@ -164,3 +165,19 @@ def test_dats_card_opens_the_forms_and_packs_in_dry_run(config_factory) -> None:
     assert report["packTitle"] == "Empacotar o que foi baixado" and report["dryChecked"] is True
     assert "Nada baixado ainda" in report["log"] and "Concluído" in report["log"]
     assert report["cancelHiddenIdle"] is True  # Cancelar só aparece com um comando rodando
+    assert report["packPosts"] == 1  # clique duplo em Executar: um pedido só
+    assert report["unlabeled"] == []
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_dialogs_work_from_the_keyboard(config_factory) -> None:
+    """Diálogos: o foco entra, Esc fecha e o foco volta ao botão; todo controle tem nome."""
+    config_factory()
+    report = _run_with_panel(DIALOGS_SCRIPT)
+    assert report["problems"] == [], report
+    assert report["unnamed"] == [] and report["duplicateIds"] == []
+    for opener, result in report["dialogs"].items():
+        assert result == {"focusInside": True, "escCloses": True, "focusBack": True}, opener
+    assert report["tabStaysInSettings"] is True  # Tab num campo vai ao próximo, não ao topo
+    # A confirmação de "Executar" lê a config de agora (mudada depois de a página abrir).
+    assert "apaga a imagem de disco original" in report["confirm"], report["confirm"]
