@@ -140,7 +140,7 @@ class TestFileReport:
             ],
             {"optimized": "reencodados"},
         )
-        rows = list(csv.reader(dest.open(encoding="utf-8")))
+        rows = list(csv.reader(dest.read_text(encoding="utf-8").splitlines()))
         assert rows[0] == pg.CSV_COLUMNS
         assert rows[1] == [
             "/v/a.mkv",

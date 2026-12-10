@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -130,7 +131,7 @@ class TestImportExport:
 class TestDatabase:
     def test_newer_database_is_refused(self, db: Path) -> None:
         db.parent.mkdir(parents=True)
-        with sqlite3.connect(db) as conn:
+        with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("PRAGMA user_version = 99")
         with pytest.raises(settings.SettingsError, match="mais nova"):
             settings.current()
@@ -158,7 +159,7 @@ class TestDetails:
         assert (settings.current(), settings.history()) == (None, [])
         with pytest.raises(KeyError):
             settings.get(1)
-        with sqlite3.connect(db) as conn:
+        with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute(
                 "CREATE TABLE revision (id INTEGER PRIMARY KEY AUTOINCREMENT, saved_at TEXT,"
                 " source TEXT, data TEXT, notes TEXT)"
@@ -205,7 +206,7 @@ class TestDetails:
 
         src.write_text(yaml.dump(old, allow_unicode=True), encoding="utf-8")
         settings.import_file(src)
-        with sqlite3.connect(db) as conn:
+        with closing(sqlite3.connect(db)) as conn, conn:
             data, notes = conn.execute("SELECT data, notes FROM revision").fetchone()
         assert "mídia" in data and "→" in notes
 

@@ -7,6 +7,7 @@ Meta de cobertura: 85%
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -598,7 +599,7 @@ def client_with_dead_key(config_factory):
     config_factory()
     data = settings.current().data
     data["videos"] = {"crff": 23}
-    with sqlite3.connect(settings.settings_path()) as conn:
+    with closing(sqlite3.connect(settings.settings_path())) as conn, conn:
         conn.execute(
             "INSERT INTO revision (saved_at, source, data, notes) VALUES ('x', 'teste', ?, '[]')",
             (json.dumps(data),),

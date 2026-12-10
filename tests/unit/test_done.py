@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -84,7 +85,7 @@ class TestReadingChangesNothing:
 
         path = state.state_path(base)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(f"PRAGMA user_version = {version}")
         return path
 
@@ -94,7 +95,7 @@ class TestReadingChangesNothing:
         path = self._old_database(tmp_path, 2)
         out = _file(tmp_path / "lib" / "a.png")
         assert not done.is_done(tmp_path, "s", out, "k")
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
             tables = conn.execute("SELECT name FROM sqlite_master").fetchall()
         assert tables == []

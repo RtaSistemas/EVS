@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -227,7 +228,7 @@ class TestListAndPurge:
 
         path = state.state_path(tmp_path)
         path.parent.mkdir(parents=True)
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("PRAGMA user_version = 99")
         with pytest.raises(state.StateError, match="mais nova"), state.connect(tmp_path):
             pass

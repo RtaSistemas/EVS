@@ -7,6 +7,7 @@ Meta de cobertura: 90%
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -223,7 +224,7 @@ class TestDatMasterCache:
         import sqlite3
 
         DatMaster(sample_dat)
-        with sqlite3.connect(self._cache_db()) as conn:
+        with closing(sqlite3.connect(self._cache_db())) as conn, conn:
             conn.execute("PRAGMA user_version = 99")
         assert len(DatMaster(sample_dat).rom_map) > 0
 

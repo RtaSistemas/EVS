@@ -269,7 +269,9 @@ class TestProgressAndFileReport:
         assert report is not None
         assert report.parent == tmp_project / "output" / "reports"
         assert report.name.startswith("sized-")
-        rows = {r["arquivo"]: r for r in csv.DictReader(report.open(encoding="utf-8"))}
+        rows = {
+            r["arquivo"]: r for r in csv.DictReader(report.read_text(encoding="utf-8").splitlines())
+        }
         bad = rows[str(tmp_project / "bad.png")]
         assert bad["resultado"] == "error"
         assert "arquivo quebrado" in bad["detalhe"]

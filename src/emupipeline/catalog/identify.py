@@ -223,7 +223,7 @@ def identify(path: Path, *, full_hash_max_bytes: int, force_full: bool = False) 
         report = _hash_policy(path, full_hash_max_bytes, force_full)
         report.kind = "raw"
         return report
-    except OSError as exc:
+    except Exception as exc:  # noqa: BLE001 — contrato: nunca levanta; um zip com nome inválido derrubava a varredura inteira
         return FileReport(kind=kind, error=f"{type(exc).__name__}: {exc}")
 
 

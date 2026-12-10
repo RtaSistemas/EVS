@@ -62,6 +62,33 @@ class TestZip:
         assert "zip ilegível" in (r.error or "")
 
 
+class TestNeverRaises:
+    """identify() nunca levanta: um arquivo estranho vira erro do arquivo, não do lote."""
+
+    def test_zip_with_an_invalid_utf8_name(self, tmp_path: Path) -> None:
+        import zipfile
+
+        bad = tmp_path / "estranho.zip"
+        with zipfile.ZipFile(bad, "w") as zf:
+            zf.writestr("x.gb", b"rom")
+        raw = bytearray(bad.read_bytes())
+        # Marca o nome como UTF-8 (bit 11) e troca por bytes que não são UTF-8 válido.
+        for header, flag_at, name_at in ((b"PK\x03\x04", 6, 30), (b"PK\x01\x02", 8, 46)):
+            i = raw.find(header)
+            raw[i + flag_at + 1] |= 0x08  # bit 11 (0x0800): nome em UTF-8
+            raw[i + name_at : i + name_at + 4] = b"\xff\xfe.g"
+        bad.write_bytes(bytes(raw))
+        report = identify(bad, full_hash_max_bytes=BIG)
+        assert report.error and "UnicodeDecodeError" in report.error
+
+    def test_any_unexpected_error_is_reported(self, tmp_path: Path) -> None:
+        rom = tmp_path / "a.zip"
+        rom.write_bytes(b"x")
+        with patch.object(ident, "_read_zip", side_effect=RuntimeError("biblioteca quebrou")):
+            report = identify(rom, full_hash_max_bytes=BIG)
+        assert report.error == "RuntimeError: biblioteca quebrou"
+
+
 class Test7z:
     LISTING = (
         "Path = folder\nFolder = +\nSize = 0\n\n"

@@ -107,6 +107,44 @@ class TestFirstScan:
         assert "Emulation/roms/gb/Tetris (World).zip" in _files(conn)
 
 
+class TestOddFolders:
+    """Um arquivo ou uma pasta problemáticos não podem derrubar nem esvaziar o catálogo."""
+
+    def test_a_filename_that_is_not_utf8_is_skipped_with_an_error(
+        self, conn, library: Path
+    ) -> None:
+        import os
+
+        roms = library / "Emulation" / "roms" / "psx"
+        roms.mkdir(parents=True, exist_ok=True)
+        (roms / os.fsdecode(b"Pok\xe9mon.bin")).write_bytes(b"latin-1")  # nome em Latin-1
+        report = _scan(conn, library)
+        assert report.status == "done" and report.new == 4
+        assert any("Pok" in e and "UTF-8" in e for e in report.error_samples)
+
+    def test_an_unreadable_folder_does_not_remove_its_files(
+        self, conn, library: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """SD card falhando: a pasta some da varredura, mas os jogos dela ficam no catálogo."""
+        import os
+
+        _scan(conn, library)
+        real_walk = os.walk
+
+        def flaky_walk(top: Any, *a: Any, onerror: Any = None, **k: Any) -> Any:
+            for dirpath, dirnames, filenames in real_walk(top, *a, **k):
+                if dirpath.endswith("snes"):
+                    if onerror is not None:
+                        onerror(PermissionError(13, "Permission denied", dirpath))
+                    continue
+                yield dirpath, dirnames, filenames
+
+        monkeypatch.setattr(scanner_mod.os, "walk", flaky_walk)
+        report = _scan(conn, library)
+        assert report.removed == 0 and "snes/Hack.sfc" in _files(conn)
+        assert report.errors >= 1
+
+
 class TestIncremental:
     def test_second_scan_reads_nothing(self, conn, library: Path) -> None:
         _scan(conn, library)

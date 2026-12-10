@@ -54,6 +54,29 @@ class TestConnect:
         with pytest.raises(CatalogError, match="mais nova"):
             connect(path)
 
+    def test_group_links_use_an_index(self, conn) -> None:
+        """Sem índice em file_ref.ref_relpath, cada varredura era quadrática (10 mil: 10 s)."""
+        plan = conn.execute(
+            "EXPLAIN QUERY PLAN SELECT owner.relpath FROM file_ref r"
+            " JOIN file owner ON owner.id = r.file_id WHERE r.ref_relpath = ?",
+            ("a.bin",),
+        ).fetchall()
+        assert any("file_ref_path" in str(tuple(row)) for row in plan), plan
+
+    def test_a_version_1_catalog_is_migrated(self, tmp_path: Path) -> None:
+        path = tmp_path / "catalog.db"
+        connect(path).close()
+        raw = sqlite3.connect(path)
+        raw.execute("DROP INDEX file_ref_path")
+        raw.execute("PRAGMA user_version = 1")
+        raw.commit()
+        raw.close()
+        conn = connect(path)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 2
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert "file_ref_path" in names
+        conn.close()
+
     def test_not_sqlite(self, tmp_path: Path) -> None:
         path = tmp_path / "text.db"
         path.write_text("isto não é um banco " * 50, encoding="utf-8")

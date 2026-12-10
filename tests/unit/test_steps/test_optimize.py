@@ -399,7 +399,7 @@ class TestFileDetails:
         assert opt.last_file_report is not None
         rows = {
             r["arquivo"].rsplit("/", 1)[-1]: r
-            for r in csv.DictReader(opt.last_file_report.open(encoding="utf-8"))
+            for r in csv.DictReader(opt.last_file_report.read_text(encoding="utf-8").splitlines())
         }
         assert rows["intro.mkv"]["detalhe"] == "codec atual: hevc"
         assert rows["game.mkv"]["detalhe"] == "h264 → H.265"
