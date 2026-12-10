@@ -28,6 +28,7 @@ const { chromium } = require("playwright");
   out.packTitle = await page.textContent("#cmd-title");
   out.dryChecked = await page.isChecked("#cmd-dry");
   if (shots) await page.screenshot({ path: `${shots}/dats.png` });
+  out.cancelHiddenIdle = (await page.locator("#btn-cmd-cancel").count()) === 1 && await page.isHidden("#btn-cmd-cancel");
   await page.click("#btn-cmd-run");
   await page.waitForFunction(() => /Concluído|Terminou com erro/.test(document.querySelector("#cmd-log").textContent), null, { timeout: 60000 });
   out.log = await page.textContent("#cmd-log");

@@ -162,3 +162,4 @@ def test_dats_card_opens_the_forms_and_packs_in_dry_run(config_factory) -> None:
     assert [s.rsplit("(", 1)[1] for s in report["sources"]] == ["fbneo)", "libretro)", "mame)"]
     assert report["packTitle"] == "Empacotar o que foi baixado" and report["dryChecked"] is True
     assert "Nada baixado ainda" in report["log"] and "Concluído" in report["log"]
+    assert report["cancelHiddenIdle"] is True  # Cancelar só aparece com um comando rodando

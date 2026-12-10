@@ -68,6 +68,7 @@ function openCommand(kind) {
         el("button", { type: "button", class: "btn-chip", "aria-label": "Escolher arquivo DAT", title: "Adiciona o arquivo escolhido",
           onclick: () => openPicker(["cmd"], "", (v) => { dats.value = (dats.value.trim() ? `${dats.value.trim()}\n` : "") + v; }, "file") }, "📄"))));
   }
+  cmdPending.length = 0;
   $("#cmd-log").textContent = "";
   $("#cmd-overlay").classList.remove("hidden");
   refreshCommandButton();
@@ -78,6 +79,35 @@ function closeCommand() { $("#cmd-overlay").classList.add("hidden"); }
 function refreshCommandButton() {
   $("#btn-cmd-run").disabled = cmdState.running;
   $("#btn-cmd-run").textContent = cmdState.running ? "Rodando…" : "Executar";
+  $("#btn-cmd-cancel").classList.toggle("hidden", !cmdState.running);
+}
+
+async function cancelCommand() {
+  $("#btn-cmd-cancel").disabled = true;
+  try {
+    const r = await api("/api/cancel", { method: "POST" });
+    if (!r.cancelled) toast("Nada em andamento para cancelar.");
+  } catch (e) { toast(e.message, true); }
+  finally { $("#btn-cmd-cancel").disabled = false; }
+}
+
+// Saída do comando: no máximo CMD_LOG_MAX caracteres (uma varredura longa não
+// cresce sem fim) e uma escrita por quadro de tela, não uma por linha.
+const CMD_LOG_MAX = 200000;
+const cmdPending = [];
+let cmdFlush = 0;
+
+function writeCmdLog(text) {
+  cmdPending.push(text);
+  if (cmdFlush) return;
+  cmdFlush = requestAnimationFrame(() => {
+    cmdFlush = 0;
+    const log = $("#cmd-log");
+    let all = log.textContent + cmdPending.splice(0).join("");
+    if (all.length > CMD_LOG_MAX) all = "…\n" + all.slice(all.length - CMD_LOG_MAX);
+    log.textContent = all;
+    log.scrollTop = log.scrollHeight;
+  });
 }
 
 function commandBody() {
@@ -107,6 +137,7 @@ function commandBody() {
 
 async function runCommand() {
   const [url, body] = commandBody();
+  cmdPending.length = 0;
   $("#cmd-log").textContent = "";
   try {
     await api(url, { method: "POST", body });
@@ -116,9 +147,7 @@ async function runCommand() {
 }
 
 function applyCmdEvent(ev) {
-  const log = $("#cmd-log");
-  log.textContent += `${ev.line}\n`;
-  log.scrollTop = log.scrollHeight;
+  writeCmdLog(`${ev.line}\n`);
 }
 
 function applyCmdJob(job) {
@@ -126,7 +155,9 @@ function applyCmdJob(job) {
   refreshCommandButton();
   if (job.status === "running") return;
   const ok = job.status === "done";
-  $("#cmd-log").textContent += ok ? "\n✓ Concluído.\n" : `\n✗ Terminou com erro (código ${job.returncode}).\n`;
+  writeCmdLog(ok ? "\n✓ Concluído.\n"
+    : job.status === "cancelled" ? "\n■ Cancelado.\n"
+    : `\n✗ Terminou com erro (código ${job.returncode}).\n`);
   if (ok) { loadCatalog(); loadDats(); }
 }
 
@@ -179,4 +210,5 @@ function bindCommands() {
   $("#btn-cat-refresh").addEventListener("click", loadCatalog);
   $("#btn-cmd-close").addEventListener("click", closeCommand);
   $("#btn-cmd-run").addEventListener("click", runCommand);
+  $("#btn-cmd-cancel").addEventListener("click", cancelCommand);
 }

@@ -491,22 +491,31 @@ function updateElapsed() {
 /* ── log ────────────────────────────────────────────────────────── */
 
 function clearLog() {
+  logPending.length = 0;
   $("#log-output").replaceChildren();
   state.logLines = 0;
 }
 
+// Linhas novas entram em lote, uma vez por quadro de tela: com centenas de linhas
+// por segundo, rolar a cada linha fazia o navegador refazer o layout a cada uma.
+const logPending = [];
+let logFlush = 0;
+
 function appendLog(ev) {
+  logPending.push(ev);
+  if (!logFlush) logFlush = requestAnimationFrame(flushLog);
+}
+
+function flushLog() {
+  logFlush = 0;
   const out = $("#log-output");
   const minLevel = LEVELS[$("#log-level").value];
-  const line = el("div", { class: `log-line lv-${ev.level}`, "data-lv": LEVELS[ev.level] || 20 },
-    el("span", { class: "log-ts", text: fmtTime(ev.ts) }),
-    el("span", { class: "log-lv", text: ev.level }),
-    el("span", { class: "log-src", title: ev.logger, text: ev.logger }),
-    el("span", { class: "log-msg", text: ev.msg }));
-  if ((LEVELS[ev.level] || 20) < minLevel) line.classList.add("hidden");
-  out.append(line);
-  state.logLines += 1;
-  if (state.logLines > MAX_LOG_LINES) {
+  const batch = logPending.splice(0).slice(-MAX_LOG_LINES);
+  const frag = document.createDocumentFragment();
+  for (const ev of batch) frag.append(logLine(ev, minLevel));
+  out.append(frag);
+  state.logLines += batch.length;
+  while (state.logLines > MAX_LOG_LINES && out.firstElementChild) {
     out.firstElementChild.remove();
     state.logLines -= 1;
   }
@@ -514,6 +523,16 @@ function appendLog(ev) {
     const box = $("#log-container");
     box.scrollTop = box.scrollHeight;
   }
+}
+
+function logLine(ev, minLevel) {
+  const line = el("div", { class: `log-line lv-${ev.level}`, "data-lv": LEVELS[ev.level] || 20 },
+    el("span", { class: "log-ts", text: fmtTime(ev.ts) }),
+    el("span", { class: "log-lv", text: ev.level }),
+    el("span", { class: "log-src", title: ev.logger, text: ev.logger }),
+    el("span", { class: "log-msg", text: ev.msg }));
+  if ((LEVELS[ev.level] || 20) < minLevel) line.classList.add("hidden");
+  return line;
 }
 
 function filterLog() {
@@ -828,7 +847,15 @@ function selectMissingTools() {
   renderTools();
 }
 
+async function cancelTools() {
+  try {
+    const r = await api("/api/cancel", { method: "POST" });
+    if (!r.cancelled) toast("Nada em andamento para cancelar.");
+  } catch (e) { toast(e.message, true); }
+}
+
 function updateToolsPrimary() {
+  $("#btn-tools-cancel").classList.toggle("hidden", !toolsState.busy);
   const btn = $("#btn-tools-install");
   if (toolsState.busy) {
     btn.textContent = "⏳ Instalando…";
@@ -960,7 +987,9 @@ async function applyToolsJob(job) {
   toolsState.busy = job.status === "running";
   if (job.status === "running") return;
   if (job.status === "done") toolsState.selected.clear();
-  toast(job.status === "done" ? "Ferramentas atualizadas." : "A instalação terminou com erro. Veja o log.", job.status !== "done");
+  if (job.status === "cancelled") toast("Instalação cancelada.");
+  else toast(job.status === "done" ? "Ferramentas atualizadas." : "A instalação terminou com erro. Veja o log.", job.status !== "done");
+  updateToolsPrimary();
   if (!$("#tools-overlay").classList.contains("hidden")) await loadTools();
   loadEnv();
   loadSteps();
@@ -995,6 +1024,7 @@ function restorePrefs() {
 function bindEvents() {
   $("#btn-run").addEventListener("click", onRunClick);
   $("#btn-cancel").addEventListener("click", cancelRun);
+  $("#btn-tools-cancel").addEventListener("click", cancelTools);
   $("#btn-reload").addEventListener("click", reloadConfig);
   $("#btn-env").addEventListener("click", loadEnv);
   $("#env-badge").addEventListener("click", () => openTools());
