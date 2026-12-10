@@ -273,8 +273,9 @@ class TestRun:
             jobs.wait(5)
         assert jobs.last is not None and jobs.last["status"] == "done"
 
-    def test_commands_run_without_output_buffering(self) -> None:
+    def test_commands_run_without_output_buffering(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Num pipe o print do Python só sai no fim: o guarda acharia o benchmark travado."""
+        monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)  # vem do comando, não do ambiente
         jobs = cj.CommandJobs(EventLog())
         with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])) as popen:
             jobs.start("upscale-bench", {})
