@@ -37,6 +37,7 @@ class _BlockingProc:
         self.stopped = threading.Event()
         self.returncode: int | None = None
         self.terminated = False
+        self.signals: list[int] = []
 
     @property
     def stdout(self) -> Any:
@@ -53,6 +54,14 @@ class _BlockingProc:
         self.terminated = True
         self.returncode = -15
         self.stopped.set()
+
+    def send_signal(self, sig: int) -> None:
+        """SIGINT: o comando Python sai pelo KeyboardInterrupt."""
+        self.signals.append(sig)
+        self.terminate()
+
+    def kill(self) -> None:
+        self.terminate()
 
     def wait(self, timeout: float | None = None) -> int:
         self.stopped.wait(timeout)
@@ -229,6 +238,48 @@ class TestRun:
         last = [e for e in events.since(0) if e["type"] == "cmd"][-1]
         assert last["line"].startswith("Parado: 0 min sem nenhuma saída")
         assert last["job"] == job["id"]  # o painel mostra a linha no comando certo
+
+    def test_cancel_asks_with_sigint_first(self) -> None:
+        """SIGINT: o comando Python roda os `finally` (temporários do benchmark somem)."""
+        import signal
+
+        jobs = cj.CommandJobs(EventLog())
+        proc = _BlockingProc()
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            jobs.start("upscale-bench", {})
+            while not jobs.cancel():
+                jobs.wait(0.01)
+            jobs.wait(5)
+        assert proc.signals[0] == signal.SIGINT
+
+    def test_a_process_that_cannot_be_signalled_is_not_reported_cancelled(self) -> None:
+        """Processo de root (pkexec): o Cancelar diz que não conseguiu; o fim é o real."""
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        proc = _BlockingProc()
+
+        def refuse(sig: int) -> None:
+            raise PermissionError("processo de root")
+
+        proc.send_signal = refuse  # type: ignore[method-assign]  # — simula processo de outro usuário
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            jobs.start("upscale-bench", {})
+            for _ in range(200):
+                if any(e["type"] == "cmd" for e in events.since(0)):
+                    break
+                jobs.wait(0.01)
+            assert jobs.cancel() is False
+            proc.stopped.set()  # o processo termina sozinho, com sucesso
+            jobs.wait(5)
+        assert jobs.last is not None and jobs.last["status"] == "done"
+
+    def test_commands_run_without_output_buffering(self) -> None:
+        """Num pipe o print do Python só sai no fim: o guarda acharia o benchmark travado."""
+        jobs = cj.CommandJobs(EventLog())
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])) as popen:
+            jobs.start("upscale-bench", {})
+            jobs.wait(5)
+        assert popen.call_args.kwargs["env"]["PYTHONUNBUFFERED"] == "1"
 
     def test_cancel_with_nothing_running(self) -> None:
         assert cj.CommandJobs(EventLog()).cancel() is False

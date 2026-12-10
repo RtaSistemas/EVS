@@ -24,7 +24,7 @@ from emupipeline.core.exec import lines as output_lines
 from emupipeline.tools.manifest import get_tool
 from emupipeline.tools.prefix import privilege_helper, resolve_prefix
 from emupipeline.web import idle
-from emupipeline.web.idle import IdleGuard
+from emupipeline.web.idle import IdleGuard, stop_gently
 
 if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
@@ -154,8 +154,12 @@ class ToolJobs:
             if proc is None or proc.poll() is not None:
                 return False
             self._cancelled = True
-        proc.terminate()
-        return True
+        if stop_gently(proc):
+            return True
+        # Não deu para mandar o sinal (instalação em /opt já roda como root).
+        with self._lock:
+            self._cancelled = False
+        return False
 
     def wait(self, timeout: float | None = None) -> None:
         """Espera a instalação atual terminar (usado em testes)."""

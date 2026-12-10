@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.exec import lines as output_lines
 from emupipeline.web import idle
-from emupipeline.web.idle import IdleGuard
+from emupipeline.web.idle import IdleGuard, stop_gently
 
 if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
@@ -200,8 +200,12 @@ class CommandJobs:
             if proc is None or proc.poll() is not None:
                 return False
             self._cancelled = True
-        proc.terminate()
-        return True
+        if stop_gently(proc):
+            return True
+        # Não deu para mandar o sinal (instalação em /opt já roda como root).
+        with self._lock:
+            self._cancelled = False
+        return False
 
     def wait(self, timeout: float | None = None) -> None:
         """Espera o comando atual terminar (usado em testes)."""
@@ -211,7 +215,12 @@ class CommandJobs:
     def _run(self, job: dict[str, Any], cmd: list[str]) -> None:
         code = -1
         try:
-            with output_lines(cmd) as proc, IdleGuard(proc, limit_s=idle.COMMAND_IDLE_S) as guard:
+            # Sem buffer: num pipe o print do Python só sai no fim, e o guarda de silêncio
+            # acharia travado um benchmark longo que está trabalhando.
+            with (
+                output_lines(cmd, env={"PYTHONUNBUFFERED": "1"}) as proc,
+                IdleGuard(proc, limit_s=idle.COMMAND_IDLE_S) as guard,
+            ):
                 with self._lock:
                     self._proc = proc
                 if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo

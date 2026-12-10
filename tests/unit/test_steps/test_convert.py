@@ -258,6 +258,8 @@ class TestNoSpace:
         programs.on("magick", watch)
         WebPConverter(mode=ExecutionMode.NORMAL).run()
         assert len(held) == 1 and held[0] >= len(_VALID_PNG)  # o tamanho do PNG (× fator)
+        # A reserva aponta para o temporário: o que ele já gravou não conta duas vezes.
+        assert len(space._pending) == 0
         assert space.reserved_bytes(imgs) == 0
 
     def test_converts_when_there_is_room(self, config_factory, many, fake_magick, monkeypatch):

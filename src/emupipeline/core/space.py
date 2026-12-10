@@ -14,6 +14,7 @@ não passam todos pela conferência e enchem o disco juntos.
 
 from __future__ import annotations
 
+import itertools
 import shutil
 import threading
 from contextlib import contextmanager
@@ -28,9 +29,12 @@ if TYPE_CHECKING:
 # Espaço que tem que sobrar depois de gravar. Fixo: é a margem do sistema, não do step.
 RESERVE = 1024**3
 
-# Bytes reservados por gravações em andamento, por volume (st_dev). Só neste processo.
-_pending: dict[int, int] = {}
+# Gravações em andamento, por volume (st_dev): {ficha: (bytes previstos, temporário)}.
+# Só neste processo. O espaço livre já desconta o que o temporário gravou, então cada
+# gravação conta só o que ainda falta (previsto − já gravado).
+_pending: dict[int, dict[int, tuple[int, Path | None]]] = {}
 _pending_lock = threading.Lock()
+_tokens = itertools.count()
 
 
 class NotEnoughSpace(OSError):
@@ -76,33 +80,50 @@ def _device(folder: Path) -> int:
     return _nearest_existing(folder).stat().st_dev
 
 
+def _still_to_write(need: int, writing: Path | None) -> int:
+    """O que falta gravar: o previsto menos o que o temporário já tem (nunca negativo)."""
+    if writing is None:
+        return need
+    try:
+        written = writing.stat().st_size
+    except OSError:
+        written = 0
+    return max(0, need - written)
+
+
+def _held(dev: int) -> int:
+    return sum(_still_to_write(need, path) for need, path in _pending.get(dev, {}).values())
+
+
 def reserved_bytes(folder: Path) -> int:
-    """Quanto as gravações em andamento já reservaram no volume de `folder`."""
+    """Quanto as gravações em andamento ainda vão gravar no volume de `folder`."""
     with _pending_lock:
-        return _pending.get(_device(folder), 0)
+        return _held(_device(folder))
 
 
 @contextmanager
-def reserve(folder: Path, need: int) -> Iterator[None]:
+def reserve(folder: Path, need: int, *, writing: Path | None = None) -> Iterator[None]:
     """
     Confere e reserva `need` bytes em `folder` enquanto o bloco grava.
 
+    `writing`: o temporário que está sendo gravado. O que ele já tem sai da reserva
+    (o espaço livre já desconta isso; contar de novo pararia o lote sem motivo).
+
     Raises:
         NotEnoughSpace: não cabe com a reserva, contando o que as outras gravações deste
-            processo já reservaram no mesmo volume.
+            processo ainda vão gravar no mesmo volume.
     """
     dev = _device(folder)
     with _pending_lock:
-        _check(folder, need, _pending.get(dev, 0))
-        _pending[dev] = _pending.get(dev, 0) + need
+        _check(folder, need, _held(dev))
+        token = next(_tokens)
+        _pending.setdefault(dev, {})[token] = (need, writing)
     try:
         yield
     finally:
         with _pending_lock:
-            left = _pending[dev] - need
-            if left:
-                _pending[dev] = left
-            else:
+            del _pending[dev][token]
+            if not _pending[dev]:
                 del _pending[dev]
 
 

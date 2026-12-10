@@ -100,6 +100,22 @@ class TestReserve:
         with space.reserve(tmp_path, 5 * GIB):  # o primeiro terminou: cabe de novo
             pass
 
+    def test_what_is_already_written_is_not_counted_twice(self, free, tmp_path: Path) -> None:
+        """O espaço livre já desconta o que o temporário gravou; a reserva conta só o resto."""
+        free(10 * GIB)
+        tmp = tmp_path / ".tmp_video"
+        tmp.write_bytes(b"x" * 1000)
+        with space.reserve(tmp_path, 5000, writing=tmp):
+            assert space.reserved_bytes(tmp_path) == 4000
+            tmp.write_bytes(b"x" * 6000)  # gravou mais do que estimou: nada negativo
+            assert space.reserved_bytes(tmp_path) == 0
+        assert space.reserved_bytes(tmp_path) == 0
+
+    def test_a_reservation_without_a_file_counts_everything(self, free, tmp_path: Path) -> None:
+        free(10 * GIB)
+        with space.reserve(tmp_path, 5000, writing=tmp_path / "ainda-nao-existe"):
+            assert space.reserved_bytes(tmp_path) == 5000
+
     def test_released_when_the_write_fails(self, free, tmp_path: Path) -> None:
         free(10 * GIB)
         with pytest.raises(RuntimeError), space.reserve(tmp_path, 5 * GIB):

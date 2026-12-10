@@ -224,10 +224,10 @@ class BaseProcessor(ABC):
         try:
             # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
             with (
-                space.reserve(dest.parent, need),
                 atomic_write(
                     dest, discard_existing=lambda old: self.discard(old, reason=reason)
                 ) as tmp,
+                space.reserve(dest.parent, need, writing=tmp),
             ):
                 write(tmp)
         except space.NotEnoughSpace as exc:

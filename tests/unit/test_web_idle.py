@@ -19,6 +19,13 @@ class _Proc:
     def terminate(self) -> None:
         self.terminated.set()
 
+    def send_signal(self, sig: int) -> None:
+        self.terminated.set()
+        self.returncode = -2
+
+    def kill(self) -> None:
+        self.returncode = -9
+
 
 class TestIdleGuard:
     def test_a_silent_process_is_terminated(self) -> None:
@@ -55,3 +62,71 @@ class TestIdleGuard:
         assert IdleGuard(_Proc(), limit_s=1800).message() == (
             "Parado: 30 min sem nenhuma saída (travado?). O processo foi encerrado."
         )
+
+
+class _GentleProc:
+    """Processo que termina ao receber SIGINT (o Python roda os `finally`) ou não."""
+
+    def __init__(self, obeys_sigint: bool = True, refuse: type[Exception] | None = None) -> None:
+        self.signals: list[str] = []
+        self.returncode: int | None = None
+        self.obeys = obeys_sigint
+        self.refuse = refuse
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def send_signal(self, sig: int) -> None:
+        import signal
+
+        if self.refuse is not None:
+            raise self.refuse("sem permissão (processo de root)")
+        self.signals.append(signal.Signals(sig).name)
+        if self.obeys:
+            self.returncode = -2
+
+    def terminate(self) -> None:
+        if self.refuse is not None:
+            raise self.refuse("sem permissão")
+        self.signals.append("SIGTERM")
+        self.returncode = -15
+
+    def kill(self) -> None:
+        self.signals.append("SIGKILL")
+        self.returncode = -9
+
+
+class TestStopGently:
+    """Parar = SIGINT primeiro (limpeza roda), SIGTERM só se ele não sair."""
+
+    def test_sigint_first(self) -> None:
+        from emupipeline.web.idle import stop_gently
+
+        proc = _GentleProc()
+        assert stop_gently(proc, grace_s=1) is True
+        time.sleep(0.05)
+        assert proc.signals == ["SIGINT"]
+
+    def test_escalates_when_it_does_not_leave(self) -> None:
+        from emupipeline.web.idle import stop_gently
+
+        proc = _GentleProc(obeys_sigint=False)
+        assert stop_gently(proc, grace_s=0.05) is True
+        for _ in range(100):
+            if proc.returncode is not None:
+                break
+            time.sleep(0.01)
+        assert proc.signals == ["SIGINT", "SIGTERM"]
+
+    def test_a_root_process_cannot_be_stopped(self) -> None:
+        """Instalação em /opt depois da senha: roda como root; o painel não consegue parar."""
+        from emupipeline.web.idle import stop_gently
+
+        assert stop_gently(_GentleProc(refuse=PermissionError), grace_s=1) is False
+        assert stop_gently(_GentleProc(refuse=ProcessLookupError), grace_s=1) is False
+
+    def test_the_guard_survives_a_root_process(self) -> None:
+        proc = _GentleProc(refuse=PermissionError)
+        with IdleGuard(proc, limit_s=0.02) as guard:
+            time.sleep(0.1)
+        assert guard.expired is False  # não diz "encerrado" se não conseguiu encerrar
