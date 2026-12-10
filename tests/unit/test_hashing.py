@@ -104,3 +104,100 @@ class TestReadsInBlocks:
         rec = _Recorder(b"x" * (hashing.CHUNK * 2 + 10))
         func(rec)  # type: ignore[operator]  # — o falso imita Path.open
         assert rec.reads == [hashing.CHUNK] * 4  # 2 cheios, 1 parcial, 1 vazio (fim)
+
+
+class TestRemember:
+    """Durante um arquivo do lote, o mesmo conteúdo é lido uma vez só (era 3–4 vezes)."""
+
+    @pytest.fixture
+    def reads(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        seen: list[str] = []
+        real = hashing.file_digest
+
+        def counting(path: Path, algo: str = "sha256") -> str:
+            seen.append(path.name)
+            return real(path, algo)
+
+        monkeypatch.setattr(hashing, "file_digest", counting)
+        return seen
+
+    def test_inside_remember_a_file_is_read_once(self, tmp_path: Path, reads: list[str]) -> None:
+        f = tmp_path / "a.png"
+        f.write_bytes(b"conteudo")
+        with hashing.remember():
+            first = hashing.file_sha256(f)
+            assert hashing.file_sha256(f) == first == hashlib.sha256(b"conteudo").hexdigest()
+        assert reads == ["a.png"]
+
+    def test_outside_remember_every_call_reads(self, tmp_path: Path, reads: list[str]) -> None:
+        f = tmp_path / "a.png"
+        f.write_bytes(b"x")
+        hashing.file_sha256(f)
+        hashing.file_sha256(f)
+        assert reads == ["a.png", "a.png"]
+
+    def test_a_changed_file_is_read_again(self, tmp_path: Path, reads: list[str]) -> None:
+        f = tmp_path / "a.png"
+        f.write_bytes(b"antes")
+        with hashing.remember():
+            old = hashing.file_sha256(f)
+            f.write_bytes(b"depois, maior")  # tamanho e mtime mudam
+            new = hashing.file_sha256(f)
+        assert old != new == hashlib.sha256(b"depois, maior").hexdigest()
+        assert reads == ["a.png", "a.png"]
+
+    def test_a_replaced_file_with_the_same_size_is_read_again(
+        self, tmp_path: Path, reads: list[str]
+    ) -> None:
+        """Gravar no lugar troca o arquivo (outro inode), mesmo com o mesmo tamanho."""
+        import os
+
+        f = tmp_path / "a.png"
+        f.write_bytes(b"AAAA")
+        with hashing.remember():
+            hashing.file_sha256(f)
+            stat = f.stat()
+            tmp = tmp_path / "t"
+            tmp.write_bytes(b"BBBB")
+            os.utime(tmp, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            tmp.replace(f)
+            assert hashing.file_sha256(f) == hashlib.sha256(b"BBBB").hexdigest()
+        assert len(reads) == 2
+
+    def test_the_memory_ends_with_the_block(self, tmp_path: Path, reads: list[str]) -> None:
+        f = tmp_path / "a.png"
+        f.write_bytes(b"x")
+        with hashing.remember():
+            hashing.file_sha256(f)
+        hashing.file_sha256(f)
+        assert reads == ["a.png", "a.png"]
+
+    def test_nested_blocks_share_the_memory(self, tmp_path: Path, reads: list[str]) -> None:
+        f = tmp_path / "a.png"
+        f.write_bytes(b"x")
+        with hashing.remember():
+            hashing.file_sha256(f)
+            with hashing.remember():
+                hashing.file_sha256(f)
+            hashing.file_sha256(f)
+        assert reads == ["a.png"]
+
+    def test_each_thread_has_its_own_memory(self, tmp_path: Path, reads: list[str]) -> None:
+        import threading
+
+        f = tmp_path / "a.png"
+        f.write_bytes(b"x")
+        with hashing.remember():
+            hashing.file_sha256(f)
+            other = threading.Thread(target=hashing.file_sha256, args=(f,))
+            other.start()
+            other.join()
+        assert reads == ["a.png", "a.png"]
+
+    def test_only_sha256_is_remembered(self, tmp_path: Path, reads: list[str]) -> None:
+        f = tmp_path / "a.png"
+        f.write_bytes(b"x")
+        with hashing.remember():
+            hashing.file_sha256(f)
+            assert hashing.file_digest(f, "md5") == hashlib.md5(b"x").hexdigest()  # noqa: S324 — só comparação no teste
+        assert reads == ["a.png", "a.png"]

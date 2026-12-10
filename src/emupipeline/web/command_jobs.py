@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.exec import lines as output_lines
+from emupipeline.web import idle
+from emupipeline.web.idle import IdleGuard
 
 if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
@@ -209,16 +211,19 @@ class CommandJobs:
     def _run(self, job: dict[str, Any], cmd: list[str]) -> None:
         code = -1
         try:
-            with output_lines(cmd) as proc:
+            with output_lines(cmd) as proc, IdleGuard(proc, limit_s=idle.COMMAND_IDLE_S) as guard:
                 with self._lock:
                     self._proc = proc
                 if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo
                     raise RuntimeError("estado interno inválido: proc.stdout é None")  # pragma: no mutate — inalcançável  # fmt: skip
                 for line in proc.stdout:
+                    guard.touch()
                     text = line.rstrip()
                     if text:
                         self.events.publish("cmd", job=job["id"], line=text)
             code = proc.returncode
+            if guard.expired:
+                self.events.publish("cmd", job=job["id"], line=guard.message())
         except OSError as exc:
             self.events.publish("cmd", job=job["id"], line=f"Não foi possível iniciar: {exc}")
         with self._lock:

@@ -29,12 +29,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Outra página não consegue ler a API do painel (`Sec-Fetch-Site`): uma imagem de outro site rodava o ImageMagick à vontade.
 - Caminho com byte NUL: erro 400 em vez de 500.
 - Configurações cabem numa tela de celular (o menu vira uma faixa no topo).
+- **Comando ou instalação calados por tempo demais são encerrados** (60 min sem saída para comandos, 20 min para instalação: janela de senha esquecida, download parado). O limite é por silêncio, não pelo tempo total; a varredura do catálogo escreve o andamento pelo menos a cada minuto.
 
 **Downloads**
 - Download que passa do tamanho anunciado (+10%) é interrompido.
 - `.tar` com links encadeados é recusado em qualquer versão do Python.
 
 **Desempenho**
+- **Cada imagem é lida uma vez para o hash**, não 2–3: durante o processamento de um arquivo, o SHA-256 do mesmo conteúdo é lembrado (`hashing.remember`, chave volume+inode+tamanho+mtime: qualquer mudança lê de novo).
 - Busca aproximada no DAT ~6× mais rápida (300 buscas em 20 mil títulos: 8,0 s → 1,25 s; resultados idênticos).
 - O hash de `is_done`/`mark_done` é calculado fora da trava do banco (as threads não esperam umas pelas outras).
 - Eventos ao vivo (SSE): custo proporcional ao que é novo, não ao buffer inteiro.

@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any
 from emupipeline.core.exec import lines as output_lines
 from emupipeline.tools.manifest import get_tool
 from emupipeline.tools.prefix import privilege_helper, resolve_prefix
+from emupipeline.web import idle
+from emupipeline.web.idle import IdleGuard
 
 if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
@@ -173,14 +175,19 @@ class ToolJobs:
             )
         code = -1
         try:
-            with output_lines(cmd) as proc:
+            with output_lines(cmd) as proc, IdleGuard(proc, limit_s=idle.TOOLS_IDLE_S) as guard:
                 with self._lock:
                     self._proc = proc
                 if proc.stdout is None:
                     raise RuntimeError("estado interno inválido: proc.stdout é None")
                 for line in proc.stdout:
+                    guard.touch()
                     self._relay(line)
             code = proc.returncode
+            if guard.expired:
+                self.events.publish(
+                    "tool", event={"type": "error", "tool": "", "msg": guard.message()}
+                )
         except OSError as exc:
             self.events.publish(
                 "tool",

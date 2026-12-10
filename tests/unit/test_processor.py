@@ -555,3 +555,31 @@ class TestUniqueOutputs:
         files = [tmp_path / "a.png", tmp_path / "b.png"]
         assert proc.unique_outputs(files, lambda p: p.with_suffix(".webp")) == files
         assert "skipped_collision" not in proc.get_stats()
+
+
+class TestHashOncePerFile:
+    def test_process_file_reads_each_content_once(self, tmp_path: Path, monkeypatch) -> None:
+        """já feito? → triagem → originais: o mesmo SHA-256, uma leitura (core.hashing.remember)."""
+        from emupipeline.core import hashing
+
+        reads: list[str] = []
+        real = hashing.file_digest
+
+        def counting(path, algo="sha256"):
+            reads.append(path.name)
+            return real(path, algo)
+
+        monkeypatch.setattr(hashing, "file_digest", counting)
+
+        class Hashes(BaseProcessor):
+            def process_file(self, file_path: Path) -> str:
+                for _ in range(3):
+                    hashing.file_sha256(file_path)
+                return "processed"
+
+        files = []
+        for name in ("a.png", "b.png"):
+            (tmp_path / name).write_bytes(name.encode())
+            files.append(tmp_path / name)
+        Hashes("h").run_parallel(files)
+        assert sorted(reads) == ["a.png", "b.png"]

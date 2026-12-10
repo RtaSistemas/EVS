@@ -40,6 +40,9 @@ if TYPE_CHECKING:
 MIB = 1024 * 1024
 COMMIT_EVERY = 200
 PROGRESS_EVERY = 500
+# E pelo menos uma linha por minuto: arquivos grandes demoram, e o painel encerra um
+# comando calado por muito tempo (web/idle.py).
+PROGRESS_EVERY_S = 60.0
 
 
 class ScanError(RuntimeError):
@@ -284,6 +287,7 @@ class Scanner:
             )
 
         done = 0
+        noted = time.monotonic()
         with ThreadPoolExecutor(max_workers=max(1, self.opts.threads)) as pool:
             for (entry, old_id), result in zip(work, pool.map(_identify, work), strict=True):
                 self._store(volume_id, report.scan_id, entry, result)
@@ -297,7 +301,8 @@ class Scanner:
                 done += 1
                 if done % COMMIT_EVERY == 0:
                     conn.commit()
-                if done % PROGRESS_EVERY == 0:
+                if done % PROGRESS_EVERY == 0 or time.monotonic() - noted >= PROGRESS_EVERY_S:
+                    noted = time.monotonic()
                     self.log.info(
                         f"Identificados {done}/{len(work)} "
                         f"({report.hashed_bytes / MIB:.0f} MB lidos)"

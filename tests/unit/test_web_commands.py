@@ -214,6 +214,21 @@ class TestRun:
         assert jobs.last is not None and jobs.last["status"] == "cancelled"
         assert not jobs.running
 
+    def test_a_silent_command_is_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Travado sem escrever nada (download parado): o painel não fica preso para sempre."""
+        from emupipeline.web import idle
+
+        monkeypatch.setattr(idle, "COMMAND_IDLE_S", 0.05)
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        proc = _BlockingProc()
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            jobs.start("catalog-scan", {"path": "/", "device": "pc"})
+            jobs.wait(5)
+        assert proc.terminated and jobs.last is not None and jobs.last["status"] == "failed"
+        lines = [e["line"] for e in events.since(0) if e["type"] == "cmd"]
+        assert lines[-1].startswith("Parado: 0 min sem nenhuma saída")
+
     def test_cancel_with_nothing_running(self) -> None:
         assert cj.CommandJobs(EventLog()).cancel() is False
 

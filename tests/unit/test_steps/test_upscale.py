@@ -270,6 +270,25 @@ class TestRoute:
 
         env.programs.on("magick", answer)
 
+    def test_each_source_image_is_read_once_for_its_hash(
+        self, env: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Já feito? → triagem → pasta de originais: antes 3 leituras do mesmo PNG, agora 1."""
+        from emupipeline.core import hashing
+
+        self._measures(env, {})
+        reads: list[str] = []
+        real = hashing.file_digest
+
+        def counting(path: Path, algo: str = "sha256") -> str:
+            reads.append(path.name)
+            return real(path, algo)
+
+        monkeypatch.setattr(hashing, "file_digest", counting)
+        env.make(post_preset=None, route=True)().run()
+        sources = [name for name in reads if name in ("sf2.png", "kof97.png")]
+        assert sorted(sources) == ["kof97.png", "sf2.png"], reads
+
     def test_route_is_on_by_default(self, config_factory: Any) -> None:
         """Decisão do dono (EVS-WO-004 T3)."""
         assert config_factory().schema.upscale.route is True

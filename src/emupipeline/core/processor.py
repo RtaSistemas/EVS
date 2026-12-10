@@ -28,7 +28,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from emupipeline.core import done, space
+from emupipeline.core import done, hashing, space
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
@@ -436,7 +436,10 @@ class BaseProcessor(ABC):
             _file_note.info = None
             return "skipped_no_space", 0.0, {}
         try:
-            status = self.process_file(file_path)
+            # Um arquivo por vez nesta thread: o mesmo conteúdo é hasheado uma vez só
+            # (já feito?, triagem, pasta de originais).
+            with hashing.remember():
+                status = self.process_file(file_path)
         except Exception as exc:
             self.logger.error(f"Erro em {file_path.name}: {exc}", exc_info=True)
             _file_note.info.setdefault("detail", f"{type(exc).__name__}: {exc}")

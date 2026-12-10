@@ -75,6 +75,17 @@ class TestFirstScan:
         }
         assert files["PS1/Game.cue"]["system"] == "psx"
 
+    def test_progress_is_written_at_least_every_minute(
+        self, conn, library: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Poucos arquivos grandes: o andamento sai pelo relógio, não só a cada 500."""
+        monkeypatch.setattr(scanner_mod, "PROGRESS_EVERY_S", 0.0)
+        with caplog.at_level(logging.INFO, logger="test-catalog"):
+            _scan(conn, library)
+        assert [r.message for r in caplog.records if r.message.startswith("Identificados")] == [
+            f"Identificados {n}/4 (0 MB lidos)" for n in (1, 2, 3, 4)
+        ]
+
     def test_zip_members_and_group_link(self, conn, library: Path) -> None:
         _scan(conn, library)
         member = conn.execute("SELECT name, size, crc32 FROM member").fetchone()
