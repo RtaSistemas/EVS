@@ -10,8 +10,10 @@ Prévia de preset para o painel (EVS-WO-003 T11). Sem FastAPI aqui: só a lógic
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +64,8 @@ def list_images(cfg: Any, key: str) -> list[str]:
 def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
     """Gera antes/depois no cache e devolve os nomes."""
     folder = folder_for(cfg, key)
+    if "\x00" in image:
+        raise PreviewError("Caminho inválido.")
     src = folder / image  # absoluto ou com ".." que saia da pasta: ensure_within recusa
     try:
         ensure_within(folder, src.resolve(), key=f"paths.{key}")
@@ -77,18 +81,33 @@ def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
     cache = cache_dir(cfg)
     cache.mkdir(parents=True, exist_ok=True)
     stat = src.stat()
-    key_text = f"{src}|{stat.st_mtime_ns}|{stat.st_size}|{preset}"
+    # A receita entra na chave: mudar um preset do usuário muda a prévia.
+    key_text = f"{src}|{stat.st_mtime_ns}|{stat.st_size}|{preset}|{' '.join(chain.args())}"
     ident = text_sha256(key_text)[:16]
     ext = src.suffix.lower().lstrip(".")
     before, after = cache / f"{ident}-before.{ext}", cache / f"{ident}-after.png"
     if not after.is_file():
         shutil.copyfile(src, before)
-        try:
-            imaging.apply(src, after, chain, fmt="png")
-        except imaging.ImagingError as exc:
-            raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
+        render_into_cache(src, after, chain, fmt="png")
     _prune(cache)
     return {"before": before.name, "after": after.name}
+
+
+def render_into_cache(src: Path, dest: Path, chain: Any, *, fmt: str) -> None:
+    """
+    Gera `dest` com o magick sem nunca deixar um arquivo pela metade com o nome final.
+
+    Grava num temporário ao lado e troca de uma vez: dois pedidos ao mesmo tempo ou um
+    magick morto no meio não deixam no cache algo que depois seria servido.
+    """
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        imaging.apply(src, tmp, chain, fmt=fmt)
+        tmp.replace(dest)
+    except imaging.ImagingError as exc:
+        raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _prune(cache: Path) -> None:

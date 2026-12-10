@@ -96,6 +96,7 @@ ALLOW_DELETE = {
     ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
     ("src/emupipeline/tools/sources.py", "download_file"): "o .part do próprio download",
     ("src/emupipeline/web/preview.py", "_prune"): "arquivos do próprio cache de prévias",
+    ("src/emupipeline/web/preview.py", "render_into_cache"): "temporário do próprio cache",
     ("src/emupipeline/web/triage_view.py", "_prune"): "miniaturas do próprio cache (.cache/thumbs)",
 }
 

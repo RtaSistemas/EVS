@@ -73,9 +73,20 @@ class EventLog:
             return event
 
     def since(self, seq: int) -> list[dict[str, Any]]:
-        """Eventos com número de sequência maior que `seq`, em ordem."""
+        """
+        Eventos com número de sequência maior que `seq`, em ordem.
+
+        Anda de trás para frente e para no primeiro já visto: cada cliente SSE pergunta
+        a cada 250 ms, e quase sempre não há nada novo (custo O(novos), não O(buffer)).
+        """
+        fresh: list[dict[str, Any]] = []
         with self._lock:
-            return [e for e in self._events if e["seq"] > seq]
+            for event in reversed(self._events):
+                if event["seq"] <= seq:
+                    break
+                fresh.append(event)
+        fresh.reverse()
+        return fresh
 
     def resume_point(self, last_event_id: str | None, since: int, instance: str | None) -> int:
         """

@@ -128,6 +128,8 @@ class CommandJobs:
         self.events = events
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
+        self._cancelled = False
         self.last: dict[str, Any] | None = None
 
     @property
@@ -184,6 +186,21 @@ class CommandJobs:
             self._thread.start()
         return started
 
+    def cancel(self) -> bool:
+        """
+        Encerra o comando em andamento (senha esquecida, download parado).
+
+        Returns:
+            True se havia um processo e ele foi avisado para terminar.
+        """
+        with self._lock:
+            proc = self._proc
+            if proc is None or proc.poll() is not None:
+                return False
+            self._cancelled = True
+        proc.terminate()
+        return True
+
     def wait(self, timeout: float | None = None) -> None:
         """Espera o comando atual terminar (usado em testes)."""
         if self._thread is not None:
@@ -193,6 +210,8 @@ class CommandJobs:
         code = -1
         try:
             with output_lines(cmd) as proc:
+                with self._lock:
+                    self._proc = proc
                 if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo
                     raise RuntimeError("estado interno inválido: proc.stdout é None")  # pragma: no mutate — inalcançável  # fmt: skip
                 for line in proc.stdout:
@@ -202,7 +221,10 @@ class CommandJobs:
             code = proc.returncode
         except OSError as exc:
             self.events.publish("cmd", job=job["id"], line=f"Não foi possível iniciar: {exc}")
+        with self._lock:
+            self._proc = None
+            cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
-        job["status"] = "done" if code == 0 else "failed"
+        job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"
         job["finished"] = time.time()
         self.events.publish("cmdjob", job=dict(job))

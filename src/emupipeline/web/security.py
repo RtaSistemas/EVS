@@ -41,6 +41,7 @@ SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"x-frame-options", b"DENY"),
 ]
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+FOREIGN_SITES = frozenset({"cross-site", "same-site"})
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -73,6 +74,13 @@ class SecurityMiddleware:
             return
 
         method = str(scope.get("method", "GET")).upper()
+        # Leitura da API pedida por outra página (até outra porta do localhost): uma
+        # <img> apontando para /api/triage/thumb rodaria o ImageMagick à vontade. O
+        # navegador diz de onde vem (Sec-Fetch-Site); abrir o painel por um link vale.
+        site = _header(scope, b"sec-fetch-site")
+        if site in FOREIGN_SITES and str(scope.get("path", "")).startswith("/api/"):
+            await _json(send, 403, {"detail": "Pedido de outro site recusado."})
+            return
         if method not in SAFE_METHODS:
             server = scope.get("server") or (None, None)
             if not origin_allowed(_header(scope, b"origin"), _header(scope, b"host"), server[1]):

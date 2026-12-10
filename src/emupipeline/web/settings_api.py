@@ -97,6 +97,8 @@ _NAME_MAX = 200
 
 def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
     """A pasta absoluta e existente de `raw` (vazio = a home), ou a recusa."""
+    if "\x00" in raw:
+        return None, (400, {"detail": "caminho inválido"})
     path = Path(raw).expanduser() if raw else Path.home()
     if not path.is_absolute():
         return None, (400, {"detail": "use um caminho absoluto"})
@@ -135,7 +137,12 @@ def list_dirs(raw: str, *, files: bool = False, hidden: bool = False) -> tuple[i
 def make_dir(parent: str, name: str) -> tuple[int, dict[str, Any]]:
     """Cria uma pasta nova dentro de `parent` (só criar; nunca apaga nem renomeia)."""
     name = name.strip()
-    if not name or name in {".", ".."} or "/" in name or "\\" in name or len(name) > _NAME_MAX:
+    if (
+        not name
+        or name in {".", ".."}
+        or any(c in name for c in "/\\\x00")
+        or len(name) > _NAME_MAX
+    ):
         return 400, {"detail": "nome inválido: use um nome simples, sem barras"}
     base, refused = _folder(parent)
     if base is None:

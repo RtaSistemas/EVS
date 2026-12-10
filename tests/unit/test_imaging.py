@@ -388,3 +388,25 @@ def test_extra_output_is_ignored(
     """Só a primeira linha conta: um quadro a mais não derruba a leitura."""
     programs.on("magick", lambda cmd: (0, out, "") if cmd[1] == "identify" else (0, "0.1", ""))
     assert call(_file(tmp_path)).width in (10, 8)
+
+
+class TestProgramFailures:
+    """Timeout ou programa que não abre vira ImagingError (o chamador trata um erro só)."""
+
+    @pytest.mark.parametrize(
+        "boom",
+        [__import__("subprocess").TimeoutExpired(["magick"], 300), OSError("sem magick")],
+    )
+    def test_apply_and_to_webp(
+        self, magick: Path, programs: Any, tmp_path: Path, boom: Exception
+    ) -> None:
+        from emupipeline.core import presets
+
+        def fail(cmd: list[str]) -> Any:
+            raise boom
+
+        programs.on("magick", fail)
+        with pytest.raises(imaging.ImagingError, match="magick não rodou"):
+            imaging.to_webp(tmp_path / "a.png", tmp_path / "o", quality=80)
+        with pytest.raises(imaging.ImagingError, match="magick não rodou"):
+            imaging.apply(tmp_path / "a.png", tmp_path / "o", presets.parse(["strip"]), fmt="png")

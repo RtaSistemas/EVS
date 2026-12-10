@@ -280,6 +280,21 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     app.state.tool_jobs = tool_jobs
     command_jobs = CommandJobs(jobs.events)
     app.state.command_jobs = command_jobs
+    # Uma tarefa por vez (steps, ferramentas, comando): conferir e iniciar sob a mesma
+    # trava, senão duas abas podem passar pela conferência ao mesmo tempo.
+    start_lock = threading.Lock()
+
+    def _busy() -> JSONResponse | None:
+        """409 se alguma tarefa está rodando; None se o painel está livre."""
+        if jobs.running:
+            detail = "Espere a execução de steps terminar."
+        elif tool_jobs.running:
+            detail = "Espere a instalação de ferramentas terminar."
+        elif command_jobs.running:
+            detail = "Espere o comando em andamento terminar."
+        else:
+            return None
+        return JSONResponse({"detail": detail}, status_code=409)
 
     # ── informação ─────────────────────────────────────────────────────────
 
@@ -384,10 +399,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     # ── benchmark e catálogo (EVS-WO-007 T2/T4) ───────────────────────
 
     def _start_command(kind: str, params: dict[str, Any]) -> JSONResponse:
-        if jobs.running or tool_jobs.running:
-            return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
         try:
-            job = command_jobs.start(kind, params)
+            with start_lock:
+                if (busy := _busy()) is not None:
+                    return busy
+                job = command_jobs.start(kind, params)
         except CommandError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=400)
         except RuntimeError as exc:
@@ -492,8 +508,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         return Path(cfg.base_dir), None
 
     def _writing_base() -> tuple[Path | None, JSONResponse | None]:
-        if jobs.running or tool_jobs.running:
-            busy = JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
+        if (busy := _busy()) is not None:
             return None, busy
         return _base_or_error()
 
@@ -629,22 +644,17 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": f"Config não carregado: {error}"}, status_code=400)
-        if tool_jobs.running:
-            return JSONResponse(
-                {"detail": "Espere a instalação de ferramentas terminar."}, status_code=409
-            )
-        if command_jobs.running:
-            return JSONResponse(
-                {"detail": "Espere o comando em andamento terminar."}, status_code=409
-            )
         try:
-            job = jobs.start(
-                payload.steps,
-                payload.mode,
-                stop_on_error=payload.stop_on_error,
-                threads=payload.threads,
-                reverify=payload.reverify,
-            )
+            with start_lock:
+                if (busy := _busy()) is not None:
+                    return busy
+                job = jobs.start(
+                    payload.steps,
+                    payload.mode,
+                    stop_on_error=payload.stop_on_error,
+                    threads=payload.threads,
+                    reverify=payload.reverify,
+                )
         except JobBusyError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=409)
         except JobRequestError as exc:
@@ -697,12 +707,13 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     @app.post("/api/tools/run")
     def tools_run(payload: ToolsRequest) -> JSONResponse:
         """Instala, atualiza ou remove ferramentas (em segundo plano)."""
-        if jobs.running:
-            return JSONResponse({"detail": "Espere a execução de steps terminar."}, status_code=409)
         try:
-            job = tool_jobs.start(
-                payload.action, payload.tools, payload.prefix, payload.force, payload.latest
-            )
+            with start_lock:
+                if (busy := _busy()) is not None:
+                    return busy
+                job = tool_jobs.start(
+                    payload.action, payload.tools, payload.prefix, payload.force, payload.latest
+                )
         except ToolJobError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=400)
         except RuntimeError as exc:
@@ -718,8 +729,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/cancel")
     def cancel() -> dict[str, Any]:
-        """Pede o cancelamento da execução atual."""
-        return {"cancelled": jobs.cancel()}
+        """Cancela o que estiver rodando: steps, instalação ou comando."""
+        stopped = jobs.cancel()
+        stopped = tool_jobs.cancel() or stopped
+        stopped = command_jobs.cancel() or stopped
+        return {"cancelled": stopped}
 
     @app.get("/api/status")
     def status() -> dict[str, Any]:
