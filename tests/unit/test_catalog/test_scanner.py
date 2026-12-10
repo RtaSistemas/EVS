@@ -195,6 +195,29 @@ class TestIncremental:
         status = conn.execute("SELECT status FROM scan ORDER BY id DESC").fetchone()[0]
         assert status == "cancelled"
 
+    def test_cancel_stops_reading_the_rest(self, conn, library: Path) -> None:
+        """Cancelar (Ctrl+C ou o botão do painel) não lê os arquivos que ainda estavam na fila."""
+        roms = library / "Emulation" / "roms" / "snes"
+        for i in range(40):
+            (roms / f"x{i}.sfc").write_bytes(bytes([i]) * 10)
+        read: list[str] = []
+        real = scanner_mod.identify
+
+        def slow(path: Path, **kw: Any) -> Any:
+            import time
+
+            read.append(path.name)
+            time.sleep(0.01)
+            return real(path, **kw)
+
+        with (
+            patch.object(scanner_mod, "identify", side_effect=slow),
+            patch.object(Scanner, "_store", side_effect=KeyboardInterrupt),
+        ):
+            report = _scan(conn, library, threads=2)
+        assert report.status == "cancelled"
+        assert len(read) < 20, len(read)  # parou perto de onde estava, não leu os 44
+
     def test_unexpected_error_marks_scan_failed(self, conn, library: Path) -> None:
         with (
             patch.object(Scanner, "_store", side_effect=RuntimeError("disco caiu")),
