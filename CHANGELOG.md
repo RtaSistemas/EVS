@@ -9,6 +9,33 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔍 Rodada de qualidade 2 (2026-12-10)
+
+Três revisões independentes (o próprio PR, módulos ainda não auditados e a interface) e checagem no navegador.
+
+**Arquivos do usuário e segurança**
+- **Organize:** um DAT com `../../fora` fazia a imagem ser gravada fora da biblioteca; nome com `/`, `\` ou `..` agora é pulado.
+- **Ports:** o `autorun.sh` é montado com `shlex`. Uma pasta chamada `Jogo $(comando)` executava o comando ao abrir o jogo. Gamemode e MangoHud viravam um nome só, e o executável era procurado no PATH.
+- **Archive verify:** caminhos do manifesto que saem do pacote são acusados; arquivos a mais também.
+- **`trash purge`:** recusa idade negativa ou `nan` (que apagava tudo).
+- **`dats fetch`:** baixar de novo conserta um DAT corrompido; o arquivo no lugar sempre vai para `versions/`; um lock ilegível não é reescrito.
+- **optimize/normalize:** `intro.avi`/`intro.mp4` e `mario.jpg`/`mario.png` (logo) não se sobrescrevem.
+- **Configuração:** `$VAR` nos caminhos é expandido antes de juntar ao `base_dir`.
+- **gamelist.xml:** `<name>` (antes `<n>`, sem nome no ES-DE); imagens fora da pasta do gamelist não quebram mais.
+
+**Catálogo**
+- Nome de arquivo que não é UTF-8, zip com nome inválido ou pasta ilegível não derrubam mais a varredura; uma pasta ilegível não apaga do catálogo os jogos dela.
+- Índice novo (esquema 2, migração automática): 2ª varredura de 10 mil arquivos 9,6 s → 0,23 s.
+
+**Painel**
+- A confirmação de "Executar de verdade" usa a config de agora (depois de ligar `delete_original`, dizia que nada seria apagado).
+- O plano de instalação revisto é o que se instala (destino e versão).
+- Diálogos pelo teclado: foco entra, Esc fecha, foco volta; Tab nas Configurações vai ao próximo campo.
+- Cliques duplos, respostas antigas da prévia e estado dos comandos depois de recarregar a página.
+- Cancelar para com SIGINT primeiro (a limpeza roda); processo de root não aparece como "cancelado"; o benchmark escreve sem buffer.
+- Triagem: no máximo 100 grupos de duplicadas por vez.
+- Espaço em disco: o que o temporário já gravou não conta duas vezes.
+
 ### 🔍 Auditoria: falhas, segurança e desempenho (2026-12-10)
 
 **Arquivos do usuário**
