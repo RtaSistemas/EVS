@@ -192,6 +192,47 @@ class TestFetchRepoFile:
         assert second.entry["games"] == 3 and second.entry["dat_version"] == "2.0"
         assert second.entry["sha256"] != old_sha
 
+    def test_fetching_again_repairs_a_damaged_file(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        """`dats status` disse "alterado": baixar de novo tem que trazer o arquivo certo."""
+        net.files[_url()] = _dat()
+        dats.fetch(FBNEO)
+        current = tmp_path / "dats" / "fbneo" / NAME
+        current.write_bytes(b"<datafile>cortado")
+        result = dats.fetch(FBNEO)
+        assert result.status == "updated" and current.read_bytes() == _dat()
+        kept = list((tmp_path / "dats" / "fbneo" / "versions").rglob("*.dat"))
+        assert [k.read_bytes() for k in kept] == [b"<datafile>cortado"]  # nada se perde
+
+    def test_without_the_lock_the_current_file_is_kept_aside(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        """Lock apagado à mão: o DAT que já estava lá vai para versions/, não some."""
+        net.files[_url()] = _dat("1.0")
+        dats.fetch(FBNEO)
+        (tmp_path / "dats" / "dats.lock.json").unlink()
+        net.files[_url()] = _dat("2.0")
+        result = dats.fetch(FBNEO)
+        assert result.status == "updated"
+        kept = list((tmp_path / "dats" / "fbneo" / "versions").rglob("*.dat"))
+        assert [k.read_bytes() for k in kept] == [_dat("1.0")]
+
+    def test_an_unreadable_lock_is_not_overwritten(
+        self, dats: store.DatStore, net: Net, tmp_path: Path
+    ) -> None:
+        """Lock corrompido: recusa gravar (reescrever apagaria o registro dos outros DATs)."""
+        net.files[_url()] = _dat()
+        dats.fetch(FBNEO)
+        lock = tmp_path / "dats" / "dats.lock.json"
+        lock.write_text("{ isto não é json", encoding="utf-8")
+        with pytest.raises(store.DatError) as info:
+            dats.fetch(FBNEO)
+        assert str(info.value) == (
+            f"{lock} está ilegível; conserte ou apague o arquivo antes de baixar de novo."
+        )
+        assert lock.read_text(encoding="utf-8") == "{ isto não é json"
+
     def test_two_updates_keep_both_old_versions(
         self, dats: store.DatStore, net: Net, tmp_path: Path
     ) -> None:

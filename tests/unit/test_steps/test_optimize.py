@@ -256,6 +256,24 @@ class TestExecutionModes:
 # ---------------------------------------------------------------------------
 
 
+class TestSameDestination:
+    def test_avi_and_mp4_with_the_same_name(self, config_factory, tmp_project):
+        """intro.avi vira intro.mp4, que é outro vídeo: um deles é pulado com aviso."""
+        config_factory()
+        videos = tmp_project / "source" / "videos"
+        videos.mkdir(parents=True, exist_ok=True)
+        (videos / "intro.avi").write_bytes(b"avi")
+        (videos / "intro.mp4").write_bytes(b"outro video")
+
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        opt = VideoOptimizer()
+        with patch.object(VideoOptimizer, "run_parallel") as batch:
+            opt.run()
+        assert [p.name for p in batch.call_args.args[0]] == ["intro.mp4"]
+        assert opt.get_stats()["skipped_collision"] == 1
+
+
 class TestRunEarlyReturn:
     def test_run_missing_videos_dir_returns_early(self, config_factory, tmp_project):
         """run() não deve processar nada quando o diretório de vídeos não existe."""

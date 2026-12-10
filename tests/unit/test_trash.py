@@ -206,6 +206,19 @@ class TestListAndPurge:
         (info,) = list_runs(base)
         assert info.missing_dirs == [run_dir]
 
+    @pytest.mark.parametrize("days", [float("nan"), -1.0, float("-inf")])
+    def test_nonsense_ages_are_refused(self, tmp_path: Path, days: float) -> None:
+        """`--older-than nan` apagava todas as execuções (created >= nan é sempre falso)."""
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a.png"), step="s", reason="x")
+        for dry in (True, False):
+            with pytest.raises(TrashError) as info:
+                purge(base, older_than_days=days, dry_run=dry)
+            assert str(info.value) == (
+                f"Idade inválida: {days} dias. Use um número de dias igual ou maior que 0."
+            )
+        assert [r.run_id for r in list_runs(base)] == ["r1"]
+
     def test_purge_only_old_runs(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         Trash(base, "velho").discard(_file(base / "a"), step="s", reason="x")

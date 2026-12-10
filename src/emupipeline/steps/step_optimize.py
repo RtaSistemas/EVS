@@ -103,6 +103,8 @@ class VideoOptimizer(BaseProcessor):
                     f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s)."
                 )
         files = self.scan(videos_dir, extensions=self._extensions)
+        # intro.avi vira intro.mp4: se já existe outro intro.mp4, um deles fica de fora.
+        files = self.unique_outputs(files, lambda p: p.with_suffix(".mp4"))
         self.announce_space(files)
         self.run_parallel(files, threads=self._python_workers)
 

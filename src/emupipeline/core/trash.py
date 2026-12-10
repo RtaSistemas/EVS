@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import os
 import shutil
 import threading
@@ -345,7 +346,15 @@ def purge(base_dir: Path, *, older_than_days: float, dry_run: bool = False) -> l
     """Apaga de vez as execuções com mais de `older_than_days` dias. Devolve as apagadas.
 
     Apagar de verdade segura o lock da biblioteca (core.runlock), como `restore`.
+
+    Raises:
+        TrashError: idade negativa ou que não é número (`nan` apagaria tudo).
     """
+    if not math.isfinite(older_than_days) or older_than_days < 0:
+        raise TrashError(
+            f"Idade inválida: {older_than_days} dias. "
+            "Use um número de dias igual ou maior que 0."
+        )
     if dry_run:
         return _purge(base_dir, older_than_days=older_than_days, dry_run=True)
     with runlock.hold(base_dir, "apagar originais"):

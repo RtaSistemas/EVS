@@ -91,6 +91,11 @@ def dats_root(cfg: Any) -> Path:
     return Path(str(configured)) if configured else Path(cfg.base_dir) / "dats"
 
 
+def _stamp_of(path: Path) -> str:
+    """Data de modificação de `path` no formato do registro (UTC, terminado em Z)."""
+    return datetime.fromtimestamp(path.stat().st_mtime, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -188,6 +193,19 @@ class DatStore:
         except (OSError, ValueError, KeyError, TypeError):
             return {}
         return entries if isinstance(entries, dict) else {}
+
+    def _entries_for_writing(self) -> dict[str, dict[str, Any]]:
+        """O registro para atualizar; um lock que existe mas não se lê é recusado."""
+        entries = self.entries()
+        if not entries and self.lock_path.exists():
+            try:
+                json.loads(self.lock_path.read_text(encoding="utf-8"))["entries"]
+            except (OSError, ValueError, KeyError, TypeError):
+                raise DatError(
+                    f"{self.lock_path} está ilegível; conserte ou apague o arquivo antes de "
+                    "baixar de novo."
+                ) from None
+        return entries
 
     def _write_lock(self, entries: dict[str, dict[str, Any]]) -> None:
         tmp = self.lock_path.with_suffix(".json.tmp")  # pragma: no mutate — o nome do temporário é trocado logo  # fmt: skip
@@ -329,26 +347,32 @@ class DatStore:
         version: str,
     ) -> FetchResult:
         key = f"{source.id}/{name}"
-        entries = self.entries()
+        entries = self._entries_for_writing()
         old = entries.get(key)
         folder = self.root / source.id
         current = folder / name
         now = _now()
-        if old and old["sha256"] == sha and current.is_file():
+        # "Sem mudança" só se o arquivo no disco também é o registrado: um DAT corrompido
+        # ("alterado" no status) é trocado pelo baixado.
+        on_disk = file_sha256(current) if current.is_file() else None
+        if old and old["sha256"] == sha and on_disk == sha:
             entries[key] = {**old, "checked_at": now}
             self._write_lock(entries)
             return FetchResult(source.id, name, "unchanged", current, entries[key])
         space.require(self.root, size * 2)  # o novo e, se houver, o que sai de uso
         folder.mkdir(parents=True, exist_ok=True)  # pragma: no mutate — a raiz já existe  # fmt: skip
         status = "new"
-        if old and current.is_file():
+        if on_disk is not None:
+            # O que está no lugar nunca é sobrescrito: vai para versions/, mesmo sem
+            # registro (lock apagado) ou se estiver corrompido.
             status = "updated"
-            stamp = old["fetched_at"].replace(":", "").replace("-", "")
+            when = old["fetched_at"] if old else _stamp_of(current)
+            stamp = when.replace(":", "").replace("-", "")
             kept = (
                 folder
                 / "versions"
                 / Path(name).stem
-                / f"{stamp}-{old['sha256'][:8]}{Path(name).suffix}"
+                / f"{stamp}-{on_disk[:8]}{Path(name).suffix}"
             )
             kept.parent.mkdir(parents=True, exist_ok=True)
             current.replace(kept)  # a versão que sai de uso nunca é apagada
