@@ -143,6 +143,7 @@ def test_pickers_choose_a_file_and_make_a_folder(config_factory, tmp_path) -> No
     (root / "a.dat").write_text("<datafile/>", encoding="utf-8")
     report = _run_with_panel(PICKER_SCRIPT, str(root))
     assert report["problems"] == [], report
+    assert report["stayed"] is True  # resposta antiga não troca a pasta que o usuário pediu
     assert report["title"] == "Escolher arquivo" and report["chooseHidden"] is True
     assert (report["hiddenBefore"], report["hiddenAfter"]) == (0, 1)
     assert report["datValue"] == str(root / "a.dat")

@@ -406,18 +406,25 @@ async function loadShortcuts() {
   } catch { box.replaceChildren(); }
 }
 
+// Só a resposta do pedido mais recente vale: a listagem da home (ao abrir) pode chegar
+// depois da pasta que o usuário digitou e trocaria a tela por uma pasta velha.
+let pickerRequest = 0;
+
 async function browsePicker(target) {
   const picker = cfgState.picker;
   const file = picker.kind === "file";
   const hidden = $("#picker-hidden").checked;
+  const mine = ++pickerRequest;
   let data;
   try {
     data = await api(`/api/fs/dirs?path=${encodeURIComponent(target)}&files=${file}&hidden=${hidden}`);
   } catch (e) {
+    if (mine !== pickerRequest) return;
     if (target) { toast(`${e.message} Mostrando a home.`, true); return browsePicker(""); }
     toast(e.message, true);
     return;
   }
+  if (mine !== pickerRequest || cfgState.picker !== picker) return;
   picker.current = data.path;
   $("#picker-path").textContent = data.path;
   $("#picker-goto").value = data.path;
