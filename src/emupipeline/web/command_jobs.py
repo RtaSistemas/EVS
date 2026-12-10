@@ -204,7 +204,7 @@ class CommandJobs:
             return True
         # Não deu para mandar o sinal (instalação em /opt já roda como root).
         with self._lock:
-            self._cancelled = False
+            self._cancelled = False  # pragma: no mutate — None e False dão no mesmo (falso)
         return False
 
     def wait(self, timeout: float | None = None) -> None:
