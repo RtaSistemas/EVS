@@ -121,6 +121,21 @@ class TestRestore:
         assert src.read_bytes() == b"original"
         assert again.superseded == [str(src)] and again.restored == []
 
+    def test_after_an_intermediate_version_the_other_files_still_come_back(
+        self, tmp_path: Path
+    ) -> None:
+        base = tmp_path / "base"
+        a = _file(base / "a.webp", b"a original")
+        t = Trash(base, "r1")
+        t.discard(a, step="presets", reason="x")
+        _file(a, b"a meio")
+        t.discard(a, step="upscale", reason="x")
+        b = _file(base / "b.webp", b"b original")
+        t.discard(b, step="upscale", reason="x")
+        res = restore(base, "r1", replace_existing=True)
+        assert a.read_bytes() == b"a original" and b.read_bytes() == b"b original"
+        assert sorted(res.restored) == sorted([str(a), str(b)])
+
     def test_dry_run_moves_nothing(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         src = _file(base / "a.png")

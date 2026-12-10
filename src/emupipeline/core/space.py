@@ -37,12 +37,17 @@ class NotEnoughSpace(OSError):
     """Não há espaço para gravar com a reserva. Os steps tratam como erro do arquivo."""
 
 
-def free_bytes(path: Path) -> int:
-    """Espaço livre do volume de `path` (da pasta mais próxima que existe)."""
+def _nearest_existing(path: Path) -> Path:
+    """`path`, ou a pasta acima dele mais próxima que existe."""
     folder = Path(path)
     while not folder.exists() and folder != folder.parent:
         folder = folder.parent
-    return shutil.disk_usage(folder).free
+    return folder
+
+
+def free_bytes(path: Path) -> int:
+    """Espaço livre do volume de `path` (da pasta mais próxima que existe)."""
+    return shutil.disk_usage(_nearest_existing(path)).free
 
 
 def require(folder: Path, need: int) -> None:
@@ -68,10 +73,7 @@ def _check(folder: Path, need: int, others: int) -> None:
 
 def _device(folder: Path) -> int:
     """Volume (st_dev) da pasta mais próxima que existe."""
-    path = Path(folder)
-    while not path.exists() and path != path.parent:
-        path = path.parent
-    return path.stat().st_dev
+    return _nearest_existing(folder).stat().st_dev
 
 
 def reserved_bytes(folder: Path) -> int:
