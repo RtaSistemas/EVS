@@ -124,6 +124,11 @@ Decisões de projeto (lixeira, verificação, pins, configuração no banco…):
 Nos testes, programas externos são simulados num ponto só: o fixture `programs`
 (`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.
 
+## Plataforma: só PC (D27)
+
+O programa e o painel rodam no PC (Linux desktop). Não teste, não otimize e não escreva
+código para Steam Deck nem para celular. Checagem de layout: tamanhos de janela de PC.
+
 ## Regras de arquitetura (fase A)
 
 - **Programas externos:** nunca `shutil.which("x")` nem `"ffmpeg"` fixo num step.

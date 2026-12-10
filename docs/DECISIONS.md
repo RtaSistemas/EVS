@@ -307,6 +307,13 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** Os checks do CI no PR (`ci.yml`, `mutation.yml`).
 
+## D27. Só PC: o programa e o painel não miram Steam Deck nem celular
+
+- **Decisão (dono, 2026-12-10).** O EmuPipeline roda no PC (Linux desktop), e o painel é usado num navegador do PC. Steam Deck e celular não são alvos: não se testa, não se otimiza e não se escreve código para eles.
+- **Por quê.** É onde o dono usa o programa. Esforço em telas de 390 px ou no modo de jogo do Deck é trabalho sem uso.
+- **Na prática.** Checagens de layout no navegador usam tamanhos de janela de PC (ex.: 1920×1080 e uma janela estreita de PC). O que já existe para outros aparelhos (perfil `deck` do normalize, destino `user` no SteamOS) fica como está até o dono decidir.
+- **Data.** 2026-12.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

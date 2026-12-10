@@ -648,7 +648,7 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .picker-shortcuts { display: flex; flex-wrap: wrap; gap: .35rem; }
 .picker-file { color: var(--accent2); }
 
-/* Celular: o menu das Configurações vira uma faixa em cima, com rolagem para o lado. */
+/* Janela estreita do PC: o menu das Configurações vira uma faixa em cima, com rolagem. */
 @media (max-width: 720px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0;
