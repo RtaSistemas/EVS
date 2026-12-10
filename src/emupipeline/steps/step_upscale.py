@@ -191,6 +191,7 @@ class Upscaler(BaseProcessor):
              "post": self._post_name, "route": self._route}
         )  # fmt: skip
         files = self.scan(src.resolve(), extensions=IMAGE_EXTS)
+        files = self.unique_outputs(files, lambda p: p.with_suffix(f".{self._fmt}"))
         self.announce_space(files)
         if not files:
             self.logger.info(f"Nenhuma imagem em {src}.")

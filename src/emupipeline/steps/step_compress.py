@@ -127,10 +127,19 @@ class RomCompressor(WholeRunStep):
 
             out_base: Path = Path(output_dir_raw) / sys_dir.name if output_dir_raw else sys_dir
 
-            for rom_file in self.walk(sys_dir):
-                if rom_file.suffix.lower() not in src_exts:
+            files = list(self.walk(sys_dir))
+            # Faixas citadas por um CUE/GDI (Redump: "Game (Track 2).bin") entram pelo
+            # CUE/GDI; comprimidas sozinhas virariam CHDs quebrados, uma por faixa.
+            tracks = {
+                t
+                for f in files
+                if f.suffix.lower() in (".cue", ".gdi")
+                for t in self._companions(f)[1:]
+            }
+            for rom_file in files:
+                if rom_file.suffix.lower() not in src_exts or rom_file in tracks:
                     continue
-                # BIN sem CUE companheiro: aceita. BIN com CUE: será processado pelo CUE
+                # BIN com CUE de mesmo nome: será processado pelo CUE
                 if rom_file.suffix.lower() == ".bin" and rom_file.with_suffix(".cue").exists():
                     continue
 
@@ -205,7 +214,10 @@ class RomCompressor(WholeRunStep):
                 rvz_level=rvz_level,
                 psp_format=psp_format,
             )
-            failure = self._check_output(success, fmt, partial, rom_file, verify_level)
+            # A ISO vai embora: CSO/ZSO conferido só pelo cabeçalho não basta (um maxcso
+            # cortado no meio passaria). Descomprime e compara com a origem.
+            level = "full" if delete_original and fmt == "cso" else verify_level
+            failure = self._check_output(success, fmt, partial, rom_file, level)
             seconds = time.monotonic() - start
             if failure is not None:
                 partial.unlink(missing_ok=True)

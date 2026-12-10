@@ -231,6 +231,30 @@ class TestDownloadFile:
             src_mod.download_file("https://exemplo/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
+    def test_a_server_that_sends_more_than_it_said_is_cut(self, tmp_path: Path) -> None:
+        """Content-Length diz 1 MB e o servidor manda sem parar: o disco não enche."""
+
+        class Endless(_Body):
+            def read(self, n: int = -1) -> bytes:
+                return b"e" * n
+
+        body = Endless(b"")
+        body.headers = {"Content-Length": str(1024 * 1024)}
+        dest = tmp_path / "a.bin"
+        with (
+            patch.object(src_mod.urllib.request, "urlopen", return_value=body),
+            pytest.raises(SourceError, match="maior que o anunciado"),
+        ):
+            src_mod.download_file("https://exemplo/a.bin", dest)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_little_over_the_hint_is_fine(self, tmp_path: Path) -> None:
+        """size_hint é estimativa (versão nova pode ser um pouco maior)."""
+        body = _Body(b"z" * 1000, length=False)
+        with patch.object(src_mod.urllib.request, "urlopen", return_value=body):
+            src_mod.download_file("https://exemplo/a", tmp_path / "a", size_hint=900)
+        assert (tmp_path / "a").stat().st_size == 1000
+
     def test_only_https(self, tmp_path: Path) -> None:
         with pytest.raises(SourceError, match="Só HTTPS"):
             src_mod.download_file("http://exemplo/a", tmp_path / "a")

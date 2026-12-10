@@ -220,15 +220,19 @@ class BaseProcessor(ABC):
         lado, então o novo arquivo é espaço a mais. Sem espaço (com a reserva), levanta
         `NotEnoughSpace` e o lote para.
         """
+        need = int(src.stat().st_size * self.space_factor(src))
         try:
-            space.require(dest.parent, int(src.stat().st_size * self.space_factor(src)))
+            # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
+            with (
+                space.reserve(dest.parent, need),
+                atomic_write(
+                    dest, discard_existing=lambda old: self.discard(old, reason=reason)
+                ) as tmp,
+            ):
+                write(tmp)
         except space.NotEnoughSpace as exc:
             self._stop_for_space(str(exc))
             raise
-        with atomic_write(
-            dest, discard_existing=lambda old: self.discard(old, reason=reason)
-        ) as tmp:
-            write(tmp)
         if dest != src and (src.exists() or src.is_symlink()):
             self.discard(src, reason=reason)
 
@@ -344,6 +348,29 @@ class BaseProcessor(ABC):
 
         self.logger.info(f"Encontrados {len(files)} arquivo(s).")
         return files
+
+    def unique_outputs(self, files: list[Path], dest_of: Callable[[Path], Path]) -> list[Path]:
+        """
+        Tira da lista quem grava no mesmo destino que outro (sf2.png e sf2.jpg → sf2.webp).
+
+        Fica o arquivo que já é o próprio destino; senão, o primeiro. Os outros são pulados
+        com um aviso (renomeie um deles): em paralelo, um sobrescreveria o outro.
+        """
+        groups: dict[Path, list[Path]] = {}
+        for path in files:
+            groups.setdefault(dest_of(path), []).append(path)
+        skipped: set[Path] = set()
+        for dest, group in groups.items():
+            chosen = dest if dest in group else group[0]
+            for other in group:
+                if other != chosen:
+                    skipped.add(other)
+                    self.logger.warning(
+                        f"{other.name}: {chosen.name} também vira {dest.name}; pulei este "
+                        "(renomeie um dos dois)."
+                    )
+                    self.update_stat("skipped_collision")
+        return [p for p in files if p not in skipped]
 
     # ------------------------------------------------------------------
     # Runner paralelo com executor configurável

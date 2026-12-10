@@ -126,6 +126,10 @@ def atomic_write(
     os.close(fd)
     try:
         yield tmp
+        # Conteúdo no disco antes da troca: o anterior já saiu (pasta de originais), e
+        # sem isso uma queda de energia deixaria um arquivo de 0 byte no lugar.
+        with tmp.open("rb") as fh:
+            os.fsync(fh.fileno())
         if discard_existing is not None and (dest_path.exists() or dest_path.is_symlink()):
             discard_existing(dest_path)
         tmp.replace(dest_path)  # atômico no mesmo fs
@@ -176,7 +180,8 @@ def remove_stale_partials(root: Path, *, max_age_s: float = 3600.0) -> int:
 
     Só nomes que o próprio programa cria: `.tmp_*` (atomic_write) e
     `*.partial.*` (escrita em duas fases). Um arquivo modificado há menos de
-    `max_age_s` pode ser de outra execução em andamento e fica.
+    `max_age_s` pode ser de outra execução em andamento e fica. Não entra em pasta
+    oculta (`.emupipeline-original/` guarda arquivos do usuário).
     """
     import time
 
@@ -186,6 +191,9 @@ def remove_stale_partials(root: Path, *, max_age_s: float = 3600.0) -> int:
     removed = 0
     for pattern in (".tmp_*", "*.partial.*"):
         for p in root.rglob(pattern):
+            # Nunca dentro de pasta oculta (originais guardados, .git): é do usuário.
+            if any(part.startswith(".") for part in p.relative_to(root).parts[:-1]):
+                continue
             try:
                 if p.is_file() and now - p.stat().st_mtime > max_age_s:
                     p.unlink()

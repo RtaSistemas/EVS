@@ -532,3 +532,26 @@ class TestInPlace:
         step.mark_done(f, "k")
         assert step.already_done(f, "k")
         assert not step.already_done(f, "outra")
+
+
+class TestUniqueOutputs:
+    """Dois arquivos com o mesmo destino: só um entra no lote."""
+
+    def test_the_file_that_is_already_the_destination_stays(self, tmp_path: Path) -> None:
+        proc = ConcreteProcessor("p")
+        png, webp, other = tmp_path / "sf2.png", tmp_path / "sf2.webp", tmp_path / "kof.png"
+        files = [png, webp, other]
+        kept = proc.unique_outputs(files, lambda p: p.with_suffix(".webp"))
+        assert kept == [webp, other]
+        assert proc.get_stats()["skipped_collision"] == 1
+
+    def test_otherwise_the_first_one_stays_in_order(self, tmp_path: Path) -> None:
+        proc = ConcreteProcessor("p")
+        a, b = tmp_path / "sf2.jpg", tmp_path / "sf2.png"
+        assert proc.unique_outputs([a, b], lambda p: p.with_suffix(".webp")) == [a]
+
+    def test_no_collision_keeps_everything(self, tmp_path: Path) -> None:
+        proc = ConcreteProcessor("p")
+        files = [tmp_path / "a.png", tmp_path / "b.png"]
+        assert proc.unique_outputs(files, lambda p: p.with_suffix(".webp")) == files
+        assert "skipped_collision" not in proc.get_stats()

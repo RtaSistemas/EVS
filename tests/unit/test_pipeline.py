@@ -5,7 +5,7 @@ Testes para emupipeline.core.pipeline (executor único) e emupipeline.core.conte
 from __future__ import annotations
 
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +13,9 @@ import pytest
 from emupipeline.core.context import run_overrides, threads_override
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.pipeline import Pipeline, make_step, sort_steps
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _cls(step_id: str) -> Any:
@@ -304,6 +307,37 @@ class TestStepConfigComesFromRun:
             Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN, config=run_cfg).run()
         assert seen == [run_cfg]
         assert cfg_module.get_config() is not run_cfg
+
+    def test_dat_and_reports_come_from_the_run_config(
+        self, config_factory: Any, tmp_path: Path, sample_dat: Path
+    ) -> None:
+        """Pipeline(config=X): o DAT e o metrics.json seguem X, não o config do processo."""
+        import emupipeline.core.config as cfg_module
+        from emupipeline.core import pipeline as pipeline_module
+
+        run_reports = tmp_path / "relatorios-da-execucao"
+        run_cfg = config_factory(
+            {"paths": {"dat_file": str(sample_dat), "output_reports": str(run_reports)}}
+        )
+        config_factory({"paths": {"dat_file": str(tmp_path / "outro.dat")}})
+        cfg_module.reload_config()  # o processo agora aponta para outro DAT e outra pasta
+        seen: list[Any] = []
+        real = pipeline_module.load_dat
+
+        def spy(log: Any, cfg: Any = None) -> Any:
+            seen.append(cfg)
+            return real(log, cfg)
+
+        from emupipeline.core.registry import get_all_steps
+
+        dat_step = next(c for c in get_all_steps().values() if c.meta.requires_dat)
+        with (
+            patch.object(pipeline_module, "load_dat", spy),
+            patch.object(dat_step, "run", lambda self, **kw: None),
+        ):
+            Pipeline([dat_step], ExecutionMode.DRY_RUN, config=run_cfg).run()
+        assert seen == [run_cfg]
+        assert (run_reports / "metrics.json").is_file()
 
     def test_outside_a_run_uses_process_config(self, config_factory: Any) -> None:
         from emupipeline.core.run_context import active_context

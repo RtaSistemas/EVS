@@ -149,11 +149,16 @@ def make_step(
     return instance
 
 
-def load_dat(log: logging.Logger) -> Any:
-    """DatMaster de paths.dat_file, ou None (com aviso) se o arquivo não existir."""
-    from emupipeline.core.config import get_config
+def load_dat(log: logging.Logger, cfg: AppConfig | None = None) -> Any:
+    """DatMaster de paths.dat_file, ou None (com aviso) se o arquivo não existir.
 
-    cfg = get_config()
+    `cfg`: o config da execução (sem ele, o do processo). Recarregar o config no meio
+    de uma execução não troca o DAT que ela usa.
+    """
+    if cfg is None:
+        from emupipeline.core.config import get_config
+
+        cfg = get_config()
     from emupipeline.core.dat_manager import DatMaster
 
     dat_path = cfg.get("paths", "dat_file")
@@ -289,7 +294,7 @@ class Pipeline:
             instance = make_step(cls, self.mode, self.audit, self.context)
             if cls.meta.requires_dat:  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
                 if self.dat is None:
-                    self.dat = load_dat(self.log)
+                    self.dat = load_dat(self.log, self.context.app if self.context else None)
                 if self.dat is None:
                     step.state = "skipped"
                     step.error = "DAT não encontrado (paths.dat_file)."
@@ -339,9 +344,12 @@ class Pipeline:
 
     def _export(self, collector: Any) -> list[str]:
         """Grava metrics.json (e o relatório de auditoria) em paths.output_reports."""
-        from emupipeline.core.config import get_config
+        if self.context is not None:
+            cfg = self.context.app  # o config desta execução, mesmo se recarregaram no meio
+        else:
+            from emupipeline.core.config import get_config
 
-        cfg = get_config()
+            cfg = get_config()
 
         reports_raw = cfg.get("paths", "output_reports")
         if not reports_raw:

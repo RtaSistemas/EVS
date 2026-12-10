@@ -129,7 +129,7 @@ class CommandJobs:
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
-        self._cancelled = False
+        self._cancelled = False  # pragma: no mutate — None e False dão no mesmo (falso)
         self.last: dict[str, Any] | None = None
 
     @property

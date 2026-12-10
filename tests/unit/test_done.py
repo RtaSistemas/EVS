@@ -74,3 +74,50 @@ class TestRegistry:
         with pytest.raises(ValueError) as info:
             done.mark_done(tmp_path, step, _file(tmp_path / "a"), "k")
         assert str(info.value) == "step vazio: diga qual step produziu o arquivo"
+
+
+class TestReadingChangesNothing:
+    """Simular e auditar perguntam `is_done`: isso não pode migrar nem travar os outros."""
+
+    def _old_database(self, base: Path, version: int) -> Path:
+        import sqlite3
+
+        path = state.state_path(base)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(path) as conn:
+            conn.execute(f"PRAGMA user_version = {version}")
+        return path
+
+    def test_an_older_database_is_not_migrated(self, tmp_path: Path) -> None:
+        import sqlite3
+
+        path = self._old_database(tmp_path, 2)
+        out = _file(tmp_path / "lib" / "a.png")
+        assert not done.is_done(tmp_path, "s", out, "k")
+        with sqlite3.connect(path) as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+            tables = conn.execute("SELECT name FROM sqlite_master").fetchall()
+        assert tables == []
+
+    def test_a_newer_database_is_refused(self, tmp_path: Path) -> None:
+        self._old_database(tmp_path, state.SCHEMA_VERSION + 1)
+        with pytest.raises(state.StateError):
+            done.is_done(tmp_path, "s", _file(tmp_path / "a.png"), "k")
+
+    def test_the_hash_is_computed_outside_the_database_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Hashear um vídeo de 4 GB dentro da trava parava todas as outras threads."""
+        out = _file(tmp_path / "a.png")
+        done.mark_done(tmp_path, "s", out, "k")
+        real = done.file_sha256
+        locked: list[bool] = []
+
+        def spy(path: Path) -> str:
+            locked.append(state._lock.locked())
+            return real(path)
+
+        monkeypatch.setattr(done, "file_sha256", spy)
+        assert done.is_done(tmp_path, "s", out, "k")
+        done.mark_done(tmp_path, "s", out, "k2")
+        assert locked == [False, False]

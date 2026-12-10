@@ -217,6 +217,20 @@ class TestRun:
     def test_cancel_with_nothing_running(self) -> None:
         assert cj.CommandJobs(EventLog()).cancel() is False
 
+    def test_after_a_cancel_the_next_command_runs_normally(self) -> None:
+        jobs = cj.CommandJobs(EventLog())
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_BlockingProc()):
+            jobs.start("upscale-bench", {})
+            while not jobs.cancel():
+                jobs.wait(0.01)
+            jobs.wait(5)
+        assert jobs.last is not None and jobs.last["status"] == "cancelled"
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])):
+            jobs.start("upscale-bench", {})
+            jobs.wait(5)
+        assert jobs.last["status"] == "done"
+        assert jobs.cancel() is False  # terminou: não há o que cancelar
+
 
 class TestRoutes:
     def test_bench_starts(self, client: Any) -> None:
@@ -347,7 +361,7 @@ class TestTriageView:
 
     def test_thumbnail_nul_byte(self, client: Any, report: dict[str, Any]) -> None:
         r = client.get("/api/triage/thumb", params={"path": "a\x00.png"})
-        assert r.status_code == 400
+        assert (r.status_code, r.json()) == (400, {"detail": "Caminho inválido."})
 
     def test_thumbnail_half_written_is_not_cached(
         self, client: Any, report: dict[str, Any], fake_magick: Any, programs: Any

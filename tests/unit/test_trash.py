@@ -100,6 +100,27 @@ class TestRestore:
         assert [file_sha256(p) for p in srcs] == digests
         assert restore(base, "r1").already == res.restored  # segunda vez: nada a fazer
 
+    @pytest.mark.parametrize("replace", [False, True])
+    def test_a_file_put_aside_twice_comes_back_as_the_first_version(
+        self, tmp_path: Path, replace: bool
+    ) -> None:
+        """Preset e depois upscale na mesma execução: volta o original, não o meio do caminho."""
+        base = tmp_path / "base"
+        src = _file(base / "sf2.webp", b"original")
+        t = Trash(base, "r1")
+        t.discard(src, step="presets", reason="x")
+        _file(src, b"depois do preset")
+        t.discard(src, step="upscale", reason="x")
+        _file(src, b"depois do upscale")
+
+        res = restore(base, "r1", replace_existing=True)
+        assert src.read_bytes() == b"original"
+        assert res.restored == [str(src)] and res.superseded == [str(src)]
+        # O intermediário continua guardado; uma segunda restauração não o traz de volta.
+        again = restore(base, "r1", replace_existing=replace)
+        assert src.read_bytes() == b"original"
+        assert again.superseded == [str(src)] and again.restored == []
+
     def test_dry_run_moves_nothing(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         src = _file(base / "a.png")

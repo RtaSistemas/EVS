@@ -248,6 +248,26 @@ class TestDatMasterSearch:
         assert match_type == "exact_rom"
         assert game.name == "sf2"
 
+    def test_exact_rom_name_with_punctuation(self, tmp_path):
+        """No-Intro: 'Tetris (Tengen)' é o nome do jogo; não pode cair em 'Tetris (Nintendo)'."""
+        dat_path = tmp_path / "nes.dat"
+        dat_path.write_text(
+            '<?xml version="1.0"?><datafile><header><n>NES</n></header>'
+            '<game name="Tetris (Nintendo)"><description>Tetris (Nintendo)</description></game>'
+            '<game name="Tetris (Tengen)"><description>Tetris (Tengen)</description></game>'
+            "</datafile>",
+            encoding="utf-8",
+        )
+        dat = DatMaster(dat_path)
+        game, match_type = dat.search("Tetris (Tengen).png")
+        assert (game.name, match_type) == ("tetris (tengen)", "exact_rom")
+        game, match_type = dat.search("Tetris (Nintendo).png")
+        assert (game.name, match_type) == ("tetris (nintendo)", "exact_rom")
+
+    def test_exact_rom_name_with_underscore(self, sample_dat):
+        game, match_type = DatMaster(sample_dat).search("mahjong_game.png")
+        assert (game.name, match_type) == ("mahjong_game", "exact_rom")
+
     def test_exact_title_match(self, sample_dat):
         dat = DatMaster(sample_dat)
         game, match_type = dat.search("The King of Fighters 97.png")

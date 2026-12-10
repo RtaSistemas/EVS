@@ -174,3 +174,59 @@ class TestReplaceDirectory:
         with replace_directory(dest) as staging:
             (staging / "x").write_text("x")
         assert (dest / "x").read_text() == "x"
+
+
+class TestDurability:
+    def test_the_new_content_is_on_disk_before_the_rename(self, tmp_path, monkeypatch):
+        """Queda de energia logo depois: nada de arquivo de 0 byte no lugar do jogo."""
+        import os
+
+        events: list[str] = []
+        real_fsync = os.fsync
+        real_replace = type(tmp_path).replace
+
+        def fsync(fd: int) -> None:
+            events.append("fsync")
+            real_fsync(fd)
+
+        def replace(self, target):
+            events.append("replace")
+            return real_replace(self, target)
+
+        monkeypatch.setattr(os, "fsync", fsync)
+        monkeypatch.setattr(type(tmp_path), "replace", replace)
+        with atomic_write(tmp_path / "a.bin") as tmp:
+            tmp.write_bytes(b"conteudo")
+        assert events == ["fsync", "replace"]
+
+
+class TestStalePartials:
+    def _old(self, path, age: float = 7200):
+        import os
+        import time
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        then = time.time() - age
+        os.utime(path, (then, then))
+        return path
+
+    def test_removes_only_old_leftovers_of_this_program(self, tmp_path):
+        from emupipeline.core.transaction import remove_stale_partials
+
+        stale = self._old(tmp_path / "jogos" / ".tmp_sf2_abc123.chd")
+        partial = self._old(tmp_path / "jogos" / "sf2.partial.chd")
+        fresh = self._old(tmp_path / "jogos" / "kof.partial.chd", age=10)
+        game = self._old(tmp_path / "jogos" / "sf2.chd")
+        assert remove_stale_partials(tmp_path) == 2
+        assert not stale.exists() and not partial.exists()
+        assert fresh.exists() and game.exists()
+
+    def test_never_touches_the_originals_folder(self, tmp_path):
+        """O que está guardado em .emupipeline-original é do usuário: restaurável, nunca apagado."""
+        from emupipeline.core.transaction import remove_stale_partials
+
+        kept = self._old(tmp_path / ".emupipeline-original" / "r1" / "files" / "v.partial.mkv")
+        hidden = self._old(tmp_path / "jogos" / ".git" / ".tmp_x_1.bin")
+        assert remove_stale_partials(tmp_path) == 0
+        assert kept.exists() and hidden.exists()

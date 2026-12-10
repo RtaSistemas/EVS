@@ -29,6 +29,7 @@ function describeRestore(res) {
   if (res.corrupt.length) parts.push(`${res.corrupt.length} com SHA-256 diferente (não voltam)`);
   if (res.permanent.length) parts.push(`${res.permanent.length} apagados de vez`);
   if (res.already.length) parts.push(`${res.already.length} já restaurados`);
+  if (res.superseded && res.superseded.length) parts.push(`${res.superseded.length} versões intermediárias (ficam guardadas)`);
   return parts.join(" · ");
 }
 

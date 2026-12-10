@@ -249,6 +249,8 @@ class RestoreResult:
     already: list[str] = field(default_factory=list)
     permanent: list[str] = field(default_factory=list)
     corrupt: list[str] = field(default_factory=list)
+    superseded: list[str] = field(default_factory=list)
+    """Versões intermediárias (o mesmo arquivo guardado de novo na execução): ficam."""
     missing_dirs: list[str] = field(default_factory=list)
 
 
@@ -284,6 +286,10 @@ def _restore(  # noqa: C901 — função longa já existente; dividir pede teste
     a não ser com `replace_existing`: aí o arquivo atual vai para a pasta de originais de
     uma nova execução `restore-<run_id>-…` e o original volta. O SHA-256 é
     conferido antes de mover; um arquivo diferente do registrado não volta.
+
+    O mesmo arquivo guardado mais de uma vez na execução (preset e depois upscale):
+    só a primeira entrada é o original. As outras são versões intermediárias; ficam
+    guardadas e vão para `superseded`, senão sobrescreveriam o original recém-voltado.
     """
     from emupipeline.core.run_context import new_run_id
 
@@ -294,9 +300,14 @@ def _restore(  # noqa: C901 — função longa já existente; dividir pede teste
         raise TrashError(f"Execução {run_id} não encontrada nos originais guardados desta máquina.")
     result.missing_dirs = [str(d) for d in info.missing_dirs]
     swap: Trash | None = None
+    seen: set[str] = set()
     for run_dir in info.trash_dirs:
         for e in _entries(run_dir):
             source = Path(e["source"])
+            if str(source) in seen:
+                result.superseded.append(str(source))
+                continue
+            seen.add(str(source))
             if e.get("trash_path") is None:
                 result.permanent.append(str(source))
                 continue

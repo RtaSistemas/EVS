@@ -61,6 +61,7 @@ class WebPConverter(BaseProcessor):
         if source_dir is None:
             return
         files = self.scan(source_dir, extensions=self._src_exts)
+        files = self.unique_outputs(files, lambda p: p.with_suffix(".webp"))
         self.announce_space(files)
         self.run_parallel(files)
 

@@ -233,6 +233,9 @@ class TestMakeDir:
         assert body == {"detail": "nome inválido: use um nome simples, sem barras"}
         assert list(tmp_path.iterdir()) == []
 
+    def test_ordinary_letters_are_fine(self, tmp_path: Path) -> None:
+        assert settings_api.make_dir(str(tmp_path), "XBox 360")[0] == 200
+
     def test_the_name_limit_is_200_characters(self, tmp_path: Path) -> None:
         assert settings_api.make_dir(str(tmp_path), "x" * 200)[0] == 200
         assert settings_api.make_dir(str(tmp_path), "y" * 201)[0] == 400
