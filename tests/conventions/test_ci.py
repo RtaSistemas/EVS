@@ -1,0 +1,62 @@
+"""
+O CI roda o que existe (débito técnico 2, 2026-12-10).
+
+Os testes de navegador eram pulados em silêncio no CI (sem Playwright), e um
+script de navegador podia existir sem teste que o chamasse. Aqui isso vira falha.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+TESTS = ROOT / "tests"
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+REQUIRE = "EMUPIPELINE_REQUIRE_BROWSER"
+
+
+def _jobs() -> dict[str, Any]:
+    jobs: dict[str, Any] = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]
+    return jobs
+
+
+def _job_text(job: dict[str, Any]) -> str:
+    return yaml.safe_dump(job, allow_unicode=True)
+
+
+def test_every_browser_script_is_run_by_a_test() -> None:
+    scripts = sorted(TESTS.rglob("browser/*.js"))
+    assert scripts, "nenhum script de navegador encontrado"
+    code = "\n".join(p.read_text(encoding="utf-8") for p in TESTS.rglob("test_*.py"))
+    orphans = [str(s.relative_to(ROOT)) for s in scripts if f'"{s.name}"' not in code]
+    assert orphans == [], f"script de navegador sem teste que o rode: {orphans}"
+
+
+def test_browser_tests_do_not_skip_silently() -> None:
+    """Quem precisa de navegador usa o fixture `browser_ready` (falha no CI se faltar)."""
+    offenders = [
+        str(p.relative_to(ROOT))
+        for p in TESTS.rglob("test_*.py")
+        if "skipif(not " + "_node_playwright()" in p.read_text(encoding="utf-8")
+    ]
+    assert offenders == [], f"use o fixture browser_ready em vez de skipif: {offenders}"
+
+
+def test_ci_installs_a_pinned_playwright_and_requires_the_browser() -> None:
+    jobs = [j for j in _jobs().values() if "playwright" in _job_text(j)]
+    assert len(jobs) == 1, "um job do CI instala o Playwright"
+    job = jobs[0]
+    text = _job_text(job)
+    assert 'npm install -g "playwright@${PLAYWRIGHT_VERSION}"' in text
+    assert "playwright install --with-deps chromium" in text
+    assert job.get("env", {}).get(REQUIRE) == "1"
+    assert "tests/integration/" in text and "tests/e2e/test_panel_browser.py" in text
+
+
+def test_the_playwright_version_is_pinned_exactly() -> None:
+    version = yaml.safe_load(CI.read_text(encoding="utf-8"))["env"].get("PLAYWRIGHT_VERSION")
+    assert version and re.fullmatch(r"\d+\.\d+\.\d+", str(version))

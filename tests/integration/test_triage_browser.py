@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.test_panel_browser import _node_playwright, _run_with_panel
+from tests.e2e.test_panel_browser import _run_with_panel
 
 SCRIPT = Path(__file__).with_name("browser") / "triage_check.js"
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -19,7 +19,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 @pytest.mark.skipif(shutil.which("magick") is None, reason="ImageMagick não instalado")
 def test_triage_thumbnails_load_in_the_panel(config_factory: Any, tmp_project: Path) -> None:
     config_factory()

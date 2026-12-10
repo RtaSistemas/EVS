@@ -3,7 +3,7 @@ Painel num navegador de verdade (WO-001 T15): sem erro de console e sem violaç�
 de CSP ao abrir o painel e rodar uma simulação.
 
 Precisa de Node e do pacote "playwright" do Node (com o Chromium). Sem eles, é
-pulado. No ambiente de desenvolvimento: `npm i -g playwright && npx playwright
+pulado (no CI, com EMUPIPELINE_REQUIRE_BROWSER=1, falha: fixture browser_ready). No ambiente de desenvolvimento: `npm i -g playwright && npx playwright
 install chromium`.
 """
 
@@ -24,16 +24,7 @@ SETTINGS_SCRIPT = Path(__file__).with_name("browser") / "settings_check.js"
 ORIGINALS_SCRIPT = Path(__file__).with_name("browser") / "originals_check.js"
 CATALOG_SCRIPT = Path(__file__).with_name("browser") / "catalog_check.js"
 PICKER_SCRIPT = Path(__file__).with_name("browser") / "picker_check.js"
-
-
-def _node_playwright() -> bool:
-    node = shutil.which("node")
-    if node is None:
-        return False
-    probe = subprocess.run(
-        [node, "-e", "require('playwright')"], capture_output=True, timeout=30, check=False
-    )
-    return probe.returncode == 0
+DATS_SCRIPT = Path(__file__).with_name("browser") / "dats_check.js"
 
 
 def _free_port() -> int:
@@ -74,7 +65,7 @@ def _run_with_panel(script: Path, *args: str) -> dict:
     return report
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
     config_factory()
     report = _run_with_panel(SCRIPT)
@@ -83,7 +74,7 @@ def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
     assert "SIMULA" in report["badge"]
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 def test_settings_screen_refuses_saves_and_shows_history(config_factory) -> None:
     """EVS-WO-006 T4: a tela recusa campo a campo, grava, mostra o que mudou."""
     from emupipeline.core import settings
@@ -102,7 +93,7 @@ def test_settings_screen_refuses_saves_and_shows_history(config_factory) -> None
     assert now is not None and now.data["videos"]["crf"] == 22
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
     report = _run_with_panel(SETTINGS_SCRIPT, "empty")
@@ -110,7 +101,7 @@ def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatc
     assert report["opened"] is True and "Nada configurado" in report["alert"]
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
     """EVS-WO-007 T0/T1: o cartão lista, pergunta e restaura; reverificar começa desligado."""
     from emupipeline.core.trash import Trash
@@ -128,7 +119,7 @@ def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
     assert src.read_bytes() == b"png original"
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 def test_catalog_scan_from_the_panel(config_factory, tmp_path) -> None:
     """EVS-WO-007 T4: varre uma pasta pelo painel e o resumo aparece no cartão."""
     config_factory()
@@ -143,7 +134,7 @@ def test_catalog_scan_from_the_panel(config_factory, tmp_path) -> None:
     assert report["after"].startswith("1 volume(s)") and report["rows"] >= 1
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 def test_pickers_choose_a_file_and_make_a_folder(config_factory, tmp_path) -> None:
     """Seletor: arquivo (DAT) clicando nele, pasta com "Nova pasta…", e ocultos sob pedido."""
     config_factory()
@@ -158,3 +149,16 @@ def test_pickers_choose_a_file_and_make_a_folder(config_factory, tmp_path) -> No
     assert report["folderTitle"] == "Escolher pasta" and report["mkdirVisible"] is True
     assert report["shortcuts"] >= 1
     assert report["imagesValue"] == str(root / "Nova pasta") and (root / "Nova pasta").is_dir()
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_dats_card_opens_the_forms_and_packs_in_dry_run(config_factory) -> None:
+    """EVS-WO-008 T4: o cartão de DATs lista as fontes e empacota só mostrando."""
+    config_factory()
+    report = _run_with_panel(DATS_SCRIPT)
+    assert report["problems"] == [], report
+    assert "Nenhum DAT baixado" in report["summary"]
+    assert report["fetchTitle"] == "Baixar DATs da internet"
+    assert [s.rsplit("(", 1)[1] for s in report["sources"]] == ["fbneo)", "libretro)", "mame)"]
+    assert report["packTitle"] == "Empacotar o que foi baixado" and report["dryChecked"] is True
+    assert "Nada baixado ainda" in report["log"] and "Concluído" in report["log"]

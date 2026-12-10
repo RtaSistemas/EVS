@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.test_panel_browser import _free_port, _node_playwright
+from tests.e2e.test_panel_browser import _free_port
 
 SCRIPT = Path(__file__).with_name("browser") / "preview_check.js"
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -25,7 +25,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.skipif(not _node_playwright(), reason="Node + playwright não instalados")
+@pytest.mark.usefixtures("browser_ready")
 def test_preview_shows_before_and_after(config_factory: Any, tmp_project: Path) -> None:
     config_factory()
     imgs = tmp_project / "output" / "images"

@@ -9,6 +9,7 @@ Design:
 
 from __future__ import annotations
 
+import os
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -381,3 +382,38 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     yield
     reset_loggers(clear_global=True)
     reset_config()
+
+
+# ── Navegador de verdade (Node + playwright) ─────────────────────────────
+
+
+def node_playwright() -> bool:
+    """Node com o pacote "playwright" (e o Chromium) disponível?"""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        return False
+    probe = subprocess.run(  # noqa: S603 — argumentos fixos, sem shell
+        [node, "-e", "require('playwright')"], capture_output=True, timeout=30, check=False
+    )
+    return probe.returncode == 0
+
+
+@pytest.fixture
+def browser_ready() -> None:
+    """
+    Teste que abre um navegador de verdade.
+
+    Sem Node + playwright: pulado na máquina de quem desenvolve, mas **falha** quando
+    `EMUPIPELINE_REQUIRE_BROWSER=1` (o CI): um teste de navegador não some em silêncio.
+    """
+    if node_playwright():
+        return
+    reason = (
+        "Node + playwright não instalados (npm i -g playwright && npx playwright install chromium)"
+    )
+    if os.environ.get("EMUPIPELINE_REQUIRE_BROWSER") == "1":
+        pytest.fail(f"{reason}; EMUPIPELINE_REQUIRE_BROWSER=1 exige o navegador")
+    pytest.skip(reason)
