@@ -16,6 +16,11 @@
 
 **O que ficou decidido e feito:** `emupipeline dats list|fetch|status|check` baixa DATs do FBNeo, do libretro e do MAME (GitHub), confere que é um DAT de verdade, guarda cada versão antiga (nunca apaga) e registra tudo em `dats.lock.json`. `emupipeline archive pack` reúne ferramentas e DATs baixados numa pasta com `MANIFEST.json` (de onde veio cada arquivo), `SHA256SUMS` e um README, confere antes e depois; `archive verify` confere um pacote. **Nada é enviado a lugar nenhum.** O envio ao Internet Archive só será feito quando o dono pedir, com a conta dele. **Painel:** cartão "DATs da internet" (baixar, ver o estado de cada arquivo, empacotar com "só mostrar" ligado por padrão). **Pendente:** fonte Redump, conferir as URLs reais com `dats check`, e o dono conferir as licenças de redistribuição (No-Intro/Redump). **Status:** concluída, menos Redump e envio.
 
+## Open items (2026-12-10)
+
+1. **Owner:** run `emupipeline dats check` on a machine with internet. The GitHub URLs and the MAME file pattern (`mame<versão>lx.zip`) were never reached from the build sandbox; nothing was downloaded for real.
+2. **Waiting for the owner's go-ahead:** Redump source, and `archive upload` to the Internet Archive (official `ia` CLI, the owner's account; never from the sandbox). The owner also checks the redistribution terms first.
+
 ## Owner decision (2026-12-06)
 
 "Can we fetch DAT files the same way we fetch the AppImages? When that is ready I want to back up everything we fetched from the net to the Internet Archive." Sources: FBNeo, MAME, libretro. The owner will check licensing; follows the proposed order.
