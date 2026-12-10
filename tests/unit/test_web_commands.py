@@ -223,11 +223,12 @@ class TestRun:
         jobs = cj.CommandJobs(events)
         proc = _BlockingProc()
         with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
-            jobs.start("catalog-scan", {"path": "/", "device": "pc"})
+            job = jobs.start("catalog-scan", {"path": "/", "device": "pc"})
             jobs.wait(5)
         assert proc.terminated and jobs.last is not None and jobs.last["status"] == "failed"
-        lines = [e["line"] for e in events.since(0) if e["type"] == "cmd"]
-        assert lines[-1].startswith("Parado: 0 min sem nenhuma saída")
+        last = [e for e in events.since(0) if e["type"] == "cmd"][-1]
+        assert last["line"].startswith("Parado: 0 min sem nenhuma saída")
+        assert last["job"] == job["id"]  # o painel mostra a linha no comando certo
 
     def test_cancel_with_nothing_running(self) -> None:
         assert cj.CommandJobs(EventLog()).cancel() is False
