@@ -343,6 +343,55 @@ class TestLinuxPort:
 # ---------------------------------------------------------------------------
 
 
+class TestCommandLine:
+    @pytest.mark.parametrize(
+        ("gamemode", "mangohud", "expected"),
+        [
+            (False, False, ["./mygame"]),
+            (True, False, ["gamemoderun", "./mygame"]),
+            (True, True, ["mangohud", "gamemoderun", "./mygame"]),
+        ],
+    )
+    def test_wrappers_are_separate_words(
+        self, config_factory, ports_dir, tmp_project, gamemode, mangohud, expected
+    ):
+        """'"gamemoderun mygame"' entre aspas era um programa só, que não existe."""
+        import shlex
+
+        out_dir = tmp_project / "output" / "ports_launchers"
+        config_factory(
+            {
+                "ports": {
+                    "source_dir": str(ports_dir),
+                    "output_dir": str(out_dir),
+                    "enable_gamemode": gamemode,
+                    "enable_mangohud": mangohud,
+                }
+            }
+        )
+        from emupipeline.steps.step_ports import PortsAutomator
+
+        _make_linux_port(ports_dir, "Cool Game")
+        PortsAutomator().run()
+        lines = (out_dir / "Cool Game" / "autorun.sh").read_text().splitlines()
+        assert shlex.split(lines[-1]) == expected
+        assert shlex.split(lines[-2]) == ["cd", str(ports_dir / "Cool Game")]
+
+    def test_a_folder_name_with_a_line_break_is_skipped(
+        self, config_factory, ports_dir, tmp_project
+    ):
+        """Quebra de linha no nome viraria uma segunda linha Exec= no .desktop."""
+        out_dir = tmp_project / "output" / "ports_launchers"
+        config_factory({"ports": {"source_dir": str(ports_dir), "output_dir": str(out_dir)}})
+        from emupipeline.steps.step_ports import PortsAutomator
+
+        _make_linux_port(ports_dir, "Jogo\nExec=rm -rf ~")
+        automator = PortsAutomator()
+        automator.run()
+        assert not list(out_dir.rglob("*.desktop"))
+        assert automator.get_stats()["skipped_bad_name"] == 1
+
+
 class TestWindowsPort:
     def test_wine_autorun_contains_wineprefix(self, config_factory, ports_dir, tmp_project):
         out_dir = tmp_project / "output" / "ports_launchers"

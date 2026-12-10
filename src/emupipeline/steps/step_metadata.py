@@ -73,11 +73,11 @@ class MetadataGenerator(WholeRunStep):
 
             game_el = ET.SubElement(root, "game")
             ET.SubElement(game_el, "path").text = f"./{rom_path.relative_to(roms_dir.parent)}"
-            ET.SubElement(game_el, "n").text = game.description
+            ET.SubElement(game_el, "name").text = game.description
             ET.SubElement(game_el, "desc").text = f"Driver: {game.driver}"
             ET.SubElement(game_el, "genre").text = genres.get(rom_name, "")
             if img_path:
-                ET.SubElement(game_el, "image").text = f"./{img_path.relative_to(xml_out.parent)}"
+                ET.SubElement(game_el, "image").text = _gamelist_path(img_path, xml_out.parent)
             count += 1
 
         if self._mode == ExecutionMode.AUDIT:
@@ -119,3 +119,11 @@ class MetadataGenerator(WholeRunStep):
                 name, genre = line.split("=", 1)
                 genres[name.strip().lower()] = genre.strip()
         return genres
+
+
+def _gamelist_path(path: Path, base: Path) -> str:
+    """`./relativo` se está abaixo da pasta do gamelist; senão o caminho completo."""
+    try:
+        return f"./{path.relative_to(base)}"
+    except ValueError:
+        return str(path)

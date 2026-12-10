@@ -45,9 +45,7 @@ class TestConfigLoader:
         dat = cfg.get("paths", "dat_file")
         assert Path(str(dat)).is_absolute()
 
-    def test_env_variables_in_paths_are_expanded_first(
-        self, config_factory, tmp_path, monkeypatch
-    ):
+    def test_env_variables_in_paths_are_expanded_first(self, config_factory, tmp_path, monkeypatch):
         """`$ROMS/x.dat` com ROMS=/mnt/roms é /mnt/roms/x.dat, não <base>/mnt/roms/x.dat."""
         roms = tmp_path / "cartao" / "roms"
         monkeypatch.setenv("EMU_TEST_ROMS", str(roms))

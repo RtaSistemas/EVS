@@ -25,7 +25,7 @@ async function loadTriage() {
   }
   const c = data.counts;
   const parts = Object.entries(TRIAGE_TITLES).filter(([k]) => c[k]).map(([k, t]) => `${t.toLowerCase()}: ${c[k]}`);
-  if (c.duplicate) parts.push(`duplicadas: ${data.groups.length} grupo(s)`);
+  if (c.duplicate) parts.push(`duplicadas: ${data.groups_total} grupo(s)`);
   sum.textContent = parts.length ? parts.join(" · ") : "Nada a apontar.";
   $("#btn-tri-open").disabled = false;
   cmdState.triage = data;
@@ -43,7 +43,8 @@ function openTriage() {
   const body = $("#tri-body");
   body.replaceChildren(el("p", { class: "hint", text: `Relatório ${data.report}. A triagem só relata: nada foi alterado. Decida você o que fazer com cada imagem.` }));
   if (data.groups.length) {
-    body.append(el("h3", { class: "tri-h", text: `Duplicadas (${data.groups.length} grupos)` }));
+    const shown = data.groups_total > data.groups.length ? ` — mostrando ${data.groups.length}` : "";
+    body.append(el("h3", { class: "tri-h", text: `Duplicadas (${data.groups_total} grupos)${shown}` }));
     for (const g of data.groups) {
       body.append(el("div", { class: "tri-group" }, ...g.map((p) => thumbCell({ path: p }))));
     }

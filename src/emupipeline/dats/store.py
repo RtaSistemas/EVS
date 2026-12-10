@@ -369,10 +369,7 @@ class DatStore:
             when = old["fetched_at"] if old else _stamp_of(current)
             stamp = when.replace(":", "").replace("-", "")
             kept = (
-                folder
-                / "versions"
-                / Path(name).stem
-                / f"{stamp}-{on_disk[:8]}{Path(name).suffix}"
+                folder / "versions" / Path(name).stem / f"{stamp}-{on_disk[:8]}{Path(name).suffix}"
             )
             kept.parent.mkdir(parents=True, exist_ok=True)
             current.replace(kept)  # a versão que sai de uso nunca é apagada

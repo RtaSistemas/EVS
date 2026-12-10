@@ -76,6 +76,33 @@ class TestNormalMode:
         # sf2 tem descrição "Street Fighter II"
         assert "Street Fighter" in text
 
+    def test_the_name_tag_is_name(self, generator, tmp_project):
+        """O ES-DE lê <name>; com <n> os jogos apareciam sem nome."""
+        import xml.etree.ElementTree as ET
+
+        (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
+        generator.run()
+        game = ET.parse(tmp_project / "output" / "gamelist.xml").getroot().find("game")  # noqa: S314 — XML gerado pelo próprio teste
+        assert game is not None and game.findtext("name", "").startswith("Street Fighter")
+        assert game.find("n") is None
+
+    def test_images_outside_the_gamelist_folder_use_the_full_path(
+        self, dat, config_factory, tmp_project, tmp_path
+    ):
+        """paths.images em outro lugar (ex.: downloaded_media do ES-DE): o step não quebra."""
+        import xml.etree.ElementTree as ET
+
+        images = tmp_path / "es-de" / "downloaded_media"
+        (images / "capcom").mkdir(parents=True)
+        (images / "capcom" / "sf2.webp").write_bytes(b"WEBP")
+        config_factory({"paths": {"images": str(images)}})
+        (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        game = ET.parse(tmp_project / "output" / "gamelist.xml").getroot().find("game")  # noqa: S314 — XML gerado pelo próprio teste
+        assert game is not None and game.findtext("image") == str(images / "capcom" / "sf2.webp")
+
     def test_entries_stat_set(self, generator, tmp_project):
         (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
         generator.run()

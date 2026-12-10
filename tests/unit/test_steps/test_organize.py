@@ -367,6 +367,29 @@ class TestPlanDecidePlace:
         for n in names:
             (src / n).write_bytes(n.encode())
 
+    @pytest.mark.parametrize("mode", ["flat", "subfolders"])
+    def test_names_from_the_dat_cannot_leave_the_output_folder(
+        self, config_factory, tmp_project, mode
+    ):
+        """DAT baixado decide o nome e a pasta: '..' ou '/' nele não sai de paths.images."""
+        src, out = self._setup(config_factory, tmp_project, organization_mode=mode)
+        dat = tmp_project / "dats" / "evil.dat"
+        dat.parent.mkdir(parents=True, exist_ok=True)
+        dat.write_text(
+            '<?xml version="1.0"?><datafile><header><n>x</n></header>'
+            '<game name="evil" cloneof="../../../fora" sourcefile="../x.cpp">'
+            "<description>Evil</description></game>"
+            '<game name="../../../fora" sourcefile="../x.cpp"><description>Fora</description></game>'
+            "</datafile>",
+            encoding="utf-8",
+        )
+        self._images(src, "evil.png")
+        org = self._run(dat)
+        # "../../../fora" sairia de output/images e até do projeto.
+        assert not (tmp_project.parent / "fora.png").exists()
+        assert not list(out.rglob("*.png")) or all(out in p.parents for p in out.rglob("*.png"))
+        assert org.get_stats().get("skipped_unsafe_name") == 1, org.get_stats()
+
     def test_exact_wins_in_the_same_run_whatever_the_thread_order(
         self, config_factory, tmp_project, sample_dat
     ):

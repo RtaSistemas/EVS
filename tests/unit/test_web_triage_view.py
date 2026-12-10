@@ -56,7 +56,7 @@ class TestPaths:
 class TestSummary:
     def test_no_report_exact_body(self, lib: Any) -> None:
         assert triage_view.summary(lib.cfg) == {
-            "report": None, "counts": {}, "groups": [],
+            "report": None, "counts": {}, "groups": [], "groups_total": 0,
             "items": {"blank": [], "blurry": [], "small": [], "pixel_art": []},
         }  # fmt: skip
 
@@ -111,6 +111,23 @@ class TestSummary:
             "duplicate": 3,
         }
         assert body["groups"] == [["snes/c.png", "snes/d.png"], ["snes/e.png"]]
+
+    def test_duplicate_groups_are_capped_but_counted(
+        self, lib: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Milhares de duplicatas: a tela recebe as primeiras; a contagem é a de todas."""
+        monkeypatch.setattr(triage_view, "MAX_GROUPS", 2)
+        rows = []
+        for g in range(3):
+            for n in range(2):
+                rows.append(_row(_image(lib, f"d/{g}-{n}.png"), "", str(g)))
+        _report(lib, rows)
+        body = triage_view.summary(lib.cfg)
+        assert body["groups"] == [["d/0-0.png", "d/0-1.png"], ["d/1-0.png", "d/1-1.png"]]
+        assert body["groups_total"] == 3 and body["counts"]["duplicate"] == 6
+
+    def test_the_default_cap(self) -> None:
+        assert triage_view.MAX_GROUPS == 100
 
     def test_an_outside_row_first_does_not_hide_the_rest(self, lib: Any) -> None:
         a = _image(lib, "a.png")

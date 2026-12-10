@@ -19,7 +19,8 @@ import json
 import os
 import shutil
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from emupipeline import __version__
 from emupipeline.core import space
@@ -30,9 +31,6 @@ from emupipeline.dats.store import DatStore
 from emupipeline.tools.installer import cache_dir
 from emupipeline.tools.locate import LOCK_FILE as TOOLS_LOCK
 from emupipeline.tools.prefix import resolve_prefix
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 LOCK_WHAT = "empacotar backup"
 MANIFEST = "MANIFEST.json"
@@ -207,16 +205,42 @@ def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:
 
 
 def verify(out: Path) -> list[str]:
-    """Confere o pacote contra o próprio manifesto: lista o que sumiu ou mudou (vazia = ok)."""
+    """Confere o pacote contra o próprio manifesto: lista o que sumiu ou mudou (vazia = ok).
+
+    Caminho do manifesto que sai do pacote (`..`, absoluto) é um problema, não um arquivo
+    a conferir; arquivo no pacote que o manifesto não lista também aparece ("a mais").
+    """
     try:
         manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise PackError(f"{out / MANIFEST} não pôde ser lido: {exc}") from exc
     problems = []
-    for item in manifest["items"]:
-        path = out / item["path"]
+    listed: set[str] = set()
+    for rel, sha in _manifest_items(manifest, out):
+        parts = PurePosixPath(rel)
+        if parts.is_absolute() or ".." in parts.parts:
+            problems.append(f"fora do pacote: {rel}")
+            continue
+        listed.add(parts.as_posix())
+        path = out / rel
         if not path.is_file():
-            problems.append(f"ausente: {item['path']}")
-        elif file_sha256(path) != item["sha256"]:
-            problems.append(f"alterado: {item['path']}")
+            problems.append(f"ausente: {rel}")
+        elif file_sha256(path) != sha:
+            problems.append(f"alterado: {rel}")
+    own = {MANIFEST, SUMS, README}
+    for path in walk_files(out):
+        rel = path.relative_to(out).as_posix()
+        if rel not in listed and rel not in own:
+            problems.append(f"a mais: {rel}")
     return problems
+
+
+def _manifest_items(manifest: Any, out: Path) -> list[tuple[str, str]]:
+    """(caminho, sha256) de cada item; manifesto fora do formato é recusado."""
+    items = manifest.get("items") if isinstance(manifest, dict) else None
+    if not isinstance(items, list) or not all(
+        isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("sha256"), str)
+        for i in items
+    ):
+        raise PackError(f"{out / MANIFEST} não tem o formato esperado.")
+    return [(i["path"], i["sha256"]) for i in items]
