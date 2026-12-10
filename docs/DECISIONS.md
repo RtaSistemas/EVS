@@ -298,6 +298,15 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_dats.py`, `test_dats_cli.py`, `test_dats_details.py`, `test_archive.py`, `test_archive_cli.py`.
 
+## D26. `main` é o ponto estável; toda mudança entra por PR
+
+- **Decisão (dono, 2026-12-10).** A branch `main` é a versão que funciona. O trabalho acontece numa branch de trabalho e entra na `main` por pull request; só o dono faz o merge. Ninguém envia direto para a `main`.
+- **Por quê.** Antes havia uma branch só, com cada commit indo direto para o que o dono usa: sem ponto para voltar, sem revisão antes de entrar, sem comparação entre versões. Com a `main`, "a versão de ontem" existe, e o CI verde do PR vem antes do merge, não depois.
+- **Condições.** O dono liga a proteção da `main` no GitHub (Settings → Branches: exigir PR e os checks do CI); a sessão de trabalho não tem acesso a essa tela. Tag `v*` publica um GitHub Release e tenta o PyPI: só por ordem do dono.
+- **Custo aceito.** Um passo a mais (abrir o PR e fazer o merge) a cada entrega.
+- **Data.** 2026-12.
+- **Testes.** Os checks do CI no PR (`ci.yml`, `mutation.yml`).
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

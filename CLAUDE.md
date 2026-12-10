@@ -427,6 +427,12 @@ refactor(processor): remove import de cfg no nível de módulo
 
 Tipos válidos: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`
 
+## Fluxo: branch → PR → `main` (D26)
+
+- `main` é o ponto estável. Nunca envie direto para ela; trabalhe na branch de
+  trabalho e abra um pull request para a `main`. O merge é do dono.
+- Tag `v*` cria um GitHub Release público e tenta o PyPI: só por ordem do dono.
+
 ## Checklist antes de fazer push
 
 - [ ] `pytest tests/unit/` — zero falhas

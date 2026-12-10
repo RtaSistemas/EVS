@@ -9,6 +9,11 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🧱 Débitos técnicos (2026-12-10)
+
+- **`main` e PRs (D26).** A branch `main` passa a ser o ponto estável; cada entrega chega por pull request e só o dono faz o merge.
+- **Testes de navegador no CI.** O CI não instalava o Playwright, e os testes do painel num navegador de verdade eram pulados em toda execução. Agora o job de integração instala o Playwright (versão fixa) com o Chromium e falha se ele faltar; todo script de navegador precisa de um teste que o rode.
+
 ### 📦 DATs da internet e pacote de backup — ordem de serviço EVS-WO-008
 
 Registro em [`docs/DECISIONS.md`](docs/DECISIONS.md) (D25).
