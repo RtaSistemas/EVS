@@ -9,6 +9,37 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔍 Auditoria: falhas, segurança e desempenho (2026-12-10)
+
+**Arquivos do usuário**
+- **Restaurar trazia a versão errada.** Um arquivo guardado duas vezes na mesma execução (preset e depois upscale) voltava como a versão do meio. Agora volta a primeira; as intermediárias ficam guardadas e aparecem como "versões intermediárias".
+- **Jogos com várias faixas** (`Game (Track 2).bin` citado por um CUE/GDI) não são mais comprimidos faixa por faixa.
+- **CSO/ZSO com `delete_original`** é descomprimido e comparado com a ISO antes de ela sair (o cabeçalho não bastava).
+- **Espaço em disco com gravações em paralelo**: cada gravação reserva o que vai gravar; as outras descontam.
+- **Queda de energia**: o arquivo novo vai para o disco (`fsync`) antes de tomar o lugar do antigo.
+- A limpeza de parciais antigos não entra mais na pasta de originais.
+- Dois arquivos com o mesmo destino (`sf2.png` e `sf2.jpg` → `sf2.webp`): um é pulado com aviso, em vez de um sobrescrever o outro.
+- **DAT**: o nome exato da ROM ("Tetris (Tengen)", "mahjong_game") é procurado como está; antes podia cair em outro jogo.
+- Simular não migra o `state.db`; o DAT e o `metrics.json` vêm do config da execução.
+
+**Painel**
+- Uma tarefa por vez de verdade (steps, ferramentas, comandos): instalar ferramentas no meio de um comando agora é recusado.
+- **Cancelar** vale também para comandos e instalação de ferramentas (senha esquecida, download parado).
+- Prévia de preset atualiza quando o preset muda; prévia e miniatura nunca ficam pela metade no cache.
+- Outra página não consegue ler a API do painel (`Sec-Fetch-Site`): uma imagem de outro site rodava o ImageMagick à vontade.
+- Caminho com byte NUL: erro 400 em vez de 500.
+- Configurações cabem numa tela de celular (o menu vira uma faixa no topo).
+
+**Downloads**
+- Download que passa do tamanho anunciado (+10%) é interrompido.
+- `.tar` com links encadeados é recusado em qualquer versão do Python.
+
+**Desempenho**
+- Busca aproximada no DAT ~6× mais rápida (300 buscas em 20 mil títulos: 8,0 s → 1,25 s; resultados idênticos).
+- O hash de `is_done`/`mark_done` é calculado fora da trava do banco (as threads não esperam umas pelas outras).
+- Eventos ao vivo (SSE): custo proporcional ao que é novo, não ao buffer inteiro.
+- Log do painel e saída de comandos entram em lote, uma vez por quadro de tela; a saída de comandos tem limite de tamanho.
+
 ### 🧱 Débitos técnicos (2026-12-10)
 
 - **`main` e PRs (D26).** A branch `main` passa a ser o ponto estável; cada entrega chega por pull request e só o dono faz o merge.
