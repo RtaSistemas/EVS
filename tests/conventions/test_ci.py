@@ -56,8 +56,20 @@ def test_ci_installs_a_pinned_playwright_and_requires_the_browser() -> None:
     assert job.get("env", {}).get(REQUIRE) == "1"
     # Os testes trocam XDG_CACHE_HOME por uma máquina falsa; sem um lugar fixo, o
     # Playwright procura o Chromium lá e não acha (CI de 17fb42c).
-    assert "runner.temp" in str(job.get("env", {}).get("PLAYWRIGHT_BROWSERS_PATH", ""))
+    # Definido num step (GITHUB_ENV): o `env` do job não aceita o contexto `runner`.
+    assert 'PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/pw-browsers" >> "$GITHUB_ENV"' in text
     assert "tests/integration/" in text and "tests/e2e/test_panel_browser.py" in text
+
+
+def test_env_outside_steps_uses_only_allowed_contexts() -> None:
+    """`env` do workflow e do job não aceitam `runner.*`: o GitHub recusa o arquivo.
+
+    Foi o que aconteceu no CI de 1aff39b: nenhum job rodou.
+    """
+    workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
+    envs = [workflow.get("env", {})] + [j.get("env", {}) for j in _jobs().values()]
+    bad = [f"{k}: {v}" for env in envs for k, v in env.items() if "runner." in str(v)]
+    assert bad == [], f"contexto `runner` fora de um step: {bad}"
 
 
 def test_the_playwright_version_is_pinned_exactly() -> None:
