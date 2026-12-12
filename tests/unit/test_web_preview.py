@@ -93,3 +93,47 @@ class TestPreview:
             assert _preview(client, image=f"g{i}.png").status_code == 200
         cache = tmp_project / ".cache" / "previews"
         assert len(list(cache.iterdir())) <= preview.CACHE_FILES
+
+
+class TestCacheIsSafe:
+    def test_changing_a_preset_changes_the_preview(self, setup: Any, programs: Any) -> None:
+        """Mesmo nome, outra receita: a prévia antiga não pode voltar do cache."""
+        from emupipeline.core import presets
+
+        client, _, _ = setup
+        first = _preview(client).json()["after"]
+        other = presets.parse([{"resize": {"width": 64, "height": 64}}])
+        with __import__("unittest.mock").mock.patch.object(presets, "resolve", return_value=other):
+            second = _preview(client).json()["after"]
+        assert first != second
+
+    def test_failed_render_leaves_nothing_in_the_cache(
+        self, setup: Any, programs: Any, fake_magick: Any
+    ) -> None:
+        """magick que grava pela metade e falha: o próximo pedido gera de novo."""
+        client, _, tmp_project = setup
+
+        def half_written(cmd: list[str]) -> Any:
+            out = cmd[-1].split(":", 1)[1]
+            Path(out).write_bytes(b"metade")
+            return (1, "", "magick morreu")
+
+        programs.on("magick", half_written)
+        assert _preview(client).status_code == 500
+        cache = tmp_project / ".cache" / "previews"
+        assert [p.name for p in cache.iterdir() if "after" in p.name or "tmp" in p.name] == []
+
+    def test_magick_timeout_is_a_clean_error(self, setup: Any, programs: Any) -> None:
+        import subprocess
+
+        def slow(cmd: list[str]) -> Any:
+            raise subprocess.TimeoutExpired(cmd, 300)
+
+        client, _, _ = setup
+        programs.on("magick", slow)
+        r = _preview(client)
+        assert r.status_code == 500 and "ImageMagick" in r.json()["detail"]
+
+    def test_nul_byte_is_refused(self, setup: Any) -> None:
+        client, _, _ = setup
+        assert _preview(client, image="arcade/sf2\x00.png").status_code == 400

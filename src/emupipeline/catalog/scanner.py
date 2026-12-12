@@ -40,6 +40,9 @@ if TYPE_CHECKING:
 MIB = 1024 * 1024
 COMMIT_EVERY = 200
 PROGRESS_EVERY = 500
+# E pelo menos uma linha por minuto: arquivos grandes demoram, e o painel encerra um
+# comando calado por muito tempo (web/idle.py).
+PROGRESS_EVERY_S = 60.0
 
 
 class ScanError(RuntimeError):
@@ -86,6 +89,7 @@ class ScanReport:
     by_system: Counter[str] = field(default_factory=Counter)
     by_kind: Counter[str] = field(default_factory=Counter)
     error_samples: list[str] = field(default_factory=list)
+    walk_errors: int = 0  # pastas que não deu para ler
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +129,14 @@ class Scanner:
     def walk(self, root: Path, report: ScanReport) -> Iterator[_Entry]:
         """Arquivos candidatos dentro de `root`, pulando pastas e extensões ignoradas."""
         ignore_dirs = {d.lower() for d in self.opts.ignore_dirs}
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+
+        def unreadable(exc: OSError) -> None:
+            # Pasta que não deu para ler (SD falhando, permissão): conta como erro e o
+            # fim da varredura não apaga do catálogo o que estava nela.
+            report.walk_errors += 1
+            self._note_error(report, f"{exc.filename}: {exc.strerror or exc}")
+
+        for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable, followlinks=False):
             dirnames[:] = sorted(
                 d for d in dirnames if not d.startswith(".") and d.lower() not in ignore_dirs
             )
@@ -143,6 +154,13 @@ class Scanner:
                     report.ignored += 1
                     continue
                 relpath = path.relative_to(root).as_posix()
+                try:
+                    relpath.encode("utf-8")
+                except UnicodeEncodeError:
+                    # Nome gravado em Latin-1 numa cópia antiga: o catálogo guarda UTF-8.
+                    shown = os.fsencode(path).decode("utf-8", "replace")
+                    self._note_error(report, f"{shown}: nome não é UTF-8 válido; renomeie")
+                    continue
                 yield _Entry(path, relpath, st.st_size, st.st_mtime_ns, self._system_for(relpath))
 
     # ── execução ──────────────────────────────────────────────────────────
@@ -284,6 +302,7 @@ class Scanner:
             )
 
         done = 0
+        noted = time.monotonic()
         with ThreadPoolExecutor(max_workers=max(1, self.opts.threads)) as pool:
             for (entry, old_id), result in zip(work, pool.map(_identify, work), strict=True):
                 self._store(volume_id, report.scan_id, entry, result)
@@ -297,18 +316,30 @@ class Scanner:
                 done += 1
                 if done % COMMIT_EVERY == 0:
                     conn.commit()
-                if done % PROGRESS_EVERY == 0:
+                if done % PROGRESS_EVERY == 0 or time.monotonic() - noted >= PROGRESS_EVERY_S:
+                    noted = time.monotonic()
                     self.log.info(
                         f"Identificados {done}/{len(work)} "
                         f"({report.hashed_bytes / MIB:.0f} MB lidos)"
                     )
         conn.commit()
 
+        self._prune_and_link(conn, volume_id, report)
+
+    def _prune_and_link(self, conn: sqlite3.Connection, volume_id: int, report: ScanReport) -> None:
+        """Tira o que sumiu do volume (se toda pasta foi lida) e liga faixas ao CUE/GDI/M3U."""
         with conn:
-            report.removed = conn.execute(
-                "DELETE FROM file WHERE volume_id = ? AND last_seen_scan <> ?",
-                (volume_id, report.scan_id),
-            ).rowcount
+            if report.walk_errors:
+                # Uma pasta não pôde ser lida: o que "sumiu" pode estar só nela.
+                self.log.warning(
+                    f"{report.walk_errors} pasta(s) não puderam ser lidas; nada foi removido "
+                    "do catálogo nesta varredura."
+                )
+            else:
+                report.removed = conn.execute(
+                    "DELETE FROM file WHERE volume_id = ? AND last_seen_scan <> ?",
+                    (volume_id, report.scan_id),
+                ).rowcount
             conn.execute(
                 "UPDATE file SET group_relpath = ("
                 " SELECT owner.relpath FROM file_ref r JOIN file owner ON owner.id = r.file_id"

@@ -28,7 +28,14 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+# Migrações: versão → SQL que leva da anterior até ela.
+_MIGRATIONS: dict[int, str] = {
+    # Índice para ligar faixas ao CUE/GDI/M3U: sem ele cada varredura era quadrática
+    # (10 mil arquivos: 10 s; 60 mil: minutos).
+    2: "CREATE INDEX IF NOT EXISTS file_ref_path ON file_ref(ref_relpath);",
+}
 
 _SCHEMA = """
 CREATE TABLE device (
@@ -103,6 +110,7 @@ CREATE TABLE file_ref (
     ref_relpath  TEXT NOT NULL
 );
 CREATE INDEX file_ref_file ON file_ref(file_id);
+CREATE INDEX file_ref_path ON file_ref(ref_relpath);
 
 CREATE TABLE dat (
     id           INTEGER PRIMARY KEY,
@@ -204,6 +212,11 @@ def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:
             raise CatalogError(f"{path} é um banco SQLite, mas não é um catálogo do EmuPipeline.")
         with conn:
             conn.executescript(_SCHEMA)
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    elif version < SCHEMA_VERSION:
+        with conn:
+            for step in range(version + 1, SCHEMA_VERSION + 1):
+                conn.executescript(_MIGRATIONS[step])
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     elif version > SCHEMA_VERSION:
         conn.close()

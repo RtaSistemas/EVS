@@ -114,15 +114,25 @@ def download_file(
     try:
         with urllib.request.urlopen(_request(url), timeout=TIMEOUT) as resp:  # noqa: S310 — só https (_request recusa o resto)
             total = int(resp.headers.get("Content-Length") or 0) or size_hint or 0
+            # Servidor que manda mais do que anunciou (ou sem parar) não enche o disco:
+            # 10% de folga sobre o anunciado/estimado, mais 1 MiB.
+            limit = int(total * 1.1) + 1024 * 1024 if total else None
             last = 0.0
             with tmp.open("wb") as fh:
                 while chunk := resp.read(CHUNK):
-                    fh.write(chunk)
                     done += len(chunk)
+                    if limit is not None and done > limit:
+                        raise SourceError(
+                            f"Download de {url} maior que o anunciado ({total} bytes); parei."
+                        )
+                    fh.write(chunk)
                     now = time.monotonic()
                     if on_progress is not None and now - last > _PROGRESS_EVERY:
                         last = now
                         on_progress(done, total)
+    except SourceError:
+        tmp.unlink(missing_ok=True)
+        raise
     except (urllib.error.URLError, OSError) as exc:
         tmp.unlink(missing_ok=True)
         raise SourceError(f"Falha no download de {url}: {exc}") from exc

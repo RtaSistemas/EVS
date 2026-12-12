@@ -91,7 +91,7 @@ class TestRestore:
         assert status == 200 and body["dry_run"] is True and body["restored"] == [str(src)]
         assert set(body) == {
             "restored", "conflicts", "replaced", "already", "permanent", "corrupt",
-            "missing_dirs", "dry_run",
+            "superseded", "missing_dirs", "dry_run",
         }  # fmt: skip
         status, body = originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=False)
         assert status == 200 and body["dry_run"] is False and src.exists()

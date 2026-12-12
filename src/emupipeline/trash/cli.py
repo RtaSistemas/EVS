@@ -90,6 +90,8 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
         print(f"  – Apagado de vez, não dá para restaurar: {path}")
     for path in res.already:
         print(f"  – Já restaurado antes: {path}")
+    for path in res.superseded:
+        print(f"  – Versão intermediária, continua guardada (voltou a primeira): {path}")
     for d in res.missing_dirs:
         print(f"  ⚠ Lixeira não encontrada (disco desligado?): {d}")
     print(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")

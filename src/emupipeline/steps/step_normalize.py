@@ -70,6 +70,7 @@ class ImageNormalize(BaseProcessor):
             key = done.settings_key({"preset": name, "args": chain.args()})
             self._chains[media] = (name, chain, key)
         files = self.scan(self._src, extensions=EXTS)
+        files = self.unique_outputs(files, self._dest_of)  # mario.jpg e mario.png → mario.png
         self.announce_space(files)
         self.logger.info(f"Normalizar ({self._device}): {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
@@ -81,6 +82,13 @@ class ImageNormalize(BaseProcessor):
                 return self._chains[part.lower()]
         return None
 
+    def _dest_of(self, file_path: Path) -> Path:
+        """Onde o resultado é gravado: PNG se o preset da pasta põe transparência."""
+        profile = self._profile(file_path.resolve().relative_to(self._src))
+        if profile is not None and any(op == "transparent" for op, _ in profile[1].steps):
+            return file_path.with_suffix(".png")
+        return file_path
+
     def process_file(self, file_path: Path) -> str:
         profile = self._profile(file_path.resolve().relative_to(self._src))
         if profile is None:
@@ -88,8 +96,7 @@ class ImageNormalize(BaseProcessor):
         name, chain, key = profile
         if self.already_done(file_path, key):
             return "up_to_date"
-        alpha = any(op == "transparent" for op, _ in chain.steps)
-        dest = file_path.with_suffix(".png") if alpha else file_path
+        dest = self._dest_of(file_path)
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="normalize", source=str(file_path), dest=str(dest), reason=name,

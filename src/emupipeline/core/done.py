@@ -33,10 +33,13 @@ def is_done(base_dir: Path, step: str, path: Path, key: str) -> bool:
     """`path` é um resultado de `step` com estas configurações? Não cria o banco."""
     if not path.is_file() or not state.state_path(base_dir).exists():
         return False
-    with state.connect(base_dir) as conn:
+    digest = file_sha256(path)  # fora da conexão: hashear é o lento
+    with state.peek(base_dir) as conn:
+        if conn is None:
+            return False
         row = conn.execute(
             "SELECT 1 FROM produced WHERE step = ? AND sha256 = ? AND settings = ?",
-            (step, file_sha256(path), key),
+            (step, digest, key),
         ).fetchone()
     return row is not None
 
@@ -45,8 +48,9 @@ def mark_done(base_dir: Path, step: str, path: Path, key: str) -> None:
     """Registra `path` como resultado de `step` com estas configurações."""
     if not step.strip():
         raise ValueError("step vazio: diga qual step produziu o arquivo")
+    digest = file_sha256(path)  # fora da trava: as outras threads seguem enquanto hasheia
     with state.connect(base_dir) as conn:
         conn.execute(
             "INSERT OR IGNORE INTO produced (step, sha256, settings) VALUES (?, ?, ?)",
-            (step, file_sha256(path), key),
+            (step, digest, key),
         )

@@ -75,3 +75,14 @@ def test_env_outside_steps_uses_only_allowed_contexts() -> None:
 def test_the_playwright_version_is_pinned_exactly() -> None:
     version = yaml.safe_load(CI.read_text(encoding="utf-8"))["env"].get("PLAYWRIGHT_VERSION")
     assert version and re.fullmatch(r"\d+\.\d+\.\d+", str(version))
+
+
+def test_every_job_runs_on_a_fixed_system_version() -> None:
+    """`ubuntu-latest` muda sozinho: virou 26.04 e o apt deixou de achar ffmpeg (CI de 4650e1a)."""
+    loose = []
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name, job in (yaml.safe_load(wf.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            image = str(job.get("runs-on", ""))
+            if image.endswith("-latest"):
+                loose.append(f"{wf.name}:{name} ({image})")
+    assert loose == [], f"fixe a versão do sistema (ex.: ubuntu-24.04): {loose}"

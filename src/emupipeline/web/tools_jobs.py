@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any
 from emupipeline.core.exec import lines as output_lines
 from emupipeline.tools.manifest import get_tool
 from emupipeline.tools.prefix import privilege_helper, resolve_prefix
+from emupipeline.web import idle
+from emupipeline.web.idle import IdleGuard, stop_gently
 
 if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
@@ -42,6 +44,8 @@ class ToolJobs:
         self.events = events
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
+        self._cancelled = False
         self.last: dict[str, Any] | None = None
 
     @property
@@ -138,6 +142,25 @@ class ToolJobs:
         self.events.publish("toolsjob", job=dict(job))
         return job
 
+    def cancel(self) -> bool:
+        """
+        Encerra o instalação em andamento (senha esquecida, download parado).
+
+        Returns:
+            True se havia um processo e ele foi avisado para terminar.
+        """
+        with self._lock:
+            proc = self._proc
+            if proc is None or proc.poll() is not None:
+                return False
+            self._cancelled = True
+        if stop_gently(proc):
+            return True
+        # Não deu para mandar o sinal (instalação em /opt já roda como root).
+        with self._lock:
+            self._cancelled = False
+        return False
+
     def wait(self, timeout: float | None = None) -> None:
         """Espera a instalação atual terminar (usado em testes)."""
         if self._thread is not None:
@@ -156,12 +179,19 @@ class ToolJobs:
             )
         code = -1
         try:
-            with output_lines(cmd) as proc:
+            with output_lines(cmd) as proc, IdleGuard(proc, limit_s=idle.TOOLS_IDLE_S) as guard:
+                with self._lock:
+                    self._proc = proc
                 if proc.stdout is None:
                     raise RuntimeError("estado interno inválido: proc.stdout é None")
                 for line in proc.stdout:
+                    guard.touch()
                     self._relay(line)
             code = proc.returncode
+            if guard.expired:
+                self.events.publish(
+                    "tool", event={"type": "error", "tool": "", "msg": guard.message()}
+                )
         except OSError as exc:
             self.events.publish(
                 "tool",
@@ -172,8 +202,11 @@ class ToolJobs:
                 "tool",
                 event={"type": "error", "tool": "", "msg": "Senha cancelada ou não autorizada."},
             )
+        with self._lock:
+            self._proc = None
+            cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
-        job["status"] = "done" if code == 0 else "failed"
+        job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"
         job["finished"] = time.time()
         self.events.publish("toolsjob", job=dict(job))
 

@@ -438,6 +438,23 @@ class TestOriginAndHeaders:
     def test_post_without_origin_is_allowed(self, client) -> None:
         assert client.post("/api/cancel").status_code == 200
 
+    @pytest.mark.parametrize(
+        ("site", "path", "status"),
+        [
+            ("cross-site", "/api/triage/thumb", 403),  # <img> de outro site: CPU de graça
+            ("cross-site", "/api/info", 403),
+            ("same-site", "/api/tools", 403),  # outra porta do localhost
+            ("same-origin", "/api/info", 200),  # o próprio painel
+            ("none", "/api/info", 200),  # endereço digitado
+            ("cross-site", "/", 200),  # link para abrir o painel continua valendo
+        ],
+    )
+    def test_reads_from_other_sites_are_refused(
+        self, client, site: str, path: str, status: int
+    ) -> None:
+        r = client.get(path, headers={"Sec-Fetch-Site": site})
+        assert (r.status_code == 403) == (status == 403), r.text
+
     def test_origin_rules(self) -> None:
         from emupipeline.web.security import origin_allowed
 

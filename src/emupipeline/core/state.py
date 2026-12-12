@@ -95,6 +95,25 @@ def connect(base_dir: Path) -> Iterator[sqlite3.Connection]:
             raise
 
 
+@contextmanager
+def peek(base_dir: Path) -> Iterator[sqlite3.Connection | None]:
+    """
+    Conexão só de leitura, sem migrar e sem a trava do processo (consultas rápidas).
+
+    Banco de esquema mais velho: devolve None (o que ele não tem, não foi feito); quem
+    grava (`connect`) migra depois. Banco mais novo que o programa: `StateError`.
+    """
+    path = state_path(base_dir)
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)) as conn:
+        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if current > SCHEMA_VERSION:
+            raise StateError(
+                f"{path} foi criado por uma versão mais nova do EmuPipeline "
+                f"(esquema {current}, este programa conhece até {SCHEMA_VERSION})."
+            )
+        yield conn if current == SCHEMA_VERSION else None
+
+
 def _migrate(conn: sqlite3.Connection, path: Path) -> None:
     current = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if current > SCHEMA_VERSION:

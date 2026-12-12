@@ -551,8 +551,16 @@ def _safe_untar(archive: Path, dest: Path) -> None:
     try:
         with tarfile.open(archive) as tar:
             members = []
+            links: set[str] = set()
             for m in tar.getmembers():
                 target = dest / m.name
+                # "a -> ." e depois "a/l -> ..": cada link sozinho fica dentro, mas o
+                # segundo passa pelo primeiro e sai. Nada pode ficar dentro de um link.
+                parents = Path(m.name).parents
+                if any(str(parent) in links for parent in parents):
+                    raise InstallError(f"Arquivo recusado: caminho dentro de um link ({m.name}).")
+                if m.issym() or m.islnk():
+                    links.add(str(Path(m.name)))
                 if m.name.startswith("/") or not _inside(dest, target):
                     raise InstallError(f"Arquivo recusado: caminho fora da pasta ({m.name}).")
                 if (m.issym() or m.islnk()) and not _inside(dest, target.parent / m.linkname):

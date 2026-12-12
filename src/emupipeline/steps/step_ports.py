@@ -4,6 +4,8 @@ Herda BaseProcessor (arquitetura consistente).
 
 from __future__ import annotations
 
+import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -12,19 +14,23 @@ from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+# Cada valor entra no script por shlex (nome de pasta com $(…), aspas ou espaços não
+# vira comando). O executável é ./nome: sem a barra, o bash o procuraria no PATH.
 _AUTORUN_LINUX = """\
 #!/bin/bash
-cd "{game_dir}"
-"{executable}"
+cd {game_dir}
+{command}
 """
 
 _AUTORUN_WINE = """\
 #!/bin/bash
-export WINEPREFIX="{wine_prefix}"
+export WINEPREFIX={wine_prefix}
 export WINEARCH=win64
 {extra_env}
-cd "{game_dir}"
-"{runner}" "{executable}"
+cd {game_dir}
+{command}
 """
 
 _DESKTOP = """\
@@ -71,7 +77,9 @@ class PortsAutomator(WholeRunStep):
         mangohud = getattr(ports_cfg, "enable_mangohud", False)
         wine_prefix = str(out_dir / ".wine_ports")
 
-        extra_env_lines = "\n".join(f'export {k}="{v}"' for k, v in win_env.items())
+        extra_env_lines = "\n".join(
+            f"export {k}={shlex.quote(str(v))}" for k, v in win_env.items() if _ENV_NAME.match(k)
+        )
 
         if src_dir is None:
             return
@@ -81,6 +89,11 @@ class PortsAutomator(WholeRunStep):
 
         for port_dir in sorted(src_dir.iterdir()):
             if not port_dir.is_dir():
+                continue
+            if any(ord(c) < 32 for c in port_dir.name):
+                # Quebra de linha no nome viraria outra linha no .desktop (outro Exec=).
+                self.logger.warning(f"Nome de pasta com caractere de controle: {port_dir.name!r}")
+                self.update_stat("skipped_bad_name")
                 continue
 
             executable = self._find_executable(port_dir, win_exts)
@@ -114,21 +127,15 @@ class PortsAutomator(WholeRunStep):
 
                 if is_windows:
                     content = _AUTORUN_WINE.format(
-                        wine_prefix=wine_prefix,
+                        wine_prefix=shlex.quote(wine_prefix),
                         extra_env=extra_env_lines,
-                        game_dir=port_dir,
-                        runner=runner,
-                        executable=executable.name,
+                        game_dir=shlex.quote(str(port_dir)),
+                        command=shlex.join([runner, executable.name]),
                     )
                 else:
-                    exec_str = executable.name
-                    if gamemode:
-                        exec_str = f"gamemoderun {exec_str}"
-                    if mangohud:
-                        exec_str = f"mangohud {exec_str}"
                     content = _AUTORUN_LINUX.format(
-                        game_dir=port_dir,
-                        executable=exec_str,
+                        game_dir=shlex.quote(str(port_dir)),
+                        command=shlex.join(_linux_command(executable.name, gamemode, mangohud)),
                     )
 
                 autorun_path.write_text(content, encoding="utf-8")
@@ -158,3 +165,13 @@ class PortsAutomator(WholeRunStep):
             if p.is_file() and p.suffix.lower() in win_exts:
                 return p
         return None
+
+
+def _linux_command(executable: str, gamemode: bool, mangohud: bool) -> list[str]:
+    """Palavras da linha que abre o jogo: `mangohud gamemoderun ./jogo` (cada uma separada)."""
+    words = [f"./{executable}"]
+    if gamemode:
+        words.insert(0, "gamemoderun")
+    if mangohud:
+        words.insert(0, "mangohud")
+    return words

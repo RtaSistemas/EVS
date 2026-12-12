@@ -59,6 +59,19 @@ class TestInPlace:
         assert _visible(imgs) == ["sf2.webp"] and _kept(imgs) == ["sf2.png"]
         assert not [c for c in programs.called("magick") if c[-1].startswith("webp:")]
 
+    def test_two_images_that_become_the_same_webp(self, config_factory, imgs, fake_magick):
+        """sf2.png e sf2.jpg viram sf2.webp: só um é convertido; o outro fica e avisa."""
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"png")
+        (imgs / "sf2.jpg").write_bytes(_VALID_PNG + b"jpg")
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        with patch.object(conv.logger, "warning") as warning:
+            conv.run()
+        stats = conv.get_stats()
+        assert stats["converted"] == 1 and stats["skipped_collision"] == 1
+        assert _visible(imgs) == ["sf2.png", "sf2.webp"] and _kept(imgs) == ["sf2.jpg"]
+        assert "sf2.png" in str(warning.call_args_list) and "sf2.webp" in str(warning.call_args)
+
     def test_existing_broken_webp_is_redone(self, config_factory, imgs, fake_magick):
         config_factory()
         (imgs / "sf2.png").write_bytes(_VALID_PNG)
@@ -224,6 +237,30 @@ class TestNoSpace:
         assert 1 <= stats["error"] <= 2  # no máximo um por thread já em andamento
         assert stats["error"] + stats.get("skipped_no_space", 0) <= len(many)
         assert conv.aborted_no_space is not None
+
+    def test_the_space_is_held_while_the_file_is_written(
+        self, config_factory, imgs, fake_magick, programs, monkeypatch
+    ):
+        """Gravações em paralelo: cada uma reserva o que vai gravar (core.space.reserve)."""
+        from emupipeline.core import space
+
+        config_factory()
+        monkeypatch.setattr(space, "free_bytes", lambda path: 100 * 1024**3)
+        png = imgs / "a.png"
+        png.write_bytes(_VALID_PNG + b"a")
+        held: list[int] = []
+
+        def watch(cmd: list[str]) -> object:
+            if cmd[-1].startswith("webp:"):
+                held.append(space.reserved_bytes(imgs))
+            return fake_magick(cmd)
+
+        programs.on("magick", watch)
+        WebPConverter(mode=ExecutionMode.NORMAL).run()
+        assert len(held) == 1 and held[0] >= len(_VALID_PNG)  # o tamanho do PNG (× fator)
+        # A reserva aponta para o temporário: o que ele já gravou não conta duas vezes.
+        assert len(space._pending) == 0
+        assert space.reserved_bytes(imgs) == 0
 
     def test_converts_when_there_is_room(self, config_factory, many, fake_magick, monkeypatch):
         from emupipeline.core import space

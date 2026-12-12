@@ -73,6 +73,7 @@ def current_sink() -> Callable[[dict[str, Any]], None] | None:
 STAT_LABELS: dict[str, str] = {
     "error": "erros",
     "skipped_no_space": "não processados (sem espaço)",
+    "skipped_collision": "pulados — outro arquivo vira o mesmo destino",
     "dry_run": "simulados (nada mudou)",
     "audit_recorded": "registrados na auditoria",
     "not_applicable": "não se aplica",

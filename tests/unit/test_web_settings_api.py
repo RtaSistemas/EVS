@@ -157,6 +157,11 @@ class TestListDirs:
             {"path": str(tmp_path), "parent": str(tmp_path.parent), "dirs": ["a", "B", "c"]},
         )
 
+    def test_nul_byte_is_a_400_not_a_crash(self, tmp_path: Path) -> None:
+        refused = (400, {"detail": "caminho inválido"})
+        assert settings_api.list_dirs(f"{tmp_path}\x00x") == refused
+        assert settings_api.make_dir(f"{tmp_path}\x00x", "nova") == refused
+
     def test_relative_path(self) -> None:
         assert settings_api.list_dirs("roms") == (400, {"detail": "use um caminho absoluto"})
 
@@ -219,12 +224,17 @@ class TestMakeDir:
         assert (status, body) == (200, {"path": str(tmp_path / "Nova pasta")})
         assert (tmp_path / "Nova pasta").is_dir()
 
-    @pytest.mark.parametrize("name", ["", "  ", ".", "..", "a/b", "a\\b", "x" * 201, "..hidden/x"])
+    @pytest.mark.parametrize(
+        "name", ["", "  ", ".", "..", "a/b", "a\\b", "x" * 201, "..hidden/x", "a\x00b"]
+    )
     def test_bad_names(self, tmp_path: Path, name: str) -> None:
         status, body = settings_api.make_dir(str(tmp_path), name)
         assert status == 400
         assert body == {"detail": "nome inválido: use um nome simples, sem barras"}
         assert list(tmp_path.iterdir()) == []
+
+    def test_ordinary_letters_are_fine(self, tmp_path: Path) -> None:
+        assert settings_api.make_dir(str(tmp_path), "XBox 360")[0] == 200
 
     def test_the_name_limit_is_200_characters(self, tmp_path: Path) -> None:
         assert settings_api.make_dir(str(tmp_path), "x" * 200)[0] == 200

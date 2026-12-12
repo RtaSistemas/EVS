@@ -12,6 +12,8 @@ import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
 # Binário real que existe mas não faz nada útil (para testes de shutil.which)
@@ -525,6 +527,41 @@ class TestNormalMode:
 
         assert call_count == 1  # apenas UMA compressão (do CUE), não do BIN
 
+    @pytest.mark.parametrize(
+        ("sheet", "text"),
+        [
+            ("game.cue", 'FILE "game (Track 1).bin" BINARY\nFILE "game (Track 2).bin" BINARY\n'),
+            ("game.gdi", "2\n1 0 4 2352 game (Track 1).bin 0\n2 600 0 2352 game (Track 2).bin 0\n"),
+        ],
+    )
+    def test_tracks_of_a_multi_track_game_are_not_compressed_alone(
+        self, config_factory, tmp_project, sheet: str, text: str
+    ):
+        """Redump: `Game (Track 1).bin` não tem `.cue` de mesmo nome, mas é faixa do CUE/GDI."""
+        config_factory()
+        system = "ps1" if sheet.endswith(".cue") else "dreamcast"
+        folder = tmp_project / "source" / "roms" / system
+        folder.mkdir()
+        (folder / "game (Track 1).bin").write_bytes(b"\x00" * 32)
+        (folder / "game (Track 2).bin").write_bytes(b"\x01" * 32)
+        (folder / sheet).write_text(text)
+
+        from emupipeline.steps.step_compress import RomCompressor
+
+        inputs: list[str] = []
+
+        def mock_run(cmd, **kw):
+            inputs.append(Path(cmd[cmd.index("-i") + 1]).name)
+            return MagicMock(returncode=0, stderr="")
+
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=mock_run),
+        ):
+            RomCompressor().run()
+
+        assert inputs == [sheet]
+
 
 # ---------------------------------------------------------------------------
 # delete_original
@@ -551,6 +588,33 @@ class TestDeleteOriginal:
             rc.run()
 
         assert not iso.exists()  # foi para a lixeira (WO-001 T2)
+
+    @pytest.mark.parametrize(("delete", "level"), [(True, "full"), (False, "basic")])
+    def test_psp_is_fully_checked_before_the_iso_goes(
+        self, config_factory, tmp_project, delete: bool, level: str
+    ):
+        """CSO só pelo cabeçalho não basta para descartar a ISO: maxcso cortado passaria."""
+        config_factory({"compress": {"delete_original": delete, "verify_level": "basic"}})
+        psp = tmp_project / "source" / "roms" / "psp"
+        psp.mkdir()
+        _make_iso(psp / "game.iso")
+
+        from emupipeline.steps.step_compress import RomCompressor
+
+        levels: list[str] = []
+
+        def record(fmt, path, source=None, *, level="basic"):
+            levels.append(level)
+            return _verified(fmt, path, source, level=level)
+
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=record),
+        ):
+            RomCompressor().run()
+
+        assert levels == [level]
 
     def test_delete_original_false_keeps_iso(self, config_factory, tmp_project):
         config_factory({"compress": {"delete_original": False}})

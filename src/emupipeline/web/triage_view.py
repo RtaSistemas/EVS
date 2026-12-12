@@ -17,13 +17,14 @@ import csv
 from pathlib import Path
 from typing import Any
 
-from emupipeline.core import imaging, presets
+from emupipeline.core import presets
 from emupipeline.core.hashing import text_sha256
 from emupipeline.core.paths import UnsafePathError, ensure_within
-from emupipeline.web.preview import EXTS, PreviewError, folder_for
+from emupipeline.web.preview import EXTS, PreviewError, folder_for, render_into_cache
 
 CLASSES = ("blank", "blurry", "small", "pixel_art")
 PER_CLASS = 200  # miniaturas por classe mostradas de uma vez
+MAX_GROUPS = 100  # grupos de duplicadas mostrados de uma vez (o total vem em groups_total)
 CACHE_FILES = 800
 THUMB = {"width": 160, "height": 120}
 LIBRARY_KEY = "paths.images"  # nome do campo nas mensagens de recusa
@@ -58,6 +59,7 @@ def summary(cfg: Any) -> dict[str, Any]:
         "report": None,
         "counts": {},
         "groups": [],
+        "groups_total": 0,
         "items": {c: [] for c in CLASSES},
     }
     report = _latest(cfg)
@@ -84,15 +86,18 @@ def summary(cfg: Any) -> dict[str, Any]:
                     if len(body["items"][cls]) < PER_CLASS:
                         body["items"][cls].append(item)
     body["counts"] = {c: n for c, n in counts.items() if n}
-    body["groups"] = list(groups.values())
-    if body["groups"]:
-        body["counts"]["duplicate"] = sum(len(g) for g in body["groups"])
+    body["groups"] = list(groups.values())[:MAX_GROUPS]
+    body["groups_total"] = len(groups)
+    if groups:
+        body["counts"]["duplicate"] = sum(len(g) for g in groups.values())
     return body
 
 
 def thumbnail(cfg: Any, rel: str) -> Path:
     """A miniatura (no cache) de uma imagem de `paths.images`."""
     library = folder_for(cfg, "images")
+    if "\x00" in rel:
+        raise PreviewError("Caminho inválido.")
     src = library / rel
     try:
         ensure_within(library, src.resolve(), key=LIBRARY_KEY)
@@ -107,10 +112,7 @@ def thumbnail(cfg: Any, rel: str) -> Path:
     dest = cache / name
     if not dest.is_file():
         chain = presets.parse([{"resize": THUMB}, "strip"])
-        try:
-            imaging.apply(src, dest, chain, fmt="webp")
-        except imaging.ImagingError as exc:
-            raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
+        render_into_cache(src, dest, chain, fmt="webp")
         _prune(cache)
     return dest
 

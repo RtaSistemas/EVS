@@ -57,7 +57,7 @@ src/emupipeline/
 │   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
 │   ├── presets.py          registro fechado de operações + presets embutidos (D8, D20)
 │   ├── triage.py           classes (small/blank/blurry/pixel_art) e duplicatas (D10–D12)
-│   ├── hashing.py          hash de arquivo (único lugar)
+│   ├── hashing.py          hash de arquivo (único lugar); remember() = um hash por conteúdo por arquivo do lote
 │   ├── exec.py             programa externo (único lugar): run, lines, spawn
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
 │   ├── registry.py         @register + autodiscover() via entry-points
@@ -98,6 +98,7 @@ src/emupipeline/
     ├── settings_api.py     tela Configurações: ler, gravar (422/409), histórico, seletor de pasta
     ├── originals_api.py    originais: listar, restaurar, apagar (o mesmo core.trash do terminal)
     ├── command_jobs.py     upscale-bench, catalog scan/import-dat, dats fetch, archive pack como subprocesso (5 comandos fixos)
+    ├── idle.py             encerra comando/instalação calados por tempo demais (IdleGuard)
     ├── triage_view.py      triagem: CSV mais novo + miniaturas (ImageMagick) em cache limitado
     └── ui/                 index.html, app.js, settings.js, originals.js, commands.js, triage.js,
                             style.css (sem framework, sem build)
@@ -122,6 +123,11 @@ Decisões de projeto (lixeira, verificação, pins, configuração no banco…):
 
 Nos testes, programas externos são simulados num ponto só: o fixture `programs`
 (`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.
+
+## Plataforma: só PC (D27)
+
+O programa e o painel rodam no PC (Linux desktop). Não teste, não otimize e não escreva
+código para Steam Deck nem para celular. Checagem de layout: tamanhos de janela de PC.
 
 ## Regras de arquitetura (fase A)
 

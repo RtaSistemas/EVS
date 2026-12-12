@@ -328,7 +328,8 @@ class CompressConfig(Section):
     """Formato dos jogos de PSP."""
     verify_level: str = Field(default="basic", pattern="^(basic|full)$")
     """basic: CHD/RVZ pela própria ferramenta, CSO/ZSO pelo cabeçalho; full: CSO/ZSO também
-    descomprimidos e comparados com a origem (lento)."""
+    descomprimidos e comparados com a origem (lento). Com delete_original, CSO/ZSO é
+    sempre conferido por inteiro: a ISO só sai depois disso."""
 
 
 class CatalogConfig(Section):

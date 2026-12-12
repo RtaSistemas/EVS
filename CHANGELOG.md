@@ -9,6 +9,66 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔍 Rodada de qualidade 2 (2026-12-10)
+
+Três revisões independentes (o próprio PR, módulos ainda não auditados e a interface) e checagem no navegador.
+
+**Arquivos do usuário e segurança**
+- **Organize:** um DAT com `../../fora` fazia a imagem ser gravada fora da biblioteca; nome com `/`, `\` ou `..` agora é pulado.
+- **Ports:** o `autorun.sh` é montado com `shlex`. Uma pasta chamada `Jogo $(comando)` executava o comando ao abrir o jogo. Gamemode e MangoHud viravam um nome só, e o executável era procurado no PATH.
+- **Archive verify:** caminhos do manifesto que saem do pacote são acusados; arquivos a mais também.
+- **`trash purge`:** recusa idade negativa ou `nan` (que apagava tudo).
+- **`dats fetch`:** baixar de novo conserta um DAT corrompido; o arquivo no lugar sempre vai para `versions/`; um lock ilegível não é reescrito.
+- **optimize/normalize:** `intro.avi`/`intro.mp4` e `mario.jpg`/`mario.png` (logo) não se sobrescrevem.
+- **Configuração:** `$VAR` nos caminhos é expandido antes de juntar ao `base_dir`.
+- **gamelist.xml:** `<name>` (antes `<n>`, sem nome no ES-DE); imagens fora da pasta do gamelist não quebram mais.
+
+**Catálogo**
+- Nome de arquivo que não é UTF-8, zip com nome inválido ou pasta ilegível não derrubam mais a varredura; uma pasta ilegível não apaga do catálogo os jogos dela.
+- Índice novo (esquema 2, migração automática): 2ª varredura de 10 mil arquivos 9,6 s → 0,23 s.
+
+**Painel**
+- A confirmação de "Executar de verdade" usa a config de agora (depois de ligar `delete_original`, dizia que nada seria apagado).
+- O plano de instalação revisto é o que se instala (destino e versão).
+- Diálogos pelo teclado: foco entra, Esc fecha, foco volta; Tab nas Configurações vai ao próximo campo.
+- Cliques duplos, respostas antigas da prévia e estado dos comandos depois de recarregar a página.
+- Cancelar para com SIGINT primeiro (a limpeza roda); processo de root não aparece como "cancelado"; o benchmark escreve sem buffer.
+- Triagem: no máximo 100 grupos de duplicadas por vez.
+- Espaço em disco: o que o temporário já gravou não conta duas vezes.
+
+### 🔍 Auditoria: falhas, segurança e desempenho (2026-12-10)
+
+**Arquivos do usuário**
+- **Restaurar trazia a versão errada.** Um arquivo guardado duas vezes na mesma execução (preset e depois upscale) voltava como a versão do meio. Agora volta a primeira; as intermediárias ficam guardadas e aparecem como "versões intermediárias".
+- **Jogos com várias faixas** (`Game (Track 2).bin` citado por um CUE/GDI) não são mais comprimidos faixa por faixa.
+- **CSO/ZSO com `delete_original`** é descomprimido e comparado com a ISO antes de ela sair (o cabeçalho não bastava).
+- **Espaço em disco com gravações em paralelo**: cada gravação reserva o que vai gravar; as outras descontam.
+- **Queda de energia**: o arquivo novo vai para o disco (`fsync`) antes de tomar o lugar do antigo.
+- A limpeza de parciais antigos não entra mais na pasta de originais.
+- Dois arquivos com o mesmo destino (`sf2.png` e `sf2.jpg` → `sf2.webp`): um é pulado com aviso, em vez de um sobrescrever o outro.
+- **DAT**: o nome exato da ROM ("Tetris (Tengen)", "mahjong_game") é procurado como está; antes podia cair em outro jogo.
+- Simular não migra o `state.db`; o DAT e o `metrics.json` vêm do config da execução.
+
+**Painel**
+- Uma tarefa por vez de verdade (steps, ferramentas, comandos): instalar ferramentas no meio de um comando agora é recusado.
+- **Cancelar** vale também para comandos e instalação de ferramentas (senha esquecida, download parado).
+- Prévia de preset atualiza quando o preset muda; prévia e miniatura nunca ficam pela metade no cache.
+- Outra página não consegue ler a API do painel (`Sec-Fetch-Site`): uma imagem de outro site rodava o ImageMagick à vontade.
+- Caminho com byte NUL: erro 400 em vez de 500.
+- Configurações cabem numa tela de celular (o menu vira uma faixa no topo).
+- **Comando ou instalação calados por tempo demais são encerrados** (60 min sem saída para comandos, 20 min para instalação: janela de senha esquecida, download parado). O limite é por silêncio, não pelo tempo total; a varredura do catálogo escreve o andamento pelo menos a cada minuto.
+
+**Downloads**
+- Download que passa do tamanho anunciado (+10%) é interrompido.
+- `.tar` com links encadeados é recusado em qualquer versão do Python.
+
+**Desempenho**
+- **Cada imagem é lida uma vez para o hash**, não 2–3: durante o processamento de um arquivo, o SHA-256 do mesmo conteúdo é lembrado (`hashing.remember`, chave volume+inode+tamanho+mtime: qualquer mudança lê de novo).
+- Busca aproximada no DAT ~6× mais rápida (300 buscas em 20 mil títulos: 8,0 s → 1,25 s; resultados idênticos).
+- O hash de `is_done`/`mark_done` é calculado fora da trava do banco (as threads não esperam umas pelas outras).
+- Eventos ao vivo (SSE): custo proporcional ao que é novo, não ao buffer inteiro.
+- Log do painel e saída de comandos entram em lote, uma vez por quadro de tela; a saída de comandos tem limite de tamanho.
+
 ### 🧱 Débitos técnicos (2026-12-10)
 
 - **`main` e PRs (D26).** A branch `main` passa a ser o ponto estável; cada entrega chega por pull request e só o dono faz o merge.

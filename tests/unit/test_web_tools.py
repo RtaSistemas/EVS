@@ -128,6 +128,49 @@ class TestToolJobs:
             jobs.wait(5)
         assert jobs.last["status"] == "failed"
 
+    def test_a_forgotten_password_window_is_closed(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.web import idle
+        from tests.unit.test_web_commands import _BlockingProc
+
+        monkeypatch.setattr(idle, "TOOLS_IDLE_S", 0.05)
+        events = EventLog()
+        jobs = tj.ToolJobs(events)
+        proc = _BlockingProc()
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch("emupipeline.core.exec.subprocess.Popen", return_value=proc),
+        ):
+            jobs.start("install", ["chdman"], "user")
+            jobs.wait(5)
+        assert proc.terminated and jobs.last["status"] == "failed"
+        msgs = [e["event"].get("msg", "") for e in events.since(0) if e["type"] == "tool"]
+        assert any(m.startswith("Parado:") for m in msgs)
+
+    def test_cancel_a_stuck_install(self, tmp_path: Any) -> None:
+        """Janela de senha esquecida aberta não prende o painel: Cancelar encerra."""
+        from tests.unit.test_web_commands import _BlockingProc
+
+        events = EventLog()
+        jobs = tj.ToolJobs(events)
+        proc = _BlockingProc()
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch("emupipeline.core.exec.subprocess.Popen", return_value=proc),
+        ):
+            jobs.start("install", ["chdman"], "user")
+            for _ in range(200):
+                if any(e["type"] == "tool" for e in events.since(0)):
+                    break
+                proc.stopped.wait(0.01)
+            assert jobs.cancel() is True
+            jobs.wait(5)
+        assert proc.terminated and jobs.last["status"] == "cancelled"
+        assert jobs.cancel() is False
+
 
 class TestEndpoints:
     def test_tools_list(self, client: Any) -> None:

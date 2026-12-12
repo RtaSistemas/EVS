@@ -28,7 +28,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from emupipeline.core import done, space
+from emupipeline.core import done, hashing, space
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.logger import setup_logger
@@ -220,15 +220,19 @@ class BaseProcessor(ABC):
         lado, então o novo arquivo é espaço a mais. Sem espaço (com a reserva), levanta
         `NotEnoughSpace` e o lote para.
         """
+        need = int(src.stat().st_size * self.space_factor(src))
         try:
-            space.require(dest.parent, int(src.stat().st_size * self.space_factor(src)))
+            # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
+            with (
+                atomic_write(
+                    dest, discard_existing=lambda old: self.discard(old, reason=reason)
+                ) as tmp,
+                space.reserve(dest.parent, need, writing=tmp),
+            ):
+                write(tmp)
         except space.NotEnoughSpace as exc:
             self._stop_for_space(str(exc))
             raise
-        with atomic_write(
-            dest, discard_existing=lambda old: self.discard(old, reason=reason)
-        ) as tmp:
-            write(tmp)
         if dest != src and (src.exists() or src.is_symlink()):
             self.discard(src, reason=reason)
 
@@ -345,6 +349,29 @@ class BaseProcessor(ABC):
         self.logger.info(f"Encontrados {len(files)} arquivo(s).")
         return files
 
+    def unique_outputs(self, files: list[Path], dest_of: Callable[[Path], Path]) -> list[Path]:
+        """
+        Tira da lista quem grava no mesmo destino que outro (sf2.png e sf2.jpg → sf2.webp).
+
+        Fica o arquivo que já é o próprio destino; senão, o primeiro. Os outros são pulados
+        com um aviso (renomeie um deles): em paralelo, um sobrescreveria o outro.
+        """
+        groups: dict[Path, list[Path]] = {}
+        for path in files:
+            groups.setdefault(dest_of(path), []).append(path)
+        skipped: set[Path] = set()
+        for dest, group in groups.items():
+            chosen = dest if dest in group else group[0]
+            for other in group:
+                if other != chosen:
+                    skipped.add(other)
+                    self.logger.warning(
+                        f"{other.name}: {chosen.name} também vira {dest.name}; pulei este "
+                        "(renomeie um dos dois)."
+                    )
+                    self.update_stat("skipped_collision")
+        return [p for p in files if p not in skipped]
+
     # ------------------------------------------------------------------
     # Runner paralelo com executor configurável
     # ------------------------------------------------------------------
@@ -409,7 +436,10 @@ class BaseProcessor(ABC):
             _file_note.info = None
             return "skipped_no_space", 0.0, {}
         try:
-            status = self.process_file(file_path)
+            # Um arquivo por vez nesta thread: o mesmo conteúdo é hasheado uma vez só
+            # (já feito?, triagem, pasta de originais).
+            with hashing.remember():
+                status = self.process_file(file_path)
         except Exception as exc:
             self.logger.error(f"Erro em {file_path.name}: {exc}", exc_info=True)
             _file_note.info.setdefault("detail", f"{type(exc).__name__}: {exc}")

@@ -25,19 +25,26 @@ async function loadTriage() {
   }
   const c = data.counts;
   const parts = Object.entries(TRIAGE_TITLES).filter(([k]) => c[k]).map(([k, t]) => `${t.toLowerCase()}: ${c[k]}`);
-  if (c.duplicate) parts.push(`duplicadas: ${data.groups.length} grupo(s)`);
+  if (c.duplicate) parts.push(`duplicadas: ${data.groups_total} grupo(s)`);
   sum.textContent = parts.length ? parts.join(" · ") : "Nada a apontar.";
   $("#btn-tri-open").disabled = false;
   cmdState.triage = data;
 }
 
+function closeTriage() {
+  $("#tri-overlay").classList.add("hidden");
+  restoreFocus("tri");
+}
+
 function openTriage() {
   const data = cmdState.triage;
   if (!data) return;
+  rememberOpener("tri");
   const body = $("#tri-body");
   body.replaceChildren(el("p", { class: "hint", text: `Relatório ${data.report}. A triagem só relata: nada foi alterado. Decida você o que fazer com cada imagem.` }));
   if (data.groups.length) {
-    body.append(el("h3", { class: "tri-h", text: `Duplicadas (${data.groups.length} grupos)` }));
+    const shown = data.groups_total > data.groups.length ? ` — mostrando ${data.groups.length}` : "";
+    body.append(el("h3", { class: "tri-h", text: `Duplicadas (${data.groups_total} grupos)${shown}` }));
     for (const g of data.groups) {
       body.append(el("div", { class: "tri-group" }, ...g.map((p) => thumbCell({ path: p }))));
     }
@@ -50,10 +57,11 @@ function openTriage() {
       el("div", { class: "tri-grid" }, ...items.map(thumbCell)));
   }
   $("#tri-overlay").classList.remove("hidden");
+  $("#btn-tri-close").focus();
 }
 
 function bindTriage() {
   $("#btn-tri-open").addEventListener("click", openTriage);
   $("#btn-tri-refresh").addEventListener("click", loadTriage);
-  $("#btn-tri-close").addEventListener("click", () => $("#tri-overlay").classList.add("hidden"));
+  $("#btn-tri-close").addEventListener("click", closeTriage);
 }

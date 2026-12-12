@@ -322,8 +322,11 @@ def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any
     paths_raw = work.get("paths") or {}
     for key, val in paths_raw.items():
         # Vazio fica como está: o schema recusa (base / "" seria o próprio base_dir).
-        if isinstance(val, str) and val.strip() and not val.startswith(("/", "~")):
-            paths_raw[key] = str(base / val)
+        if not (isinstance(val, str) and val.strip()):
+            continue
+        # $VAR primeiro (como core.paths.resolve_user_path): "$ROMS/x.dat" é absoluto.
+        expanded = os.path.expandvars(val)
+        paths_raw[key] = expanded if expanded.startswith(("/", "~")) else str(base / expanded)
 
     work.pop("schema_version", None)
     schema = load_and_validate(origin, work)

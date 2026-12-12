@@ -80,6 +80,7 @@ function cfgShow(value) {
 /* ── abrir, ler e gravar ────────────────────────────────────────── */
 
 async function openSettings(section = null) {
+  rememberOpener("settings");
   $("#settings-overlay").classList.remove("hidden");
   await loadSettings();
   if (section) cfgState.section = section;
@@ -92,6 +93,7 @@ function closeSettings() {
   if (cfgDirty() && !window.confirm("Descartar as mudanças que não foram gravadas?")) return;
   $("#settings-overlay").classList.add("hidden");
   closePicker();
+  restoreFocus("settings");
 }
 
 async function loadSettings() {
@@ -153,8 +155,11 @@ async function afterNewVersion() {
   await loadSettings();
   renderSettings();
   await loadInfo();
-  loadEnv();
-  loadPreviewLists();
+  // Tudo o que depende da config: avisos dos steps ("apaga arquivos"), ferramentas
+  // que faltam e os cartões (que ficavam em "Carregando…" sem config).
+  for (const load of [loadSteps, loadReports, loadEnv, loadPreviewLists, loadOriginals, loadCatalog, loadDats, loadTriage]) {
+    Promise.resolve().then(load).catch((e) => toast(e.message, true));
+  }
 }
 
 /* ── desenho ────────────────────────────────────────────────────── */
@@ -242,8 +247,22 @@ function isPathSpec(spec) {
   return spec.format === "path";
 }
 
+// Redesenha depois que o foco já foi para o próximo campo (Tab, clique) e o devolve a
+// ele: redesenhar no "change" trocava o campo de destino e o foco caía no topo da página.
+const FOCUSABLE = "#settings-body input, #settings-body select, #settings-body textarea, #settings-body button";
+
+function renderKeepingFocus() {
+  setTimeout(() => {
+    // A posição do foco entre os controles (o botão 📄 do seletor não tem id).
+    const at = [...document.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement);
+    renderSettings();
+    const again = at >= 0 ? document.querySelectorAll(FOCUSABLE)[at] : null;
+    if (again) again.focus();
+  }, 0);
+}
+
 function renderControl(spec, path, id, stored, fallback, nullable) {
-  const set = (value) => { cfgSet(cfgState.values, path, value); delete cfgState.errors[path.join(".")]; renderSettings(); };
+  const set = (value) => { cfgSet(cfgState.values, path, value); delete cfgState.errors[path.join(".")]; renderKeepingFocus(); };
   const choices = cfgChoices(spec);
 
   if (spec.type === "boolean") {
@@ -290,7 +309,7 @@ function renderControl(spec, path, id, stored, fallback, nullable) {
     area.addEventListener("change", () => {
       if (area.value.trim() === "") { set(undefined); return; }
       try { set(JSON.parse(area.value)); }
-      catch { cfgState.errors[path.join(".")] = "JSON inválido"; renderSettings(); }
+      catch { cfgState.errors[path.join(".")] = "JSON inválido"; renderKeepingFocus(); }
     });
     return el("div", {}, area, el("div", { class: "cfg-hint", text: "Em JSON." }));
   }
@@ -351,7 +370,8 @@ async function renderHistory(body) {
 
 async function showChanges(revision, box) {
   if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
-  const old = await api(`/api/settings/revision/${revision}`);
+  let old;
+  try { old = await api(`/api/settings/revision/${revision}`); } catch (e) { toast(e.message, true); return; }
   const a = flatten(old.values);
   const b = flatten(cfgState.saved);
   box.replaceChildren();
@@ -406,18 +426,25 @@ async function loadShortcuts() {
   } catch { box.replaceChildren(); }
 }
 
+// Só a resposta do pedido mais recente vale: a listagem da home (ao abrir) pode chegar
+// depois da pasta que o usuário digitou e trocaria a tela por uma pasta velha.
+let pickerRequest = 0;
+
 async function browsePicker(target) {
   const picker = cfgState.picker;
   const file = picker.kind === "file";
   const hidden = $("#picker-hidden").checked;
+  const mine = ++pickerRequest;
   let data;
   try {
     data = await api(`/api/fs/dirs?path=${encodeURIComponent(target)}&files=${file}&hidden=${hidden}`);
   } catch (e) {
+    if (mine !== pickerRequest) return;
     if (target) { toast(`${e.message} Mostrando a home.`, true); return browsePicker(""); }
     toast(e.message, true);
     return;
   }
+  if (mine !== pickerRequest || cfgState.picker !== picker) return;
   picker.current = data.path;
   $("#picker-path").textContent = data.path;
   $("#picker-goto").value = data.path;
@@ -458,8 +485,8 @@ function choosePicker() {
 }
 
 function bindSettings() {
-  $("#btn-settings-open").addEventListener("click", () => openSettings());
-  $("#btn-settings-edit").addEventListener("click", () => openSettings("paths"));
+  $("#btn-settings-open").addEventListener("click", () => openSettings().catch((e) => toast(e.message, true)));
+  $("#btn-settings-edit").addEventListener("click", () => openSettings("paths").catch((e) => toast(e.message, true)));
   $("#btn-settings-close").addEventListener("click", closeSettings);
   $("#btn-settings-save").addEventListener("click", saveSettings);
   $("#btn-settings-discard").addEventListener("click", () => {

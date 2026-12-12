@@ -29,10 +29,16 @@ function describeRestore(res) {
   if (res.corrupt.length) parts.push(`${res.corrupt.length} com SHA-256 diferente (não voltam)`);
   if (res.permanent.length) parts.push(`${res.permanent.length} apagados de vez`);
   if (res.already.length) parts.push(`${res.already.length} já restaurados`);
+  if (res.superseded && res.superseded.length) parts.push(`${res.superseded.length} versões intermediárias (ficam guardadas)`);
   return parts.join(" · ");
 }
 
+// Um restaurar/apagar por vez: clique duplo abriria duas confirmações seguidas.
+let originalsBusy = false;
+
 async function restoreOriginals(run) {
+  if (originalsBusy) return;
+  originalsBusy = true;
   try {
     const plan = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id, dry_run: true } });
     if (!plan.restored.length && !plan.conflicts.length) {
@@ -48,6 +54,7 @@ async function restoreOriginals(run) {
     }
     toast(`Restaurado: ${res.restored.length + res.replaced.length} arquivo(s).`);
   } catch (e) { toast(e.message, true); }
+  finally { originalsBusy = false; }
   loadOriginals();
 }
 
@@ -55,6 +62,8 @@ async function purgeOriginals() {
   const days = parseFloat($("#orig-days").value);
   if (!Number.isFinite(days) || days < 0) { toast("Informe os dias (0 ou mais).", true); return; }
   const everything = days === 0;
+  if (originalsBusy) return;
+  originalsBusy = true;
   try {
     const plan = await api("/api/originals/purge", { method: "POST", body: { older_than_days: days, dry_run: true, everything } });
     if (!plan.runs.length) { toast(`Nenhuma execução com mais de ${days} dia(s).`); return; }
@@ -63,6 +72,7 @@ async function purgeOriginals() {
     const res = await api("/api/originals/purge", { method: "POST", body: { older_than_days: days, everything } });
     toast(`Apagado: ${fmtSize(res.freed_bytes)} liberados.`);
   } catch (e) { toast(e.message, true); }
+  finally { originalsBusy = false; }
   loadOriginals();
 }
 

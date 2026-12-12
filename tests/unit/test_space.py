@@ -72,6 +72,77 @@ class TestRequire:
         space.require(tmp_path, 0)
 
 
+class TestReserve:
+    """Vários arquivos gravando juntos (run_parallel) dividem o mesmo espaço livre."""
+
+    @pytest.fixture
+    def free(self, monkeypatch: pytest.MonkeyPatch):
+        def set_free(value: int) -> None:
+            monkeypatch.setattr(space, "free_bytes", lambda path: value)
+
+        return set_free
+
+    def test_a_second_writer_counts_what_the_first_will_write(self, free, tmp_path: Path) -> None:
+        free(10 * GIB)
+        with space.reserve(tmp_path, 5 * GIB):
+            assert space.reserved_bytes(tmp_path) == 5 * GIB
+            # 10 − 5 − 5 < reserva
+            with (
+                pytest.raises(space.NotEnoughSpace) as info,
+                space.reserve(tmp_path / "s", 5 * GIB),
+            ):
+                pass
+            assert "5.0 GB já reservados" in str(info.value)
+            with space.reserve(tmp_path, 4 * GIB):  # 10 − 5 − 4 = 1: sobra a reserva
+                assert space.reserved_bytes(tmp_path) == 9 * GIB
+            assert space.reserved_bytes(tmp_path) == 5 * GIB
+        assert space.reserved_bytes(tmp_path) == 0
+        with space.reserve(tmp_path, 5 * GIB):  # o primeiro terminou: cabe de novo
+            pass
+
+    def test_what_is_already_written_is_not_counted_twice(self, free, tmp_path: Path) -> None:
+        """O espaço livre já desconta o que o temporário gravou; a reserva conta só o resto."""
+        free(10 * GIB)
+        tmp = tmp_path / ".tmp_video"
+        tmp.write_bytes(b"x" * 1000)
+        with space.reserve(tmp_path, 5000, writing=tmp):
+            assert space.reserved_bytes(tmp_path) == 4000
+            tmp.write_bytes(b"x" * 6000)  # gravou mais do que estimou: nada negativo
+            assert space.reserved_bytes(tmp_path) == 0
+        assert space.reserved_bytes(tmp_path) == 0
+
+    def test_a_reservation_without_a_file_counts_everything(self, free, tmp_path: Path) -> None:
+        free(10 * GIB)
+        with space.reserve(tmp_path, 5000, writing=tmp_path / "ainda-nao-existe"):
+            assert space.reserved_bytes(tmp_path) == 5000
+
+    def test_released_when_the_write_fails(self, free, tmp_path: Path) -> None:
+        free(10 * GIB)
+        with pytest.raises(RuntimeError), space.reserve(tmp_path, 5 * GIB):
+            raise RuntimeError("magick morreu")
+        assert space.reserved_bytes(tmp_path) == 0
+
+    def test_a_refused_reservation_holds_nothing(self, free, tmp_path: Path) -> None:
+        free(1 * GIB)
+        with pytest.raises(space.NotEnoughSpace), space.reserve(tmp_path, 1):
+            pass
+        assert space.reserved_bytes(tmp_path) == 0
+
+    def test_message_without_others_is_the_plain_one(self, free, tmp_path: Path) -> None:
+        free(2 * GIB)
+        with pytest.raises(space.NotEnoughSpace) as info, space.reserve(tmp_path, 3 * GIB):
+            pass
+        assert str(info.value) == (
+            f"sem espaço: precisa de 3.0 GB (mais 1.0 GB de reserva) e há 2.0 GB livres em "
+            f"{tmp_path}"
+        )
+
+    def test_a_missing_folder_uses_the_nearest_existing_one(self, free, tmp_path: Path) -> None:
+        free(10 * GIB)
+        with space.reserve(tmp_path / "ainda" / "nao", 2 * GIB):
+            assert space.reserved_bytes(tmp_path) == 2 * GIB
+
+
 class TestEstimate:
     def test_sums_by_volume(self, tmp_path: Path) -> None:
         a = tmp_path / "a.png"

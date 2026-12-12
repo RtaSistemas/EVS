@@ -28,6 +28,59 @@ def _proc(lines: list[str], code: int = 0) -> MagicMock:
     return proc
 
 
+class _BlockingProc:
+    """Processo que só termina quando recebe terminate() (cancelar)."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.stopped = threading.Event()
+        self.returncode: int | None = None
+        self.terminated = False
+        self.signals: list[int] = []
+
+    @property
+    def stdout(self) -> Any:
+        def _lines() -> Any:
+            yield "começou\n"
+            self.stopped.wait(5)
+
+        return _Stream(_lines())
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self.returncode = -15
+        self.stopped.set()
+
+    def send_signal(self, sig: int) -> None:
+        """SIGINT: o comando Python sai pelo KeyboardInterrupt."""
+        self.signals.append(sig)
+        self.terminate()
+
+    def kill(self) -> None:
+        self.terminate()
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.stopped.wait(timeout)
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+
+class _Stream:
+    def __init__(self, it: Any) -> None:
+        self._it = it
+
+    def __iter__(self) -> Any:
+        return self._it
+
+    def close(self) -> None:
+        """Nada a fechar."""
+
+
 @pytest.fixture
 def client(config_factory: Any) -> Any:
     config_factory()
@@ -151,6 +204,101 @@ class TestRun:
                 jobs.start("upscale-bench", {})
             jobs.wait(5)
 
+    def test_cancel_terminates_the_process(self) -> None:
+        """Comando travado (pkexec esperando senha, download parado) pode ser cancelado."""
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        proc = _BlockingProc()
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            jobs.start("upscale-bench", {})
+            for _ in range(100):
+                if any(e["type"] == "cmd" for e in events.since(0)):
+                    break
+                import time
+
+                time.sleep(0.01)
+            assert jobs.cancel() is True
+            jobs.wait(5)
+        assert proc.terminated
+        assert jobs.last is not None and jobs.last["status"] == "cancelled"
+        assert not jobs.running
+
+    def test_a_silent_command_is_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Travado sem escrever nada (download parado): o painel não fica preso para sempre."""
+        from emupipeline.web import idle
+
+        monkeypatch.setattr(idle, "COMMAND_IDLE_S", 0.05)
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        proc = _BlockingProc()
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            job = jobs.start("catalog-scan", {"path": "/", "device": "pc"})
+            jobs.wait(5)
+        assert proc.terminated and jobs.last is not None and jobs.last["status"] == "failed"
+        last = [e for e in events.since(0) if e["type"] == "cmd"][-1]
+        assert last["line"].startswith("Parado: 0 min sem nenhuma saída")
+        assert last["job"] == job["id"]  # o painel mostra a linha no comando certo
+
+    def test_cancel_asks_with_sigint_first(self) -> None:
+        """SIGINT: o comando Python roda os `finally` (temporários do benchmark somem)."""
+        import signal
+
+        jobs = cj.CommandJobs(EventLog())
+        proc = _BlockingProc()
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            jobs.start("upscale-bench", {})
+            while not jobs.cancel():
+                jobs.wait(0.01)
+            jobs.wait(5)
+        assert proc.signals[0] == signal.SIGINT
+
+    def test_a_process_that_cannot_be_signalled_is_not_reported_cancelled(self) -> None:
+        """Processo de root (pkexec): o Cancelar diz que não conseguiu; o fim é o real."""
+        events = EventLog()
+        jobs = cj.CommandJobs(events)
+        proc = _BlockingProc()
+
+        def refuse(sig: int) -> None:
+            raise PermissionError("processo de root")
+
+        proc.send_signal = refuse  # type: ignore[method-assign]  # — simula processo de outro usuário
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            jobs.start("upscale-bench", {})
+            for _ in range(200):
+                if any(e["type"] == "cmd" for e in events.since(0)):
+                    break
+                jobs.wait(0.01)
+            assert jobs.cancel() is False
+            proc.stopped.set()  # o processo termina sozinho, com sucesso
+            jobs.wait(5)
+        assert jobs.last is not None and jobs.last["status"] == "done"
+
+    def test_commands_run_without_output_buffering(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Num pipe o print do Python só sai no fim: o guarda acharia o benchmark travado."""
+        monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)  # vem do comando, não do ambiente
+        jobs = cj.CommandJobs(EventLog())
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])) as popen:
+            jobs.start("upscale-bench", {})
+            jobs.wait(5)
+        assert popen.call_args.kwargs["env"]["PYTHONUNBUFFERED"] == "1"
+
+    def test_cancel_with_nothing_running(self) -> None:
+        assert cj.CommandJobs(EventLog()).cancel() is False
+
+    def test_after_a_cancel_the_next_command_runs_normally(self) -> None:
+        jobs = cj.CommandJobs(EventLog())
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_BlockingProc()):
+            jobs.start("upscale-bench", {})
+            while not jobs.cancel():
+                jobs.wait(0.01)
+            jobs.wait(5)
+        assert jobs.last is not None and jobs.last["status"] == "cancelled"
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])):
+            jobs.start("upscale-bench", {})
+            jobs.wait(5)
+        assert jobs.last["status"] == "done"
+        assert jobs.cancel() is False  # terminou: não há o que cancelar
+
 
 class TestRoutes:
     def test_bench_starts(self, client: Any) -> None:
@@ -171,6 +319,26 @@ class TestRoutes:
         with patch.object(type(client.command_jobs), "running", True):
             r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
         assert r.status_code == 409
+
+    def test_tools_refused_while_a_command_runs(self, client: Any) -> None:
+        """Remover o upscayl no meio do benchmark quebraria o comando."""
+        with patch.object(type(client.command_jobs), "running", True):
+            r = client.post("/api/tools/run", json={"action": "install", "tools": ["igir"]})
+        assert r.status_code == 409
+
+    def test_originals_refused_while_a_command_runs(self, client: Any) -> None:
+        with patch.object(type(client.command_jobs), "running", True):
+            r = client.post("/api/originals/purge", json={"older_than_days": 1})
+        assert r.status_code == 409
+
+    def test_cancel_route_stops_a_command(self, client: Any) -> None:
+        proc = _BlockingProc()
+        with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
+            client.post("/api/bench", json={})
+            r = client.post("/api/cancel")
+            client.command_jobs.wait(5)
+        assert r.json()["cancelled"] is True and proc.terminated
+        assert client.get("/api/commands").json()["last"]["status"] == "cancelled"
 
     def test_scan_starts(self, client: Any, tmp_path: Path) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])):
@@ -258,6 +426,24 @@ class TestTriageView:
     @pytest.mark.parametrize("bad", ["../fora.png", "/etc/passwd", "snes/nao.png", "snes", ""])
     def test_thumbnail_refuses(self, client: Any, report: dict[str, Any], bad: str) -> None:
         assert client.get("/api/triage/thumb", params={"path": bad}).status_code in (400, 404)
+
+    def test_thumbnail_nul_byte(self, client: Any, report: dict[str, Any]) -> None:
+        r = client.get("/api/triage/thumb", params={"path": "a\x00.png"})
+        assert (r.status_code, r.json()) == (400, {"detail": "Caminho inválido."})
+
+    def test_thumbnail_half_written_is_not_cached(
+        self, client: Any, report: dict[str, Any], fake_magick: Any, programs: Any
+    ) -> None:
+        def half_written(cmd: list[str]) -> Any:
+            Path(cmd[-1].split(":", 1)[1]).write_bytes(b"metade")
+            return (1, "", "magick morreu")
+
+        programs.on("magick", half_written)
+        rel = "snes/a.png"
+        assert client.get("/api/triage/thumb", params={"path": rel}).status_code == 500
+        programs.on("magick", fake_magick)
+        r = client.get("/api/triage/thumb", params={"path": rel})
+        assert r.status_code == 200 and r.content != b"metade"
 
     def test_thumbnail_failure(
         self, client: Any, report: dict[str, Any], fake_magick: Any, programs: Any

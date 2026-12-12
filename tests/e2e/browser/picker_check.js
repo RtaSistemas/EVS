@@ -15,6 +15,13 @@ const { chromium } = require("playwright");
       console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   });
   page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Nova pasta" : undefined));
+  // A primeira listagem (a home, ao abrir) responde devagar: chega DEPOIS da que o
+  // usuário pediu ao digitar o caminho. A tela tem que ficar na pasta pedida.
+  let firstListing = true;
+  await page.route("**/api/fs/dirs**", async (route) => {
+    if (firstListing) { firstListing = false; await new Promise((r) => setTimeout(r, 1500)); }
+    await route.continue();
+  });
   await page.goto(url);
   await page.waitForSelector(".step-list input");
   await page.click("#btn-settings-open");
@@ -28,6 +35,8 @@ const { chromium } = require("playwright");
   await page.fill("#picker-goto", root);
   await page.press("#picker-goto", "Enter");
   await page.waitForSelector(".picker-file");
+  await page.waitForTimeout(2000);  // a resposta atrasada chega aqui
+  out.stayed = (await page.textContent("#picker-path")) === root && (await page.locator(".picker-file").count()) === 1;
   out.hiddenBefore = await page.locator(".picker-dir", { hasText: ".oculta" }).count();
   await page.check("#picker-hidden");
   await page.waitForSelector('.picker-dir:has-text(".oculta")');

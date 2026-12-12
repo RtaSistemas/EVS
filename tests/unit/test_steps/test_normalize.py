@@ -96,6 +96,20 @@ class TestProfiles:
             norm_env.make(profiles={"covers": "fantasma"})
 
 
+class TestSameDestination:
+    def test_jpg_and_png_of_the_same_logo_do_not_overwrite_each_other(self, norm_env: Any) -> None:
+        """Logo com fundo transparente vira PNG: mario.jpg → mario.png, que já existe."""
+        from unittest.mock import patch
+
+        (norm_env.src / "snes" / "marquees" / "mario.png").write_bytes(b"outro logo")
+        step = norm_env.make()()
+        with patch.object(type(step), "run_parallel") as batch:
+            step.run()
+        files = [p.name for p in batch.call_args.args[0] if "marquees" in str(p)]
+        assert files == ["mario.png"]
+        assert step.get_stats()["skipped_collision"] == 1
+
+
 class TestNotTwice:
     """EVS-WO-005 T2: o que já foi normalizado não é normalizado de novo."""
 

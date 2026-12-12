@@ -269,7 +269,9 @@ class TestProgressAndFileReport:
         assert report is not None
         assert report.parent == tmp_project / "output" / "reports"
         assert report.name.startswith("sized-")
-        rows = {r["arquivo"]: r for r in csv.DictReader(report.open(encoding="utf-8"))}
+        rows = {
+            r["arquivo"]: r for r in csv.DictReader(report.read_text(encoding="utf-8").splitlines())
+        }
         bad = rows[str(tmp_project / "bad.png")]
         assert bad["resultado"] == "error"
         assert "arquivo quebrado" in bad["detalhe"]
@@ -532,3 +534,54 @@ class TestInPlace:
         step.mark_done(f, "k")
         assert step.already_done(f, "k")
         assert not step.already_done(f, "outra")
+
+
+class TestUniqueOutputs:
+    """Dois arquivos com o mesmo destino: só um entra no lote."""
+
+    def test_the_file_that_is_already_the_destination_stays(self, tmp_path: Path) -> None:
+        proc = ConcreteProcessor("p")
+        png, webp, other = tmp_path / "sf2.png", tmp_path / "sf2.webp", tmp_path / "kof.png"
+        files = [png, webp, other]
+        kept = proc.unique_outputs(files, lambda p: p.with_suffix(".webp"))
+        assert kept == [webp, other]
+        assert proc.get_stats()["skipped_collision"] == 1
+
+    def test_otherwise_the_first_one_stays_in_order(self, tmp_path: Path) -> None:
+        proc = ConcreteProcessor("p")
+        a, b = tmp_path / "sf2.jpg", tmp_path / "sf2.png"
+        assert proc.unique_outputs([a, b], lambda p: p.with_suffix(".webp")) == [a]
+
+    def test_no_collision_keeps_everything(self, tmp_path: Path) -> None:
+        proc = ConcreteProcessor("p")
+        files = [tmp_path / "a.png", tmp_path / "b.png"]
+        assert proc.unique_outputs(files, lambda p: p.with_suffix(".webp")) == files
+        assert "skipped_collision" not in proc.get_stats()
+
+
+class TestHashOncePerFile:
+    def test_process_file_reads_each_content_once(self, tmp_path: Path, monkeypatch) -> None:
+        """já feito? → triagem → originais: o mesmo SHA-256, uma leitura (core.hashing.remember)."""
+        from emupipeline.core import hashing
+
+        reads: list[str] = []
+        real = hashing.file_digest
+
+        def counting(path, algo="sha256"):
+            reads.append(path.name)
+            return real(path, algo)
+
+        monkeypatch.setattr(hashing, "file_digest", counting)
+
+        class Hashes(BaseProcessor):
+            def process_file(self, file_path: Path) -> str:
+                for _ in range(3):
+                    hashing.file_sha256(file_path)
+                return "processed"
+
+        files = []
+        for name in ("a.png", "b.png"):
+            (tmp_path / name).write_bytes(name.encode())
+            files.append(tmp_path / name)
+        Hashes("h").run_parallel(files)
+        assert sorted(reads) == ["a.png", "b.png"]

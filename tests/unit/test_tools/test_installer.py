@@ -495,3 +495,41 @@ class TestOneUpscaler:
         assert pack.sha256 == "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
         assert pack.url.startswith("https://github.com/xinntao/Real-ESRGAN/releases/")
         assert get_tool("upscayl").primary.name == "upscayl-bin"
+
+
+class TestTarLinks:
+    """Link que aponta para dentro, usado como caminho por outro membro: recusado."""
+
+    def _tar(self, tmp_path: Path, links: list[tuple[str, str]]) -> Path:
+        import io
+        import tarfile
+
+        archive = tmp_path / "a.tar"
+        with tarfile.open(archive, "w") as tar:
+            for name, target in links:
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.SYMTYPE
+                info.linkname = target
+                tar.addfile(info)
+            data = tarfile.TarInfo("bin/tool")
+            data.size = 2
+            tar.addfile(data, io.BytesIO(b"ok"))
+        return archive
+
+    def test_a_chain_of_links_cannot_escape(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("a", "."), ("a/l", "..")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with pytest.raises(InstallError, match="dentro de um link"):
+            _safe_untar(archive, dest)
+
+    def test_a_plain_link_inside_is_fine(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("bin/atalho", "tool")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_untar(archive, dest)
+        assert (dest / "bin" / "tool").read_bytes() == b"ok"

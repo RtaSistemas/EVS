@@ -181,7 +181,7 @@ button, input, select { font: inherit; color: inherit; }
   letter-spacing: .08em;
 }
 
-.field input, .field select, .title-actions select {
+.field input, .field select, .title-actions select, .preview-form select {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 3px;
@@ -592,7 +592,8 @@ button, input, select { font: inherit; color: inherit; }
 .nav-history { margin-top: .6rem; border-top: 1px solid var(--border); border-radius: 0; }
 .settings-body { overflow-y: auto; padding-right: .4rem; }
 .cfg-intro { font-size: .82rem; line-height: 1.5; margin-bottom: .8rem; color: var(--text); }
-.cfg-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: .8rem; }
+/* min(): numa tela mais estreita que 18rem o campo encolhe em vez de passar da borda. */
+.cfg-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: .8rem; }
 .cfg-sub { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: var(--radius); padding: .7rem; }
 .cfg-sub legend { font-size: .74rem; color: var(--accent); padding: 0 .3rem; }
 .cfg-field { display: flex; flex-direction: column; gap: .25rem; padding: .45rem .55rem; border-left: 2px solid var(--border); }
@@ -620,7 +621,7 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .picker-dir:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ── Originais (EVS-WO-007) ─────────────────────────────────────── */
-.orig-list { list-style: none; display: flex; flex-direction: column; gap: .25rem; max-height: 14rem; overflow-y: auto; margin-top: .4rem; }
+.orig-list { font-size: .72rem; list-style: none; display: flex; flex-direction: column; gap: .25rem; max-height: 14rem; overflow-y: auto; margin-top: .4rem; }
 .orig-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .5rem; align-items: center; font-size: .72rem; padding: .3rem .4rem; border: 1px solid var(--border); border-radius: var(--radius); }
 .orig-row .mono { grid-column: 1 / -1; font-size: .66rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
 .orig-purge { display: flex; align-items: center; gap: .4rem; margin-top: .6rem; font-size: .72rem; color: var(--text-dim); }
@@ -646,3 +647,12 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .cat-table { width: 100%; font-size: .62rem; }
 .picker-shortcuts { display: flex; flex-wrap: wrap; gap: .35rem; }
 .picker-file { color: var(--accent2); }
+
+/* Janela estreita do PC: o menu das Configurações vira uma faixa em cima, com rolagem. */
+@media (max-width: 720px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0;
+                  border-bottom: 1px solid var(--border); padding: 0 0 .4rem; }
+  .nav-item { white-space: nowrap; flex: none; }
+  .nav-history { margin-top: 0; border-top: 0; }
+}

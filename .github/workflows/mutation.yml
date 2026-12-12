@@ -35,7 +35,7 @@ on:
 jobs:
   mutmut:
     name: mutmut (módulos de segurança)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

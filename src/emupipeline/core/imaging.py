@@ -154,13 +154,23 @@ def decode_check(path: Path, *, parallel: bool = False) -> Result:
     return Verified(f"{fmt} {width}x{height}")
 
 
+def _run_or_fail(args: Sequence[str], *, parallel: bool) -> None:
+    """Roda o magick para gravar um arquivo; qualquer falha vira ImagingError."""
+    try:
+        result = run_magick(args, parallel=parallel)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ImagingError(f"magick não rodou: {exc}") from None
+    if result.returncode != 0:
+        raise ImagingError(_error(result))
+
+
 def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> None:
     """
     Converte `src` para WebP em `dest` (formato explícito, qualquer extensão).
 
     A transparência é mantida (o WebP guarda canal alfa): um logo continua sem fundo.
     """
-    result = run_magick(
+    _run_or_fail(
         [
             file_arg(src) + "[0]",
             "-quality",
@@ -171,8 +181,6 @@ def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> N
         ],
         parallel=parallel,
     )
-    if result.returncode != 0:
-        raise ImagingError(_error(result))
 
 
 def rmse(a: Path, b: Path) -> float:
@@ -261,8 +269,4 @@ def version() -> str:
 
 def apply(src: Path, dest: Path, chain: Chain, *, fmt: str, parallel: bool = False) -> None:
     """Grava em `dest` (formato `fmt`) a imagem `src` com as operações do preset validado."""
-    result = run_magick(
-        [file_arg(src) + "[0]", *chain.args(), file_arg(dest, fmt=fmt)], parallel=parallel
-    )
-    if result.returncode != 0:
-        raise ImagingError(_error(result))
+    _run_or_fail([file_arg(src) + "[0]", *chain.args(), file_arg(dest, fmt=fmt)], parallel=parallel)

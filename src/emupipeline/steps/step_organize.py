@@ -199,7 +199,15 @@ class ImageOrganizer(BaseProcessor):
             return "no_match"
         # Clones usam o nome do parent para consolidar imagens
         rom_name = game.parent if game.parent else game.name
-        dest_dir = out_dir / game.driver if self._org_mode == "subfolders" else out_dir
+        subfolder = self._org_mode == "subfolders"
+        # Nome e pasta vêm do DAT (baixado da internet): nada de "/", "\\" ou "..".
+        if not _safe_part(rom_name) or (subfolder and not _safe_part(game.driver)):
+            self.logger.warning(
+                f"{file_path.name}: o DAT dá um nome que sairia da pasta de imagens "
+                f"({rom_name!r}); não coloquei."
+            )
+            return "skipped_unsafe_name"
+        dest_dir = out_dir / game.driver if subfolder else out_dir
         dest = dest_dir / f"{rom_name}{file_path.suffix.lower()}"
         return _Candidate(file_path, dest, match_type, score, rom_name)
 
@@ -310,3 +318,8 @@ class ImageOrganizer(BaseProcessor):
             report = Path(reports_dir) / "unmatched_images.txt"
             report.write_text("\n".join(sorted(self._unmatched)), encoding="utf-8")
             self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
+
+
+def _safe_part(name: str) -> bool:
+    """Um nome que vira um único componente de caminho, dentro da pasta de saída."""
+    return bool(name) and name not in {".", ".."} and not any(c in name for c in "/\\\x00")

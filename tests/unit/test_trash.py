@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -100,6 +101,42 @@ class TestRestore:
         assert [file_sha256(p) for p in srcs] == digests
         assert restore(base, "r1").already == res.restored  # segunda vez: nada a fazer
 
+    @pytest.mark.parametrize("replace", [False, True])
+    def test_a_file_put_aside_twice_comes_back_as_the_first_version(
+        self, tmp_path: Path, replace: bool
+    ) -> None:
+        """Preset e depois upscale na mesma execução: volta o original, não o meio do caminho."""
+        base = tmp_path / "base"
+        src = _file(base / "sf2.webp", b"original")
+        t = Trash(base, "r1")
+        t.discard(src, step="presets", reason="x")
+        _file(src, b"depois do preset")
+        t.discard(src, step="upscale", reason="x")
+        _file(src, b"depois do upscale")
+
+        res = restore(base, "r1", replace_existing=True)
+        assert src.read_bytes() == b"original"
+        assert res.restored == [str(src)] and res.superseded == [str(src)]
+        # O intermediário continua guardado; uma segunda restauração não o traz de volta.
+        again = restore(base, "r1", replace_existing=replace)
+        assert src.read_bytes() == b"original"
+        assert again.superseded == [str(src)] and again.restored == []
+
+    def test_after_an_intermediate_version_the_other_files_still_come_back(
+        self, tmp_path: Path
+    ) -> None:
+        base = tmp_path / "base"
+        a = _file(base / "a.webp", b"a original")
+        t = Trash(base, "r1")
+        t.discard(a, step="presets", reason="x")
+        _file(a, b"a meio")
+        t.discard(a, step="upscale", reason="x")
+        b = _file(base / "b.webp", b"b original")
+        t.discard(b, step="upscale", reason="x")
+        res = restore(base, "r1", replace_existing=True)
+        assert a.read_bytes() == b"a original" and b.read_bytes() == b"b original"
+        assert sorted(res.restored) == sorted([str(a), str(b)])
+
     def test_dry_run_moves_nothing(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         src = _file(base / "a.png")
@@ -169,6 +206,19 @@ class TestListAndPurge:
         (info,) = list_runs(base)
         assert info.missing_dirs == [run_dir]
 
+    @pytest.mark.parametrize("days", [float("nan"), -1.0, float("-inf")])
+    def test_nonsense_ages_are_refused(self, tmp_path: Path, days: float) -> None:
+        """`--older-than nan` apagava todas as execuções (created >= nan é sempre falso)."""
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "a.png"), step="s", reason="x")
+        for dry in (True, False):
+            with pytest.raises(TrashError) as info:
+                purge(base, older_than_days=days, dry_run=dry)
+            assert str(info.value) == (
+                f"Idade inválida: {days} dias. Use um número de dias igual ou maior que 0."
+            )
+        assert [r.run_id for r in list_runs(base)] == ["r1"]
+
     def test_purge_only_old_runs(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         Trash(base, "velho").discard(_file(base / "a"), step="s", reason="x")
@@ -191,7 +241,7 @@ class TestListAndPurge:
 
         path = state.state_path(tmp_path)
         path.parent.mkdir(parents=True)
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("PRAGMA user_version = 99")
         with pytest.raises(state.StateError, match="mais nova"), state.connect(tmp_path):
             pass

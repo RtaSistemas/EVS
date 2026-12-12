@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.exec import lines as output_lines
+from emupipeline.web import idle
+from emupipeline.web.idle import IdleGuard, stop_gently
 
 if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
@@ -128,6 +130,8 @@ class CommandJobs:
         self.events = events
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
+        self._cancelled = False  # pragma: no mutate — None e False dão no mesmo (falso)
         self.last: dict[str, Any] | None = None
 
     @property
@@ -184,6 +188,25 @@ class CommandJobs:
             self._thread.start()
         return started
 
+    def cancel(self) -> bool:
+        """
+        Encerra o comando em andamento (senha esquecida, download parado).
+
+        Returns:
+            True se havia um processo e ele foi avisado para terminar.
+        """
+        with self._lock:
+            proc = self._proc
+            if proc is None or proc.poll() is not None:
+                return False
+            self._cancelled = True
+        if stop_gently(proc):
+            return True
+        # Não deu para mandar o sinal (instalação em /opt já roda como root).
+        with self._lock:
+            self._cancelled = False  # pragma: no mutate — None e False dão no mesmo (falso)
+        return False
+
     def wait(self, timeout: float | None = None) -> None:
         """Espera o comando atual terminar (usado em testes)."""
         if self._thread is not None:
@@ -192,17 +215,30 @@ class CommandJobs:
     def _run(self, job: dict[str, Any], cmd: list[str]) -> None:
         code = -1
         try:
-            with output_lines(cmd) as proc:
+            # Sem buffer: num pipe o print do Python só sai no fim, e o guarda de silêncio
+            # acharia travado um benchmark longo que está trabalhando.
+            with (
+                output_lines(cmd, env={"PYTHONUNBUFFERED": "1"}) as proc,
+                IdleGuard(proc, limit_s=idle.COMMAND_IDLE_S) as guard,
+            ):
+                with self._lock:
+                    self._proc = proc
                 if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo
                     raise RuntimeError("estado interno inválido: proc.stdout é None")  # pragma: no mutate — inalcançável  # fmt: skip
                 for line in proc.stdout:
+                    guard.touch()
                     text = line.rstrip()
                     if text:
                         self.events.publish("cmd", job=job["id"], line=text)
             code = proc.returncode
+            if guard.expired:
+                self.events.publish("cmd", job=job["id"], line=guard.message())
         except OSError as exc:
             self.events.publish("cmd", job=job["id"], line=f"Não foi possível iniciar: {exc}")
+        with self._lock:
+            self._proc = None
+            cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
-        job["status"] = "done" if code == 0 else "failed"
+        job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"
         job["finished"] = time.time()
         self.events.publish("cmdjob", job=dict(job))

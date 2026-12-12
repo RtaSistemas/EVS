@@ -209,8 +209,11 @@ class DatMaster:
 
     def _build_bigram_index(self) -> None:
         self._bigrams = defaultdict(set)
+        self._bigram_len: dict[str, int] = {}
         for title in self.title_map:
-            for bg in self._bigrams_of(title):
+            grams = self._bigrams_of(title)
+            self._bigram_len[title] = len(grams)  # calculado uma vez, não a cada busca
+            for bg in grams:
                 self._bigrams[bg].add(title)
 
     @staticmethod
@@ -294,29 +297,33 @@ class DatMaster:
         fuzzy_threshold: float = 0.80,
     ) -> tuple[GameInfo | None, str | None, float]:
         """Como `search`, mais a nota do match: 1.0 para exato, a semelhança para fuzzy."""
+        raw = Path(filename).stem.lower()
         stem = normalize_string(Path(filename).stem)
         if not stem:
             return None, None, 0.0
 
-        # 1. Match exato pelo nome da ROM
-        if stem in self.rom_map:
-            game = self.rom_map[stem]
-            return self.rom_map.get(game.parent, game), "exact_rom", 1.0
+        # 1. Match exato pelo nome da ROM: primeiro o nome como está ("tetris (tengen)",
+        #    "mahjong_game"); normalizar tira parênteses e "_" e cairia em outro jogo.
+        for key in (raw, stem):
+            if key in self.rom_map:
+                game = self.rom_map[key]
+                return self.rom_map.get(game.parent, game), "exact_rom", 1.0
 
         # 2. Match exato pelo título limpo
         if stem in self.title_map:
             return self.title_map[stem], "exact_title", 1.0
 
         # 3. Fuzzy com pré-filtragem por bi-gramas
-        candidates = self._fuzzy_candidates(stem, fuzzy_threshold)
-        if candidates:
-            scored = [(difflib.SequenceMatcher(None, stem, t).ratio(), t) for t in candidates]
+        scored = self._fuzzy_candidates(stem, fuzzy_threshold)
+        if scored:
             score, best = max(scored)
             return self.title_map[best], "fuzzy", round(score, 4)
 
         return None, None, 0.0
 
-    def _fuzzy_candidates(self, stem: str, threshold: float) -> list[str]:
+    def _fuzzy_candidates(self, stem: str, threshold: float) -> list[tuple[float, str]]:
+        """(semelhança, título) dos títulos com semelhança >= `threshold` (cada uma calculada
+        uma vez só)."""
         stem_bgs = set(self._bigrams_of(stem))
         if not stem_bgs:
             return []
@@ -327,7 +334,14 @@ class DatMaster:
                 scores[title] += 1
 
         n_stem = len(stem_bgs)
-        rough = [
-            t for t, cnt in scores.items() if cnt / (n_stem + len(self._bigrams_of(t)) - cnt) >= 0.5
-        ]
-        return [t for t in rough if difflib.SequenceMatcher(None, stem, t).ratio() >= threshold]
+        sizes = self._bigram_len
+        matcher = difflib.SequenceMatcher(None, stem)  # mesma ordem de sempre (a=stem, b=título)
+        scored: list[tuple[float, str]] = []
+        for title, cnt in scores.items():
+            if cnt / (n_stem + sizes[title] - cnt) < 0.5:
+                continue
+            matcher.set_seq2(title)
+            ratio = matcher.ratio()
+            if ratio >= threshold:
+                scored.append((ratio, title))
+        return scored

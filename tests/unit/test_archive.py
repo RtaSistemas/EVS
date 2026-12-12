@@ -248,6 +248,40 @@ class TestVerify:
         with pytest.raises(pack.PackError, match="MANIFEST.json"):
             pack.verify(tmp_path)
 
+    @pytest.mark.parametrize("bad", ["../fora.txt", "/etc/hostname", "dats/../../fora.txt"])
+    def test_a_manifest_cannot_point_outside_the_pack(
+        self, downloads: Path, dats_root: Path, tmp_path: Path, bad: str
+    ) -> None:
+        """Manifesto adulterado apontando para fora: não "confere" arquivos alheios."""
+        import hashlib
+        import json
+
+        out = self._built(downloads, dats_root, tmp_path)
+        outside = tmp_path / "fora.txt"
+        outside.write_bytes(b"x")
+        manifest = json.loads((out / "MANIFEST.json").read_text(encoding="utf-8"))
+        manifest["items"].insert(0, {"path": bad, "sha256": hashlib.sha256(b"x").hexdigest()})
+        (out / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (out / "dats" / "fbneo" / "A.dat").write_bytes(b"mexido")  # depois do item ruim
+        assert pack.verify(out) == [f"fora do pacote: {bad}", "alterado: dats/fbneo/A.dat"]
+
+    def test_a_file_not_in_the_manifest_is_reported(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (out / "dats" / "intruso.dat").write_bytes(b"?")
+        assert pack.verify(out) == ["a mais: dats/intruso.dat"]
+
+    @pytest.mark.parametrize(
+        "body",
+        ["{}", '{"items": [{"path": 1}]}', "[]", '{"items": [{"path": "a", "sha256": 1}]}'],
+    )
+    def test_a_malformed_manifest_is_a_clear_error(self, tmp_path: Path, body: str) -> None:
+        (tmp_path / "MANIFEST.json").write_text(body, encoding="utf-8")
+        with pytest.raises(pack.PackError) as info:
+            pack.verify(tmp_path)
+        assert str(info.value) == f"{tmp_path / 'MANIFEST.json'} não tem o formato esperado."
+
 
 class TestDefaults:
     def test_stamp(self) -> None:

@@ -26,7 +26,7 @@ jobs:
   # ---------------------------------------------------------------------------
   lint:
     name: Lint & Type Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -47,7 +47,7 @@ jobs:
   # ---------------------------------------------------------------------------
   test:
     name: Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +82,7 @@ jobs:
   # ---------------------------------------------------------------------------
   integration:
     name: Integration Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     needs: test
     env:
       # Teste de navegador sem Playwright falha aqui, em vez de ser pulado (browser_ready).
@@ -136,7 +136,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build:
     name: Build Package (wheel + sdist)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     needs: [lint, test]
     steps:
       - uses: actions/checkout@v4
@@ -163,7 +163,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-binary:
     name: Build Standalone Binary (Linux x86_64)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     needs: [lint, test]
     steps:
       - uses: actions/checkout@v4
@@ -215,7 +215,7 @@ jobs:
   # ---------------------------------------------------------------------------
   github-release:
     name: Create GitHub Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     needs: [build, build-binary, integration]
     if: startsWith(github.ref, 'refs/tags/v')
 
@@ -305,7 +305,7 @@ jobs:
   # ---------------------------------------------------------------------------
   release-pypi:
     name: Publish to PyPI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
     needs: [github-release]
     if: startsWith(github.ref, 'refs/tags/v')
     environment: pypi
