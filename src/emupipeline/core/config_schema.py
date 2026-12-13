@@ -342,9 +342,12 @@ class CatalogConfig(Section):
     """Nome da sua pasta → sistema (ex.: "Jogos PS1": psx). Os nomes do ES-DE já são
     conhecidos."""
     ignore_dirs: list[str] = Field(default_factory=list)
-    """Pastas a pular, além das padrão (media, saves…)."""
+    """Pastas a pular, além das padrão (media, saves…). Aceita * e ? (ex.: "Hacks*")."""
     ignore_extensions: list[str] = Field(default_factory=list)
     """Extensões a pular, além das padrão."""
+    ignore_files: list[str] = Field(default_factory=list)
+    """Nomes de arquivo a pular, com * e ? (ex.: "*(Beta)*", "*[BIOS]*"). Colchetes são
+    texto, não curinga. Maiúsculas não importam."""
 
     @field_validator("ignore_extensions")
     @classmethod

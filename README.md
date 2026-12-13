@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](pyproject.toml)
 
-Version 5.0 · Linux (made for Bazzite, EmuDeck, and Steam Deck) · FBNeo and MAME arcade sets
+Version 5.0 · Linux PC (desktop) · FBNeo and MAME arcade sets
 
 ---
 
@@ -23,11 +23,12 @@ Version 5.0 · Linux (made for Bazzite, EmuDeck, and Steam Deck) · FBNeo and MA
 9. [Command line](#9-command-line)
 10. [Control Center (web interface)](#10-control-center-web-interface)
 11. [ROM catalog (compare devices)](#11-rom-catalog-compare-devices)
-12. [Configuration reference](#12-configuration-reference)
-13. [Output files and logs](#13-output-files-and-logs)
-14. [Troubleshooting](#14-troubleshooting)
-15. [For developers](#15-for-developers)
-16. [Glossary](#16-glossary)
+12. [Download DATs and make backup packs](#12-download-dats-and-make-backup-packs)
+13. [Configuration reference](#13-configuration-reference)
+14. [Output files and logs](#14-output-files-and-logs)
+15. [Troubleshooting](#15-troubleshooting)
+16. [For developers](#16-for-developers)
+17. [Glossary](#17-glossary)
 
 ---
 
@@ -51,7 +52,7 @@ EmuPipeline does this work for you. You start it one time. It does each task in 
 Use EmuPipeline if you:
 
 - keep a large arcade or console ROM library;
-- use EmulationStation, EmuDeck, or a Steam Deck;
+- use EmulationStation (ES-DE) or EmuDeck on a Linux PC;
 - want one repeatable process, not many manual tasks.
 
 ### Safety
@@ -88,24 +89,25 @@ You do not need earlier knowledge. These six words appear in the whole document.
 | **DAT file** | An XML file that lists every correct game and its checksum. FBNeo, MAME, and Redump publish them. |
 | **Driver** | The hardware that a game runs on, for example `cps1` or `neogeo`. The DAT file gives the driver. |
 | **Clone** | A game that is a copy of another game (the *parent*) with small changes. |
-| **Step** | One task in the pipeline, for example "convert pictures". There are 13 steps. |
+| **Step** | One task in the pipeline, for example "convert pictures". There are 15 steps. |
 | **Pipeline** | A group of steps that run one after the other. |
 
-More terms are in the [glossary](#16-glossary).
+More terms are in the [glossary](#17-glossary).
 
 ---
 
 ## 3. Quick start
 
-You need Python 3.11 or newer. Run these commands in a terminal.
+Download the program from the [Releases page](https://github.com/rtasistemas/evs/releases/latest) (you do not need Python). Run these commands in a terminal, in the folder of the download.
 
 ```bash
-# 1. Get the code
-git clone https://github.com/rtasistemas/evs.git
-cd evs
+# 1. Check the download, then unpack it
+sha256sum -c emupipeline-linux-x86_64.tar.gz.sha256
+tar -xzf emupipeline-linux-x86_64.tar.gz
+mkdir -p ~/.local/bin && mv emupipeline ~/.local/bin/
+emupipeline --version
 
-# 2. Install the program with all Python extras
-pip install -e ".[full]"
+# 2. (Nothing to install: the program has the Control Center inside.)
 
 # 3. Fill in the settings: open the Control Center (it opens on the Settings
 #    screen when nothing is set), or import a file from another computer
@@ -123,7 +125,7 @@ emupipeline --pipeline --dry-run
 emupipeline --pipeline
 ```
 
-If you prefer a visual interface, run `emupipeline --web`. See [section 10](#10-control-center-web-interface).
+To install from the source code instead, see [section 4.1](#41-the-program). If you prefer a visual interface, run `emupipeline --web`. See [section 10](#10-control-center-web-interface).
 
 If you are not sure, run `emupipeline` with no options. A menu opens. Choose one step at a time.
 
@@ -131,16 +133,26 @@ If you are not sure, run `emupipeline` with no options. A menu opens. Choose one
 
 ## 4. Install
 
-### 4.1 Python packages
+### 4.1 The program
 
-EmuPipeline needs `pydantic` (the check of the settings) and `pyyaml` (the import of an old `config.yaml`). Only the Control Center is optional.
+**Recommended: the binary.** Each release on the [Releases page](https://github.com/rtasistemas/evs/releases/latest) has `emupipeline-linux-x86_64.tar.gz`: one file with Python, all steps, and the Control Center inside. It runs on a 64-bit Linux PC with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Bazzite, Arch, and newer). The commands are in [section 3](#3-quick-start). To update, replace the file.
 
-| Command | What it adds | Why you need it |
+**From the source code** (you need Python 3.11 or newer). The program is not on PyPI, so install it from the repository:
+
+```bash
+git clone https://github.com/rtasistemas/evs.git
+cd evs
+pip install -e ".[full]"
+```
+
+| Extra | What it adds | Why you need it |
 |---|---|---|
-| `pip install emupipeline` | `pyyaml`, `pydantic` | All steps and the command line |
-| `pip install "emupipeline[web]"` | FastAPI, uvicorn | The Control Center (web interface) |
-| `pip install "emupipeline[full]"` | All of the above | Recommended |
-| `pip install -e ".[dev]"` | Test and lint tools | For developers |
+| *(none)* | `pyyaml`, `pydantic` | All steps and the command line |
+| `[web]` | FastAPI, uvicorn | The Control Center (web interface) |
+| `[full]` | All of the above | Recommended |
+| `[dev]` | Test and lint tools | For developers |
+
+The release also has a wheel (`emupipeline-<version>-py3-none-any.whl`): `pip install "emupipeline-5.0.0-py3-none-any.whl[full]"`.
 
 ### 4.2 External programs
 
@@ -287,7 +299,7 @@ flowchart LR
         P["11. Port launchers<br/>make .desktop files"]
         R["13. Image presets<br/>sharpen, restore, logo"]
         T["15. Image triage<br/>report only"]
-        N["16. Normalize pictures<br/>size for Deck or TV"
+        N["16. Normalize pictures<br/>size for Deck or TV"]
     end
 ```
 
@@ -448,7 +460,7 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | `upscale.tile` | `0` (automatic). A smaller number, for example `128`, uses less video memory. |
 | `upscale.gpu_id` | `auto`, or the number of the GPU. |
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
-| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#715-image-presets-image_presets). |
+| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#714-image-presets-image_presets--manual). |
 | `upscale.route` | `true`: measure each picture first. Skip empty pictures and pictures that are already large. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (set `false` to upscale every picture). |
 
 How the step works with each picture:
@@ -511,11 +523,11 @@ flowchart TD
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
 - Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is larger than the old file, the line is a warning.
 - Skipped videos do not get a log line. The summary at the end counts them and gives the reason, for example `pulados — já estão em H.265`.
-- The summary also shows the space that you saved, and the name of the per-file report (see [section 13](#13-output-files-and-logs)).
+- The summary also shows the space that you saved, and the name of the per-file report (see [section 14](#14-output-files-and-logs)).
 
 ### 7.9 Make gamelist.xml (`generate_metadata`)
 
-**Goal:** Write the `gamelist.xml` file that EmulationStation reads. It lists each game with its name, picture, video, and category. The categories come from `catver.ini`.
+**Goal:** Write the `gamelist.xml` file that EmulationStation reads. It lists each game with its path, name, a short description (the driver), category, and picture. The categories come from `catver.ini`. Videos are not added to the list.
 
 **Output:** `paths.output_xml`
 
@@ -536,6 +548,8 @@ Each sub-folder of `ports.source_dir` is one port. For each port, the step finds
 
 Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` and `mangohud` before the command. For Windows ports, `ports.windows_environment` sets extra variables such as `ESYNC` and `FSYNC`.
 
+Each name and value goes into `autorun.sh` quoted, so a folder name with spaces, quotes, or `$(…)` cannot run a command. A Linux program runs as `./name` from its folder. A folder whose name has a control character (for example a line break) is skipped with a warning.
+
 ### 7.12 Compress ROMs (`compress_roms`)
 
 **Goal:** Change large disc images into small formats, as EmuDeck does. The step finds the system from the **name of the sub-folder** in `paths.input_roms`.
@@ -549,9 +563,10 @@ Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` an
 - Sub-folders with other names are ignored.
 - If the program for a format is missing, the step skips that system and writes a warning.
 - If the compressed file exists, the step skips it.
-- `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result.
+- A `.bin` or track file that a `.cue` or `.gdi` lists is not compressed alone. It goes into the CHD of its `.cue` or `.gdi`, and with `delete_original` it is removed together with it.
+- `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 
-### 7.14 Image triage (`image_triage`) — manual
+### 7.13 Image triage (`image_triage`) — manual
 
 **Goal:** Find pictures that have a problem. **This step only reads.** It does not change, move, or delete a picture.
 
@@ -569,7 +584,7 @@ The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `tri
 
 The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from a test set of generated pictures (`tests/integration/test_triage_real.py`).
 
-### 7.15 Image presets (`image_presets`) — manual
+### 7.14 Image presets (`image_presets`) — manual
 
 **Goal:** Apply one preset (a list of ImageMagick operations) to a folder of pictures.
 
@@ -610,7 +625,7 @@ Operations: `unsharp`, `adaptive_sharpen`, `auto_level`, `auto_gamma`, `white_ba
 
 **Preview.** In the Control Center, the **Prévia de preset** card shows one picture before and after a preset, side by side. The picture does not change. The preview files go to `<base_dir>/.cache/previews` (only the 40 newest files are kept).
 
-### 7.16 Normalize pictures (`image_normalize`) — manual
+### 7.15 Normalize pictures (`image_normalize`) — manual
 
 **Goal:** Make covers, logos, and screenshots the correct size for your screen, for ES-DE.
 
@@ -715,6 +730,7 @@ The command is `emupipeline trash`. It also finds the runs of older versions, wh
    - EmuPipeline puts each file back in its original folder.
    - If a file with that name exists in the original folder, EmuPipeline does **not** replace it. It shows the file as a conflict. To replace it, add `--replace-existing`. Then the current file is kept too, so you can also get it back.
    - EmuPipeline compares each file with its SHA-256 before it moves the file. If the kept file changed, it does not move the file.
+   - If one run put aside the same file twice (for example, two steps changed the same picture), the restore brings back the **first** version: the file as it was before the run. The later versions stay in the originals folder, and the result lists them as `superseded`.
 
 4. When you are sure that you do not need the old files, purge them. This deletes the files permanently and frees the disk space. When the last run in a folder is purged, the `.emupipeline-original` folder is removed too:
 
@@ -756,7 +772,7 @@ Other commands:
 
 | Command | Meaning |
 |---|---|
-| `emupipeline config …` | Show, change, import, and export the settings. See [section 12](#12-configuration-reference). |
+| `emupipeline config …` | Show, change, import, and export the settings. See [section 13](#13-configuration-reference). |
 | `emupipeline tools …` | Check and install the external programs. See [section 4.2](#42-external-programs). |
 | `emupipeline trash list \| restore \| purge` | Put back or delete the files in the trash. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder). |
 | `emupipeline catalog …` | The ROM catalog. See [section 11](#11-rom-catalog-compare-devices). |
@@ -820,9 +836,10 @@ The Control Center is a web page that runs on your own computer. Use it to choos
 ### Start it
 
 ```bash
-pip install "emupipeline[web]"
 emupipeline --web
 ```
+
+The binary has the Control Center inside. From the source code, install the `[web]` extra first ([section 4.1](#41-the-program)).
 
 The command starts a small server and opens your browser at `http://127.0.0.1:8765/`. Stop the server with `Ctrl+C`.
 
@@ -849,7 +866,9 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Tools** (right) | Result of the external tools check | Check again, or click **Manage** |
 | **Tools window** (badge at the top, or **Manage**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
 | **Image triage** (right) | The newest triage report (step 15): empty, blurry, small, and duplicate pictures, with thumbnails | **View** opens the thumbnails. The triage only reports: nothing changes. |
+| **Preset preview** (right, *Prévia de preset*) | One picture before and after a preset | Choose a picture and a preset. Nothing changes on disk. See [section 7.14](#714-image-presets-image_presets--manual). |
 | **Catalog** (right) | The ROM catalog: volumes, DATs, and the share of identified files per system | **DAT…** imports DATs. **Scan…** reads a ROM folder of a device (folder picker, device name, threads, full hash). The output of the command shows live. |
+| **Internet DATs** (right, *DATs da internet*) | The DATs that you downloaded, by source, and whether each file is intact | **Download** a DAT, and **Pack** the downloads into a backup pack ("only show" is on by default). See [section 12](#12-download-dats-and-make-backup-packs). |
 | **Upscale benchmark** (right) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
 | **Originals** (right) | The files that steps replaced and kept in `.emupipeline-original/`, by run, with the space used | **Restore** (it shows what will come back; a file that already exists is replaced only if you agree, and the current one is kept first). **Delete…** removes runs older than N days for good (it shows the space first; `0` deletes all). Both wait while a run is active. |
 | **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab |
@@ -864,7 +883,9 @@ A step is marked as an error when it raises an error, counts an error, or writes
 
 - The page always opens in **Simulate** mode. You must choose **Execute** yourself each time.
 - Before a real run, a window lists every step that can delete files with the current config.
-- **Cancel** stops the run after the current step. A step that is running is not stopped in the middle.
+- **Cancel** stops a run after the current step. A step that is running is not stopped in the middle.
+- A command from a card (catalog scan, DAT import, DAT download, pack, benchmark) and a tool install run as a separate program. **Cancel** stops it: first gently (like `Ctrl+C`), then by force. An install that runs as administrator (`pkexec`, destination `system`) cannot be stopped from the page; close the password window, or wait.
+- A command that writes no output for 60 minutes (a tool install: 20 minutes) is stopped, and the log says why.
 - Only one run can be active at a time.
 
 ### Change the look
@@ -876,6 +897,12 @@ The page files are in `src/emupipeline/web/ui/`:
 | `style.css` | Colors and layout. All colors are variables at the top, in `:root`. |
 | `index.html` | The structure of the page |
 | `app.js` | The behavior. It reads `/api/*` and receives live events from `/api/events`. |
+| `settings.js` | The Settings window, the folder and file pickers, and the history |
+| `originals.js` | The Originals card |
+| `commands.js` | The cards that run a command (catalog, DATs, benchmark) |
+| `triage.js` | The Image triage card and its thumbnails |
+
+There is no framework and no build step: edit a file and reload the page.
 
 The colors and fonts come from the box3d Control Center.
 
@@ -887,7 +914,7 @@ The server has a small JSON API. Its description is at `http://127.0.0.1:8765/ap
 
 ## 11. ROM catalog (compare devices)
 
-You can keep ROMs on many devices: a PC, a Steam Deck, handhelds, and external disks. The catalog records what each device has. It identifies each file **by its content** (CRC32 and SHA1), not by its name. Then two files with different names but the same content are the same game. Two files with the same name but different content are different.
+You can keep ROMs on many devices: a PC, handhelds, SD cards, and external disks. The catalog records what each device has. It identifies each file **by its content** (CRC32 and SHA1), not by its name. Then two files with different names but the same content are the same game. Two files with the same name but different content are different.
 
 The catalog is one SQLite file (`catalog.db`). It does not change your ROMs. It only reads them.
 
@@ -908,23 +935,26 @@ A handheld that cannot run Python is not a problem. Put its SD card in the PC, a
 ### Commands
 
 ```bash
+# 0. Make the catalog file (scan and import-dat also make it)
+emupipeline catalog init
+
 # 1. Import the DAT files that you have (do this again when a DAT changes)
 emupipeline catalog import-dat "dats/Nintendo - Game Boy.dat" dats/mame.xml
 
 # 2. Scan each device. Give each device a short name.
 emupipeline catalog scan ~/Emulation/roms --device pc
-emupipeline catalog scan /run/media/$USER/SDCARD --device steamdeck-sd
+emupipeline catalog scan /run/media/$USER/SDCARD --device handheld-sd
 emupipeline catalog scan /media/hd1/psx --device hd-1 --system psx
 
 # 3. See the result
 emupipeline catalog devices
 emupipeline catalog status
-emupipeline catalog status --device steamdeck-sd
+emupipeline catalog status --device handheld-sd
 ```
 
 | Option of `scan` | Meaning |
 |---|---|
-| `--device NAME` | Required. The name of the device, for example `pc`, `steamdeck`, `rg35xx`, `hd-1`. |
+| `--device NAME` | Required. The name of the device, for example `pc`, `rg35xx`, `hd-1`. |
 | `--system NAME` | All files are of this system. Use it for a folder that holds only one system. |
 | `--dry-run` | Count the files only. Do not read their content. Do not write the catalog. |
 | `--threads N` | Read N files at the same time. The default is 1, which is best for HDDs and SD cards. Use 4 or more for an SSD. |
@@ -949,7 +979,8 @@ The catalog file is `paths.catalog_db` from the settings, or `<base_dir>/output/
 - Files larger than `catalog.full_hash_max_mb` (default 1024 MB) also get only the quick fingerprint. Use `--full` to get the full hash.
 - A quick fingerprint finds the same file on two devices. It cannot match a DAT.
 - RVZ, CSO and similar formats change the data. Their hash never matches the DAT of the original disc.
-- The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`.
+- The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`. Add your own in `catalog.ignore_dirs`, `catalog.ignore_files`, and `catalog.ignore_extensions`. Folder and file names accept `*` (any text) and `?` (one character), without case: `*.bak`, `backup*`. Brackets are plain text, so `Game [USA].zip` is only that name.
+- A folder that cannot be read is reported, and nothing in it is removed from the catalog. A file name that is not valid UTF-8 is skipped and counted as an error.
 
 **Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast.
 
@@ -968,7 +999,7 @@ The catalog file is `paths.catalog_db` from the settings, or `<base_dir>/output/
 
 ### System names
 
-Each device can use a different folder name for the same system. The catalog uses one name for each system, from the ES-DE and EmuDeck folder names:
+Each device can use a different folder name for the same system. The catalog uses one name for each system. It knows the folder names of ES-DE, EmuDeck, Batocera, and RetroBat:
 
 | Folder names | System |
 |---|---|
@@ -976,12 +1007,16 @@ Each device can use a different folder name for the same system. The catalog use
 | `megadrive`, `genesis`, `md` | `megadrive` |
 | `gc`, `gamecube`, `ngc` | `gc` |
 | `pcengine`, `pce`, `tg16`, `turbografx16` | `pcengine` |
+| `wonderswan`, `ws`, `wswan` | `wonderswan` |
+| `amiga`, `amiga500`, `amiga1200`, `amiga4000` | `amiga` |
 
 The full table is in `src/emupipeline/catalog/systems.py`. Arcade sets of different versions (`mame`, `mame2003plus`, `fbneo`) stay separate, because a zip for one version does not work with another version. Add your own folder names in `catalog.system_aliases`.
 
 ---
 
-### DAT files and backup packs
+## 12. Download DATs and make backup packs
+
+EmuPipeline can download the DAT files that are free to download (FBNeo, MAME, and the libretro database), and collect what it downloaded into one folder that you can keep as a backup.
 
 ```text
 emupipeline dats list [source]                 what each source offers (fbneo, libretro, mame)
@@ -994,7 +1029,7 @@ emupipeline archive verify DIR                 check a pack against its manifest
 
 DATs go to `paths.dats_dir` (default `<base_dir>/dats`). An older version is never deleted; it is kept in `versions/`. `archive pack` writes `MANIFEST.json` (where each file came from), `SHA256SUMS` and a README. The Control Center has a card for both (download, per-file state, pack with "only show" on by default). It only packs: **nothing is uploaded**. The pack grants no license; each file keeps its authors' license.
 
-## 12. Configuration reference
+## 13. Configuration reference
 
 Change the settings in the Control Center (**Settings**). Each field shows its explanation, its range, and its default. In the terminal:
 
@@ -1081,7 +1116,7 @@ mindmap
 | `compress` | `rvz_compression` | `zstd` | `zstd`, `bzip2`, `lzma`, `lzma2`, or `none`. |
 | `compress` | `rvz_level` | `5` | From 1 to 9. |
 | `compress` | `psp_format` | `cso` | `cso` or `zso`. |
-| `compress` | `verify_level` | `basic` | `basic` or `full`. `full` also decompresses each CSO/ZSO and compares it with the source. It is slow. |
+| `compress` | `verify_level` | `basic` | `basic` or `full`. `full` also decompresses each CSO/ZSO and compares it with the source. It is slow. With `delete_original: true`, CSO/ZSO always use `full`. |
 | `safety` | `delete_mode` | `trash` | `trash`: removed files are kept in `.emupipeline-original/` next to them ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)). `permanent`: delete them. |
 | `safety` | `breaker.max_consecutive_errors` | `10` | Stop the step after this number of errors in sequence. |
 | `safety` | `breaker.max_error_ratio` | `0.20` | Stop the step when this part of the attempted files fails… |
@@ -1091,10 +1126,12 @@ mindmap
 | `paths` | `images` | must be set | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
 | `paths` | `images_inbox` | not set | Loose pictures that step 5 puts into `paths.images`. Not set: step 5 does not run. |
 | `paths` | `videos` | not set | Videos. Step 8 works here, in place. |
+| `paths` | `dats_dir` | not set | Where `emupipeline dats fetch` saves DATs. Not set: `<base_dir>/dats`. |
 | `paths` | `catalog_db` | not set | File of the ROM catalog. Not set: `<base_dir>/output/catalog.db`. |
 | `catalog` | `full_hash_max_mb` | `1024` | Larger files get only a quick fingerprint. `0`: all files. |
 | `catalog` | `system_aliases` | `{}` | Your folder names, for example `"Jogos PS1": psx`. |
-| `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. |
+| `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. `*` and `?` are wildcards. |
+| `catalog` | `ignore_files` | `[]` | File names that the scan skips, for example `*.bak`. `*` and `?` are wildcards. |
 | `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. |
 
 > **Check delete settings.** Pictures and videos are changed in place, and `compress.delete_original` removes the source disc images. With `safety.delete_mode: trash` (the default), you can put every previous file back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)).
@@ -1108,7 +1145,7 @@ mindmap
 
 ---
 
-## 13. Output files and logs
+## 14. Output files and logs
 
 | File | Made by | Folder | Content |
 |---|---|---|---|
@@ -1135,7 +1172,7 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 
 ---
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | Problem | Cause | Solution |
 |---|---|---|
@@ -1150,8 +1187,7 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | Many pictures have no match | `fuzzy_threshold` is too high, or names are very different. | Try `0.70`. Read `unmatched_images.txt`. |
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |
 | Compress step skips a system | The tool for that format is missing, or the folder name is not in the list. | Install `chdman`, `DolphinTool`, or `maxcso`. Rename the folder. |
-| Clean step does nothing | No terminal, or no valid WebP. | Run it in a terminal. Run the WebP step first. |
-| `--web` says that packages are missing | The `[web]` extra is not installed. | `pip install "emupipeline[web]"`. |
+| `--web` says that packages are missing | Installed from the source code without the `[web]` extra. | `pip install -e ".[web]"`, or use the binary. |
 | `catalog status` shows 0% identified | No DAT is imported, or the DAT is for a different system or version. | Run `catalog import-dat` with the correct DAT. |
 | `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan with `--rescan`. |
 | The same SD card appears as a new volume after each scan | `findmnt` is missing, or the disk has no UUID (network folders). The catalog then uses the folder path. | Install `util-linux`, or mount the card at the same folder each time. |
@@ -1165,9 +1201,9 @@ For more detail, set `global.logging_level: DEBUG` and read `pipeline.log`.
 
 ---
 
-## 15. For developers
+## 16. For developers
 
-### 14.1 Layers
+### 16.1 Layers
 
 ```mermaid
 graph TB
@@ -1185,7 +1221,7 @@ graph TB
     end
 
     subgraph STEPS["Steps (steps/*.py)"]
-        S["13 step classes"]
+        S["15 step classes"]
     end
 
     subgraph CORE["Core (core/*.py)"]
@@ -1207,7 +1243,7 @@ graph TB
     CAT --> CORE
 ```
 
-### 14.2 Step base classes
+### 16.2 Step base classes
 
 Every step class has a `meta` object (`StepMeta`) and a `run()` method.
 
@@ -1266,7 +1302,7 @@ classDiagram
     BaseProcessor --> StepMeta
 ```
 
-### 14.3 Add a new step
+### 16.3 Add a new step
 
 1. Make `src/emupipeline/steps/step_<name>.py`.
 2. Make a class. Add the `@register` decorator and a `StepMeta`.
@@ -1298,30 +1334,33 @@ class HelloStep(WholeRunStep):
 
 Outside packages can add steps with the entry point group `emupipeline.steps` in their `pyproject.toml`.
 
-### 14.4 Safe file writes
+### 16.4 Safe file writes
 
 `StagingTransaction` writes to a temporary file first. At the end it renames the file to its final name in one operation. If an error occurs, it deletes the temporary files. Therefore a crash does not leave half-written files.
 
-### 14.5 Tests
+### 16.5 Tests
 
 ```bash
 pip install -e ".[dev]"
 
 pytest                 # all tests, with coverage (minimum 75%)
 pytest --no-cov -q     # faster, no coverage
-pytest tests/unit/test_steps/test_clean.py -v   # one file
+pytest tests/unit/test_steps/test_convert.py -v   # one file
 ```
 
 | Folder | Content |
 |---|---|
 | `tests/unit/` | Tests for core modules and each step |
-| `tests/integration/` | Smoke test of the whole pipeline |
+| `tests/integration/` | Steps with real files and the real programs (ImageMagick, ffmpeg, chdman, igir…), and the Control Center in a real browser (Playwright). A test is skipped when its program is missing; the CI installs them. |
 | `tests/e2e/` | Full run with sample data |
+| `tests/conventions/` | The rules of `CLAUDE.md`, checked on the source code (for example: no direct delete in a step, one place for each external program) |
 | `tests/conftest.py` | Shared fixtures: `tmp_project`, `sample_dat`, `config_factory` |
 
-Use `config_factory` in a test to get an isolated config. It resets the config singleton for you.
+Use `config_factory` in a test to get an isolated config. Each test has its own settings database (`EMUPIPELINE_SETTINGS`), and the suite never reads your real settings.
 
-### 14.6 Code quality
+The safety modules (originals folder, paths, verify, presets, imaging, and others) also have a mutation test: `.github/scripts/mutation_gate.sh` (about 2 minutes). Every planted defect must make a test fail.
+
+### 16.6 Code quality
 
 ```bash
 ruff check src/ tests/          # lint
@@ -1336,7 +1375,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules and [CHANGELOG
 
 ---
 
-## 16. Glossary
+## 17. Glossary
 
 | Term | Meaning |
 |---|---|

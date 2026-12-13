@@ -9,6 +9,11 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
+
+- **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.
+- **Curingas nas listas de ignorar:** `catalog.ignore_dirs` aceita `*` e `?` (ex.: `Hacks*`). O campo novo `catalog.ignore_files` recebe padrões de nome de arquivo (ex.: `*(Beta)*`, `*[BIOS]*`). Colchetes são texto, não curinga; maiúsculas não importam. Nomes sem curinga funcionam como antes.
+
 ### 🔍 Rodada de qualidade 2 (2026-12-10)
 
 Três revisões independentes (o próprio PR, módulos ainda não auditados e a interface) e checagem no navegador.
