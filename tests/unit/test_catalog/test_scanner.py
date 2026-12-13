@@ -263,6 +263,33 @@ class TestFiltersAndSystems:
         assert set(files) == {"Jogos PS1/g.bin"}
         assert files["Jogos PS1/g.bin"]["system"] == "psx"
 
+    def test_wildcards_in_the_ignore_lists(self, conn, tmp_path: Path) -> None:
+        """`*` e `?` valem em pastas e nomes de arquivo; maiúsculas não importam."""
+        lib = tmp_path / "lib"
+        (lib / "snes" / "Hacks (velhos)").mkdir(parents=True)
+        (lib / "snes" / "Hacks (velhos)" / "h.sfc").write_bytes(b"h")
+        (lib / "snes" / "Jogo.sfc").write_bytes(b"j")
+        (lib / "snes" / "Jogo (Beta).sfc").write_bytes(b"b")
+        (lib / "snes" / "Jogo (beta 2).sfc").write_bytes(b"b2")
+        report = _scan(
+            conn,
+            lib,
+            detect_root=False,
+            ignore_dirs=frozenset({"hacks*"}),
+            ignore_files=("*(BETA*",),
+        )
+        assert set(_files(conn)) == {"snes/Jogo.sfc"}
+        assert report.ignored == 2  # os dois beta; a pasta inteira nem entra
+
+    def test_brackets_are_plain_text(self, conn, tmp_path: Path) -> None:
+        """`*[BIOS]*` é o texto "[BIOS]", não "qualquer B, I, O ou S" (que pularia quase tudo)."""
+        lib = tmp_path / "lib"
+        (lib / "psx").mkdir(parents=True)
+        (lib / "psx" / "scph1001 [BIOS].bin").write_bytes(b"bios")
+        (lib / "psx" / "Bomberman.bin").write_bytes(b"jogo")
+        _scan(conn, lib, detect_root=False, ignore_files=("*[BIOS]*",))
+        assert set(_files(conn)) == {"psx/Bomberman.bin"}
+
     def test_hidden_and_symlinks_are_skipped(self, conn, tmp_path: Path) -> None:
         lib = tmp_path / "lib"
         (lib / "gb" / ".cache").mkdir(parents=True)

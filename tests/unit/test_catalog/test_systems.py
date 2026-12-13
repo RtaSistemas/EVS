@@ -34,6 +34,20 @@ class TestSystemForFolder:
     def test_aliases(self, folder: str, system: str) -> None:
         assert system_for_folder(folder) == system
 
+    @pytest.mark.parametrize(
+        ("folder", "system"),
+        [
+            # Batocera (es_systems.yml) e RetroBat (es_systems.cfg) usam estes nomes.
+            ("wswan", "wonderswan"),
+            ("wswanc", "wonderswancolor"),
+            ("amiga500", "amiga"),
+            ("amiga1200", "amiga"),
+            ("amiga4000", "amiga"),
+        ],
+    )
+    def test_batocera_and_retrobat_folders(self, folder: str, system: str) -> None:
+        assert system_for_folder(folder) == system
+
     def test_unknown_folder_keeps_normalized_name(self) -> None:
         assert system_for_folder("My Homebrew_Stuff") == "myhomebrewstuff"
 

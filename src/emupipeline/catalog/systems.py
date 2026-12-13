@@ -3,7 +3,8 @@ Nome de pasta → sistema.
 
 Cada dispositivo chama a mesma plataforma de um jeito: `psx`, `ps1`, `PS1`,
 `sony-playstation`. Para comparar dispositivos, o catálogo guarda um nome
-único por sistema (o nome curto do ES-DE/EmuDeck).
+único por sistema (o nome curto do ES-DE/EmuDeck). Os nomes de pasta do Batocera e do RetroBat
+(conferidos nos es_systems deles) também são reconhecidos.
 
 Regras:
   - A comparação ignora maiúsculas, espaços, hífens, pontos e sublinhados.
@@ -71,14 +72,14 @@ _SYSTEMS: dict[str, tuple[str, ...]] = {
     "atari7800": ("atari7800", "a7800"),
     "atarilynx": ("atarilynx", "lynx"),
     "atarijaguar": ("atarijaguar", "jaguar"),
-    "wonderswan": ("wonderswan", "ws"),
-    "wonderswancolor": ("wonderswancolor", "wsc"),
+    "wonderswan": ("wonderswan", "ws", "wswan"),  # wswan: Batocera, RetroBat
+    "wonderswancolor": ("wonderswancolor", "wsc", "wswanc"),
     "colecovision": ("colecovision", "coleco"),
     "intellivision": ("intellivision", "intv"),
     "msx": ("msx", "msx1"),
     "msx2": ("msx2",),
     "c64": ("c64", "commodore64"),
-    "amiga": ("amiga",),
+    "amiga": ("amiga", "amiga500", "amiga1200", "amiga4000"),  # 500/1200/4000: Batocera, RetroBat
     "dos": ("dos", "pc", "msdos"),
     "xbox": ("xbox",),
     "ports": ("ports",),

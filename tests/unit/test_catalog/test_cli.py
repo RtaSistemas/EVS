@@ -95,6 +95,7 @@ class TestSettings:
                     "system_aliases": {"x": "psx"},
                     "ignore_dirs": ["Lixo"],
                     "ignore_extensions": ["bak"],
+                    "ignore_files": ["*(Beta)*"],
                 }
             }
         )
@@ -102,6 +103,7 @@ class TestSettings:
         assert s.db == tmp_project / "output" / "catalog.db"
         assert s.full_hash_max_mb == 5 and s.aliases == {"x": "psx"}
         assert "lixo" in s.ignore_dirs and ".bak" in s.ignore_exts
+        assert s.ignore_files == ("*(Beta)*",)
 
     def test_paths_catalog_db_from_config(self, config_factory: Any, tmp_project: Path) -> None:
         config_factory({"paths": {"catalog_db": str(tmp_project / "meu.db")}})

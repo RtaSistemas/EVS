@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -35,7 +36,7 @@ from emupipeline.catalog.volume import volume_info
 if TYPE_CHECKING:
     import logging
     import sqlite3
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
 MIB = 1024 * 1024
 COMMIT_EVERY = 200
@@ -47,6 +48,24 @@ PROGRESS_EVERY_S = 60.0
 
 class ScanError(RuntimeError):
     """A varredura não pode começar (pasta inexistente, nome de dispositivo vazio…)."""
+
+
+def name_matcher(patterns: Iterable[str]) -> Callable[[str], bool]:
+    """
+    Função que diz se um nome casa com algum padrão (maiúsculas não importam).
+
+    Só `*` (qualquer coisa) e `?` (um caractere) são curingas. Colchetes são texto:
+    `*[BIOS]*` é o nome que contém "[BIOS]", não "qualquer B, I, O ou S", que pularia
+    quase tudo. Um nome sem curinga casa só com ele mesmo, como antes.
+    """
+    parts = []
+    for pattern in patterns:
+        escaped = re.escape(pattern.lower()).replace(r"\*", ".*").replace(r"\?", ".")
+        parts.append(f"(?:{escaped})")
+    if not parts:
+        return lambda name: False
+    rx = re.compile("|".join(parts), re.DOTALL)
+    return lambda name: rx.fullmatch(name.lower()) is not None
 
 
 @dataclass
@@ -64,6 +83,7 @@ class ScanOptions:
     aliases: dict[str, str] = field(default_factory=dict)
     ignore_dirs: frozenset[str] = DEFAULT_IGNORE_DIRS
     ignore_exts: frozenset[str] = DEFAULT_IGNORE_EXTS
+    ignore_files: tuple[str, ...] = ()  # padrões de nome de arquivo (`*(Beta)*`)
     dry_run: bool = False
 
 
@@ -128,7 +148,8 @@ class Scanner:
 
     def walk(self, root: Path, report: ScanReport) -> Iterator[_Entry]:
         """Arquivos candidatos dentro de `root`, pulando pastas e extensões ignoradas."""
-        ignore_dirs = {d.lower() for d in self.opts.ignore_dirs}
+        skip_dir = name_matcher(self.opts.ignore_dirs)
+        skip_file = name_matcher(self.opts.ignore_files)
 
         def unreadable(exc: OSError) -> None:
             # Pasta que não deu para ler (SD falhando, permissão): conta como erro e o
@@ -137,12 +158,14 @@ class Scanner:
             self._note_error(report, f"{exc.filename}: {exc.strerror or exc}")
 
         for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable, followlinks=False):
-            dirnames[:] = sorted(
-                d for d in dirnames if not d.startswith(".") and d.lower() not in ignore_dirs
-            )
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and not skip_dir(d))
             for name in sorted(filenames):
                 path = Path(dirpath) / name
-                if name.startswith(".") or path.suffix.lower() in self.opts.ignore_exts:
+                if (
+                    name.startswith(".")
+                    or path.suffix.lower() in self.opts.ignore_exts
+                    or skip_file(name)
+                ):
                     report.ignored += 1
                     continue
                 try:

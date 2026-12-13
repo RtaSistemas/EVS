@@ -32,6 +32,7 @@ class _Settings:
     aliases: dict[str, str] = field(default_factory=dict)
     ignore_dirs: frozenset[str] = DEFAULT_IGNORE_DIRS
     ignore_exts: frozenset[str] = DEFAULT_IGNORE_EXTS
+    ignore_files: tuple[str, ...] = ()
 
 
 def _settings(db_arg: str | None) -> _Settings:
@@ -56,6 +57,7 @@ def _settings(db_arg: str | None) -> _Settings:
     settings.ignore_exts = DEFAULT_IGNORE_EXTS | {
         (e if e.startswith(".") else f".{e}").lower() for e in extra_exts
     }
+    settings.ignore_files = tuple(getattr(section, "ignore_files", None) or ())
     return settings
 
 
@@ -140,6 +142,7 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
         aliases=settings.aliases,
         ignore_dirs=settings.ignore_dirs,
         ignore_exts=settings.ignore_exts,
+        ignore_files=settings.ignore_files,
         dry_run=args.dry_run,
     )
     conn = None if args.dry_run else _open(settings)
