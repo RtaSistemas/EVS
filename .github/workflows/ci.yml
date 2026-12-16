@@ -272,25 +272,22 @@ jobs:
 
             ### Instalação
 
-            **Via pip (recomendado):**
+            **Binário para Linux PC (recomendado, sem Python):**
             ```bash
-            pip install emupipeline==${{ steps.version.outputs.tag }}
-            pip install emupipeline[web]==${{ steps.version.outputs.tag }}   # com painel web
-            pip install emupipeline[full]==${{ steps.version.outputs.tag }}  # tudo
-            ```
-
-            **Executável standalone Linux (sem Python necessário):**
-            ```bash
-            # Baixe emupipeline-linux-x86_64.tar.gz
+            # Baixe emupipeline-linux-x86_64.tar.gz e o .sha256 desta página
+            sha256sum -c emupipeline-linux-x86_64.tar.gz.sha256
             tar -xzf emupipeline-linux-x86_64.tar.gz
-            chmod +x emupipeline
-            ./emupipeline --version
+            mkdir -p ~/.local/bin && mv emupipeline ~/.local/bin/
+            emupipeline --version
+            ```
+            Precisa de glibc 2.39 ou mais nova (Ubuntu 24.04, Fedora 40 e mais novos).
 
-            # Verificar integridade
-            sha256sum -c SHA256SUMS.txt
+            **Wheel (Python 3.11+), baixada desta página:**
+            ```bash
+            pip install "$(ls ./emupipeline-*-py3-none-any.whl)[full]"
             ```
 
-            > Steam Deck: coloque o binário em `~/Applications/` e adicione ao Game Mode.
+            Para conferir todos os arquivos baixados: `sha256sum -c --ignore-missing SHA256SUMS.txt`.
 
             ### Assets incluídos
             | Arquivo | Descrição |
