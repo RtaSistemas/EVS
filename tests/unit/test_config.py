@@ -131,24 +131,22 @@ class TestLegacyFile:
         target.write_bytes(path.read_bytes())
         return target
 
-    def test_cwd_config_is_imported_once_and_left_alone(
-        self, config_factory, tmp_path, monkeypatch
-    ):
+    def test_cwd_config_is_not_imported_by_itself(self, config_factory, tmp_path, monkeypatch):
+        """
+        Um config.yaml na pasta atual (um pacote de ROMs baixado, por exemplo) não vira a
+        configuração sem ninguém pedir: ele poderia apontar tools.<id>.path para um
+        programa qualquer. Só `emupipeline config import` (ou EMUPIPELINE_CONFIG) importa.
+        """
         import emupipeline.core.config as m
         from emupipeline.core import settings
 
         legacy = self._yaml(config_factory, tmp_path / "proj")
         self._empty(tmp_path, monkeypatch)
-        before = legacy.read_bytes()
+        monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
         monkeypatch.chdir(legacy.parent)
-        loaded = m.load_config()
-        assert loaded.get("global", "threads") == 3
-        assert [r.source for r in settings.history()] == [f"importada de {legacy}"]
-        assert loaded.notes[0].startswith(m.LEGACY_NOTE) and "importado" in loaded.notes[0]
-        assert legacy.read_bytes() == before
-        again = m.load_config()  # segunda vez: o banco vale, o arquivo é ignorado
-        assert len(settings.history()) == 1
-        assert "ignorado" in again.notes[0]
+        with pytest.raises(m.NotConfigured, match="config import config.yaml"):
+            m.load_config()
+        assert settings.current() is None
 
     def test_env_variable_points_to_the_old_file(self, config_factory, tmp_path, monkeypatch):
         import emupipeline.core.config as m
@@ -189,7 +187,7 @@ class TestLegacyFile:
         import emupipeline.core.config as m
 
         legacy = self._yaml(config_factory, tmp_path / "proj")
-        monkeypatch.chdir(legacy.parent)
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(legacy))
         m.reset_config()
         warned: list[str] = []
         import logging
@@ -726,3 +724,49 @@ class TestPickerKinds:
             "paths.output_logs", "paths.dats_dir", "upscale.models_dir", "ports.source_dir", "ports.output_dir",
             "compare.source_a", "compare.source_b", "compare.output_dir", "compress.output_dir",
         }  # fmt: skip
+
+
+class TestParseRobustness:
+    """Entrada malformada vira ConfigError campo a campo, nunca um traceback."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            {"schema_version": 5, "global": 5},
+            {"schema_version": 5, "paths": [1, 2]},
+            {"schema_version": 5, "paths": "x"},
+            {"schema_version": 3, "upscale": {"unsharp": "abc"}},
+            {"schema_version": 3, "upscale": {"unsharp": "5"}},
+        ],
+    )
+    def test_wrong_types_are_refused_field_by_field(self, raw):
+        from emupipeline.core.config import parse
+        from emupipeline.core.config_schema import ConfigError
+
+        with pytest.raises(ConfigError):
+            parse(raw, "teste")
+
+    def test_base_dir_with_a_variable_is_expanded_before_relative_paths(
+        self, tmp_path, monkeypatch
+    ):
+        from emupipeline.core.config import parse
+
+        base = tmp_path / "base"
+        monkeypatch.setenv("EMUBASE_TEST", str(base))
+        monkeypatch.chdir(tmp_path)
+        raw = {
+            "schema_version": 5,
+            "global": {"base_dir": "$EMUBASE_TEST"},
+            "paths": {
+                "dat_file": "dats/a.dat",
+                "input_roms": "roms",
+                "output_roms": "out/roms",
+                "images": "media",
+                "output_xml": "out/gamelist.xml",
+                "output_dats": "out/dats",
+                "output_reports": "out/reports",
+                "output_logs": "out/logs",
+            },
+        }
+        schema, _data, _notes = parse(raw, "teste")
+        assert Path(schema.paths.images) == base.resolve() / "media"

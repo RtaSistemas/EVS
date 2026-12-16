@@ -281,17 +281,20 @@ class NotConfigured(FileNotFoundError):
 
 
 def legacy_config_path() -> Path | None:
-    """O config.yaml antigo (EMUPIPELINE_CONFIG ou ./config.yaml), se existir."""
+    """
+    O config.yaml antigo que EMUPIPELINE_CONFIG aponta, se houver.
+
+    O ./config.yaml da pasta atual não é importado sozinho: a pasta atual pode ser
+    um pacote baixado, e o arquivo poderia apontar tools.<id>.path para um programa
+    qualquer. Para usá-lo: `emupipeline config import config.yaml`.
+    """
     env = os.environ.get("EMUPIPELINE_CONFIG")
     if env:
         p = Path(env)
         if p.exists():
             return p
         raise FileNotFoundError(f"EMUPIPELINE_CONFIG aponta para arquivo inexistente: {p}")
-    # Só a pasta atual. Antes havia também a raiz do repositório, o que fazia
-    # a suíte de testes ler o config.yaml real do desenvolvedor (WO-001 T6).
-    candidate = Path.cwd() / "config.yaml"
-    return candidate if candidate.exists() else None
+    return None
 
 
 def read_file(path: Path) -> dict[str, Any]:
@@ -317,8 +320,14 @@ def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any
     work = copy.deepcopy(migrated)
 
     # Resolve caminhos relativos em `paths` contra base_dir
+    for section in ("global", "paths"):
+        if work.get(section) is not None and not isinstance(work[section], dict):
+            raise ConfigError(
+                origin, [FieldError(section, work[section], "deve ser um dicionário")]
+            )
     base_dir_raw = (work.get("global") or {}).get("base_dir", "~/emupipeline")
-    base = Path(str(base_dir_raw)).expanduser().resolve()
+    # $VAR como no schema (config_schema._expand_path) e em core.paths.resolve_user_path.
+    base = Path(os.path.expandvars(str(base_dir_raw))).expanduser().resolve()
     paths_raw = work.get("paths") or {}
     for key, val in paths_raw.items():
         # Vazio fica como está: o schema recusa (base / "" seria o próprio base_dir).
@@ -355,10 +364,16 @@ def load_config(path: Path | None = None) -> AppConfig:
     if rev is None:
         legacy = legacy_config_path()
         if legacy is None:
+            hint = (
+                "\nHá um config.yaml nesta pasta. Para usá-lo: emupipeline config import "
+                "config.yaml"
+                if (Path.cwd() / "config.yaml").is_file()
+                else ""
+            )
             raise NotConfigured(
                 "Nada configurado ainda.\n"
                 "Abra o painel (emupipeline --web) e preencha Configurações, ou importe um "
-                "arquivo: emupipeline config import <arquivo>."
+                "arquivo: emupipeline config import <arquivo>." + hint
             )
         rev = settings.import_file(legacy)
         notes: tuple[str, ...] = (
@@ -407,6 +422,12 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
             version += 1
     except _Refused as exc:
         raise ConfigError(origin, [exc.error]) from None
+    except (ValueError, TypeError, AttributeError) as exc:
+        # Valor antigo com o tipo errado (ex.: upscale.unsharp "abc"): recusa, sem traceback.
+        raise ConfigError(
+            origin,
+            [FieldError(f"schema_version {version}", None, f"migração impossível: {exc}")],
+        ) from None
     raw["schema_version"] = SCHEMA_VERSION
     return notes
 
