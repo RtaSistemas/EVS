@@ -68,9 +68,15 @@ def _cmd_list(base: Path) -> int:
             print(f"  {'':<24} {r.permanent:>8} apagados de vez (não dá para restaurar)")
         for d in r.missing_dirs:
             print(f"  {'':<24} {'':>8} {'':>10}  ⚠ não encontrada (disco desligado?): {d}")
+        if r.damaged_lines:
+            print(f"  {'':<24} {'':>8} {'':>10}  {_damaged(r.damaged_lines)}")
     print(f"\n  Total guardado: {human_size(total)}")
     print("  Esvaziar: emupipeline trash purge --older-than <dias>")
     return 0
+
+
+def _damaged(n: int) -> str:
+    return f"⚠ {n} linha(s) do registro estragada(s) (manifest.jsonl), pulada(s)"
 
 
 def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
@@ -78,24 +84,26 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
 
     res = restore(base, args.run_id, dry_run=args.dry_run, replace_existing=args.replace_existing)
     verb = "Restauraria" if args.dry_run else "Restaurado"
-    for path in res.restored:
-        print(f"  ✓ {verb}: {path}")
-    for path in res.replaced:
-        print(f"    (o arquivo atual foi guardado antes): {path}")
-    for path in res.conflicts:
-        print(f"  ✗ Já existe, não sobrescrevi: {path}  (use --replace-existing)")
-    for path in res.corrupt:
-        print(f"  ✗ O original guardado não confere com o registrado (SHA-256): {path}")
-    for path in res.permanent:
-        print(f"  – Apagado de vez, não dá para restaurar: {path}")
-    for path in res.already:
-        print(f"  – Já restaurado antes: {path}")
-    for path in res.superseded:
-        print(f"  – Versão intermediária, continua guardada (voltou a primeira): {path}")
+    lines = (
+        (res.restored, f"  ✓ {verb}: {{}}"),
+        (res.replaced, "    (o arquivo atual foi guardado antes): {}"),
+        (res.conflicts, "  ✗ Já existe, não sobrescrevi: {}  (use --replace-existing)"),
+        (res.corrupt, "  ✗ O original guardado não confere com o registrado (SHA-256): {}"),
+        (res.permanent, "  – Apagado de vez, não dá para restaurar: {}"),
+        (res.already, "  – Já restaurado antes: {}"),
+        (res.superseded, "  – Versão intermediária, continua guardada (voltou a primeira): {}"),
+    )
+    for paths, template in lines:
+        for path in paths:
+            print(template.format(path))
+    for failure in res.failed:
+        print(f"  ✗ Não consegui restaurar: {failure['source']} — {failure['reason']}")
     for d in res.missing_dirs:
         print(f"  ⚠ Lixeira não encontrada (disco desligado?): {d}")
+    if res.damaged_lines:
+        print(f"  {_damaged(res.damaged_lines)}")
     print(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")
-    return 1 if (res.conflicts or res.corrupt) else 0
+    return 1 if (res.conflicts or res.corrupt or res.failed) else 0
 
 
 def _cmd_purge(base: Path, args: argparse.Namespace) -> int:

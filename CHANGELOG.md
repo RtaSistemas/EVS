@@ -9,6 +9,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Segurança dos arquivos do usuário: auditoria do núcleo (2026-12-16)
+
+- **Pasta de originais:** o original só sai do lugar depois de registrado no índice; se a linha do manifesto não pode ser gravada, o arquivo volta para onde estava. Nome de arquivo que não é UTF-8 (ex.: `Pokémon.png` em latin-1) agora é registrado e restaurado (antes o arquivo sumia da lista e, numa gravação no lugar, a versão nova também se perdia).
+- **Manifesto danificado:** uma linha cortada ou estragada é pulada e contada (`trash list`, `trash restore` e o painel mostram quantas), em vez de quebrar list/restore/purge de todas as execuções. Uma linha cortada por queda de energia não gruda mais na próxima.
+- **Restaurar:** um arquivo que dá erro vai para `failed` com o motivo e os outros continuam voltando; o terminal mostra cada falha e sai com código 1, o painel devolve a lista e um erro de disco vira uma mensagem clara (500).
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.
