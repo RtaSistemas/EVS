@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import posixpath
 import shutil
 import stat
 import subprocess
@@ -547,13 +548,20 @@ def _inside(base: Path, target: Path) -> bool:
     return True
 
 
-def _safe_untar(archive: Path, dest: Path) -> None:
+def _safe_untar(archive: Path, dest: Path) -> None:  # noqa: C901 — cada recusa é uma regra de segurança com teste próprio
     try:
         with tarfile.open(archive) as tar:
             members = []
             links: set[str] = set()
+            seen: dict[str, bool] = {}  # nome normalizado → é pasta
             for m in tar.getmembers():
                 target = dest / m.name
+                # Dois membros com o mesmo nome: o segundo sobrescreveria o primeiro
+                # (ou o alvo de um link físico). Só pasta repetida é inofensiva.
+                norm = os.path.normpath(m.name)
+                if norm in seen and not (seen[norm] and m.isdir()):
+                    raise InstallError(f"Arquivo recusado: nome repetido ({m.name}).")
+                seen[norm] = m.isdir()
                 # "a -> ." e depois "a/l -> ..": cada link sozinho fica dentro, mas o
                 # segundo passa pelo primeiro e sai. Nada pode ficar dentro de um link.
                 parents = Path(m.name).parents
@@ -563,14 +571,17 @@ def _safe_untar(archive: Path, dest: Path) -> None:
                     links.add(str(Path(m.name)))
                 if m.name.startswith("/") or not _inside(dest, target):
                     raise InstallError(f"Arquivo recusado: caminho fora da pasta ({m.name}).")
-                if (m.issym() or m.islnk()) and not _inside(dest, target.parent / m.linkname):
+                # Link simbólico: relativo à pasta do membro. Link físico: relativo à
+                # raiz do arquivo (é assim que o tarfile o cria).
+                link_target = target.parent / m.linkname if m.issym() else dest / m.linkname
+                if (m.issym() or m.islnk()) and not _inside(dest, link_target):
                     raise InstallError(f"Arquivo recusado: link para fora da pasta ({m.name}).")
                 if m.isdev():
                     continue
                 members.append(m)
             if hasattr(tarfile, "data_filter"):
                 tar.extractall(dest, members=members, filter="data")  # noqa: S202 — membros validados acima (sem .. nem links para fora)
-            else:  # pragma: no cover — Python < 3.12 sem filtros
+            else:  # Python 3.11.0–3.11.3: sem filtros; a validação acima é a proteção
                 tar.extractall(dest, members=members)  # noqa: S202 — membros validados acima (sem .. nem links para fora)
     except tarfile.TarError as exc:
         raise InstallError(f"Arquivo .tar inválido: {exc}") from exc
@@ -580,15 +591,18 @@ def _safe_unzip(archive: Path, dest: Path) -> None:
     try:
         with zipfile.ZipFile(archive) as zf:
             for info in zf.infolist():
-                target = dest / info.filename
-                if info.filename.startswith("/") or not _inside(dest, target):
-                    raise InstallError(
-                        f"Arquivo recusado: caminho fora da pasta ({info.filename})."
-                    )
-                zf.extract(info, dest)
+                name = info.filename
+                if name.startswith("/") or not _inside(dest, dest / name):
+                    raise InstallError(f"Arquivo recusado: caminho fora da pasta ({name}).")
+                # "a/../b" fica dentro, mas o zipfile grava "a/b": o nome conferido
+                # tem que ser o nome gravado.
+                if posixpath.normpath(name) != name.rstrip("/"):
+                    raise InstallError(f"Arquivo recusado: nome não normalizado ({name}).")
+                target = Path(zf.extract(info, dest))
                 mode = (info.external_attr >> 16) & 0o777
                 if mode and not info.is_dir():
-                    # zipfile não guarda as permissões; aplica as do arquivo original.
-                    target.chmod(mode | stat.S_IRUSR | stat.S_IWUSR)
+                    # zipfile não guarda as permissões; aplica as do arquivo original,
+                    # sem escrita para o grupo e os outros (nada gravável por todos em /opt).
+                    target.chmod((mode & 0o755) | stat.S_IRUSR | stat.S_IWUSR)
     except zipfile.BadZipFile as exc:
         raise InstallError(f"Arquivo .zip inválido: {exc}") from exc

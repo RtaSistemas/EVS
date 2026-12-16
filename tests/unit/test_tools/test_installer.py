@@ -533,3 +533,151 @@ class TestTarLinks:
         dest.mkdir()
         _safe_untar(archive, dest)
         assert (dest / "bin" / "tool").read_bytes() == b"ok"
+
+
+class TestTarHardLinks:
+    """Link físico do tar: o alvo é relativo à raiz do arquivo, não à pasta do membro."""
+
+    def _tar(self, tmp_path: Path, members: list[tarfile.TarInfo | tuple[str, bytes]]) -> Path:
+        archive = tmp_path / "h.tar"
+        with tarfile.open(archive, "w") as tar:
+            for m in members:
+                if isinstance(m, tarfile.TarInfo):
+                    tar.addfile(m)
+                else:
+                    info = tarfile.TarInfo(m[0])
+                    info.size = len(m[1])
+                    tar.addfile(info, io.BytesIO(m[1]))
+        return archive
+
+    def _hard(self, name: str, target: str) -> tarfile.TarInfo:
+        info = tarfile.TarInfo(name)
+        info.type = tarfile.LNKTYPE
+        info.linkname = target
+        return info
+
+    def test_a_hard_link_climbing_from_the_root_is_refused(self, tmp_path: Path) -> None:
+        """O link "a/h" -> "../x": visto da pasta "a" fica dentro; da raiz do arquivo, sai."""
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [self._hard("a/h", "../x")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with pytest.raises(InstallError, match="link para fora"):
+            _safe_untar(archive, dest)
+
+    def test_without_the_data_filter_nothing_outside_is_overwritten(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Python 3.11.0–3.11.3 não tem tarfile.data_filter: a nossa conferência basta."""
+        from emupipeline.tools.installer import _safe_untar
+
+        victim = tmp_path / "outside" / "victim.txt"
+        victim.parent.mkdir()
+        victim.write_text("ORIGINAL", encoding="utf-8")
+        dest = tmp_path / "tools" / "x" / "staging"
+        dest.mkdir(parents=True)
+        archive = self._tar(
+            tmp_path,
+            [
+                self._hard("a/b/c/h", "../../../outside/victim.txt"),
+                ("a/b/c/h", b"PWNED"),
+            ],
+        )
+        monkeypatch.delattr(tarfile, "data_filter")
+        with pytest.raises(InstallError, match="link para fora"):
+            _safe_untar(archive, dest)
+        assert victim.read_text(encoding="utf-8") == "ORIGINAL"
+
+    def test_a_hard_link_to_a_member_of_the_archive_is_fine(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("bin/tool", b"ok"), self._hard("lib/deep/h", "bin/tool")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_untar(archive, dest)
+        assert (dest / "lib" / "deep" / "h").read_bytes() == b"ok"
+
+    def test_without_the_data_filter_a_good_archive_still_extracts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("bin/tool", b"ok"), self._hard("bin/h", "bin/tool")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        monkeypatch.delattr(tarfile, "data_filter")
+        _safe_untar(archive, dest)
+        assert (dest / "bin" / "h").read_bytes() == b"ok"
+
+    def test_a_repeated_file_name_is_refused(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("bin/tool", b"um"), ("bin//tool", b"dois")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with pytest.raises(InstallError, match="repetido"):
+            _safe_untar(archive, dest)
+        assert not (dest / "bin").exists()
+
+    def test_a_repeated_folder_entry_is_fine(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        folder = tarfile.TarInfo("bin")
+        folder.type = tarfile.DIRTYPE
+        folder.mode = 0o755
+        archive = self._tar(tmp_path, [folder, folder, ("bin/tool", b"ok")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_untar(archive, dest)
+        assert (dest / "bin" / "tool").read_bytes() == b"ok"
+
+
+class TestZipExtraction:
+    """zip: permissões sem escrita para o grupo e os outros; nomes que mudam ao extrair."""
+
+    def _zip(self, tmp_path: Path, name: str, mode: int, data: bytes = b"#!/bin/sh\n") -> Path:
+        archive = tmp_path / "z.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            info = zipfile.ZipInfo(name)
+            info.external_attr = (0o100000 | mode) << 16
+            zf.writestr(info, data)
+        return archive
+
+    def test_world_writable_members_lose_the_write_bits(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_unzip(self._zip(tmp_path, "bin/upscayl-bin", 0o777), dest)
+        assert (dest / "bin" / "upscayl-bin").stat().st_mode & 0o777 == 0o755
+
+    def test_owner_can_always_read_and_write(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_unzip(self._zip(tmp_path, "doc.txt", 0o044), dest)
+        assert (dest / "doc.txt").stat().st_mode & 0o777 == 0o644
+
+    @pytest.mark.parametrize("name", ["a/../b", "./b", "a//b"])
+    def test_a_name_that_changes_when_extracted_is_refused(self, tmp_path: Path, name: str) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with pytest.raises(InstallError, match="nome não normalizado"):
+            _safe_unzip(self._zip(tmp_path, name, 0o755), dest)
+        assert list(dest.iterdir()) == []
+
+    def test_a_folder_entry_is_fine(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        archive = tmp_path / "z.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr(zipfile.ZipInfo("pkg/"), b"")
+            zf.writestr(zipfile.ZipInfo("pkg/tool"), b"x")
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_unzip(archive, dest)
+        assert (dest / "pkg" / "tool").read_bytes() == b"x"
