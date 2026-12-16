@@ -68,6 +68,23 @@ class TestCommands:
         )
         assert "não encontrada" in capsys.readouterr().err
 
+    def test_scan_refused_while_another_scan_holds_the_catalog(
+        self, tmp_path: Path, library: Path, capsys: Any
+    ) -> None:
+        """O painel roda o mesmo comando: o lock do terminal vale para os dois."""
+        import fcntl
+        import os
+
+        db = tmp_path / "c.db"
+        assert run("--db", str(db), "init") == 0
+        fd = os.open(f"{db}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert run("--db", str(db), "scan", str(library), "--device", "d") == 2
+        finally:
+            os.close(fd)
+        assert "outra varredura" in capsys.readouterr().err
+
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2
         assert "não encontrado" in capsys.readouterr().err

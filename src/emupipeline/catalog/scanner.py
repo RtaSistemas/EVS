@@ -8,17 +8,24 @@ modificação da última vez não é lido de novo. Na segunda varredura de um
 disco grande, quase nada é relido.
 
 Arquivos que sumiram desde a última varredura completa saem do catálogo.
-Uma varredura interrompida (Ctrl+C) não remove nada.
+Uma varredura interrompida (Ctrl+C) não remove nada, nem uma que não achou
+arquivo nenhum num volume que já tinha (pasta de rede desmontada).
+
+Uma varredura por catálogo de cada vez (`flock` em `<catalog.db>.lock`): duas ao
+mesmo tempo, do terminal e do painel, apagavam as linhas uma da outra.
 """
 
 from __future__ import annotations
 
+import fcntl
 import os
 import posixpath
 import re
+import stat
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -48,6 +55,40 @@ PROGRESS_EVERY_S = 60.0
 
 class ScanError(RuntimeError):
     """A varredura não pode começar (pasta inexistente, nome de dispositivo vazio…)."""
+
+
+def _db_file(conn: sqlite3.Connection) -> str:
+    """Caminho do arquivo do banco principal ("" para um banco em memória)."""
+    for row in conn.execute("PRAGMA database_list"):
+        if row[1] == "main":
+            return str(row[2] or "")
+    return ""  # pragma: no mutate — sqlite sempre lista "main"
+
+
+@contextmanager
+def scan_lock(conn: sqlite3.Connection) -> Iterator[None]:
+    """
+    Segura `<catalog.db>.lock` durante a varredura (banco em memória: nada a travar).
+
+    Raises:
+        ScanError: outra varredura deste catálogo está rodando.
+    """
+    db = _db_file(conn)
+    if not db:
+        yield
+        return
+    fd = os.open(f"{db}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ScanError(
+                "Já há outra varredura deste catálogo em andamento (no terminal ou no "
+                "painel). Espere ela terminar e tente de novo."
+            ) from None
+        yield
+    finally:
+        os.close(fd)  # fechar libera o flock
 
 
 def name_matcher(patterns: Iterable[str]) -> Callable[[str], bool]:
@@ -173,7 +214,8 @@ class Scanner:
                 except OSError as exc:
                     self._note_error(report, f"{path}: {exc}")
                     continue
-                if path.is_symlink():
+                if not stat.S_ISREG(st.st_mode):
+                    # Link, FIFO, soquete, dispositivo: ler um FIFO travaria para sempre.
                     report.ignored += 1
                     continue
                 relpath = path.relative_to(root).as_posix()
@@ -212,19 +254,20 @@ class Scanner:
 
         if self.conn is None:
             raise RuntimeError("estado interno inválido: self.conn é None")
-        volume_id = self._prepare_volume(root, report)
-        try:
-            self._scan(root, volume_id, report)
-        except KeyboardInterrupt:
-            report.status = "cancelled"
-            self.conn.commit()
-            self.log.warning("Varredura interrompida. Nada foi removido do catálogo.")
-        except Exception:
-            report.status = "failed"
-            self.conn.commit()
-            raise
-        finally:
-            self._finish(volume_id, report)
+        with scan_lock(self.conn):
+            volume_id = self._prepare_volume(root, report)
+            try:
+                self._scan(root, volume_id, report)
+            except KeyboardInterrupt:
+                report.status = "cancelled"
+                self.conn.commit()
+                self.log.warning("Varredura interrompida. Nada foi removido do catálogo.")
+            except Exception:
+                report.status = "failed"
+                self.conn.commit()
+                raise
+            finally:
+                self._finish(volume_id, report)
         return report
 
     def _count(self, report: ScanReport, entry: _Entry) -> None:
@@ -347,9 +390,11 @@ class Scanner:
                     )
         conn.commit()
 
-        self._prune_and_link(conn, volume_id, report)
+        self._prune_and_link(conn, volume_id, report, had_rows=bool(existing))
 
-    def _prune_and_link(self, conn: sqlite3.Connection, volume_id: int, report: ScanReport) -> None:
+    def _prune_and_link(
+        self, conn: sqlite3.Connection, volume_id: int, report: ScanReport, *, had_rows: bool
+    ) -> None:
         """Tira o que sumiu do volume (se toda pasta foi lida) e liga faixas ao CUE/GDI/M3U."""
         with conn:
             if report.walk_errors:
@@ -357,6 +402,12 @@ class Scanner:
                 self.log.warning(
                     f"{report.walk_errors} pasta(s) não puderam ser lidas; nada foi removido "
                     "do catálogo nesta varredura."
+                )
+            elif report.seen == 0 and had_rows:
+                # Pasta de rede desmontada ou disco fora: a raiz existe, mas está vazia.
+                self.log.warning(
+                    f"A pasta {report.root} está vazia, mas o catálogo tinha arquivos dela; "
+                    "nada foi removido. Confira se o disco ou a pasta de rede está montado."
                 )
             else:
                 report.removed = conn.execute(

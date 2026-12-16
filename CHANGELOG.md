@@ -9,6 +9,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Auditoria: catálogo, configuração e terminal (2026-12-16)
+
+- **Catálogo, uma varredura por vez:** duas varreduras do mesmo `catalog.db` ao mesmo tempo (terminal e painel) apagavam as linhas uma da outra. Agora a segunda é recusada com uma mensagem clara (código 2); o lock fica em `<catalog.db>.lock`.
+- **Catálogo, FIFO na pasta:** um FIFO, soquete ou dispositivo no meio das ROMs travava `catalog scan` para sempre. Só arquivos comuns são lidos; o resto conta como ignorado.
+- **Catálogo, pasta vazia:** varrer uma pasta de rede desmontada (raiz vazia) apagava do catálogo todo o volume. Com zero arquivos vistos num volume que já tinha arquivos, nada é removido e aparece um aviso.
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.

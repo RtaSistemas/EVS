@@ -964,6 +964,8 @@ emupipeline catalog status --device handheld-sd
 
 The catalog file is `paths.catalog_db` from the settings, or `<base_dir>/output/catalog.db`. Use `--db FILE` to use a different file. When nothing is set, `--db` is necessary.
 
+Only one scan of a catalog runs at a time (terminal or panel). A second scan stops with an error. The scan reads regular files only: links, FIFOs and devices count as ignored. When a scan finds no files in a folder that had files in the catalog (for example, a network share that is not mounted), it removes nothing and shows a warning.
+
 ### What the scan does with each file
 
 | File | How the catalog identifies it | What it reads |
