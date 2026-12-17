@@ -649,9 +649,18 @@ class BaseProcessor(ABC):
                     self._metrics.extra["aborted_no_space"] = True
             else:
                 self.aborted_by_breaker = tripped
+                # Contagens do fim: os que estavam em andamento no disparo terminam depois.
+                tracker = self._tracker
+                errors = tracker.errors if tracker is not None else 0
+                attempted = tracker.attempted if tracker is not None else 0
+                not_started = (
+                    f"{left} arquivo(s) não começaram"
+                    if left
+                    else "nenhum arquivo ficou sem começar"
+                )
                 self.logger.error(
-                    f"aborted_by_breaker: {tripped}. {left} arquivo(s) não foram processados "
-                    "(ajuste em safety.breaker)."
+                    f"aborted_by_breaker: parou depois de {tripped}. No fim: {errors} erro(s) em "
+                    f"{attempted} arquivo(s) tentados; {not_started} (ajuste em safety.breaker)."
                 )
                 if self._metrics is not None:
                     self._metrics.extra["aborted_by_breaker"] = True

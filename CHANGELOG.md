@@ -21,6 +21,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Ctrl+C no terminal:** `emupipeline` (menu, `--pipeline`, `--step`) saía com código 0, como se tivesse dado certo. Agora sai com 130, como `catalog` e `tools`.
 - **Opções do terminal conferidas:** `--skip abc` dava traceback, `--skip 99` era ignorado, `--skip` sem `--pipeline` abria o menu e `--step 1 --pipeline` rodava o pipeline inteiro. Agora cada caso para com uma mensagem clara e código 2: `--skip` só com `--pipeline` e só com números de steps do pipeline; `--step` só com um step que existe; `--pipeline`, `--step` e `--web` não se misturam.
 - **Configurações com o número certo de cada step:** a tela dizia "Comparar (step 9)" (é o 4) e "Ports (step 10)" (é o 11). Um teste confere cada "step N" das descrições contra o menu.
+- **Mensagem do disjuntor:** contava no momento do disparo ("3 erros em 3 arquivos tentados … 0 não processados") enquanto o resumo mostrava 4 erros. Agora diz quando parou e as contagens do fim: "parou depois de …. No fim: 4 erro(s) em 4 arquivo(s) tentados; nenhum arquivo ficou sem começar".
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 

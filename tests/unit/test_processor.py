@@ -437,6 +437,38 @@ class TestBreaker:
         assert step.stats["error"] == 3  # 3 de 3 tentados
 
 
+class TestBreakerMessage:
+    """A mensagem do disjuntor usa as contagens do fim, não as do momento do disparo."""
+
+    def _run(self, config_factory, tmp_project, finished_after_trip: list[str], total: int):
+        from unittest.mock import patch
+
+        config_factory()
+        proc = ConcreteProcessor("X")
+        proc.begin_files(total)
+        for i in range(3):
+            proc.record_file(tmp_project / f"e{i}.png", "error")
+        assert proc.breaker_tripped  # 3 de 3 tentados
+        # Os que já estavam em andamento terminam depois do disparo (run_parallel).
+        for i, status in enumerate(finished_after_trip):
+            proc.record_file(tmp_project / f"late{i}.png", status)
+        with patch.object(proc.logger, "error") as error:
+            proc.end_files()
+        return str(error.call_args.args[0])
+
+    def test_in_flight_error_after_the_trip_is_counted(self, config_factory, tmp_project):
+        """Antes: "3 erros em 3 arquivos tentados … 0 não processados" e o resumo com 4 erros."""
+        msg = self._run(config_factory, tmp_project, ["error"], total=4)
+        assert msg.startswith("aborted_by_breaker: parou depois de 3 erros em 3 arquivos")
+        assert "No fim: 4 erro(s) em 4 arquivo(s) tentados" in msg
+        assert "nenhum arquivo ficou sem começar" in msg
+
+    def test_files_that_never_started_are_counted(self, config_factory, tmp_project):
+        msg = self._run(config_factory, tmp_project, ["processed"], total=10)
+        assert "No fim: 3 erro(s) em 4 arquivo(s) tentados" in msg
+        assert "6 arquivo(s) não começaram" in msg
+
+
 def test_scan_works_inside_a_hidden_parent(config_factory, tmp_path):
     """EVS-WO-004 T0: ~/.var/app/… (Flatpak) era varrido como vazio."""
     from emupipeline.core.processor import BaseProcessor
