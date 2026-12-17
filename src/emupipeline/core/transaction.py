@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Collection, Generator, Iterable
 
 
 # Começo do nome de todo arquivo parcial do programa (atomic_write, escrita em duas fases).
@@ -183,8 +183,26 @@ def atomic_write(
         raise
 
 
+def is_foreign_directory(dest_dir: Path, *, adopt_names: Collection[str] = ()) -> bool:
+    """
+    replace_directory recusaria `dest_dir` (tem conteúdo e não foi criada por ela)?
+
+    Pasta sem a marca, feita pela versão anterior (o compare não deixava marca):
+    assumida se tudo nela é arquivo comum com um nome de `adopt_names` (o que esta
+    execução vai gravar de novo). Qualquer outra coisa (pasta, link, outro nome) recusa.
+    """
+    if not dest_dir.is_dir() or (dest_dir / DIR_MARKER).is_file():
+        return False
+    return not all(
+        entry.is_file(follow_symlinks=False) and entry.name in adopt_names
+        for entry in os.scandir(dest_dir)
+    )
+
+
 @contextmanager
-def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
+def replace_directory(
+    dest_dir: Path, *, adopt_names: Collection[str] = ()
+) -> Generator[Path, None, None]:
     """
     Substitui a pasta `dest_dir` inteira (EVS-WO-001, T1).
 
@@ -196,11 +214,13 @@ def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
 
     Exceção dentro do `with` → a pasta nova é descartada e a antiga fica intacta.
 
-    Só troca uma pasta que ela mesma criou (tem `DIR_MARKER`) ou uma pasta vazia: uma
-    pasta com arquivos de outra origem levanta ForeignDirectoryError antes de qualquer
-    escrita (o antigo seria apagado sem ir para a pasta de originais).
+    Só troca uma pasta que ela mesma criou (tem `DIR_MARKER`), uma pasta vazia ou uma
+    da versão anterior só com arquivos que serão regravados (`adopt_names`, ver
+    `is_foreign_directory`): uma pasta com arquivos de outra origem levanta
+    ForeignDirectoryError antes de qualquer escrita (o antigo seria apagado sem ir
+    para a pasta de originais).
     """
-    if dest_dir.is_dir() and not (dest_dir / DIR_MARKER).is_file() and any(dest_dir.iterdir()):
+    if is_foreign_directory(dest_dir, adopt_names=adopt_names):
         raise ForeignDirectoryError(
             f"{dest_dir} já tem arquivos e não foi criada por este programa; nada foi "
             "apagado. Esvazie a pasta ou escolha outra (ela é apagada e recriada)."

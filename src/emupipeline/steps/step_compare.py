@@ -13,7 +13,7 @@ from emupipeline.core.paths import ensure_within, resolve_user_path
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import replace_directory
+from emupipeline.core.transaction import is_foreign_directory, replace_directory
 
 
 @register
@@ -80,14 +80,23 @@ class FolderComparator(WholeRunStep):
         if copy_com and out_raw and common and self._mode != ExecutionMode.NORMAL:
             base = self.config.base_dir
             target = resolve_user_path(base, out_raw)
+            refused = is_foreign_directory(target, adopt_names=set(common))
+            why = (
+                f"{target} seria recusada: já tem arquivos e não foi criada por este "
+                "programa (esvazie a pasta ou escolha outra)"
+            )
             if self._mode == ExecutionMode.AUDIT:
                 self._audit_record(
-                    action="replace_dir",
+                    action="refuse_dir" if refused else "replace_dir",
                     source=str(pa),
                     dest=str(target),
-                    reason=f"{len(common)} arquivo(s) em comum copiados; a pasta é recriada",
-                    would_delete=target.exists(),
+                    reason=why
+                    if refused
+                    else f"{len(common)} arquivo(s) em comum copiados; a pasta é recriada",
+                    would_delete=target.exists() and not refused,
                 )
+            elif refused:
+                self.logger.warning(f"[DRY] {why}")
             else:
                 self.logger.info(f"[DRY] Recriaria {target} com {len(common)} arquivo(s) em comum")
 
@@ -97,7 +106,7 @@ class FolderComparator(WholeRunStep):
             out_dir = ensure_within(
                 base, resolve_user_path(base, out_raw), key="compare.output_dir"
             )
-            with replace_directory(out_dir) as staging:
+            with replace_directory(out_dir, adopt_names=set(common)) as staging:
                 for name in common:
                     shutil.copy2(first_in_a[name], staging / name)
             self.logger.info(f"Copiados {len(common)} arquivos em comum para {out_dir}")

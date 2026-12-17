@@ -227,6 +227,52 @@ class TestReplaceDirectory:
             (staging / "x").write_text("x")
         assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "x"])
 
+    def test_previous_version_folder_with_only_names_to_write_is_taken(self, tmp_path):
+        """Pasta de compare da versão anterior (sem a marca): antes, recusada para sempre."""
+        from emupipeline.core.transaction import DIR_MARKER, replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        (dest / "sf2.png").write_text("cópia antiga")
+        with replace_directory(dest, adopt_names={"sf2.png", "kof.png"}) as staging:
+            (staging / "sf2.png").write_text("nova")
+        assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "sf2.png"])
+        assert (dest / "sf2.png").read_text() == "nova"
+
+    @pytest.mark.parametrize("extra", ["notas.txt", "sub/", "link"])
+    def test_previous_version_folder_with_anything_else_is_refused(self, tmp_path, extra):
+        from emupipeline.core.transaction import ForeignDirectoryError, replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        (dest / "sf2.png").write_text("cópia antiga")
+        if extra == "sub/":
+            (dest / "sub").mkdir()
+            names = {"sf2.png", "sub"}
+        elif extra == "link":
+            (dest / "link").symlink_to(dest / "sf2.png")
+            names = {"sf2.png", "link"}
+        else:
+            (dest / extra).write_text("do usuário")
+            names = {"sf2.png"}
+        with pytest.raises(ForeignDirectoryError), replace_directory(dest, adopt_names=names):
+            pass
+        assert (dest / "sf2.png").read_text() == "cópia antiga"
+
+    def test_is_foreign_directory(self, tmp_path):
+        from emupipeline.core.transaction import DIR_MARKER, is_foreign_directory
+
+        dest = tmp_path / "out"
+        assert not is_foreign_directory(dest)
+        dest.mkdir()
+        assert not is_foreign_directory(dest)
+        (dest / "a.png").write_text("x")
+        assert is_foreign_directory(dest)
+        assert is_foreign_directory(dest, adopt_names={"b.png"})
+        assert not is_foreign_directory(dest, adopt_names={"a.png"})
+        (dest / DIR_MARKER).write_text("")
+        assert not is_foreign_directory(dest)
+
     def test_creates_when_missing(self, tmp_path):
         from emupipeline.core.transaction import replace_directory
 

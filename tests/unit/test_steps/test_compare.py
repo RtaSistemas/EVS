@@ -207,6 +207,57 @@ class TestSafeOutputDir:
             FolderComparator().run(dir_a=str(a), dir_b=str(b))
         assert sorted(p.name for p in out.iterdir()) == ["foto.png"]
 
+    def test_folder_of_the_previous_version_is_taken_over(self, config_factory, tmp_project):
+        """Antes: a pasta feita pela versão anterior (sem a marca) era recusada para sempre."""
+        from emupipeline.core.transaction import DIR_MARKER
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "common"
+        out.mkdir(parents=True)
+        (out / "deep.bin").write_bytes(b"velho")
+        FolderComparator().run(dir_a=str(a), dir_b=str(b))
+        assert sorted(p.name for p in out.iterdir()) == sorted([DIR_MARKER, "deep.bin"])
+        assert (out / "deep.bin").read_bytes() == b"deep"
+
+    @pytest.mark.parametrize("refused", [True, False])
+    def test_dry_run_says_the_folder_would_be_refused(self, config_factory, tmp_project, refused):
+        from unittest.mock import patch
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/minhas"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "minhas"
+        out.mkdir(parents=True)
+        (out / ("foto.png" if refused else "deep.bin")).write_bytes(b"do usuario")
+        step = FolderComparator(mode=ExecutionMode.DRY_RUN)
+        with patch.object(step.logger, "warning") as warning:
+            step.run(dir_a=str(a), dir_b=str(b))
+        said = " ".join(str(c) for c in warning.call_args_list)
+        assert ("seria recusada" in said) is refused
+        assert sorted(p.name for p in out.iterdir()) == ["foto.png" if refused else "deep.bin"]
+
+    @pytest.mark.parametrize("refused", [True, False])
+    def test_audit_says_the_folder_would_be_refused(self, config_factory, tmp_project, refused):
+        from emupipeline.core.execution_mode import AuditReport
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/minhas"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "minhas"
+        out.mkdir(parents=True)
+        (out / ("foto.png" if refused else "deep.bin")).write_bytes(b"do usuario")
+        report = AuditReport()
+        FolderComparator(mode=ExecutionMode.AUDIT, audit=report).run(dir_a=str(a), dir_b=str(b))
+        (entry,) = report.entries()
+        assert entry.action == ("refuse_dir" if refused else "replace_dir")
+        assert ("seria recusada" in entry.reason) is refused
+        assert entry.would_delete is not refused
+
     def test_second_run_does_not_accumulate_stats(self, config_factory, tmp_project):
         config_factory({"compare": {"copy_common": False}})
         from emupipeline.steps.step_compare import FolderComparator
