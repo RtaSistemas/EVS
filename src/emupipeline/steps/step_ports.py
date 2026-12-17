@@ -36,10 +36,19 @@ cd {game_dir}
 _DESKTOP = """\
 [Desktop Entry]
 Name={name}
-Exec=bash "{autorun}"
+Exec=bash {autorun}
 Type=Application
 Categories=Game;
 """
+
+
+# Desktop Entry Specification (Exec): argumento com algum destes vai entre aspas.
+_DESKTOP_RESERVED = frozenset(" \t\n\"'\\><~|&;$*?#()`")
+# Dentro das aspas, estes levam barra invertida antes.
+_DESKTOP_QUOTED_ESCAPE = frozenset('"`$\\')
+
+# Executáveis Linux com extensão (comparados em minúsculas).
+_LINUX_EXTS = (".x86_64", ".sh", ".appimage")
 
 
 @register
@@ -141,7 +150,9 @@ class PortsAutomator(WholeRunStep):
                 autorun_path.write_text(content, encoding="utf-8")
                 autorun_path.chmod(0o755)
 
-                desktop_content = _DESKTOP.format(name=port_name, autorun=autorun_path)
+                desktop_content = _DESKTOP.format(
+                    name=_desktop_string(port_name), autorun=_desktop_arg(str(autorun_path))
+                )
                 desktop_path.write_text(desktop_content, encoding="utf-8")
 
                 self.update_stat("created")
@@ -159,7 +170,7 @@ class PortsAutomator(WholeRunStep):
             if p.is_file() and not p.suffix and p.stat().st_mode & 0o111:
                 return p
         for p in port_dir.iterdir():
-            if p.is_file() and p.suffix.lower() in (".x86_64", ".sh", ".AppImage"):
+            if p.is_file() and p.suffix.lower() in _LINUX_EXTS:
                 return p
         for p in port_dir.iterdir():
             if p.is_file() and p.suffix.lower() in win_exts:
@@ -175,3 +186,22 @@ def _linux_command(executable: str, gamemode: bool, mangohud: bool) -> list[str]
     if mangohud:
         words.insert(0, "mangohud")
     return words
+
+
+def _desktop_string(value: str) -> str:
+    """Valor do tipo string de um .desktop: a barra invertida vira `\\\\`."""
+    return value.replace("\\", "\\\\")
+
+
+def _desktop_arg(arg: str) -> str:
+    """
+    Um argumento de Exec= (Desktop Entry Specification), já como valor de string.
+
+    `%` vira `%%` (senão é código de campo, como `%_` em `100%_Orange_Juice`); com
+    caractere reservado, vai entre aspas, com barra antes de `"`, `` ` ``, `$` e `\\`;
+    por fim, o escape de string dobra as barras.
+    """
+    arg = arg.replace("%", "%%")
+    if any(c in _DESKTOP_RESERVED for c in arg):
+        arg = '"' + "".join(f"\\{c}" if c in _DESKTOP_QUOTED_ESCAPE else c for c in arg) + '"'
+    return _desktop_string(arg)
