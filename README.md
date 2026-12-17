@@ -1193,7 +1193,8 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | "Outra janela gravou a versão N enquanto você editava" | Somebody saved a version (another tab, the terminal) after you opened Settings. | Settings reads the new version and keeps your changes on top of it. Check them and save again. |
 | `igir não encontrado` | igir is not installed. | `npm install -g igir`. Or set `roms.enable_igir: false`. |
 | ffmpeg errors | ffmpeg is missing or old. | Install ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
-| `ImageMagick (magick) não encontrado` | ImageMagick 7 is missing. The picture steps do not work without it. | `emupipeline tools install imagemagick` |
+| `ImageMagick 7 (magick) não encontrado` | ImageMagick 7 is missing. The picture steps (Convert to WebP, Upscale, Image presets, Image triage, Normalize pictures) stop at the start, in every mode, before any file. | `emupipeline tools install imagemagick` |
+| `upscayl-bin (Real-ESRGAN NCNN) (upscayl-bin) não encontrado` | The Upscale step stops at the start. | `emupipeline tools install upscayl` |
 | A step: program not found | The path in `tools.<id>.path` is wrong. | Correct the path. Make the file executable. Or remove the line, to use the program that `emupipeline tools install` installed. |
 | Many pictures have no match | `fuzzy_threshold` is too high, or names are very different. | Try `0.70`. Read `unmatched_images.txt`. |
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |

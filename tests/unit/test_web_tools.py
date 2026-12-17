@@ -385,3 +385,11 @@ class TestEndpoints:
         assert [t["id"] for t in steps["optimize_videos"]["missing_tools"]] == ["ffmpeg"]
         assert steps["rom_manager"]["missing_tools"] == []  # enable_igir = false no teste
         assert steps["kpi_report"]["missing_tools"] == []
+        # D13: ImageMagick e upscayl são obrigatórios para os steps de imagem.
+        assert [t["id"] for t in steps["convert_webp"]["missing_tools"]] == ["imagemagick"]
+        assert [t["id"] for t in steps["upscale_images"]["missing_tools"]] == [
+            "imagemagick",
+            "upscayl",
+        ]
+        assert steps["organize_images"]["missing_tools"] == []
+        assert steps["generate_metadata"]["missing_tools"] == []

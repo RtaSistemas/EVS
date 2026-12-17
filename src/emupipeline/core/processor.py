@@ -291,6 +291,23 @@ class BaseProcessor(ABC):
             else:
                 self.logger.info(line)
 
+    def require_tools(self) -> bool:
+        """
+        As ferramentas sem as quais o step não funciona (`needed_by` no manifesto) existem?
+
+        D13: chamado no início do `run()`, em todo modo e antes de qualquer arquivo.
+        Faltou uma: uma linha ERROR com a instrução de instalação (o step termina com
+        erro) e False; nunca uma tentativa por arquivo até o disjuntor.
+        """
+        from emupipeline.tools.locate import missing_tool
+        from emupipeline.tools.manifest import TOOLS
+
+        step_id = self._step_id()
+        problems = [msg for t in TOOLS if step_id in t.needed_by if (msg := missing_tool(t.id))]
+        for msg in problems:
+            self.logger.error(msg)
+        return not problems
+
     def _step_id(self) -> str:
         meta = getattr(type(self), "meta", None)
         return getattr(meta, "id", None) or self.name.lower()

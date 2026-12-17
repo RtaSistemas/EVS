@@ -180,6 +180,8 @@ class Upscaler(BaseProcessor):
         return float(self._scale**2)
 
     def run(self, **kwargs: Any) -> None:
+        if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
+            return
         src = self._resolve_dir(
             self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
         )

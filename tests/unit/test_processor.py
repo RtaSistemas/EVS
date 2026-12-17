@@ -825,3 +825,98 @@ class TestWorkersSeeTheRun:
             step.run_parallel(files, threads=2)
         assert len(step.seen) == 4
         assert all(app is run.app for app in step.seen)
+
+
+class TestRequiredTools:
+    """
+    D13: step que precisa de uma ferramenta confere no início do run(), em todo modo.
+
+    Faltou: uma linha ERROR com a instrução de instalação e nenhum arquivo tocado
+    (antes: simulação e auditoria diziam sucesso; a execução real tentava cada
+    arquivo e parava no disjuntor).
+    """
+
+    IMAGE_STEPS = (
+        "convert_webp", "upscale_images", "image_presets", "image_triage", "image_normalize",
+    )  # fmt: skip
+
+    @pytest.fixture
+    def setup(self, tmp_project: Path, config_factory: Any, programs: Any) -> Any:
+        exe = tmp_project / "bin" / "upscayl-bin"
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+        for folder in ("output/images/snes/covers", "source/images"):
+            (tmp_project / folder).mkdir(parents=True, exist_ok=True)
+            (tmp_project / folder / "mario.png").write_bytes(b"\x89PNG" + folder.encode())
+
+        def make(step_id: str, mode: ExecutionMode, **tools: str) -> Any:
+            config_factory(
+                {
+                    "tools": {
+                        "imagemagick": {"path": tools.get("magick", "/nao/existe/magick")},
+                        "upscayl": {"path": tools.get("upscayl", str(exe))},
+                    }
+                }
+            )
+            from emupipeline.core.registry import autodiscover, get_step
+
+            autodiscover()
+            return get_step(step_id)(mode=mode, audit=AuditReport())
+
+        return make
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    @pytest.mark.parametrize("step_id", IMAGE_STEPS)
+    def test_missing_imagemagick_stops_before_any_file(
+        self, setup: Any, programs: Any, step_id: str, mode: ExecutionMode
+    ) -> None:
+        from unittest.mock import patch
+
+        step = setup(step_id, mode)
+        with (
+            patch.object(step.logger, "error") as error,
+            patch.object(type(step), "scan", side_effect=AssertionError("varreu")),
+            patch.object(type(step), "run_parallel", side_effect=AssertionError("rodou")),
+        ):
+            step.run()
+        messages = [c.args[0] for c in error.call_args_list]
+        assert len(messages) == 1, messages
+        assert "magick" in messages[0]
+        assert "emupipeline tools install imagemagick" in messages[0]
+        assert programs.calls == []
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_missing_upscayl_stops_the_upscale(
+        self, setup: Any, programs: Any, tmp_project: Path, mode: ExecutionMode
+    ) -> None:
+        from unittest.mock import patch
+
+        magick = tmp_project / "bin" / "magick"
+        magick.write_text("#!/bin/sh\n", encoding="utf-8")
+        magick.chmod(0o755)
+        step = setup("upscale_images", mode, magick=str(magick), upscayl="/nao/existe/up")
+        with (
+            patch.object(step.logger, "error") as error,
+            patch.object(type(step), "scan", side_effect=AssertionError("varreu")),
+        ):
+            step.run()
+        messages = [c.args[0] for c in error.call_args_list]
+        assert len(messages) == 1, messages
+        assert "emupipeline tools install upscayl" in messages[0]
+
+    def test_step_with_its_tools_goes_on(self, setup: Any, tmp_project: Path) -> None:
+        from unittest.mock import patch
+
+        magick = tmp_project / "bin" / "magick"
+        magick.write_text("#!/bin/sh\n", encoding="utf-8")
+        magick.chmod(0o755)
+        step = setup("image_presets", ExecutionMode.DRY_RUN, magick=str(magick))
+        assert step.require_tools() is True
+        with patch.object(type(step), "run_parallel") as batch:
+            step.run()
+        batch.assert_called_once()
+
+    def test_step_that_needs_nothing_never_fails_the_check(self, config_factory: Any) -> None:
+        config_factory()
+        assert ConcreteProcessor("x").require_tools() is True

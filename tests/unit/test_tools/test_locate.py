@@ -235,3 +235,41 @@ class TestInstalledDataDir:
         _managed(root, "upscayl", {"upscayl-bin": "u/upscayl-bin"})
         (root / "upscayl" / "current").mkdir(parents=True, exist_ok=True)
         assert loc.installed_data_dir("upscayl", "models") is None
+
+
+class TestMissingTool:
+    """A mensagem de ferramenta que falta: o que falta, o motivo e como instalar (D13)."""
+
+    def test_found_tool_has_no_message(self, root: Path) -> None:
+        with patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}"):
+            assert loc.missing_tool("ffmpeg") is None
+
+    def test_missing_installable_tool_names_the_install_command(self, root: Path) -> None:
+        with patch("shutil.which", return_value=None):
+            msg = loc.missing_tool("imagemagick")
+        assert msg == (
+            "ImageMagick 7 (magick) não encontrado. "
+            "Instale com: emupipeline tools install imagemagick"
+        )
+
+    def test_only_the_missing_binaries_are_named(self, root: Path) -> None:
+        with patch(
+            "shutil.which", side_effect=lambda n: "/usr/bin/ffmpeg" if n == "ffmpeg" else None
+        ):
+            msg = loc.missing_tool("ffmpeg")
+        assert msg is not None and msg.startswith("FFmpeg (ffprobe) não encontrado. ")
+
+    def test_config_note_comes_before_the_hint(self, config_factory: Any, root: Path) -> None:
+        config_factory({"tools": {"upscayl": {"path": "/nao/existe/upscayl-bin"}}})
+        msg = loc.missing_tool("upscayl")
+        assert msg is not None
+        assert "  " not in msg
+        assert msg.index("tools.upscayl.path") < msg.index("emupipeline tools install upscayl")
+        assert "executável. Instale com" in msg
+
+    def test_tool_the_program_cannot_install_names_the_system_package(self, root: Path) -> None:
+        with patch("shutil.which", return_value=None):
+            msg = loc.missing_tool("wine")
+        assert msg is not None
+        assert "emupipeline tools install" not in msg
+        assert "sudo dnf install wine" in msg

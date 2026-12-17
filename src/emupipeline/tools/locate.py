@@ -253,6 +253,26 @@ def tool_status(tool_id: str, *, with_version: bool = True) -> ToolStatus:
     return status
 
 
+def missing_tool(tool_id: str) -> str | None:
+    """
+    Por que a ferramenta não pode ser usada, com a instrução de instalação (D13); None se achada.
+
+    Ex.: "ImageMagick 7 (magick) não encontrado. Instale com: emupipeline tools install
+    imagemagick". Ferramenta que o programa não instala: o comando do pacote do sistema.
+    """
+    status = tool_status(tool_id, with_version=False)
+    if status.found:
+        return None
+    tool = status.tool
+    missing = ", ".join(name for name, found in status.binaries.items() if found.path is None)
+    notes = [f"{found.note.rstrip('.')}." for found in status.binaries.values() if found.note]
+    if tool.installable:
+        hint = f"Instale com: emupipeline tools install {tool.id}"
+    else:
+        hint = "Instale pelo sistema: " + "; ".join(tool.packages.values())
+    return " ".join([f"{tool.label} ({missing}) não encontrado.", *notes, hint])
+
+
 def all_status(*, with_version: bool = True) -> list[ToolStatus]:
     """Situação de todas as ferramentas do manifesto."""
     return [tool_status(t.id, with_version=with_version) for t in TOOLS]

@@ -69,6 +69,8 @@ class ImageTriage(BaseProcessor):
         self._lock = threading.Lock()
 
     def run(self, **kwargs: Any) -> None:
+        if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
+            return
         folder = self._resolve_dir(self._folder, "Pasta de imagens (paths.images)")
         if folder is None:
             return

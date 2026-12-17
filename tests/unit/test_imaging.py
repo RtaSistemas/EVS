@@ -331,8 +331,17 @@ class TestExactResults:
         note = tool_status("imagemagick", with_version=False).binaries["magick"].note
         assert note
         assert str(info.value) == (
-            f"ImageMagick (magick) não encontrado. {note} {imaging.INSTALL_HINT}"
+            f"ImageMagick 7 (magick) não encontrado. {note}. {imaging.INSTALL_HINT}"
         )
+
+    def test_missing_binary_without_a_reason_has_no_double_space(
+        self, config_factory: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config_factory()
+        monkeypatch.setattr("emupipeline.tools.locate.shutil.which", lambda name: None)
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.run_magick(["-version"])
+        assert str(info.value) == f"ImageMagick 7 (magick) não encontrado. {imaging.INSTALL_HINT}"
 
     @pytest.mark.parametrize(
         ("answer", "expected"),

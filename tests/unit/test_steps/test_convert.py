@@ -307,7 +307,7 @@ class TestNoSpace:
         monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + size)
         assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(img) == "converted"
 
-    def test_dry_run_announces_the_estimate(self, config_factory, many, monkeypatch):
+    def test_dry_run_announces_the_estimate(self, config_factory, many, fake_magick, monkeypatch):
         from emupipeline.core import space
 
         config_factory()
@@ -322,7 +322,9 @@ class TestNoSpace:
         assert any(line.startswith("Espaço: a execução real grava até") for line in lines)
         assert not [c for c in warn.call_args_list if "falta de espaço" in str(c.args[0])]
 
-    def test_dry_run_warns_when_it_would_not_fit(self, config_factory, many, monkeypatch):
+    def test_dry_run_warns_when_it_would_not_fit(
+        self, config_factory, many, fake_magick, monkeypatch
+    ):
         from emupipeline.core import space
 
         config_factory()

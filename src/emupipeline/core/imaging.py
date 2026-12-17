@@ -62,14 +62,12 @@ class ImageInfo:
 
 
 def _binary() -> str:
-    from emupipeline.tools.locate import binary_path, tool_status
+    from emupipeline.tools.locate import binary_path, missing_tool
 
     path = binary_path("magick")
     if path is None:
-        # with_version=False: não há programa para perguntar a versão.
-        status = tool_status("imagemagick", with_version=False)  # pragma: no mutate — ver acima
-        note = status.binaries["magick"].note
-        raise ImagingError(f"ImageMagick (magick) não encontrado. {note} {INSTALL_HINT}".strip())
+        # A mesma mensagem do step que confere no início (D13): motivo e instalação.
+        raise ImagingError(str(missing_tool("imagemagick")))
     return path
 
 

@@ -106,9 +106,6 @@ def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[
     from emupipeline.tools.manifest import TOOLS
 
     needed = [t for t in TOOLS if step_id in t.needed_by]
-    if step_id == "upscale_images" and cfg is not None:
-        engine = cfg.get("upscale", "engine")
-        needed += [t for t in TOOLS if t.id == engine]
     if step_id == "rom_manager" and cfg is not None and not cfg.get("roms", "enable_igir", True):
         needed = [t for t in needed if t.id != "igir"]
     return [{"id": t.id, "label": t.label} for t in needed if not found.get(t.id, False)]
