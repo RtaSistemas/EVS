@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.exec import lines as output_lines
@@ -35,6 +37,49 @@ PKEXEC_CANCELLED = (126, 127)  # usuário fechou a janela de senha ou não autor
 
 class ToolJobError(ValueError):
     """Pedido inválido ou impossível (ex.: precisa de root e não há pkexec)."""
+
+
+def user_writable_code() -> list[Path]:
+    """
+    O que o pkexec rodaria como root e este usuário pode alterar.
+
+    O programa (binário congelado ou interpretador, o link e o destino) e o pacote
+    `emupipeline` com a pasta que o contém. Se algum deles é gravável, qualquer programa
+    deste usuário trocaria o código que vai receber a senha de administrador.
+    """
+    exe = Path(sys.executable)
+    candidates = [exe, exe.parent, exe.resolve(), exe.resolve().parent]
+    if not getattr(sys, "frozen", False):
+        import emupipeline
+
+        package = Path(emupipeline.__file__).resolve().parent
+        candidates += [package, package.parent]
+    unique = list(dict.fromkeys(candidates))
+    return [p for p in unique if os.access(p, os.W_OK)]
+
+
+def _root_helper(root: Path, action: str, tools: list[str]) -> str:
+    """
+    O pkexec para rodar a instalação como root, ou a recusa com o caminho pelo terminal.
+
+    Raises:
+        ToolJobError: sem pkexec, ou o código que rodaria como root é gravável por este usuário.
+    """
+    terminal = f"sudo emupipeline tools {action} {' '.join(tools)} --prefix system"
+    helper = privilege_helper()
+    if helper is None:
+        raise ToolJobError(
+            f"Instalar em {root} precisa de senha de administrador, mas o pkexec "
+            f'não está disponível. Escolha "Este usuário" ou rode no terminal: {terminal}'
+        )
+    writable = user_writable_code()
+    if writable:
+        raise ToolJobError(
+            f"O painel não instala em {root} como administrador: o código que rodaria como "
+            f"root pode ser alterado por este usuário ({', '.join(map(str, writable))}). "
+            f'Escolha "Este usuário" ou rode no terminal: {terminal}'
+        )
+    return helper
 
 
 class ToolJobs:
@@ -86,14 +131,7 @@ class ToolJobs:
 
         elevate = target.needs_root and os.geteuid() != 0
         if elevate:
-            helper = privilege_helper()
-            if helper is None:
-                raise ToolJobError(
-                    f"Instalar em {target.root} precisa de senha de administrador, mas o pkexec "
-                    'não está disponível. Escolha "Este usuário" ou rode no terminal: '
-                    f"sudo emupipeline tools {action} {' '.join(tools)} --prefix system"
-                )
-            cmd = [helper, *cmd]
+            cmd = [_root_helper(target.root, action, tools), *cmd]
         return cmd, elevate
 
     def start(

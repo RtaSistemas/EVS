@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -58,6 +59,7 @@ class TestToolJobs:
             patch.object(Prefix, "needs_root", new=True),
             patch.object(tj.os, "geteuid", return_value=1000),
             patch.object(tj, "privilege_helper", return_value="/usr/bin/pkexec"),
+            patch.object(tj, "user_writable_code", return_value=[]),
         ):
             cmd, elevate = jobs.build_command("install", ["ffmpeg"], "system")
         assert elevate and cmd[0] == "/usr/bin/pkexec"
@@ -84,6 +86,71 @@ class TestToolJobs:
         ):
             cmd, _ = jobs.build_command("install", ["chdman"], "user")
         assert cmd[:4] == [sys.executable, "tools", "install", "chdman"]
+
+    def test_system_install_refused_when_the_user_can_change_the_code(self, tmp_path: Any) -> None:
+        """O pkexec rodaria como root um Python/pacote que este usuário pode alterar."""
+        jobs = tj.ToolJobs(EventLog())
+        locked = Prefix("system", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=locked),
+            patch.object(Prefix, "needs_root", new=True),
+            patch.object(tj.os, "geteuid", return_value=1000),
+            patch.object(tj, "privilege_helper", return_value="/usr/bin/pkexec"),
+            patch.object(tj, "user_writable_code", return_value=[tmp_path / "venv"]),
+            pytest.raises(tj.ToolJobError) as refused,
+        ):
+            jobs.build_command("install", ["ffmpeg"], "system")
+        msg = str(refused.value)
+        assert str(tmp_path / "venv") in msg and '"Este usuário"' in msg
+        assert "sudo emupipeline tools install ffmpeg --prefix system" in msg
+
+    def test_user_install_does_not_look_at_the_code(self, tmp_path: Any) -> None:
+        jobs = tj.ToolJobs(EventLog())
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch.object(tj, "user_writable_code", return_value=[tmp_path]),
+        ):
+            assert jobs.build_command("install", ["chdman"], "user")[1] is False
+
+    def test_writable_code_of_the_installed_package(self, tmp_path: Any) -> None:
+        import emupipeline
+
+        python = tmp_path / "bin" / "python3"
+        python.parent.mkdir()
+        python.write_text("", encoding="utf-8")
+        package = Path(emupipeline.__file__).resolve().parent
+        candidates = [python, python.parent, package, package.parent]
+        for writable in candidates:
+            with (
+                patch.object(tj.sys, "executable", str(python)),
+                patch.object(tj.os, "access", side_effect=lambda p, mode, w=writable: Path(p) == w),
+            ):
+                assert tj.user_writable_code() == [writable]
+        with (
+            patch.object(tj.sys, "executable", str(python)),
+            patch.object(tj.os, "access", return_value=False) as access,
+        ):
+            assert tj.user_writable_code() == []
+        assert {c.args[1] for c in access.call_args_list} == {tj.os.W_OK}
+
+    def test_writable_code_of_the_frozen_binary(self, tmp_path: Any) -> None:
+        binary = tmp_path / "dist" / "emupipeline"
+        binary.parent.mkdir()
+        binary.write_text("", encoding="utf-8")
+        for writable in (binary, binary.parent):
+            with (
+                patch.object(tj.sys, "executable", str(binary)),
+                patch("sys.frozen", True, create=True),
+                patch.object(tj.os, "access", side_effect=lambda p, mode, w=writable: Path(p) == w),
+            ):
+                assert tj.user_writable_code() == [writable]
+        with (
+            patch.object(tj.sys, "executable", str(binary)),
+            patch("sys.frozen", True, create=True),
+            patch.object(tj.os, "access", return_value=True),
+        ):
+            assert tj.user_writable_code() == [binary, binary.parent]  # sem o pacote
 
     def test_invalid_requests(self) -> None:
         jobs = tj.ToolJobs(EventLog())
@@ -123,6 +190,7 @@ class TestToolJobs:
             patch.object(Prefix, "needs_root", new=True),
             patch.object(tj.os, "geteuid", return_value=1000),
             patch.object(tj, "privilege_helper", return_value="/usr/bin/pkexec"),
+            patch.object(tj, "user_writable_code", return_value=[]),
             patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([], code=126)),
         ):
             jobs.start("install", ["ffmpeg"], "system")
