@@ -148,6 +148,41 @@ class TestVersionAndStatus:
             assert loc.read_version(get_tool("ffmpeg"), exe) == "8.1"
         assert run.call_count == 1
 
+    def test_a_new_version_behind_the_same_link_is_read_again(self, tmp_path: Path) -> None:
+        """npm dá a todos os arquivos a mesma data; `current` muda, o caminho não."""
+        import os
+
+        old = _exe(tmp_path / "1.0" / "ffmpeg")
+        new = _exe(tmp_path / "2.0" / "ffmpeg")
+        new.write_text("#!/bin/sh\necho ok  # 2.0\n", encoding="utf-8")
+        os.utime(new, ns=(old.stat().st_atime_ns, old.stat().st_mtime_ns))
+        current = tmp_path / "current"
+        current.symlink_to("1.0")
+        out = {str(old): "ffmpeg version n7.1", str(new): "ffmpeg version n8.1"}
+        run = MagicMock(
+            side_effect=lambda cmd, **k: MagicMock(stdout=out[os.path.realpath(cmd[0])], stderr="")
+        )
+        tool = get_tool("ffmpeg")
+        with patch("emupipeline.core.exec.subprocess.run", run):
+            assert loc.read_version(tool, current / "ffmpeg") == "7.1"
+            current.unlink()
+            current.symlink_to("2.0")
+            assert loc.read_version(tool, current / "ffmpeg") == "8.1"
+
+    def test_the_same_file_rewritten_with_the_same_date_is_read_again(self, tmp_path: Path) -> None:
+        import os
+
+        exe = _exe(tmp_path / "ffmpeg")
+        stamp = exe.stat().st_mtime_ns
+        answers = iter(["ffmpeg version n7.1", "ffmpeg version n8.1"])
+        run = MagicMock(side_effect=lambda cmd, **k: MagicMock(stdout=next(answers), stderr=""))
+        tool = get_tool("ffmpeg")
+        with patch("emupipeline.core.exec.subprocess.run", run):
+            assert loc.read_version(tool, exe) == "7.1"
+            exe.write_text("#!/bin/sh\necho ok, mas maior\n", encoding="utf-8")
+            os.utime(exe, ns=(stamp, stamp))
+            assert loc.read_version(tool, exe) == "8.1"
+
     def test_read_version_failures(self, tmp_path: Path) -> None:
         assert loc.read_version(get_tool("igir"), tmp_path / "missing") is None
         exe = _exe(tmp_path / "igir")
