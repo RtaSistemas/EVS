@@ -583,6 +583,105 @@ class TestSmokeTestBeforeSwitch:
         assert not (prefix.root / "chdman" / "1.0").exists()
 
 
+class TestRollback:
+    """Falhou ao registrar: tudo volta como estava (current, links, pasta, lock, registro)."""
+
+    @staticmethod
+    def _lock(prefix: Prefix) -> dict[str, Any]:
+        path = prefix.root / "tools.lock.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    @staticmethod
+    def _failing_save() -> Any:
+        return patch.object(Installer, "_save_installed", side_effect=OSError("disco cheio"))
+
+    def test_a_failed_save_restores_the_lock_entry(self, make: Any, prefix: Prefix) -> None:
+        """O lock era gravado antes do registro e ficava apontando para a versão desfeita."""
+        make(*_chdman("1.0")).install("chdman")
+        before = self._lock(prefix)
+        inst = make(*_chdman("2.0", EXE + b"# 2.0\n"))
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("chdman")
+        assert self._lock(prefix) == before
+        assert self._lock(prefix)["chdman"]["version"] == "1.0"
+
+    def test_a_failed_first_install_leaves_no_lock_entry(self, make: Any, prefix: Prefix) -> None:
+        make(*_chdman("1.0")).install("chdman")
+        payload = _zip({"7z/7zz": b"#!/bin/sh\n"})
+        inst = make(_rel("7zip", "zip", "z.zip", payload), payload)
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("7zip")
+        assert set(self._lock(prefix)) == {"chdman"}  # o do outro programa continua
+
+    def test_a_failed_same_version_reinstall_keeps_the_old_build(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        """A pasta da versão era apagada antes de ativar: "a anterior continua" era falso."""
+        make(*_chdman("1.0")).install("chdman")
+        inst = make(*_chdman("1.0", EXE + b"# reinstalado\n"))
+        with self._failing_save(), pytest.raises(InstallError, match="anterior continua"):
+            inst.install("chdman", force=True)
+        tool_dir = prefix.root / "chdman"
+        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == EXE
+        assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "current"]
+
+    def test_a_same_version_reinstall_drops_the_old_build_after_success(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        make(*_chdman("1.0")).install("chdman")
+        make(*_chdman("1.0", EXE + b"# reinstalado\n")).install("chdman", force=True)
+        tool_dir = prefix.root / "chdman"
+        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == EXE + b"# reinstalado\n"
+        assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "current"]
+
+    def test_a_failed_install_keeps_a_version_folder_that_was_there(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        """Voltar para a 1.0 guardada (current na 2.0) e falhar apagava a pasta 1.0 inteira."""
+        make(*_chdman("1.0")).install("chdman")
+        make(*_chdman("2.0", EXE + b"# 2.0\n")).install("chdman")
+        inst = make(*_chdman("1.0", EXE + b"# de novo\n"))
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("chdman", force=True)
+        tool_dir = prefix.root / "chdman"
+        assert str((tool_dir / "current").readlink()) == "2.0"
+        kept = [p.read_bytes() for p in (tool_dir / "1.0").rglob("chdman") if p.is_file()]
+        assert kept == [EXE]
+        assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "2.0", "current"]
+
+    def test_a_failed_new_version_removes_only_its_own_folder(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        make(*_chdman("1.0")).install("chdman")
+        inst = make(*_chdman("2.0", EXE + b"# 2.0\n"))
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("chdman")
+        assert sorted(p.name for p in (prefix.root / "chdman").iterdir()) == ["1.0", "current"]
+
+    def test_replace_dir_puts_the_old_folder_back_when_the_move_fails(
+        self, prefix: Prefix, tmp_path: Path
+    ) -> None:
+        from pathlib import Path as RealPath
+
+        final = tmp_path / "1.0"
+        final.mkdir()
+        (final / "velho").write_text("v")
+        staging = tmp_path / ".staging"
+        staging.mkdir()
+        real_replace = RealPath.replace
+
+        def replace(self: Path, target: Any) -> Any:
+            if self == staging:
+                raise OSError("sem espaço")
+            return real_replace(self, target)
+
+        with patch.object(RealPath, "replace", replace), pytest.raises(OSError):
+            Installer(prefix)._replace_dir(staging, final)
+        assert (final / "velho").read_text() == "v"
+        assert sorted(p.name for p in tmp_path.iterdir()) == [".staging", "1.0"]
+        assert Installer(prefix)._replace_dir(tmp_path / ".staging", tmp_path / "2.0") is None
+
+
 class TestUpToDate:
     """Mesma versão com outro arquivo (ex.: ffmpeg master-latest) não é "atualizado"."""
 

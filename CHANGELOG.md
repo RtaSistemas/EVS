@@ -16,6 +16,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Dois painéis na rede no mesmo computador:** o cookie do token tinha o mesmo nome em todas as portas e só a primeira cópia era lida; abrir o segundo painel derrubava o primeiro com 401. Agora o cookie é `emupipeline_token_<porta>` e vale qualquer cópia certa. Quem estava com o painel aberto precisa abrir de novo o endereço com o token.
 - **Redirecionamento do token:** `//outro.site/x?token=…` mandava o navegador para outro site depois de trocar o token pelo cookie. Agora o destino é sempre um caminho do próprio painel.
 - **Painel na rede reiniciado:** a página aberta ficava em "SERVIDOR OFFLINE" para sempre (o token antigo dá 401 e o navegador desiste da conexão). Agora um aviso fixo manda abrir o endereço novo mostrado no terminal, e a página tenta de novo sozinha (com espera crescente); depois de uma resposta de erro do servidor também.
+- **Instalação de ferramenta que falha no fim:** a mensagem dizia "a versão anterior continua em uso", mas reinstalar a mesma versão já tinha apagado a pasta anterior; voltar a uma versão guardada e falhar apagava essa pasta; e o `tools.lock.json` ficava com a versão desfeita. Agora a pasta anterior só é apagada depois de a nova estar ativa (e volta se falhar), e o lock volta ao que era.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 

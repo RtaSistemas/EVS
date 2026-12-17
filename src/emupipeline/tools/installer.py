@@ -313,12 +313,14 @@ class Installer:
             # Antes de trocar `current`: um programa que não roda não substitui o que roda.
             detected = self._smoke_test(tool, staging / binaries[tool.primary.name])
             final = tool_dir / _safe(rel.version)
-            self._replace_dir(staging, final)
+            aside = self._replace_dir(staging, final)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
 
-        links, skipped = self._activate(tool, rel, archive, final, binaries, detected)
+        links, skipped = self._activate_folder(
+            tool, rel, archive, (final, aside), binaries, detected
+        )
         self._prune(tool_dir, keep=final.name)
         self._emit(
             "done",
@@ -329,6 +331,32 @@ class Installer:
             skipped_links=skipped,
         )
         return InstallResult(tool.id, rel.version, final, links, skipped, detected)
+
+    def _activate_folder(
+        self,
+        tool: ToolSpec,
+        rel: Release,
+        archive: Path,
+        folders: tuple[Path, Path | None],
+        binaries: dict[str, str],
+        detected: str | None,
+    ) -> tuple[list[str], list[str]]:
+        """
+        Ativa a pasta nova; a que existia antes com o mesmo nome (`aside`) só sai depois.
+
+        Falhou: a pasta nova sai e a anterior volta ao lugar (ou nada fica, se não havia).
+        """
+        final, aside = folders
+        try:
+            links, skipped = self._activate(tool, rel, archive, final, binaries, detected)
+        except BaseException:
+            shutil.rmtree(final, ignore_errors=True)
+            if aside is not None:
+                aside.replace(final)
+            raise
+        if aside is not None:
+            shutil.rmtree(aside, ignore_errors=True)
+        return links, skipped
 
     def _activate(
         self,
@@ -343,6 +371,7 @@ class Installer:
         current = self.prefix.root / tool.id / "current"
         previous = str(current.readlink()) if current.is_symlink() else None
         old_entry = self.installed()["tools"].get(tool.id)
+        old_lock = self._read_lock().get(tool.id)
         _switch_symlink(current, final.name)
         try:
             links, skipped = self._link_binaries(tool, binaries)
@@ -362,7 +391,7 @@ class Installer:
             self._write_lock(tool.id, rel, archive)
             self._save_installed(data)
         except BaseException as exc:
-            self._switch_back(tool, current, previous, final, old_entry)
+            self._switch_back(tool, current, previous, old_entry, old_lock)
             if isinstance(exc, OSError):
                 raise InstallError(
                     f"Não consegui registrar a instalação ({exc}). "
@@ -404,13 +433,24 @@ class Installer:
         except SourceError as exc:
             raise InstallError(str(exc)) from exc
 
-    def _write_lock(self, tool_id: str, rel: Release, archive: Path) -> None:
-        """tools.lock.json: o SHA-256 do que foi instalado (para conferir depois)."""
+    def _read_lock(self) -> dict[str, Any]:
+        """tools.lock.json deste destino ({} se não existe ou não se lê)."""
         path = self.prefix.root / LOCK_FILE
         try:
             lock = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         except (OSError, ValueError):
             lock = {}
+        return lock if isinstance(lock, dict) else {}
+
+    def _save_lock(self, lock: dict[str, Any]) -> None:
+        path = self.prefix.root / LOCK_FILE
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(lock, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    def _write_lock(self, tool_id: str, rel: Release, archive: Path) -> None:
+        """tools.lock.json: o SHA-256 do que foi instalado (para conferir depois)."""
+        lock = self._read_lock()
         lock[tool_id] = {
             "version": rel.version,
             "url": rel.url,
@@ -418,9 +458,7 @@ class Installer:
             "verified": rel.checksum is not None or rel.checksum_url is not None,
             "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(lock, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        self._save_lock(lock)
 
     def _verify(self, rel: Release, archive: Path) -> None:
         checksum = rel.checksum
@@ -535,15 +573,26 @@ class Installer:
             found[binary.name] = path.relative_to(root).as_posix()
         return found
 
-    def _replace_dir(self, staging: Path, final: Path) -> None:
+    def _replace_dir(self, staging: Path, final: Path) -> Path | None:
+        """
+        Põe `staging` no lugar de `final`; devolve onde ficou a pasta que já existia.
+
+        A anterior (reinstalar a mesma versão, ou voltar a uma guardada) não é apagada
+        aqui: quem chama apaga depois de ativar a nova, ou a devolve se a ativação falhar.
+        """
+        aside = None
         if final.exists():
-            old = final.with_name(f".old-{final.name}-{int(time.time())}")
-            final.replace(old)
+            aside = Path(tempfile.mkdtemp(prefix=f".old-{final.name}-", dir=final.parent))
+            aside.rmdir()
+            final.replace(aside)
+        try:
             staging.replace(final)
-            shutil.rmtree(old, ignore_errors=True)
-        else:
-            staging.replace(final)
+        except BaseException:
+            if aside is not None:
+                aside.replace(final)
+            raise
         final.chmod(0o755)
+        return aside
 
     def _link_binaries(
         self, tool: ToolSpec, binaries: dict[str, str]
@@ -569,16 +618,25 @@ class Installer:
         tool: ToolSpec,
         current: Path,
         previous: str | None,
-        final: Path,
         old_entry: Any,
+        old_lock: Any,
     ) -> None:
-        """Desfaz a troca de `current` (e dos links) depois de uma falha ao registrar."""
+        """
+        Desfaz a troca de `current`, dos links e do lock depois de uma falha ao registrar.
+
+        A pasta da versão fica com quem chama (`install`): só ele sabe se ela já existia.
+        """
         if previous is None:
             current.unlink(missing_ok=True)
         else:
             _switch_symlink(current, previous)
-        if final.name != previous:
-            shutil.rmtree(final, ignore_errors=True)
+        with contextlib.suppress(OSError, ValueError):
+            lock = self._read_lock()
+            if old_lock is None:
+                lock.pop(tool.id, None)
+            else:
+                lock[tool.id] = old_lock
+            self._save_lock(lock)
         old_binaries = old_entry.get("binaries") if isinstance(old_entry, dict) else None
         with contextlib.suppress(Exception):
             if isinstance(old_binaries, dict):
