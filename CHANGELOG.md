@@ -9,6 +9,17 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Painel web: auditoria de segurança e concorrência (2026-12-17)
+
+- **Painel na rede (`--host`):** o endereço impresso traz um token novo a cada execução (`?token=…`), trocado por um cookie HttpOnly/SameSite=Strict; sem ele a API responde 401. O `Host` só aceita os nomes e endereços desta máquina (bloqueia DNS rebinding). No `127.0.0.1` nada muda.
+- **Instalar no sistema pelo painel:** recusado quando o Python, o pacote ou o binário podem ser alterados pelo usuário (rodariam como root); use "Este usuário" ou `sudo emupipeline tools install … --prefix system` no terminal.
+- **Binário do PyInstaller:** benchmark, catálogo, DATs, pacote e instalação de ferramentas voltam a funcionar pelo painel (sem `-m emupipeline`).
+- **Salvar as Configurações durante uma execução** não muda mais os presets nem os limites do ImageMagick dela (os workers de `run_parallel` ainda pendem de um ajuste no `processor`).
+- **Restaurar/apagar originais** ocupa o painel (nada começa no meio); aplicar config novo roda sob a mesma trava.
+- **Cancelar logo após iniciar** um comando ou instalação para o processo assim que ele nasce; o evento "running" sai antes do fim.
+- **Prévia:** o cache só serve par antes/depois inteiro e poda par a par.
+- **Seletor de pasta:** caminho longo demais ou `~usuario` inexistente dá 400, não 500.
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.
