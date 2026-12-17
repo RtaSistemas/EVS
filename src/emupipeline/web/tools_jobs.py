@@ -39,23 +39,66 @@ class ToolJobError(ValueError):
     """Pedido inválido ou impossível (ex.: precisa de root e não há pkexec)."""
 
 
+def _unsafe_dir(path: Path) -> bool:
+    """
+    True se `path` existe e este usuário (ou outro que não o root) pode trocá-lo.
+
+    Gravável por este usuário (inclui pastas como /tmp, mesmo com sticky bit) ou com dono
+    que não é o root. Um caminho que não existe não conta: quem pode criá-lo é a pasta acima,
+    que também é examinada.
+    """
+    try:
+        owner = os.stat(path).st_uid  # noqa: PTH116 — os.stat, simulado nos testes junto com os.access
+    except OSError:
+        return False
+    return owner != 0 or os.access(path, os.W_OK)
+
+
+def _search_path_ahead(package_parent: Path) -> list[Path]:
+    """
+    Entradas do sys.path que o Python do root consultaria antes da pasta do pacote.
+
+    Ficam de fora a do script ou pasta atual (`sys.path[0]`: o comando elevado roda com
+    `-I`, que não a põe) e o site-packages deste usuário (o root usa o dele, e `-I` desliga
+    também esse). Sem a pasta do pacote no sys.path (instalação editável), vale o sys.path
+    inteiro.
+    """
+    import site
+
+    entries = list(sys.path)
+    if entries and not sys.flags.safe_path:
+        entries = entries[1:]
+    user_site = Path(site.getusersitepackages()).resolve()
+    ahead: list[Path] = []
+    for entry in entries:
+        path = Path(entry or os.curdir).resolve()
+        if path == package_parent:
+            break
+        if path != user_site:
+            ahead.append(path)
+    return ahead
+
+
 def user_writable_code() -> list[Path]:
     """
     O que o pkexec rodaria como root e este usuário pode alterar.
 
-    O programa (binário congelado ou interpretador, o link e o destino) e o pacote
-    `emupipeline` com a pasta que o contém. Se algum deles é gravável, qualquer programa
-    deste usuário trocaria o código que vai receber a senha de administrador.
+    Regra do caminho seguro: o programa (binário congelado ou interpretador, o link e o
+    destino), a pasta do pacote `emupipeline` e cada entrada do sys.path consultada antes
+    dela, e TODAS as pastas acima de cada um até `/`, precisam ser do root e não graváveis
+    por este usuário. Basta uma pasta acima gravável (um venv do root dentro da home) para
+    renomear e trocar o código que vai receber a senha de administrador.
     """
     exe = Path(sys.executable)
-    candidates = [exe, exe.parent, exe.resolve(), exe.resolve().parent]
+    roots = [exe, exe.resolve()]
     if not getattr(sys, "frozen", False):
         import emupipeline
 
         package = Path(emupipeline.__file__).resolve().parent
-        candidates += [package, package.parent]
+        roots += [package, *_search_path_ahead(package.parent)]
+    candidates = [p for root in roots for p in (root, *root.parents)]
     unique = list(dict.fromkeys(candidates))
-    return [p for p in unique if os.access(p, os.W_OK)]
+    return [p for p in unique if _unsafe_dir(p)]
 
 
 def _root_helper(root: Path, action: str, tools: list[str]) -> str:
@@ -131,6 +174,8 @@ class ToolJobs:
 
         elevate = target.needs_root and os.geteuid() != 0
         if elevate:
+            if not getattr(sys, "frozen", False):
+                cmd.insert(1, "-I")  # o root ignora PYTHON*, a pasta atual e o site do usuário
             cmd = [_root_helper(target.root, action, tools), *cmd]
         return cmd, elevate
 

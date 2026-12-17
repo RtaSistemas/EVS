@@ -9,6 +9,15 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Painel em rede e instalação de ferramentas (2026-12-17)
+
+- **Instalar como administrador pelo painel:** a recusa só olhava o próprio interpretador e o pacote; um venv do root dentro da home do usuário passava, e bastava renomeá-lo para o `pkexec` rodar outro Python como root. Agora cada pasta até `/` (do interpretador, do pacote e de cada entrada do `sys.path` antes dele) precisa ser do root e não gravável pelo usuário, e o comando elevado roda com `python -I`.
+- **Painel na rede pelo nome:** `http://Gaming-PC:8765` dava 400 (o navegador manda o nome em minúsculas e a lista guardava `Gaming-PC`); `<nome>.local` não era aceito; só o IP da rota padrão entrava (a VPN, o segundo cabo e os IPv6 não). Agora os nomes ficam em minúsculas, com `<nome>.local`, e entram os endereços de todas as interfaces.
+- **Dois painéis na rede no mesmo computador:** o cookie do token tinha o mesmo nome em todas as portas e só a primeira cópia era lida; abrir o segundo painel derrubava o primeiro com 401. Agora o cookie é `emupipeline_token_<porta>` e vale qualquer cópia certa. Quem estava com o painel aberto precisa abrir de novo o endereço com o token.
+- **Redirecionamento do token:** `//outro.site/x?token=…` mandava o navegador para outro site depois de trocar o token pelo cookie. Agora o destino é sempre um caminho do próprio painel.
+- **Painel na rede reiniciado:** a página aberta ficava em "SERVIDOR OFFLINE" para sempre (o token antigo dá 401 e o navegador desiste da conexão). Agora um aviso fixo manda abrir o endereço novo mostrado no terminal, e a página tenta de novo sozinha (com espera crescente); depois de uma resposta de erro do servidor também.
+- **Instalação de ferramenta que falha no fim:** a mensagem dizia "a versão anterior continua em uso", mas reinstalar a mesma versão já tinha apagado a pasta anterior; voltar a uma versão guardada e falhar apagava essa pasta; e o `tools.lock.json` ficava com a versão desfeita. Agora a pasta anterior só é apagada depois de a nova estar ativa (e volta se falhar), e o lock volta ao que era.
+
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
 - **Upscale depois de outro step:** o registro do que já foi feito era pelo conteúdo; um preset, o normalize ou o convert mudavam a imagem ampliada e o próximo upscale a ampliava de novo. Agora o conteúdo novo herda os registros do anterior (linhagem). O upscale também não amplia de novo o que já ampliou com outra escala ou modelo: para isso, restaure o original.

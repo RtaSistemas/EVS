@@ -89,12 +89,31 @@ def _same_token(given: str | None, token: str) -> bool:
     return given is not None and hmac.compare_digest(given.encode(), token.encode())
 
 
-def _cookie(scope: Scope, name: str) -> str | None:
+def session_cookie(scope: Scope) -> str:
+    """
+    Nome do cookie do token: um por porta (`emupipeline_token_<porta>`).
+
+    Cookies não separam portas: dois painéis no mesmo host com o mesmo nome se sobrepunham
+    e o navegador mandava as duas cópias.
+    """
+    port = (scope.get("server") or (None, None))[1]
+    return f"{SESSION_COOKIE}_{port}" if port else SESSION_COOKIE
+
+
+def _cookies(scope: Scope, name: str) -> list[str]:
+    """Todas as cópias do cookie `name` (o navegador pode mandar mais de uma)."""
+    found: list[str] = []
     for part in (_header(scope, b"cookie") or "").split(";"):
         key, sep, value = part.strip().partition("=")
         if sep and key == name:
-            return value
-    return None
+            found.append(value)
+    return found
+
+
+def _any_same_token(given: list[str], token: str) -> bool:
+    """True se alguma cópia confere; compara todas (tempo constante por cópia)."""
+    matches = [_same_token(value, token) for value in given]
+    return any(matches)
 
 
 class SecurityMiddleware:
@@ -134,11 +153,13 @@ class SecurityMiddleware:
         if given and _same_token(given[-1], token):
             # O token sai da barra de endereço (e do histórico) e vira cookie.
             rest = urlencode([(k, v) for k, v in query if k != "token"])
-            location = quote(str(scope.get("path", "/")))
-            await _token_cookie(send, f"{location}?{rest}" if rest else location, token)
+            # Só um caminho deste painel: `//outro.site/x` viraria um endereço de outro site.
+            location = quote("/" + str(scope.get("path", "/")).lstrip("/"))
+            target = f"{location}?{rest}" if rest else location
+            await _token_cookie(send, target, session_cookie(scope), token)
             return True
-        if str(scope.get("path", "")).startswith("/api/") and not _same_token(
-            _cookie(scope, SESSION_COOKIE), token
+        if str(scope.get("path", "")).startswith("/api/") and not _any_same_token(
+            _cookies(scope, session_cookie(scope)), token
         ):
             await _json(send, 401, {"detail": LOGIN_HINT})
             return True
@@ -189,9 +210,9 @@ async def _json(send: Send, status: int, body: dict[str, Any]) -> None:
     await send({"type": "http.response.body", "body": payload})
 
 
-async def _token_cookie(send: Send, location: str, token: str) -> None:
-    """303 para `location` (sem o token na URL), com o cookie do token."""
-    cookie = f"{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"
+async def _token_cookie(send: Send, location: str, name: str, token: str) -> None:
+    """303 para `location` (sem o token na URL), com o cookie `name` do token."""
+    cookie = f"{name}={token}; HttpOnly; SameSite=Strict; Path=/"
     await send(
         {
             "type": "http.response.start",

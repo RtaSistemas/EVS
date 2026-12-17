@@ -49,6 +49,7 @@ class TestToolJobs:
             cmd, elevate = jobs.build_command("install", ["chdman"], "user", force=True)
         assert elevate is False
         assert cmd[1:6] == ["-m", "emupipeline", "tools", "install", "chdman"]
+        assert "-I" not in cmd
         assert {"--json", "--yes", "--force"} <= set(cmd)
 
     def test_system_prefix_uses_pkexec(self, tmp_path: Any) -> None:
@@ -63,6 +64,8 @@ class TestToolJobs:
         ):
             cmd, elevate = jobs.build_command("install", ["ffmpeg"], "system")
         assert elevate and cmd[0] == "/usr/bin/pkexec"
+        # O Python do root roda isolado: sem PYTHON*, sem a pasta atual, sem site do usuário.
+        assert cmd[1:5] == [sys.executable, "-I", "-m", "emupipeline"]
 
     def test_system_prefix_without_pkexec_is_refused(self, tmp_path: Any) -> None:
         jobs = tj.ToolJobs(EventLog())
@@ -112,45 +115,6 @@ class TestToolJobs:
             patch.object(tj, "user_writable_code", return_value=[tmp_path]),
         ):
             assert jobs.build_command("install", ["chdman"], "user")[1] is False
-
-    def test_writable_code_of_the_installed_package(self, tmp_path: Any) -> None:
-        import emupipeline
-
-        python = tmp_path / "bin" / "python3"
-        python.parent.mkdir()
-        python.write_text("", encoding="utf-8")
-        package = Path(emupipeline.__file__).resolve().parent
-        candidates = [python, python.parent, package, package.parent]
-        for writable in candidates:
-            with (
-                patch.object(tj.sys, "executable", str(python)),
-                patch.object(tj.os, "access", side_effect=lambda p, mode, w=writable: Path(p) == w),
-            ):
-                assert tj.user_writable_code() == [writable]
-        with (
-            patch.object(tj.sys, "executable", str(python)),
-            patch.object(tj.os, "access", return_value=False) as access,
-        ):
-            assert tj.user_writable_code() == []
-        assert {c.args[1] for c in access.call_args_list} == {tj.os.W_OK}
-
-    def test_writable_code_of_the_frozen_binary(self, tmp_path: Any) -> None:
-        binary = tmp_path / "dist" / "emupipeline"
-        binary.parent.mkdir()
-        binary.write_text("", encoding="utf-8")
-        for writable in (binary, binary.parent):
-            with (
-                patch.object(tj.sys, "executable", str(binary)),
-                patch("sys.frozen", True, create=True),
-                patch.object(tj.os, "access", side_effect=lambda p, mode, w=writable: Path(p) == w),
-            ):
-                assert tj.user_writable_code() == [writable]
-        with (
-            patch.object(tj.sys, "executable", str(binary)),
-            patch("sys.frozen", True, create=True),
-            patch.object(tj.os, "access", return_value=True),
-        ):
-            assert tj.user_writable_code() == [binary, binary.parent]  # sem o pacote
 
     def test_invalid_requests(self) -> None:
         jobs = tj.ToolJobs(EventLog())
@@ -385,3 +349,135 @@ class TestEndpoints:
         assert [t["id"] for t in steps["optimize_videos"]["missing_tools"]] == ["ffmpeg"]
         assert steps["rom_manager"]["missing_tools"] == []  # enable_igir = false no teste
         assert steps["kpi_report"]["missing_tools"] == []
+
+
+class FakeFS:
+    """stat/access simulados: dono e permissão de gravação por caminho (o resto é do root)."""
+
+    def __init__(
+        self,
+        owners: dict[str, int] | None = None,
+        writable: set[str] | None = None,
+        missing: set[str] | None = None,
+    ) -> None:
+        self.owners = {Path(k): v for k, v in (owners or {}).items()}
+        self.writable = {Path(p) for p in writable or set()}
+        self.missing = {Path(p) for p in missing or set()}
+
+    def stat(self, path: Any, *args: Any, **kwargs: Any) -> Any:
+        if Path(path) in self.missing:
+            raise FileNotFoundError(path)
+        return MagicMock(st_uid=self.owners.get(Path(path), 0))
+
+    def access(self, path: Any, mode: int) -> bool:
+        assert mode == tj.os.W_OK
+        return Path(path) in self.writable
+
+
+@pytest.fixture
+def secure_path(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Instala um FakeFS e um Python/pacote de mentira; devolve uma função que configura."""
+    import emupipeline
+
+    def setup(
+        exe: str,
+        package: str = "/usr/lib/python3/dist-packages/emupipeline",
+        path: list[str] | None = None,
+        user_site: str = "/nonexistent-user/.local/lib/site-packages",
+        **fs: Any,
+    ) -> FakeFS:
+        fake = FakeFS(**fs)
+        monkeypatch.setattr(tj.os, "stat", fake.stat)
+        monkeypatch.setattr(tj.os, "access", fake.access)
+        monkeypatch.setattr(tj.sys, "executable", exe)
+        monkeypatch.setattr(emupipeline, "__file__", f"{package}/__init__.py")
+        default = ["/usr/bin", "/usr/lib/python3.13", str(Path(package).parent)]
+        monkeypatch.setattr(tj.sys, "path", default if path is None else path)
+        monkeypatch.setattr("site.getusersitepackages", lambda: user_site)
+        return fake
+
+    return setup
+
+
+class TestSecurePath:
+    """O que roda como root: cada pasta até a raiz é do root e não gravável por este usuário."""
+
+    def test_root_owned_system_install_is_accepted(self, secure_path: Any) -> None:
+        secure_path("/usr/bin/python3", writable={"/home/u/after"})
+        tj.sys.path.append("/home/u/after")  # depois do pacote: nunca consultado antes dele
+        assert tj.user_writable_code() == []
+
+    def test_root_owned_venv_inside_a_writable_home_is_refused(self, secure_path: Any) -> None:
+        """A pasta acima do venv é do usuário: renomeia o venv e põe outro no lugar."""
+        secure_path(
+            "/home/u/venv/bin/python",
+            package="/home/u/venv/lib/site-packages/emupipeline",
+            writable={"/home/u"},
+        )
+        assert tj.user_writable_code() == [Path("/home/u")]
+
+    def test_parent_not_owned_by_root_is_refused(self, secure_path: Any) -> None:
+        secure_path("/opt/emu/bin/python", owners={"/opt/emu": 1000})
+        assert tj.user_writable_code() == [Path("/opt/emu")]
+
+    def test_package_parent_writable_is_refused(self, secure_path: Any) -> None:
+        secure_path("/usr/bin/python3", package="/srv/py/emupipeline", writable={"/srv"})
+        assert tj.user_writable_code() == [Path("/srv")]
+
+    def test_sticky_world_writable_tmp_counts_as_unsafe(self, secure_path: Any) -> None:
+        """A pasta temporária é do root, mas qualquer um cria nela: um pacote ali não é seguro."""
+        tmp = "/tmp"  # noqa: S108 — só o nome (FakeFS): nada é criado
+        secure_path("/usr/bin/python3", package=f"{tmp}/x/emupipeline", writable={tmp})
+        assert tj.user_writable_code() == [Path(tmp)]
+
+    def test_search_path_ahead_of_the_package_is_checked(self, secure_path: Any) -> None:
+        """Uma pasta gravável antes do pacote no sys.path troca qualquer import do root."""
+        secure_path(
+            "/usr/bin/python3",
+            path=["/script", "/srv/evil", "/usr/lib/python3/dist-packages"],
+            writable={"/srv/evil"},
+        )
+        assert tj.user_writable_code() == [Path("/srv/evil")]
+
+    def test_entries_the_root_python_never_reads_are_ignored(self, secure_path: Any) -> None:
+        """sys.path[0] (o comando roda com -I) e o site-packages deste usuário."""
+        secure_path(
+            "/usr/bin/python3",
+            path=["/home/u", "/home/u/.local/site", "/usr/lib/python3/dist-packages"],
+            user_site="/home/u/.local/site",
+            writable={"/home/u", "/home/u/.local/site"},
+        )
+        assert tj.user_writable_code() == []
+
+    def test_package_missing_from_search_path_checks_every_entry(self, secure_path: Any) -> None:
+        secure_path("/usr/bin/python3", path=["/x", "/srv/a", "/srv/b"], writable={"/srv/b"})
+        assert tj.user_writable_code() == [Path("/srv/b")]
+
+    def test_missing_paths_are_left_to_their_parents(self, secure_path: Any) -> None:
+        secure_path("/opt/py/bin/python", missing={"/opt/py/bin/python"}, owners={"/x": 5})
+        assert tj.user_writable_code() == []
+
+    def test_frozen_binary_checks_only_the_binary_and_its_parents(
+        self, secure_path: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("sys.frozen", True, raising=False)
+        secure_path(
+            "/opt/emu/emupipeline",
+            package="/srv/emupipeline",
+            writable={"/opt/emu/emupipeline", "/srv"},
+        )
+        assert tj.user_writable_code() == [Path("/opt/emu/emupipeline")]
+
+    def test_frozen_elevated_command_has_no_python_flag(self, tmp_path: Any) -> None:
+        jobs = tj.ToolJobs(EventLog())
+        locked = Prefix("system", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=locked),
+            patch.object(Prefix, "needs_root", new=True),
+            patch.object(tj.os, "geteuid", return_value=1000),
+            patch.object(tj, "privilege_helper", return_value="/usr/bin/pkexec"),
+            patch.object(tj, "user_writable_code", return_value=[]),
+            patch("sys.frozen", True, create=True),
+        ):
+            cmd, _ = jobs.build_command("install", ["ffmpeg"], "system")
+        assert cmd[:3] == ["/usr/bin/pkexec", sys.executable, "tools"]

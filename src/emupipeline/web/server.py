@@ -19,10 +19,13 @@ Segurança: o servidor é feito para uso local. Por padrão escuta só em
 from __future__ import annotations
 
 import asyncio
+import fcntl
+import ipaddress
 import json
 import os
 import secrets
 import socket
+import struct
 import threading
 import time
 import webbrowser
@@ -958,6 +961,39 @@ def _primary_address() -> str | None:
         return None
 
 
+SIOCGIFADDR = 0x8915  # ioctl do Linux: endereço IPv4 de uma interface
+IF_INET6 = Path("/proc/net/if_inet6")  # Linux: um IPv6 por linha, de todas as interfaces
+
+
+def _interface_addresses() -> list[str]:
+    """
+    Os endereços de todas as interfaces (cabo, Wi-Fi, VPN…), não só o da rota padrão.
+
+    IPv4 pelo ioctl SIOCGIFADDR de cada nome de `socket.if_nameindex()`; IPv6 de
+    /proc/net/if_inet6, entre colchetes como no cabeçalho Host. Só biblioteca padrão.
+    """
+    found: list[str] = []
+    try:
+        names = [name for _index, name in socket.if_nameindex()]
+    except OSError:
+        names = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        for name in names:
+            request = struct.pack("256s", name.encode()[:15])
+            try:
+                answer = fcntl.ioctl(probe.fileno(), SIOCGIFADDR, request)
+            except OSError:
+                continue  # interface sem IPv4
+            found.append(socket.inet_ntoa(answer[20:24]))
+    try:
+        table = IF_INET6.read_text(encoding="ascii")
+    except OSError:
+        table = ""
+    for line in table.splitlines():
+        found.append(f"[{ipaddress.IPv6Address(int(line.split()[0], 16))}]")
+    return found
+
+
 def machine_addresses() -> list[str]:
     """Os endereços desta máquina (como aparecem no cabeçalho Host; IPv6 entre colchetes)."""
     found: list[str] = []
@@ -966,8 +1002,9 @@ def machine_addresses() -> list[str]:
     except OSError:
         infos = []
     for family, *_rest, sockaddr in infos:
-        addr = str(sockaddr[0])
+        addr = str(sockaddr[0]).split("%")[0]  # sem a zona (fe80::1%eth0)
         found.append(f"[{addr}]" if family == socket.AF_INET6 else addr)
+    found += _interface_addresses()
     primary = _primary_address()
     if primary is not None:
         found.append(primary)
@@ -978,13 +1015,16 @@ def network_hosts(bind: str) -> list[str]:
     """
     Hosts aceitos quando o painel escuta na rede: loopback, o endereço pedido e os desta máquina.
 
-    Nunca "*": um site que reaponta o próprio nome para esta máquina (DNS rebinding) manda
-    o nome dele no Host e é recusado.
+    Tudo em minúsculas (o navegador manda o Host assim e o Starlette compara o texto exato),
+    com o nome da máquina também em `<nome>.local` (mDNS). Nunca "*": um site que reaponta o
+    próprio nome para esta máquina (DNS rebinding) manda o nome dele no Host e é recusado.
     """
-    hosts = ["127.0.0.1", "localhost", "[::1]", socket.gethostname(), *machine_addresses()]
+    name = socket.gethostname().lower()
+    names = [name] if name.endswith(".local") else [name, f"{name}.local"]
+    hosts = ["127.0.0.1", "localhost", "[::1]", *names, *machine_addresses()]
     if bind not in ("0.0.0.0", "::"):  # noqa: S104 — só compara o texto do host; não abre socket
         hosts.append(f"[{bind}]" if ":" in bind else bind)
-    return list(dict.fromkeys(hosts))
+    return list(dict.fromkeys(h.lower() for h in hosts))
 
 
 def serve(
