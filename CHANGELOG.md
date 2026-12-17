@@ -9,6 +9,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔁 Não processar duas vezes, de verdade (2026-12-16)
+
+- **Upscale depois de outro step:** o registro do que já foi feito era pelo conteúdo; um preset, o normalize ou o convert mudavam a imagem ampliada e o próximo upscale a ampliava de novo. Agora o conteúdo novo herda os registros do anterior (linhagem). O upscale também não amplia de novo o que já ampliou com outra escala ou modelo: para isso, restaure o original.
+- **Normalize ↔ convert:** o logo em PNG (transparência) virava WebP e o próximo normalize o refazia (perda a cada execução). O WebP agora conta como normalizado.
+- **Kill no meio:** o registro é gravado antes de a saída tomar o lugar do anterior; um erro ou kill entre os dois não faz ampliar 2× → 4×.
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.

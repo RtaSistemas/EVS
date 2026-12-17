@@ -12,7 +12,9 @@ inexistente ou entrada ilegível ele sai com 0 (conferido no binário real).
 
 No lugar (EVS-WO-005): lê e grava em `paths.images`; a imagem anterior vai para
 `.emupipeline-original/`. O registro `core.done` evita ampliar de novo o que já
-foi ampliado com as mesmas configurações (2× não vira 4× na próxima execução).
+foi ampliado (2× não vira 4× na próxima execução): com qualquer configuração, e
+também depois de outro step (preset, normalize, convert) mudar a imagem no lugar.
+Para ampliar com outro modelo, restaure o original (emupipeline trash restore).
 """
 
 from __future__ import annotations
@@ -243,16 +245,19 @@ class Upscaler(BaseProcessor):
             _must_decode(tmp)
 
         try:
-            self.replace_in_place(file_path, dest, write, reason=f"upscale x{self._scale}")
+            self.replace_in_place(
+                file_path, dest, write, reason=f"upscale x{self._scale}", done_key=self._key
+            )
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.mark_done(dest, self._key)
         self.note(before=before, after=dest.stat().st_size, detail=f"vizinho x{self._scale}")
         return "nearest_scaled"
 
     def process_file(self, file_path: Path) -> str:
-        if self.already_done(file_path, self._key):
+        # Sem chave: o que o upscale já ampliou não é ampliado de novo, nem com outra
+        # escala ou modelo (a ampliação somaria).
+        if self.already_done(file_path):
             return "already_done"
         dest = file_path.with_suffix(f".{self._fmt}")
 
@@ -298,7 +303,9 @@ class Upscaler(BaseProcessor):
                     shutil.copyfile(raw, tmp)
                 _must_decode(tmp)
 
-            self.replace_in_place(file_path, dest, write, reason=f"upscale {self._model}")
+            self.replace_in_place(
+                file_path, dest, write, reason=f"upscale {self._model}", done_key=self._key
+            )
         except (imaging.ImagingError, OSError, subprocess.TimeoutExpired) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             self.note(detail=str(exc)[:200])
@@ -306,7 +313,6 @@ class Upscaler(BaseProcessor):
         finally:
             raw.unlink(missing_ok=True)
 
-        self.mark_done(dest, self._key)
         self.note(before=before, after=dest.stat().st_size, detail=f"{self._model} x{self._scale}")
         self.logger.info(f"{file_path.name} → {dest.name} (ampliada no lugar)")
         return "upscaled"

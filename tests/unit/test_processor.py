@@ -7,7 +7,7 @@ Prioridade P1.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor, ExecutorType
@@ -585,3 +585,96 @@ class TestHashOncePerFile:
             files.append(tmp_path / name)
         Hashes("h").run_parallel(files)
         assert sorted(reads) == ["a.png", "b.png"]
+
+
+class TestDoneSurvivesInPlace:
+    """O registro de core.done acompanha o arquivo quando outro step o grava no lugar."""
+
+    def _step(self, config_factory: Any, step_id: str = "outro") -> BaseProcessor:
+        from emupipeline.core.step_interface import StepMeta
+
+        class _S(BaseProcessor):
+            meta = StepMeta(id=step_id, menu_number=99, label="s", group="g", description="d")
+
+            def process_file(self, file_path: Path) -> str:
+                return "ok"
+
+        config_factory()
+        return _S("S")
+
+    def _image(self, tmp_project: Path, data: bytes = b"ampliada") -> Path:
+        f = tmp_project / "output" / "images" / "sf2.png"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(data)
+        return f
+
+    def test_records_are_carried_to_the_new_content(self, config_factory, tmp_project) -> None:
+        """upscale → preset: o conteúdo novo continua 'ampliado' (não amplia de novo)."""
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        done.mark_done(tmp_project, "upscale_images", src, "k1")
+        dest = src.with_suffix(".webp")
+        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"preset"), reason="t")
+        assert done.is_done(tmp_project, "upscale_images", dest, "k1")
+        assert not done.is_done(tmp_project, "outro", dest, None)
+
+    def test_a_file_without_records_gives_nothing(self, config_factory, tmp_project) -> None:
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        other = self._image(tmp_project, b"outra")
+        done.mark_done(tmp_project, "upscale_images", other, "k1")
+        src = other.with_name("kof.png")
+        src.write_bytes(b"sem registro")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        assert not done.is_done(tmp_project, "upscale_images", src, None)
+
+    def test_done_key_is_recorded_before_the_output_appears(
+        self, config_factory, tmp_project
+    ) -> None:
+        """Gravar e só depois registrar: um kill no meio fazia ampliar de novo (2× → 4×)."""
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+
+        def write(tmp: Path) -> None:
+            tmp.write_bytes(b"novo")
+
+        step.replace_in_place(src, src, write, reason="t", done_key="k")
+        assert step.already_done(src, "k")
+        assert done.is_done(tmp_project, "outro", src, "k")
+        assert not step.already_done(src, "outra")
+
+    def test_without_done_key_the_step_records_nothing(self, config_factory, tmp_project) -> None:
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        assert not step.already_done(src)
+
+    def test_registry_failure_leaves_the_original(self, config_factory, tmp_project) -> None:
+        from unittest.mock import patch
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        with (
+            patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("travado")),
+            pytest.raises(RuntimeError),
+        ):
+            step.replace_in_place(
+                src, src.with_suffix(".webp"), lambda t: t.write_bytes(b"n"), reason="t",
+                done_key="k",
+            )  # fmt: skip
+        assert sorted(p.name for p in src.parent.iterdir()) == ["sf2.png"]
+        assert src.read_bytes() == b"ampliada"
+
+    def test_already_done_without_key_means_any_settings(self, config_factory, tmp_project) -> None:
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        assert not step.already_done(src)
+        step.mark_done(src, "k1")
+        assert step.already_done(src)
+        assert step.already_done(src, "k1")
+        assert not step.already_done(src, "k2")

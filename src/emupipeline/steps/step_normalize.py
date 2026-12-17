@@ -5,7 +5,8 @@ Cada pasta de mídia (covers, marquees, screenshots…) tem um preset, no tamanh
 do aparelho (`imaging.normalize.device`: deck ou tv). Trabalha em `paths.images`,
 no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
 (`imaging.normalize.profiles`) não é tocada. Preset com transparência grava PNG
-(sf2.jpg → sf2.png). O registro `core.done` evita normalizar de novo.
+(sf2.jpg → sf2.png). O registro `core.done` evita normalizar de novo, também
+depois de o convert fazer WebP desse PNG (o WebP herda o registro).
 """
 
 from __future__ import annotations
@@ -115,10 +116,9 @@ class ImageNormalize(BaseProcessor):
 
         before = file_path.stat().st_size
         try:
-            self.replace_in_place(file_path, dest, write, reason=f"normalizar {name}")
+            self.replace_in_place(file_path, dest, write, reason=f"normalizar {name}", done_key=key)
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.mark_done(dest, key)
         self.note(before=before, after=dest.stat().st_size, detail=name)
         return "normalized"

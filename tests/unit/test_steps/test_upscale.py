@@ -218,15 +218,63 @@ class TestNotTwice:
         assert len(_calls(env)) == calls
         assert up.get_stats()["already_done"] == 2
 
-    def test_other_settings_or_edited_file_run_again(self, env: Any) -> None:
+    def test_edited_file_runs_again(self, env: Any) -> None:
         env.make(post_preset=None)().run()
         (env.src / "sf2.webp").write_bytes(PNG + b"editada")  # o usuário trocou a imagem
         up = env.make(post_preset=None)()
         up.run()
         assert [Path(c[c.index("-i") + 1]).name for c in _calls(env)[2:]] == ["sf2.webp"]
-        up = env.make(post_preset=None, scale=3)()
+
+    def test_other_settings_do_not_enlarge_its_own_output(self, env: Any) -> None:
+        """Escala nova não amplia de novo o que o upscale já ampliou (2× viraria 6×)."""
+        env.make(post_preset=None)().run()
+        up = env.make(post_preset=None, scale=3, model="realesrgan-x4plus-anime")()
         up.run()
-        assert len(_calls(env)) == 5  # escala nova: as duas de novo
+        assert len(_calls(env)) == 2
+        assert up.get_stats() == {"already_done": 2}
+
+    def test_a_later_preset_does_not_make_it_new(self, env: Any) -> None:
+        """upscale → preset → upscale: o preset muda o conteúdo, mas a imagem já foi ampliada."""
+        from emupipeline.steps.step_presets import ImagePresets
+
+        env.make(post_preset=None)().run()
+        presets = ImagePresets(mode=ExecutionMode.NORMAL)
+        presets.run()
+        assert presets.get_stats()["applied"] == 2
+        up = env.make(post_preset=None)()
+        up.run()
+        assert len(_calls(env)) == 2
+        assert up.get_stats()["already_done"] == 2
+
+
+class TestDoneBeforeReplace:
+    """O registro do que foi feito vale antes de a saída substituir o anterior."""
+
+    def test_registry_failure_leaves_the_original(self, env: Any) -> None:
+        """Gravar e só depois registrar: um erro (ou kill) no meio ampliava de novo (4×)."""
+        up = env.make(post_preset=None)()
+        with patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("banco travado")):
+            up.run()
+        assert up.get_stats()["error"] == 2
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
+        assert (env.src / "sf2.png").read_bytes() == PNG + b"sf2"
+
+    @pytest.mark.parametrize("route", ["neural", "nearest"])
+    def test_output_is_done_when_it_appears(self, env: Any, route: str) -> None:
+        up = env.make(post_preset=None)()
+        seen: list[bool] = []
+        real = up.replace_in_place
+
+        def spy(src: Path, dest: Path, write: Any, **kw: Any) -> None:
+            real(src, dest, write, **kw)
+            seen.append(up.already_done(dest, "k"))
+
+        up.replace_in_place = spy  # type: ignore[method-assign]  # — espia do teste
+        with patch.object(up, "mark_done", side_effect=AssertionError("tarde demais")):
+            up._check_tool() and up._check_model()
+            up._key = "k"
+            getattr(up, f"_{route}")(env.src / "sf2.png", env.src / "sf2.webp")
+        assert seen == [True]
 
 
 class TestSharpen:

@@ -207,7 +207,13 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     def replace_in_place(
-        self, src: Path, dest: Path, write: Callable[[Path], object], *, reason: str
+        self,
+        src: Path,
+        dest: Path,
+        write: Callable[[Path], object],
+        *,
+        reason: str,
+        done_key: str | None = None,
     ) -> None:
         """
         Grava `dest` por `write(tmp)` e guarda o anterior na pasta de originais.
@@ -216,11 +222,20 @@ class BaseProcessor(ABC):
         sf2.webp); nesse caso `src` também é guardado. Se `write` levantar, nada
         muda. Conferir a saída (decodificar) é dentro de `write`.
 
+        Registro do que já foi feito (core.done), antes de a saída tomar o lugar:
+        o conteúdo novo herda os registros do anterior (o upscale não amplia de
+        novo uma imagem só porque um preset a mudou) e, com `done_key`, vira um
+        resultado deste step. Um kill entre gravar e registrar fazia a próxima
+        execução processar a saída de novo (2× virava 4×); agora, ou o registro
+        falha e nada muda, ou o arquivo antigo continua no lugar (e é refeito).
+
         Antes de gravar, confere o espaço (`core.space`): o anterior fica guardado ao
         lado, então o novo arquivo é espaço a mais. Sem espaço (com a reserva), levanta
         `NotEnoughSpace` e o lote para.
         """
         need = int(src.stat().st_size * self.space_factor(src))
+        base = Path(self.config.base_dir)
+        parent = done.tracked_sha256(base, src)
         try:
             # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
             with (
@@ -230,6 +245,10 @@ class BaseProcessor(ABC):
                 space.reserve(dest.parent, need, writing=tmp),
             ):
                 write(tmp)
+                if parent is not None:
+                    done.inherit(base, parent, tmp)
+                if done_key is not None:
+                    done.mark_done(base, self._step_id(), tmp, done_key)
         except space.NotEnoughSpace as exc:
             self._stop_for_space(str(exc))
             raise
@@ -275,8 +294,8 @@ class BaseProcessor(ABC):
         meta = getattr(type(self), "meta", None)
         return getattr(meta, "id", None) or self.name.lower()
 
-    def already_done(self, path: Path, key: str) -> bool:
-        """`path` já é um resultado deste step com estas configurações (core.done)?"""
+    def already_done(self, path: Path, key: str | None = None) -> bool:
+        """`path` já é um resultado deste step com estas configurações (sem `key`: com qualquer)?"""
         return done.is_done(Path(self.config.base_dir), self._step_id(), path, key)
 
     def mark_done(self, path: Path, key: str) -> None:
