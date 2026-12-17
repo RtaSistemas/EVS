@@ -32,6 +32,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
 
+# Arquivo que replace_directory deixa na pasta que monta: só uma pasta com ele é trocada.
+DIR_MARKER = ".emupipeline-folder"
+
+
+class ForeignDirectoryError(RuntimeError):
+    """A pasta a substituir tem conteúdo e não foi criada por replace_directory."""
+
+
 class StagingTransaction:
     """
     Gerencia staging para um conjunto de arquivos.
@@ -150,10 +158,23 @@ def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
         # só aqui `safe` passa a ter o conteúdo novo; o antigo foi removido
 
     Exceção dentro do `with` → a pasta nova é descartada e a antiga fica intacta.
+
+    Só troca uma pasta que ela mesma criou (tem `DIR_MARKER`) ou uma pasta vazia: uma
+    pasta com arquivos de outra origem levanta ForeignDirectoryError antes de qualquer
+    escrita (o antigo seria apagado sem ir para a pasta de originais).
     """
+    if dest_dir.is_dir() and not (dest_dir / DIR_MARKER).is_file() and any(dest_dir.iterdir()):
+        raise ForeignDirectoryError(
+            f"{dest_dir} já tem arquivos e não foi criada por este programa; nada foi "
+            "apagado. Esvazie a pasta ou escolha outra (ela é apagada e recriada)."
+        )
     dest_dir.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".txn_{dest_dir.name}_", dir=dest_dir.parent))
     try:
+        (staging / DIR_MARKER).write_text(
+            "Pasta criada pelo EmuPipeline: é apagada e recriada a cada execução.\n",
+            encoding="utf-8",
+        )
         yield staging
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)

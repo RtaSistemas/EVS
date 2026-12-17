@@ -496,7 +496,8 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
     Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
 
     - Toda pasta pode ficar fora do base_dir, mas nunca ser `/` ou a home inteira.
-    - Pastas que um step apaga ou recria (compare.output_dir) ficam dentro do base_dir.
+    - Pastas que um step apaga ou recria (compare.output_dir) ficam dentro do base_dir e
+      não são, não contêm nem ficam dentro de uma pasta com arquivos do usuário.
     """
     from emupipeline.core.paths import (
         UnsafePathError,
@@ -515,6 +516,54 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
             ensure_within(base, resolve_user_path(base, out), key="compare.output_dir")
     except UnsafePathError as exc:
         raise ConfigError(origin, [FieldError(exc.key, exc.value, exc.reason)]) from None
+    if out:
+        errors = _compare_output_overlaps(schema, base, out)
+        if errors:
+            raise ConfigError(origin, errors)
+
+
+# Pastas com arquivos do usuário: compare.output_dir (apagada e recriada) não encosta nelas.
+_USER_DATA_DIRS = (
+    ("paths", "images"),
+    ("paths", "images_inbox"),
+    ("paths", "input_roms"),
+    ("paths", "output_roms"),
+    ("paths", "videos"),
+    ("compare", "source_a"),
+    ("compare", "source_b"),
+    ("compress", "output_dir"),
+    ("ports", "source_dir"),
+    ("ports", "output_dir"),
+)
+
+
+def _compare_output_overlaps(schema: Any, base: Path, out: str) -> list[FieldError]:
+    """Um FieldError por pasta de dados que compare.output_dir é, contém ou tem por dentro."""
+    from emupipeline.core.paths import resolve_user_path
+
+    target = resolve_user_path(base, out)
+    errors: list[FieldError] = []
+    for section, name in _USER_DATA_DIRS:
+        value = getattr(getattr(schema, section, None), name, None)
+        if not value:
+            continue
+        other = resolve_user_path(base, value)
+        if other == target:
+            how = "é a mesma pasta que"
+        elif target in other.parents:
+            how = "contém"
+        elif other in target.parents:
+            how = "fica dentro de"
+        else:
+            continue
+        errors.append(
+            FieldError(
+                "compare.output_dir",
+                out,
+                f"{how} {section}.{name} ({other}); o step apaga e recria esta pasta",
+            )
+        )
+    return errors
 
 
 def _iter_dirs(schema: Any) -> list[tuple[str, Any]]:

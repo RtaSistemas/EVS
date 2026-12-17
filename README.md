@@ -404,7 +404,7 @@ It compares the names of the `.zip` files in `paths.input_roms` with the names i
 
 If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`.
 
-> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder.
+> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. The configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file) or an empty folder; otherwise it stops and deletes nothing.
 
 ### 7.5 Organize pictures (`organize_images`)
 

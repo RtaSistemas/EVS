@@ -142,30 +142,90 @@ class TestAtomicWrite:
 
 
 class TestReplaceDirectory:
-    def test_replaces_whole_content(self, tmp_path):
+    @staticmethod
+    def _ours(dest):
+        """Uma pasta que o próprio replace_directory criou, com `old.txt` dentro."""
         from emupipeline.core.transaction import replace_directory
 
-        dest = tmp_path / "out"
-        dest.mkdir()
-        (dest / "old.txt").write_text("old")
+        with replace_directory(dest) as staging:
+            (staging / "old.txt").write_text("old")
+        return dest
+
+    def test_replaces_whole_content(self, tmp_path):
+        from emupipeline.core.transaction import DIR_MARKER, replace_directory
+
+        dest = self._ours(tmp_path / "out")
         with replace_directory(dest) as staging:
             (staging / "new.txt").write_text("new")
-        assert sorted(p.name for p in dest.iterdir()) == ["new.txt"]
+        assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "new.txt"])
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
 
     def test_error_keeps_old_content(self, tmp_path):
         import pytest
 
-        from emupipeline.core.transaction import replace_directory
+        from emupipeline.core.transaction import DIR_MARKER, replace_directory
 
-        dest = tmp_path / "out"
-        dest.mkdir()
-        (dest / "old.txt").write_text("old")
+        dest = self._ours(tmp_path / "out")
         with pytest.raises(RuntimeError), replace_directory(dest) as staging:
             (staging / "new.txt").write_text("new")
             raise RuntimeError("falhou no meio")
-        assert sorted(p.name for p in dest.iterdir()) == ["old.txt"]
+        assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "old.txt"])
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+    def test_refuses_a_folder_it_did_not_create(self, tmp_path):
+        """Pasta com arquivos de outra origem (a biblioteca, por engano): nada é apagado."""
+        import pytest
+
+        from emupipeline.core.transaction import ForeignDirectoryError, replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        (dest / "jogo.png").write_text("do usuário")
+        ran = []
+        with (
+            pytest.raises(ForeignDirectoryError, match="não foi criada por este programa"),
+            replace_directory(dest) as staging,
+        ):
+            ran.append(staging)
+        assert ran == []
+        assert sorted(p.name for p in dest.iterdir()) == ["jogo.png"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+    def test_refuses_a_folder_with_only_hidden_files(self, tmp_path):
+        import pytest
+
+        from emupipeline.core.transaction import ForeignDirectoryError, replace_directory
+
+        dest = tmp_path / "out"
+        (dest / ".git").mkdir(parents=True)
+        with pytest.raises(ForeignDirectoryError), replace_directory(dest):
+            pass
+        assert (dest / ".git").is_dir()
+
+    def test_a_marker_that_is_a_folder_does_not_count(self, tmp_path):
+        import pytest
+
+        from emupipeline.core.transaction import (
+            DIR_MARKER,
+            ForeignDirectoryError,
+            replace_directory,
+        )
+
+        dest = tmp_path / "out"
+        (dest / DIR_MARKER).mkdir(parents=True)
+        (dest / "jogo.png").write_text("do usuário")
+        with pytest.raises(ForeignDirectoryError), replace_directory(dest):
+            pass
+        assert (dest / "jogo.png").exists()
+
+    def test_an_empty_existing_folder_is_taken(self, tmp_path):
+        from emupipeline.core.transaction import DIR_MARKER, replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with replace_directory(dest) as staging:
+            (staging / "x").write_text("x")
+        assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "x"])
 
     def test_creates_when_missing(self, tmp_path):
         from emupipeline.core.transaction import replace_directory

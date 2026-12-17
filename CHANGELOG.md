@@ -13,6 +13,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - **Pasta de originais:** o original só sai do lugar depois de registrado no índice; se a linha do manifesto não pode ser gravada, o arquivo volta para onde estava. Nome de arquivo que não é UTF-8 (ex.: `Pokémon.png` em latin-1) agora é registrado e restaurado (antes o arquivo sumia da lista e, numa gravação no lugar, a versão nova também se perdia).
 - **Manifesto danificado:** uma linha cortada ou estragada é pulada e contada (`trash list`, `trash restore` e o painel mostram quantas), em vez de quebrar list/restore/purge de todas as execuções. Uma linha cortada por queda de energia não gruda mais na próxima.
+- **Comparar pastas:** `compare.output_dir` (apagada e recriada) não pode mais ser, conter nem ficar dentro de uma pasta com arquivos do usuário (`paths.images`, ROMs, vídeos, caixa de entrada, `compare.source_a/b`, `compress.output_dir`, ports): o config recusa campo a campo. Antes, apontar para a biblioteca apagava tudo sem ir para a pasta de originais. O step só troca uma pasta que ele mesmo criou (arquivo oculto `.emupipeline-folder`) ou vazia; uma pasta antiga com arquivos para o step com erro e nada é apagado (esvazie-a uma vez).
 - **Restaurar:** um arquivo que dá erro vai para `failed` com o motivo e os outros continuam voltando; o terminal mostra cada falha e sai com código 1, o painel devolve a lista e um erro de disco vira uma mensagem clara (500).
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
