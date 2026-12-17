@@ -11,6 +11,8 @@ ou de lote para enviar a outro lugar, **mas este módulo não envia nada**.
   por cópia; antes de colocar, cada origem é conferida de novo (SHA-256) e o pacote
   inteiro é conferido depois (`verify`).
 - Uma pasta de saída que já tem coisa dentro é recusada.
+- Link simbólico (arquivo ou pasta de ferramenta) não entra: levaria ao pacote um
+  arquivo de fora das pastas de downloads e de DATs. Ele é pulado e relatado.
 """
 
 from __future__ import annotations
@@ -75,16 +77,22 @@ def _registrations() -> list[tuple[str, dict[str, Any]]]:
     return found
 
 
-def _tool_items() -> list[Item]:
+def _tool_items(skipped: list[str]) -> list[Item]:
     root = cache_dir()
     if not root.is_dir():
         return []
     registrations = _registrations()
     items = []
     for tool_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+        if tool_dir.is_symlink():
+            skipped.append(f"tools/{tool_dir.name} (link simbólico)")
+            continue
         for path in walk_files(tool_dir, recursive=False):  # pragma: no mutate — None e False são o mesmo  # fmt: skip
             if path.suffix == ".part":
                 continue  # download que não terminou
+            if path.is_symlink():
+                skipped.append(f"tools/{tool_dir.name}/{path.name} (link simbólico)")
+                continue
             sha = file_sha256(path)
             match = next(
                 (e for t, e in registrations if t == tool_dir.name and e.get("sha256") == sha), None
@@ -108,13 +116,16 @@ def _tool_items() -> list[Item]:
     return items
 
 
-def _dat_items(root: Path) -> list[Item]:
+def _dat_items(root: Path, skipped: list[str]) -> list[Item]:
     if not root.is_dir():
         return []
     entries = {e["path"]: e for e in DatStore(root).entries().values() if "path" in e}
     items = []
-    for path in walk_files(root):
+    for path in walk_files(root):  # não entra em pasta que é link
         rel = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            skipped.append(f"dats/{rel} (link simbólico)")
+            continue
         if rel == DATS_LOCK:
             kind, meta = "registry", {}
         else:
@@ -134,9 +145,14 @@ def _dat_items(root: Path) -> list[Item]:
     return items
 
 
-def collect(dats_root: Path) -> list[Item]:
-    """Tudo que foi baixado (ferramentas e DATs), ordenado pelo caminho no pacote."""
-    return sorted([*_tool_items(), *_dat_items(dats_root)], key=lambda i: i.rel)
+def collect(dats_root: Path, skipped: list[str] | None = None) -> list[Item]:
+    """
+    Tudo que foi baixado (ferramentas e DATs), ordenado pelo caminho no pacote.
+
+    Links simbólicos ficam de fora; `skipped` (se dada) recebe um texto para cada um.
+    """
+    out: list[str] = [] if skipped is None else skipped
+    return sorted([*_tool_items(out), *_dat_items(dats_root, out)], key=lambda i: i.rel)
 
 
 def _place(source: Path, dest: Path) -> None:
@@ -178,6 +194,8 @@ def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:
     if out.exists() and any(out.iterdir()):
         raise PackError(f"a pasta {out} já existe e não está vazia; escolha outro nome")
     for item in items:  # nada é colocado antes de conferir tudo
+        if item.source.is_symlink():
+            raise PackError(f"{item.source} é um link simbólico; refaça o pacote")
         if file_sha256(item.source) != item.sha256:
             raise PackError(f"{item.source} mudou depois de listado; refaça o pacote")
     total = sum(i.size for i in items)

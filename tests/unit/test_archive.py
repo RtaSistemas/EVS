@@ -425,6 +425,59 @@ class TestVerifyTamperingDetails:
         assert pack.verify(out) == []
 
 
+class TestLinksAreNotPacked:
+    """Link simbólico na pasta de downloads ou de DATs não leva arquivo de fora ao pacote."""
+
+    def _secret(self, tmp_path: Path) -> Path:
+        secret = tmp_path / "home" / "secret.txt"
+        secret.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text("PRIVATE KEY\n", encoding="utf-8")
+        return secret
+
+    def test_a_linked_dat_is_skipped_and_reported(self, dats_root: Path, tmp_path: Path) -> None:
+        (dats_root / "fbneo" / "notes.dat").symlink_to(self._secret(tmp_path))
+        skipped: list[str] = []
+        rels = [i.rel for i in pack.collect(dats_root, skipped)]
+        assert "dats/fbneo/notes.dat" not in rels and "dats/fbneo/A.dat" in rels
+        assert skipped == ["dats/fbneo/notes.dat (link simbólico)"]
+
+    def test_a_linked_tool_download_is_skipped(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        _tool(downloads, "ffmpeg", "real.tar.xz", b"r")
+        (downloads / "ffmpeg" / "link.tar.xz").symlink_to(self._secret(tmp_path))
+        skipped: list[str] = []
+        tools = [i.rel for i in pack.collect(dats_root, skipped) if i.kind == "tool"]
+        assert tools == ["tools/ffmpeg/real.tar.xz"]
+        assert skipped == ["tools/ffmpeg/link.tar.xz (link simbólico)"]
+
+    def test_a_linked_tool_folder_is_skipped(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        elsewhere = self._secret(tmp_path).parent
+        downloads.mkdir(parents=True, exist_ok=True)
+        (downloads / "ffmpeg").symlink_to(elsewhere, target_is_directory=True)
+        skipped: list[str] = []
+        assert [i for i in pack.collect(dats_root, skipped) if i.kind == "tool"] == []
+        assert skipped == ["tools/ffmpeg (link simbólico)"]
+
+    def test_without_a_list_links_are_still_skipped(self, dats_root: Path, tmp_path: Path) -> None:
+        (dats_root / "fbneo" / "notes.dat").symlink_to(self._secret(tmp_path))
+        assert "dats/fbneo/notes.dat" not in [i.rel for i in pack.collect(dats_root)]
+
+    def test_build_refuses_a_link_given_as_source(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        secret = self._secret(tmp_path)
+        link = tmp_path / "link"
+        link.symlink_to(secret)
+        data = secret.read_bytes()
+        item = pack.Item("dat", "dats/x.dat", link, _sha(data), len(data))
+        with pytest.raises(pack.PackError, match="link simbólico"):
+            pack.build([item], tmp_path / "out", created="x")
+        assert not (tmp_path / "out").exists()
+
+
 class TestDefaults:
     def test_stamp(self) -> None:
         assert pack.pack_name("2026-12-06T12:34:56Z") == "emupipeline-backup-20261206-123456"

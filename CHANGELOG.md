@@ -14,6 +14,8 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Downloads:** só HTTPS também nos redirecionamentos; o token do GitHub não segue para outro endereço. Download menor que o anunciado, conexão cortada ou Ctrl-C não deixam `.part` nem arquivo pela metade.
 - **Instalação:** o programa novo roda antes de virar o `current`; se não funcionar, nada muda e a versão anterior continua. Se o registro falhar, `current` volta para a anterior.
 - **`tools update`:** mesma versão com outro arquivo (ex.: ffmpeg master-latest) é instalada de novo. Uma versão mais nova que a testada (instalada com `--latest`) é mantida; `--force` volta para a testada.
+- **`archive verify`:** acusa arquivos a mais com nome oculto, link simbólico no lugar de um arquivo (ou numa pasta) e `SHA256SUMS` diferente do manifesto.
+- **`archive pack`:** link simbólico nas pastas de downloads ou de DATs não entra no pacote (levaria um arquivo de fora); ele é pulado e aparece no resumo.
 - **Versão mostrada:** depois de atualizar, a versão nova aparece (o cache não confunde arquivos com a mesma data).
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
