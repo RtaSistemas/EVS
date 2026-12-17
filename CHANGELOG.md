@@ -12,6 +12,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 
 - **Organizar imagens:** com `sf2.png` e a capa do clone `Street Fighter II' - Champion Edition.png` na caixa de entrada, `sf2.png` na biblioteca ficava com a capa do clone (todo exato empatava e decidia a ordem alfabética do caminho). Agora o nome da ROM vence o título, o título vence o aproximado, e a imagem do próprio jogo vence a de um clone; uma capa de clone já colocada é trocada pela do jogo na próxima execução.
+- **Restaurar uma execução de vídeos/imagens:** `kof97.avi` voltava e o `kof97.mp4` gravado pela execução ficava ao lado (o optimize seguinte pulava os dois). O manifesto agora guarda a saída com outro nome (`replaced_by`: caminho, tamanho e data); restaurar a guarda numa execução `restore-…` antes de devolver o original, se ela ainda for o arquivo gravado. Saída mudada depois vira conflito (nada é apagado; `--replace-existing` a guarda). Terminal e painel dizem quais saídas saíram. Manifestos antigos restauram como antes.
 
 ### 🛡️ Painel em rede e instalação de ferramentas (2026-12-17)
 

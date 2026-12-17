@@ -25,7 +25,9 @@ async function loadOriginals() {
 
 function describeRestore(res) {
   const parts = [`${res.restored.length} a restaurar`];
+  if (res.removed_outputs && res.removed_outputs.length) parts.push(`${res.removed_outputs.length} saídas da execução guardadas antes (ex.: o .mp4 de um .avi)`);
   if (res.conflicts.length) parts.push(`${res.conflicts.length} já existem no lugar`);
+  if (res.changed_outputs && res.changed_outputs.length) parts.push(`${res.changed_outputs.length} saídas mudaram depois da execução (ficam; o original não volta)`);
   if (res.corrupt.length) parts.push(`${res.corrupt.length} com SHA-256 diferente (não voltam)`);
   if (res.permanent.length) parts.push(`${res.permanent.length} apagados de vez`);
   if (res.already.length) parts.push(`${res.already.length} já restaurados`);
@@ -41,18 +43,22 @@ async function restoreOriginals(run) {
   originalsBusy = true;
   try {
     const plan = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id, dry_run: true } });
-    if (!plan.restored.length && !plan.conflicts.length) {
+    const changed = (r) => (r.changed_outputs || []).length;
+    if (!plan.restored.length && !plan.conflicts.length && !changed(plan)) {
       toast(`Nada a restaurar em ${run.run_id}: ${describeRestore(plan)}.`);
       return;
     }
     if (!window.confirm(`Restaurar ${run.run_id}?\n${describeRestore(plan)}`)) return;
     let res = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id } });
-    if (res.conflicts.length && window.confirm(
-      `${res.conflicts.length} arquivo(s) já existem no lugar de origem.\n` +
+    const stuck = res.conflicts.length + changed(res);
+    if (stuck && window.confirm(
+      `${stuck} arquivo(s) já existem no lugar de origem (ou a saída mudou depois da execução).\n` +
       "Trocar pelos originais? O arquivo atual fica guardado antes (dá para desfazer).")) {
       res = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id, replace_existing: true } });
     }
-    toast(`Restaurado: ${res.restored.length + res.replaced.length} arquivo(s).`);
+    const removed = (res.removed_outputs || []).length;
+    toast(`Restaurado: ${res.restored.length} arquivo(s)` +
+      (removed ? `; ${removed} saída(s) da execução guardada(s) nos originais.` : "."));
   } catch (e) { toast(e.message, true); }
   finally { originalsBusy = false; }
   loadOriginals();

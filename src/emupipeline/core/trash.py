@@ -8,7 +8,9 @@ Pasta de originais: o único lugar que descarta arquivos do usuário
 - A pasta ganha um `noload.txt` vazio: o ES-DE (≥ 3.1.0) não carrega subpasta
   com esse arquivo; sem ele, a pasta oculta apareceria no menu (D16).
 - Dentro dela: `<run_id>/files/<nome>` e `<run_id>/manifest.jsonl`, uma linha
-  por arquivo: source, trash_path, step, reason, sha256, size, time.
+  por arquivo: source, trash_path, step, reason, sha256, size, time; e `replaced_by`
+  (caminho, tamanho e data da saída) quando outro arquivo tomou o lugar dele
+  (kof97.avi → kof97.mp4): restaurar guarda essa saída antes de devolver o original.
 - Execuções antigas (`.emupipeline-trash/`, `$XDG_DATA_HOME/emupipeline/trash/`)
   continuam listáveis, restauráveis e apagáveis.
 - O banco local (`core/state.py`) guarda onde ficou cada pasta de originais, para
@@ -99,9 +101,15 @@ class Trash:
 
     # ── descarte ──────────────────────────────────────────────────────────
 
-    def discard(self, path: Path, *, step: str, reason: str) -> Path | None:
+    def discard(
+        self, path: Path, *, step: str, reason: str, replaced_by: Path | None = None
+    ) -> Path | None:
         """
         Move `path` para a pasta de originais (ou apaga, em modo permanente) e registra.
+
+        `replaced_by`: a saída com outro nome que tomou o lugar de `path` (kof97.avi →
+        kof97.mp4). O manifesto guarda o caminho, o tamanho e a data dela; restaurar a
+        guarda antes de devolver o original, se ela ainda for o arquivo gravado.
 
         Devolve o caminho na pasta de originais (None em modo permanente).
 
@@ -120,7 +128,7 @@ class Trash:
         if self.delete_mode != "permanent":
             trash_path = self._free_name(run_dir / FILES / path.relative_to(anchor))
             trash_path.parent.mkdir(parents=True, exist_ok=True)
-        entry = {
+        entry: dict[str, Any] = {
             "source": str(path),
             "trash_path": str(trash_path) if trash_path else None,
             "step": step,
@@ -130,6 +138,14 @@ class Trash:
             "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "mode": self.delete_mode,
         }
+        if replaced_by is not None:
+            out = Path(replaced_by).absolute()
+            st = out.lstat()  # tamanho e data: conferir sem ler um vídeo de GBs de novo
+            entry["replaced_by"] = {
+                "path": str(out),
+                "size": st.st_size,
+                "mtime_ns": st.st_mtime_ns,
+            }
         # Registra antes de mexer: um original que sai do lugar sem linha no manifesto
         # some de list/restore/purge (um kill entre mover e registrar o perdia). O índice
         # (state.db) também vem antes. Linha sem arquivo guardado (kill antes do move) é
@@ -248,6 +264,23 @@ def _good_entry(entry: object) -> bool:
     return isinstance(entry.get("sha256", ""), str)
 
 
+def _output_of(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """A saída que tomou o lugar do arquivo (`replaced_by`), ou None (manifesto antigo ou
+    registro estragado: restaura como antes)."""
+    out = entry.get("replaced_by")
+    if not isinstance(out, dict) or not isinstance(out.get("path"), str):
+        return None
+    if not isinstance(out.get("size"), int) or not isinstance(out.get("mtime_ns"), int):
+        return None
+    return out
+
+
+def _same_output(path: Path, out: dict[str, Any]) -> bool:
+    """`path` ainda é o arquivo que a execução gravou (mesmo tamanho e mesma data)?"""
+    st = path.lstat()
+    return bool(st.st_size == out["size"] and st.st_mtime_ns == out["mtime_ns"])
+
+
 def _cancel_of(entry: object) -> str | None:
     """`trash_path` que a linha cancela (`{"cancelled": …}`: o move falhou), ou None."""
     if isinstance(entry, dict) and list(entry) == ["cancelled"]:
@@ -323,6 +356,12 @@ class RestoreResult:
     corrupt: list[str] = field(default_factory=list)
     superseded: list[str] = field(default_factory=list)
     """Versões intermediárias (o mesmo arquivo guardado de novo na execução): ficam."""
+    removed_outputs: list[str] = field(default_factory=list)
+    """Saídas com outro nome (kof97.mp4 de kof97.avi) guardadas antes de o original
+    voltar, nos originais de uma execução `restore-…` (restauráveis)."""
+    changed_outputs: list[dict[str, str]] = field(default_factory=list)
+    """`source` e `output`: a saída mudou depois da execução; nada foi apagado e o
+    original não voltou (com `replace_existing`, a saída é guardada e ele volta)."""
     missing_dirs: list[str] = field(default_factory=list)
     failed: list[dict[str, str]] = field(default_factory=list)
     """Arquivos que não voltaram por erro (`source` e `reason`); os outros seguiram."""
@@ -367,6 +406,13 @@ def _restore(
     só a primeira entrada é o original. As outras são versões intermediárias; ficam
     guardadas e vão para `superseded`, senão sobrescreveriam o original recém-voltado.
 
+    Um arquivo que deu lugar a uma saída com outro nome (kof97.avi → kof97.mp4,
+    `replaced_by`): antes de ele voltar, a saída vai para os originais da execução
+    `restore-…` (`removed_outputs`), se ainda for o arquivo gravado (tamanho e data) e o
+    original for mesmo voltar. Saída mudada depois vai para `changed_outputs` e fica,
+    com o original guardado (com `replace_existing`, é guardada e ele volta). Vale
+    também para a saída de uma versão intermediária (preset no PNG e depois WebP).
+
     Um arquivo que dá erro (disco, permissão) vai para `failed` com o motivo; os outros
     seguem, e o resultado parcial volta (não se perde o que já foi restaurado).
     """
@@ -388,45 +434,135 @@ def _restore(
             swap = Trash(base_dir, f"restore-{run_id}-{new_run_id()}")
         swap.discard(source, step="trash restore", reason=f"restaurar {run_id}")
 
+    entries = [e for run_dir in info.trash_dirs for e in _read_manifest(run_dir)[0]]
+    states = _held_states(entries, result)
+    blocked, freed = _put_outputs_aside(
+        entries,
+        states,
+        result,
+        dry_run=dry_run,
+        replace_existing=replace_existing,
+        put_aside=put_aside,
+    )
+
     seen: set[str] = set()
-    for run_dir in info.trash_dirs:
-        for e in _read_manifest(run_dir)[0]:
-            source = Path(e["source"])
-            if str(source) in seen:
-                result.superseded.append(str(source))
-                continue
-            seen.add(str(source))
-            try:
-                buckets = _restore_entry(
-                    e, dry_run=dry_run, replace_existing=replace_existing, put_aside=put_aside
-                )
-            except (OSError, TrashError) as exc:
-                # Um arquivo que não volta não joga fora o que já voltou: segue e relata.
-                result.failed.append({"source": str(source), "reason": str(exc)})
-                continue
-            for bucket in buckets:
-                getattr(result, bucket).append(str(source))
+    for e in entries:
+        source = Path(e["source"])
+        if str(source) in seen:
+            result.superseded.append(str(source))
+            continue
+        seen.add(str(source))
+        state = states.get(str(source))
+        if state is None or str(source) in blocked:
+            continue  # já em `failed` ou `changed_outputs`
+        try:
+            buckets = _restore_entry(
+                e,
+                state,
+                dry_run=dry_run,
+                replace_existing=replace_existing,
+                put_aside=put_aside,
+                freed=freed,
+            )
+        except (OSError, TrashError) as exc:
+            # Um arquivo que não volta não joga fora o que já voltou: segue e relata.
+            result.failed.append({"source": str(source), "reason": str(exc)})
+            continue
+        for bucket in buckets:
+            getattr(result, bucket).append(str(source))
     return result
 
 
-def _restore_entry(
-    e: dict[str, Any],
+def _held_states(entries: list[dict[str, Any]], result: RestoreResult) -> dict[str, str]:
+    """Estado do original de cada arquivo (a primeira linha dele; as outras são
+    intermediárias). Erro ao ler vai para `failed` e o arquivo fica de fora."""
+    states: dict[str, str] = {}
+    seen: set[str] = set()
+    for e in entries:
+        source = e["source"]
+        if source in seen:
+            continue
+        seen.add(source)
+        try:
+            states[source] = _held_state(e)
+        except OSError as exc:
+            result.failed.append({"source": source, "reason": str(exc)})
+    return states
+
+
+def _held_state(e: dict[str, Any]) -> str:
+    """`ok` se o original guardado pode voltar; senão a lista do RestoreResult dele."""
+    if e.get("trash_path") is None:
+        return "permanent"
+    held = Path(e["trash_path"])
+    if not held.exists():
+        return "already"
+    if e.get("sha256") and file_sha256(held) != e["sha256"]:
+        return "corrupt"
+    return "ok"
+
+
+def _put_outputs_aside(
+    entries: list[dict[str, Any]],
+    states: dict[str, str],
+    result: RestoreResult,
     *,
     dry_run: bool,
     replace_existing: bool,
     put_aside: Callable[[Path], None],
+) -> tuple[set[str], set[str]]:
+    """
+    Guarda as saídas com outro nome cujos originais vão voltar.
+
+    Devolve (originais que não voltam porque a saída não saiu, saídas que saíram).
+    """
+    outputs: dict[str, tuple[dict[str, Any], str]] = {}
+    for e in entries:
+        out = _output_of(e)
+        if out is not None and out["path"] != e["source"]:
+            outputs[out["path"]] = (out, e["source"])
+    blocked: set[str] = set()
+    freed: set[str] = set()
+    for path, (out, source) in outputs.items():
+        if states.get(source) != "ok" or (os.path.lexists(source) and not replace_existing):
+            continue  # o original não volta: a saída fica
+        if not os.path.lexists(path):
+            continue
+        if not replace_existing and not _same_output(Path(path), out):
+            result.changed_outputs.append({"source": source, "output": path})
+            blocked.add(source)
+            continue
+        try:
+            if not dry_run:
+                put_aside(Path(path))
+        except (OSError, TrashError) as exc:
+            result.failed.append({"source": path, "reason": str(exc)})
+            blocked.add(source)
+            continue
+        result.removed_outputs.append(path)
+        freed.add(path)
+    return blocked, freed
+
+
+def _restore_entry(
+    e: dict[str, Any],
+    state: str,
+    *,
+    dry_run: bool,
+    replace_existing: bool,
+    put_aside: Callable[[Path], None],
+    freed: set[str],
 ) -> tuple[str, ...]:
-    """Devolve um arquivo; diz em que listas do RestoreResult ele entra."""
+    """Devolve um arquivo; diz em que listas do RestoreResult ele entra.
+
+    `freed`: saídas já guardadas (na simulação, ainda no lugar): não contam como ocupadas.
+    """
+    if state != "ok":
+        return (state,)
     source = Path(e["source"])
-    if e.get("trash_path") is None:
-        return ("permanent",)
     held = Path(e["trash_path"])
-    if not held.exists():
-        return ("already",)
-    if e.get("sha256") and file_sha256(held) != e["sha256"]:
-        return ("corrupt",)
     buckets: tuple[str, ...] = ("restored",)
-    if source.exists() or source.is_symlink():
+    if (source.exists() or source.is_symlink()) and str(source) not in freed:
         if not replace_existing:
             return ("conflicts",)
         if not dry_run:

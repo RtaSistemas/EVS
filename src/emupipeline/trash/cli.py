@@ -89,7 +89,13 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
 
     res = restore(base, args.run_id, dry_run=args.dry_run, replace_existing=args.replace_existing)
     verb = "Restauraria" if args.dry_run else "Restaurado"
+    removed = (
+        "  – Removeria a saída da execução: {}"
+        if args.dry_run
+        else "  – Saída da execução guardada nos originais: {}"
+    )
     lines = (
+        (res.removed_outputs, removed),
         (res.restored, f"  ✓ {verb}: {{}}"),
         (res.replaced, "    (o arquivo atual foi guardado antes): {}"),
         (res.conflicts, "  ✗ Já existe, não sobrescrevi: {}  (use --replace-existing)"),
@@ -101,6 +107,11 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
     for paths, template in lines:
         for path in paths:
             _say(template.format(path))
+    for changed in res.changed_outputs:
+        _say(
+            f"  ✗ {changed['output']} mudou depois da execução; não removi e "
+            f"{changed['source']} não voltou  (use --replace-existing: a saída é guardada)"
+        )
     for failure in res.failed:
         _say(f"  ✗ Não consegui restaurar: {failure['source']} — {failure['reason']}")
     for d in res.missing_dirs:
@@ -108,7 +119,7 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
     if res.damaged_lines:
         _say(f"  {_damaged(res.damaged_lines)}")
     _say(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")
-    return 1 if (res.conflicts or res.corrupt or res.failed) else 0
+    return 1 if (res.conflicts or res.corrupt or res.failed or res.changed_outputs) else 0
 
 
 def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
