@@ -137,6 +137,7 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
     """Em steps/, substituir um arquivo existente passa pela lixeira (T2)."""
     allowed = {
         ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
+        ("step_dat_split.py", "_write_manifest"): "manifesto do próprio step",
     }
     bad = []
     for path in _py(STEPS):

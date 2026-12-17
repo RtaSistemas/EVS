@@ -193,6 +193,30 @@ class TestCompareOutputOverlap:
         assert cfg.get("compare", "output_dir") == "output/images_common"
 
 
+class TestMasterDatOutsideOutputDats:
+    """O DAT mestre não mora na pasta que o step 1 regrava (paths.output_dats)."""
+
+    @pytest.mark.parametrize("where", ["output/dats/mestre.dat", "output/dats/sub/mestre.dat"])
+    def test_master_dat_inside_output_dats_is_refused(
+        self, config_factory, tmp_project: Path, where: str
+    ) -> None:
+        from emupipeline.core.config_schema import ConfigError
+
+        with pytest.raises(ConfigError) as info:
+            config_factory({"paths": {"dat_file": where}})
+        out = (tmp_project / "output" / "dats").resolve()
+        assert [(e.field, e.message) for e in info.value.errors] == [
+            (
+                "paths.dat_file",
+                f"fica dentro de paths.output_dats ({out}); o step 1 regrava essa pasta",
+            )
+        ]
+
+    def test_master_dat_beside_output_dats_loads(self, config_factory, tmp_project: Path) -> None:
+        cfg = config_factory({"paths": {"dat_file": "output/dats.dat"}})
+        assert Path(cfg.get("paths", "dat_file")).name == "dats.dat"
+
+
 class TestRefusalMessage:
     """A recusa diz qual chave, qual caminho e por quê (mutantes de T15 sobreviviam)."""
 

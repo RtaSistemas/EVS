@@ -516,6 +516,9 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
             ensure_within(base, resolve_user_path(base, out), key="compare.output_dir")
     except UnsafePathError as exc:
         raise ConfigError(origin, [FieldError(exc.key, exc.value, exc.reason)]) from None
+    master = _master_dat_inside_output_dats(schema, base)
+    if master:
+        raise ConfigError(origin, master)
     if out:
         errors = _compare_output_overlaps(schema, base, out)
         if errors:
@@ -564,6 +567,26 @@ def _compare_output_overlaps(schema: Any, base: Path, out: str) -> list[FieldErr
             )
         )
     return errors
+
+
+def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:
+    """O DAT mestre dentro de paths.output_dats sairia da pasta na divisão do step 1."""
+    from emupipeline.core.paths import resolve_user_path
+
+    dat = getattr(schema.paths, "dat_file", None)
+    dats = getattr(schema.paths, "output_dats", None)
+    if not dat or not dats:
+        return []
+    folder = resolve_user_path(base, dats)
+    if folder not in resolve_user_path(base, dat).parents:
+        return []
+    return [
+        FieldError(
+            "paths.dat_file",
+            dat,
+            f"fica dentro de paths.output_dats ({folder}); o step 1 regrava essa pasta",
+        )
+    ]
 
 
 def _iter_dirs(schema: Any) -> list[tuple[str, Any]]:
