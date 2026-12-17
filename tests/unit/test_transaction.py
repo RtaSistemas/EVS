@@ -290,3 +290,49 @@ class TestStalePartials:
         hidden = self._old(tmp_path / "jogos" / ".git" / ".tmp_x_1.bin")
         assert remove_stale_partials(tmp_path) == 0
         assert kept.exists() and hidden.exists()
+
+
+class TestFileMode:
+    """Gravar no lugar não muda as permissões: antes, todo arquivo saía 0600 (mkstemp)."""
+
+    @staticmethod
+    def _mode(path) -> int:
+        import stat
+
+        return stat.S_IMODE(path.stat().st_mode)
+
+    @pytest.fixture
+    def umask(self):
+        import os
+
+        old = os.umask(0o022)
+        yield os.umask
+        os.umask(old)
+
+    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o755])
+    def test_replacing_keeps_the_old_mode(self, tmp_path, umask, mode):
+        dest = tmp_path / "cover.png"
+        dest.write_bytes(b"old")
+        dest.chmod(mode)
+        with atomic_write(dest) as tmp:
+            tmp.write_bytes(b"new")
+        assert self._mode(dest) == mode
+
+    def test_mode_survives_discarding_the_old_file(self, tmp_path, umask):
+        dest = tmp_path / "cover.png"
+        dest.write_bytes(b"old")
+        dest.chmod(0o640)
+        kept = tmp_path / "kept.png"
+        with atomic_write(dest, discard_existing=lambda old: old.replace(kept)) as tmp:
+            tmp.write_bytes(b"new")
+        assert dest.read_bytes() == b"new"
+        assert self._mode(dest) == 0o640
+
+    @pytest.mark.parametrize(("mask", "expected"), [(0o022, 0o644), (0o077, 0o600), (0, 0o666)])
+    def test_a_new_file_follows_the_umask(self, tmp_path, umask, mask, expected):
+        umask(mask)
+        dest = tmp_path / "novo.png"
+        with atomic_write(dest) as tmp:
+            assert self._mode(tmp) == expected
+            tmp.write_bytes(b"new")
+        assert self._mode(dest) == expected

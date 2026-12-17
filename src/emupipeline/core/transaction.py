@@ -22,9 +22,12 @@ cópia + verificação + deleção como fallback.
 
 from __future__ import annotations
 
+import os
+import secrets
 import shutil
+import stat
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -106,6 +109,19 @@ class StagingTransaction:
         self._staging = None
 
 
+def _create_temp(dest_path: Path) -> Path:
+    """Cria o temporário ao lado de `dest_path` com o modo do umask (mkstemp daria 0600)."""
+    while True:
+        name = f".tmp_{dest_path.stem}_{secrets.token_hex(4)}{dest_path.suffix}"
+        tmp = dest_path.with_name(name)
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:  # pragma: no cover — 2^32 nomes: só por colisão
+            continue
+        os.close(fd)
+        return tmp
+
+
 @contextmanager
 def atomic_write(
     dest_path: Path, *, discard_existing: Callable[[Path], object] | None = None
@@ -122,22 +138,17 @@ def atomic_write(
     `discard_existing` (ex.: `self.discard` do step) e o arquivo antigo vai
     para a pasta de originais logo antes da troca. Sem isso, o antigo é sobrescrito.
     """
-    import os
-
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_str = tempfile.mkstemp(
-        dir=dest_path.parent,
-        prefix=f".tmp_{dest_path.stem}_",
-        suffix=dest_path.suffix,
-    )
-    tmp = Path(tmp_str)
-    os.close(fd)
+    tmp = _create_temp(dest_path)
     try:
         yield tmp
         # Conteúdo no disco antes da troca: o anterior já saiu (pasta de originais), e
         # sem isso uma queda de energia deixaria um arquivo de 0 byte no lugar.
         with tmp.open("rb") as fh:
             os.fsync(fh.fileno())
+        # Substituir não muda as permissões do arquivo (o novo nasce com as do umask).
+        with suppress(FileNotFoundError):
+            tmp.chmod(stat.S_IMODE(dest_path.stat().st_mode))
         if discard_existing is not None and (dest_path.exists() or dest_path.is_symlink()):
             discard_existing(dest_path)
         tmp.replace(dest_path)  # atômico no mesmo fs
