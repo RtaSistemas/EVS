@@ -17,6 +17,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Permissões:** gravar no lugar (WebP, upscale, preset, vídeo…) deixava todo arquivo com modo 0600 (só o dono lê; outro usuário, Samba ou o ES-DE de outra conta não abriam). Agora o arquivo substituído mantém o modo que tinha e um arquivo novo segue o umask.
 - **Temporários antigos:** a limpeza de parciais apagava para sempre, em toda a árvore de vídeos e ROMs, qualquer `*.partial.*` ou `.tmp_*` com mais de 1 h (ex.: um `Game (Disc 1).partial.iso` seu). Agora os temporários do programa têm um nome só dele (`.emupipeline-partial-…`, oculto) e só esses são limpos, só nas pastas em que o step grava.
 - **Nomes longos:** um arquivo com nome válido perto do limite de 255 bytes não podia ser gravado no lugar (o nome do temporário passava do limite: `File name too long`). Agora o temporário encurta o nome em bytes, sem partir caractere, e mantém a extensão.
+- **Banco de estado entre processos:** dois processos abrindo um `state.db` novo ao mesmo tempo (ex.: painel e terminal) podiam falhar com `table ... already exists` ou `database is locked`. A migração agora roda numa transação de escrita e relê a versão lá dentro; a troca para WAL tenta de novo enquanto o banco está ocupado.
 - **Restaurar:** um arquivo que dá erro vai para `failed` com o motivo e os outros continuam voltando; o terminal mostra cada falha e sai com código 1, o painel devolve a lista e um erro de disco vira uma mensagem clara (500).
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
