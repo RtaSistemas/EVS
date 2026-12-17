@@ -228,10 +228,15 @@ class TestModesAndOptions:
         numbers = [c.meta.menu_number for c in pipe.call_args[0][0]]
         assert 1 not in numbers and numbers
 
-    def test_keyboard_interrupt_exits_quietly(self, config_factory, capsys) -> None:
+    def test_keyboard_interrupt_exits_quietly_with_130(self, config_factory, capsys) -> None:
+        """Ctrl+C: sem traceback e com o código de interrupção (130), não 0 (sucesso)."""
         config_factory()
-        with patch.object(cli, "interactive_menu", side_effect=KeyboardInterrupt):
+        with (
+            patch.object(cli, "interactive_menu", side_effect=KeyboardInterrupt),
+            pytest.raises(SystemExit) as exc,
+        ):
             _main()
+        assert exc.value.code == 130
         assert "Saindo." in capsys.readouterr().out
 
     def test_unexpected_error_exits_1(self, config_factory, capsys) -> None:

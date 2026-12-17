@@ -404,6 +404,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
             interactive_menu(mode, audit, threads)
     except KeyboardInterrupt:
         print("\nSaindo.")
+        sys.exit(130)  # 128 + SIGINT: quem chamou (script, CI) vê que foi interrompido
     except SystemExit:
         raise
     except (NotConfigured, RunInProgress) as exc:
