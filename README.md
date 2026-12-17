@@ -996,7 +996,7 @@ Only one scan of a catalog runs at a time (terminal or panel). A second scan sto
 - A quick fingerprint finds the same file on two devices. It cannot match a DAT.
 - RVZ, CSO and similar formats change the data. Their hash never matches the DAT of the original disc.
 - The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`. Add your own in `catalog.ignore_dirs`, `catalog.ignore_files`, and `catalog.ignore_extensions`. Folder and file names accept `*` (any text) and `?` (one character), without case: `*.bak`, `backup*`. Brackets are plain text, so `Game [USA].zip` is only that name.
-- A folder that cannot be read is reported, and nothing in it is removed from the catalog. A file name that is not valid UTF-8 is skipped and counted as an error.
+- A folder that cannot be read is reported, and nothing in it is removed from the catalog. File and folder names that are not valid UTF-8 (for example Latin-1 names from an old disk) are cataloged too: the catalog keeps their original bytes, a new scan finds the same entry, and `status` and `devices` show the bad bytes as `\xe9`.
 
 **Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast.
 

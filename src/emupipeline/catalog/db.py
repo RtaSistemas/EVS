@@ -24,6 +24,7 @@ unit_match     unidades que batem com algum arquivo de DAT (por SHA1 ou CRC32+ta
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -74,7 +75,7 @@ CREATE TABLE scan (
 CREATE TABLE file (
     id             INTEGER PRIMARY KEY,
     volume_id      INTEGER NOT NULL REFERENCES volume(id) ON DELETE CASCADE,
-    relpath        TEXT NOT NULL,         -- relativo à raiz do volume, com "/"
+    relpath        TEXT NOT NULL,         -- relativo à raiz do volume, com "/" (path_to_db)
     system         TEXT,
     size           INTEGER NOT NULL,
     mtime_ns       INTEGER NOT NULL,
@@ -170,6 +171,27 @@ CREATE VIEW unit_match AS
       FROM content_unit u JOIN dat_rom r ON r.crc32 = u.crc32 AND r.size = u.size
      WHERE u.crc32 IS NOT NULL;
 """
+
+
+def path_to_db(path: str) -> str | bytes:
+    """
+    Caminho (ou nome) como o catálogo guarda: texto, ou os bytes do nome se não é UTF-8.
+
+    Nome gravado em Latin-1 num HD antigo chega do sistema como surrogate (\\udce9), que o
+    SQLite recusa. Os bytes originais vão como BLOB na mesma coluna: sem perda, sem
+    ambiguidade com um nome que tenha "\\xe9" escrito, e a próxima varredura gera os mesmos
+    bytes e acha a mesma linha (UNIQUE e "=" comparam BLOB com BLOB).
+    """
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return os.fsencode(path)
+    return path
+
+
+def path_from_db(value: str | bytes) -> str:
+    """O inverso de `path_to_db`: BLOB volta ao nome do sistema (com surrogates)."""
+    return os.fsdecode(value) if isinstance(value, bytes) else value
 
 
 class CatalogError(RuntimeError):
