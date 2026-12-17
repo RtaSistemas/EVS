@@ -9,6 +9,13 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🧰 Revisão dos steps (2026-12-17)
+
+- **Organize + convert:** a mesma imagem não é colocada nem convertida de novo a cada execução; uma imagem trocada na caixa de entrada chega à biblioteca (antes ia para a lixeira).
+- **gamelist.xml:** favoritos, contagem de partidas e campos do scraper do ES-DE são mantidos; o anterior vai para `.emupipeline-original/`. A imagem é achada também com `organization_mode: flat`, em clones e em `.jpeg`/`.gif`.
+- **DAT split:** DATs de execuções anteriores (driver sem jogos, BIOS desligado, split desligado) saem da pasta e não chegam mais ao igir.
+- **Compress:** `.img`, `.mdf`, `.pbp` e `.cdi` (que o chdman não lê) são pulados sem erro e sem disparar o disjuntor; ISO de PS2 vira CHD com `createdvd`; faixas de CUE/GDI com espaços (com ou sem aspas) são reconhecidas.
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.

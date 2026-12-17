@@ -42,10 +42,10 @@ from emupipeline.tools.locate import binary_path
 # Sistema → (formato_saída, extensões_de_entrada_aceitas)
 _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
     # CHD — imagens de CD/DVD
-    "ps1": ("chd", [".iso", ".bin", ".cue", ".img", ".mdf", ".pbp"]),
+    "ps1": ("chd", [".iso", ".bin", ".cue"]),
     "psx": ("chd", [".iso", ".bin", ".cue"]),
-    "ps2": ("chd", [".iso"]),
-    "dreamcast": ("chd", [".gdi", ".cdi", ".iso"]),
+    "ps2": ("chd", [".iso", ".bin", ".cue"]),
+    "dreamcast": ("chd", [".gdi", ".iso"]),
     "saturn": ("chd", [".iso", ".bin", ".cue"]),
     "segacd": ("chd", [".iso", ".bin", ".cue"]),
     "3do": ("chd", [".iso", ".bin", ".cue"]),
@@ -58,6 +58,14 @@ _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
     # CSO / ZSO — PSP
     "psp": ("cso", [".iso"]),
 }
+
+# Imagens de disco que o `chdman createcd` não lê (D13: nada de conversor paralelo).
+# Sozinhas, falhariam a cada execução e disparariam o disjuntor; entram no resumo
+# como `skipped_unsupported`. Citadas por um CUE (FILE "x.img" BINARY) vão pelo CUE.
+_CHD_UNREADABLE = frozenset({".img", ".mdf", ".pbp", ".cdi"})
+
+# ISO destes sistemas é DVD (`chdman createdvd`); os jogos deles em CD vêm em CUE/BIN.
+_DVD_ISO_SYSTEMS = frozenset({"ps2"})
 
 
 @register
@@ -74,6 +82,7 @@ class RomCompressor(WholeRunStep):
         pipeline_order=25,
         destructive=True,
     )
+    default_stat_labels = {"skipped_unsupported": "formatos que o chdman não lê (pulados)"}
 
     def __init__(
         self,
@@ -136,8 +145,15 @@ class RomCompressor(WholeRunStep):
                 if f.suffix.lower() in (".cue", ".gdi")
                 for t in self._companions(f)[1:]
             }
+            unreadable = 0
             for rom_file in files:
-                if rom_file.suffix.lower() not in src_exts or rom_file in tracks:
+                if rom_file in tracks:
+                    continue
+                if fmt == "chd" and rom_file.suffix.lower() in _CHD_UNREADABLE:
+                    unreadable += 1
+                    self.update_stat("skipped_unsupported")
+                    continue
+                if rom_file.suffix.lower() not in src_exts:
                     continue
                 # BIN com CUE de mesmo nome: será processado pelo CUE
                 if rom_file.suffix.lower() == ".bin" and rom_file.with_suffix(".cue").exists():
@@ -146,6 +162,12 @@ class RomCompressor(WholeRunStep):
                 ext = "zso" if fmt == "cso" and psp_format == "zso" else fmt
                 dest = (out_base / rom_file.relative_to(sys_dir)).with_suffix(f".{ext}")
                 work.append((rom_file, dest, fmt, system_name))
+            if unreadable:
+                self.logger.warning(
+                    f"{system_name}: {unreadable} imagem(ns) em formato que o chdman não lê "
+                    f"({', '.join(sorted(_CHD_UNREADABLE))}); puladas. Converta para CUE/BIN "
+                    "ou GDI."
+                )
 
         if not work:
             self.logger.info("Nenhuma ROM para comprimir.")
@@ -213,6 +235,7 @@ class RomCompressor(WholeRunStep):
                 rvz_compression=rvz_compression,
                 rvz_level=rvz_level,
                 psp_format=psp_format,
+                system=system_name,
             )
             # A ISO vai embora: CSO/ZSO conferido só pelo cabeçalho não basta (um maxcso
             # cortado no meio passaria). Descomprime e compara com a origem.
@@ -269,9 +292,12 @@ class RomCompressor(WholeRunStep):
         rvz_compression: str,
         rvz_level: int,
         psp_format: str,
+        system: str = "",
     ) -> bool:
         """Chama a ferramenta de compressão. Retorna True em caso de sucesso."""
-        cmd = self._build_cmd(fmt, src, dest, bin_path, rvz_compression, rvz_level, psp_format)
+        cmd = self._build_cmd(
+            fmt, src, dest, bin_path, rvz_compression, rvz_level, psp_format, system=system
+        )
         if cmd is None:
             return False
 
@@ -287,8 +313,9 @@ class RomCompressor(WholeRunStep):
         rvz_compression: str,
         rvz_level: int,
         psp_format: str,
+        system: str = "",
     ) -> list[str] | None:
-        """Constrói o comando de compressão para o formato solicitado."""
+        """Constrói o comando de compressão para o formato solicitado (sistema: CD × DVD)."""
         if fmt == "chd":
             # CUE ou GDI como entry-point quando BIN/track-files acompanham
             input_file = src
@@ -296,7 +323,9 @@ class RomCompressor(WholeRunStep):
                 cue = src.with_suffix(".cue")
                 if cue.exists():
                     input_file = cue
-            return [bin_path, "createcd", "-i", str(input_file), "-o", str(dest)]
+            dvd = system in _DVD_ISO_SYSTEMS and input_file.suffix.lower() == ".iso"
+            create = "createdvd" if dvd else "createcd"
+            return [bin_path, create, "-i", str(input_file), "-o", str(dest)]
 
         if fmt == "rvz":
             return [
@@ -326,25 +355,10 @@ class RomCompressor(WholeRunStep):
         """O arquivo e os que ele referencia (BINs de um CUE, faixas de um GDI)."""
         companions: list[Path] = [src]
 
-        if src.suffix.lower() == ".cue":
-            # Lê o CUE e extrai FILE "nome.bin" ...
-            for line in src.read_text(errors="ignore").splitlines():
-                stripped = line.strip()
-                if stripped.upper().startswith("FILE"):
-                    parts = stripped.split('"')
-                    if len(parts) >= 2:
-                        companion = src.parent / parts[1]
-                        if companion.exists() and companion not in companions:
-                            companions.append(companion)
-
-        elif src.suffix.lower() == ".gdi":
-            # GDI: cada linha tem track_num lba type sector_size filename flags
-            for line in src.read_text(errors="ignore").splitlines():
-                parts = line.split()
-                if len(parts) >= 5:
-                    track = src.parent / parts[4]
-                    if track.exists() and track not in companions:
-                        companions.append(track)
+        for name in _sheet_tracks(src):
+            track = src.parent / name
+            if track.exists() and track not in companions:
+                companions.append(track)
         return companions
 
     def _delete_originals(self, src: Path, dest: Path | None = None) -> None:
@@ -358,3 +372,36 @@ class RomCompressor(WholeRunStep):
                 self.logger.debug(f"Original guardado: {f.name}")
             except (OSError, TrashError) as exc:
                 self.logger.warning(f"Não foi possível descartar {f.name}: {exc}")
+
+
+def _sheet_tracks(sheet: Path) -> list[str]:
+    """
+    Nomes das faixas citadas por um CUE ou GDI (vazio para outros arquivos).
+
+    CUE: `FILE "nome com espaços.bin" BINARY` ou `FILE nome.bin BINARY` (o último
+    campo é o tipo). GDI: `faixa lba tipo setor nome deslocamento`, com o nome entre
+    aspas ou não (com espaços, tudo entre o 4º campo e o último).
+    """
+    suffix = sheet.suffix.lower()
+    if suffix not in (".cue", ".gdi"):
+        return []
+    names: list[str] = []
+    for line in sheet.read_text(errors="ignore").splitlines():
+        parts = line.split(maxsplit=1 if suffix == ".cue" else 4)
+        if suffix == ".cue":
+            if len(parts) < 2 or parts[0].upper() != "FILE":
+                continue
+        elif len(parts) < 5:
+            continue
+        name = _sheet_name(parts[-1])
+        if name:
+            names.append(name)
+    return names
+
+
+def _sheet_name(rest: str) -> str:
+    """O nome no começo de `rest` (entre aspas, ou tudo menos o último campo)."""
+    if rest.startswith('"'):
+        return rest[1:].split('"', 1)[0]
+    fields = rest.rsplit(maxsplit=1)
+    return fields[0]

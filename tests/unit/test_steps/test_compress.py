@@ -913,3 +913,204 @@ class TestOriginalsFolderIgnored:
         with patch("shutil.which", return_value=_REAL_BIN):
             rc.run()
         assert rc.get_stats()["dry_run"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Formatos que o chdman não lê; CD × DVD
+# ---------------------------------------------------------------------------
+
+
+def _chdman_writes(inputs: list[str]):
+    """chdman simulado: guarda `subcomando nome-da-entrada` e grava a saída."""
+
+    def run(cmd, **kw):
+        inputs.append(f"{cmd[1]} {Path(cmd[cmd.index('-i') + 1]).name}")
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"CHD" * 10)
+        return MagicMock(returncode=0, stderr="")
+
+    return run
+
+
+def _run_compress(**cfg):
+    from emupipeline.steps.step_compress import RomCompressor
+
+    rc = RomCompressor()
+    with patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN):
+        rc.run()
+    return rc
+
+
+class TestUnsupportedFormats:
+    def test_cdi_is_skipped_and_does_not_stop_the_other_systems(self, config_factory, tmp_project):
+        """Antes: 3 CDIs falhavam no chdman, o disjuntor parava e o PS2 nunca era feito."""
+        config_factory()
+        roms = tmp_project / "source" / "roms"
+        (roms / "dreamcast").mkdir()
+        for n in "ABC":
+            _make_iso(roms / "dreamcast" / f"{n}.cdi")
+        (roms / "ps2").mkdir()
+        for n in range(3):
+            _make_iso(roms / "ps2" / f"g{n}.iso")
+        inputs: list[str] = []
+        with (
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_chdman_writes(inputs)),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            rc = _run_compress()
+        stats = {k: v for k, v in rc.get_stats().items() if not k.startswith("bytes_")}
+        assert stats == {"skipped_unsupported": 3, "compressed": 3}, stats
+        assert rc.aborted_by_breaker is None
+        assert not [i for i in inputs if i.endswith(".cdi")]
+
+    @pytest.mark.parametrize("ext", [".img", ".mdf", ".pbp"])
+    def test_ps1_formats_chdman_cannot_read(self, config_factory, tmp_project, ext):
+        config_factory()
+        ps1 = tmp_project / "source" / "roms" / "ps1"
+        ps1.mkdir()
+        _make_iso(ps1 / f"game{ext}")
+        with patch("emupipeline.core.exec.subprocess.run") as run:
+            rc = _run_compress()
+        assert rc.get_stats() == {"skipped_unsupported": 1}
+        run.assert_not_called()
+        assert (ps1 / f"game{ext}").exists()
+
+    def test_img_cited_by_a_cue_goes_through_the_cue(self, config_factory, tmp_project):
+        config_factory()
+        ps1 = tmp_project / "source" / "roms" / "ps1"
+        ps1.mkdir()
+        (ps1 / "game.img").write_bytes(b"\0" * 32)
+        (ps1 / "game.cue").write_text('FILE "game.img" BINARY\n')
+        inputs: list[str] = []
+        with (
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_chdman_writes(inputs)),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            rc = _run_compress()
+        assert inputs == ["createcd game.cue"]
+        assert "skipped_unsupported" not in rc.get_stats()
+
+
+class TestCdOrDvd:
+    @pytest.mark.parametrize(
+        ("system", "files", "expected"),
+        [
+            ("ps2", {"game.iso": b"\0"}, ["createdvd game.iso"]),
+            ("ps2", {"game.cue": b'FILE "game.bin" BINARY\n', "game.bin": b"\0"},
+             ["createcd game.cue"]),
+            ("ps1", {"game.iso": b"\0"}, ["createcd game.iso"]),
+            ("dreamcast", {"game.gdi": b"1\n1 0 4 2352 t1.bin 0\n", "t1.bin": b"\0"},
+             ["createcd game.gdi"]),
+        ],
+    )  # fmt: skip
+    def test_subcommand(self, config_factory, tmp_project, system, files, expected):
+        """A ISO de PS2 é DVD (createdvd); jogos de PS2 em CD vêm em CUE/BIN."""
+        config_factory()
+        folder = tmp_project / "source" / "roms" / system
+        folder.mkdir()
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+        inputs: list[str] = []
+        with (
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_chdman_writes(inputs)),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            _run_compress()
+        assert inputs == expected
+
+    def test_build_cmd_without_system_is_a_cd(self, config_factory, tmp_path):
+        config_factory()
+        from emupipeline.steps.step_compress import RomCompressor
+
+        cmd = RomCompressor()._build_cmd(
+            "chd", tmp_path / "g.iso", tmp_path / "g.chd", "chdman", "zstd", 5, "cso"
+        )
+        assert cmd is not None and cmd[1] == "createcd"
+
+
+# ---------------------------------------------------------------------------
+# Faixas citadas por CUE e GDI
+# ---------------------------------------------------------------------------
+
+
+class TestSheetParsing:
+    def _companions(self, config_factory, tmp_path, sheet: str, text: str, tracks: list[str]):
+        config_factory()
+        from emupipeline.steps.step_compress import RomCompressor
+
+        for t in tracks:
+            (tmp_path / t).write_bytes(b"\0")
+        (tmp_path / sheet).write_text(text, encoding="utf-8")
+        return [p.name for p in RomCompressor()._companions(tmp_path / sheet)]
+
+    def test_gdi_quoted_names_with_spaces(self, config_factory, tmp_path):
+        """Antes: `"Track 01.bin"` virava `"Track` (split por espaço) e a faixa ficava."""
+        text = '2\n1 0 4 2352 "Track 01.bin" 0\n2 756 0 2352 "Track 02.raw" 0\n'
+        names = self._companions(
+            config_factory, tmp_path, "g.gdi", text, ["Track 01.bin", "Track 02.raw"]
+        )
+        assert names == ["g.gdi", "Track 01.bin", "Track 02.raw"]
+
+    def test_gdi_unquoted_names_with_spaces_and_apostrophe(self, config_factory, tmp_path):
+        text = "1\n1 0 4 2352 Rock'n Roll (Track 1).bin 0\n"
+        names = self._companions(
+            config_factory, tmp_path, "g.gdi", text, ["Rock'n Roll (Track 1).bin"]
+        )
+        assert names == ["g.gdi", "Rock'n Roll (Track 1).bin"]
+
+    def test_gdi_plain_names(self, config_factory, tmp_path):
+        text = "2\r\n1 0 4 2352 track01.bin 0\r\n2 600 0 2352 track02.raw 0\r\n"
+        names = self._companions(
+            config_factory, tmp_path, "g.gdi", text, ["track01.bin", "track02.raw"]
+        )
+        assert names == ["g.gdi", "track01.bin", "track02.raw"]
+
+    def test_cue_unquoted_file(self, config_factory, tmp_path):
+        """Antes: `FILE track.bin BINARY` (sem aspas) era ignorado."""
+        text = "FILE track01.bin BINARY\n  TRACK 01 MODE2/2352\nfile track02.bin binary\n"
+        names = self._companions(
+            config_factory, tmp_path, "g.cue", text, ["track01.bin", "track02.bin"]
+        )
+        assert names == ["g.cue", "track01.bin", "track02.bin"]
+
+    def test_cue_quoted_file_with_spaces(self, config_factory, tmp_path):
+        text = '  FILE "Game (Track 1).bin" BINARY\n'
+        names = self._companions(config_factory, tmp_path, "g.cue", text, ["Game (Track 1).bin"])
+        assert names == ["g.cue", "Game (Track 1).bin"]
+
+    def test_other_lines_and_missing_tracks_are_ignored(self, config_factory, tmp_path):
+        text = 'REM FILE "x.bin" BINARY\nTITLE "FILE"\nFILE "falta.bin" BINARY\nFILE\n'
+        assert self._companions(config_factory, tmp_path, "g.cue", text, ["x.bin"]) == ["g.cue"]
+        gdi = "2\n1 0 4 2352\n2 0 0 2352 falta.bin 0\n"
+        assert self._companions(config_factory, tmp_path, "h.gdi", gdi, []) == ["h.gdi"]
+
+    def test_unquoted_cue_track_is_not_compressed_alone(self, config_factory, tmp_project):
+        """Antes: track01.bin (sem CUE de mesmo nome) ia sozinho para o chdman."""
+        config_factory()
+        ps1 = tmp_project / "source" / "roms" / "ps1"
+        ps1.mkdir()
+        (ps1 / "track01.bin").write_bytes(b"\0" * 32)
+        (ps1 / "game.cue").write_text("FILE track01.bin BINARY\n")
+        inputs: list[str] = []
+        with (
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_chdman_writes(inputs)),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            _run_compress()
+        assert inputs == ["createcd game.cue"]
+
+    def test_delete_original_takes_the_quoted_gdi_tracks(self, config_factory, tmp_project):
+        config_factory({"compress": {"delete_original": True}})
+        dc = tmp_project / "source" / "roms" / "dreamcast"
+        dc.mkdir()
+        (dc / "Track 01.bin").write_bytes(b"\0" * 32)
+        (dc / "Track 02.raw").write_bytes(b"\1" * 32)
+        (dc / "game.gdi").write_text(
+            '2\n1 0 4 2352 "Track 01.bin" 0\n2 756 0 2352 "Track 02.raw" 0\n'
+        )
+        inputs: list[str] = []
+        with (
+            patch("emupipeline.core.exec.subprocess.run", side_effect=_chdman_writes(inputs)),
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            _run_compress()
+        assert sorted(p.name for p in dc.iterdir() if p.is_file()) == ["game.chd"]

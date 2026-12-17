@@ -564,6 +564,9 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 - If the program for a format is missing, the step skips that system and writes a warning.
 - If the compressed file exists, the step skips it.
 - A `.bin` or track file that a `.cue` or `.gdi` lists is not compressed alone. It goes into the CHD of its `.cue` or `.gdi`, and with `delete_original` it is removed together with it.
+- `chdman` cannot read `.img`, `.mdf`, `.pbp`, or `.cdi` files alone. The step skips them ("skipped_unsupported" in the summary, not an error). Convert them to CUE/BIN or GDI first. A `.img` that a `.cue` lists goes in through the `.cue`.
+- A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
+- Track names in a `.cue` or `.gdi` can have spaces, with or without quotes.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 
 ### 7.13 Image triage (`image_triage`) — manual
