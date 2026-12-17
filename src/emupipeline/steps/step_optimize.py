@@ -99,7 +99,11 @@ class VideoOptimizer(BaseProcessor):
         files = self.scan(videos_dir, extensions=self._extensions)
         if self._mode == ExecutionMode.NORMAL:
             # Só nas pastas em que o step grava (as dos vídeos) e só os do programa.
-            n = sum(remove_stale_partials(d) for d in sorted({f.parent for f in files}))
+            outs = [f.with_suffix(".mp4") for f in files]
+            n = sum(
+                remove_stale_partials(d, legacy_dests=outs)
+                for d in sorted({f.parent for f in files})
+            )
             if n:
                 self.logger.info(
                     f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s)."

@@ -395,11 +395,13 @@ class TestNormalMode:
         ps1 = self._setup_ps1(config_factory, tmp_project)
         stale = ps1 / ".emupipeline-partial-game.chd"
         stale.write_bytes(b"pela metade")
+        legacy = ps1 / "game.partial.chd"  # nome da versão anterior (aparecia no ES-DE)
+        legacy.write_bytes(b"pela metade")
         user = ps1 / "Outro (Disc 1).partial.sav"
         user.write_bytes(b"do usuario")
         old = time.time() - 7200
-        os.utime(stale, (old, old))
-        os.utime(user, (old, old))
+        for f in (stale, legacy, user):
+            os.utime(f, (old, old))
         from emupipeline.steps.step_compress import RomCompressor
 
         rc = RomCompressor()
@@ -411,7 +413,7 @@ class TestNormalMode:
             rc.run()
         assert rc.get_stats().get("compressed") == 1
         assert (ps1 / "game.chd").read_bytes() == b"COMPRIMIDO" * 10
-        assert not stale.exists()
+        assert not stale.exists() and not legacy.exists()
         assert user.read_bytes() == b"do usuario"
 
     def test_failure_increments_error_stat(self, config_factory, tmp_project):

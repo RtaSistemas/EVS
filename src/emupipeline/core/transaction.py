@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterable
 
 
 # Começo do nome de todo arquivo parcial do programa (atomic_write, escrita em duas fases).
@@ -232,7 +232,38 @@ def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
         shutil.rmtree(old, ignore_errors=True)
 
 
-def remove_stale_partials(folder: Path, *, max_age_s: float = 3600.0) -> int:
+def _legacy_partial(name: str, dests: Iterable[Path]) -> bool:
+    """
+    `name` é um parcial da versão anterior para um destes destinos?
+
+    Só por uma versão (5.x; tirar depois): antes do PARTIAL_PREFIX, atomic_write usava
+    `.tmp_<stem>_<8 do mkstemp><ext>` e o step 6 (compress) `<stem>.partial<ext>`. Um
+    kill deixava esses arquivos para sempre (e `game.partial.chd` aparecia no ES-DE).
+    Só o nome exato de um destino que o step vai gravar agora: um arquivo do usuário
+    parecido (`Outro.partial.sav`) fica.
+    """
+    for dest in dests:
+        if name == f"{dest.stem}.partial{dest.suffix}":
+            return True
+        head, tail = f".tmp_{dest.stem}_", dest.suffix
+        middle = name[len(head) : len(name) - len(tail)]
+        if (
+            name.startswith(head)
+            and name.endswith(tail)
+            and len(name) == len(head) + 8 + len(tail)
+            and all(c in _MKSTEMP_CHARS for c in middle)
+        ):
+            return True
+    return False
+
+
+# Letras do nome aleatório do tempfile.mkstemp (atomic_write da versão anterior).
+_MKSTEMP_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
+
+
+def remove_stale_partials(
+    folder: Path, *, max_age_s: float = 3600.0, legacy_dests: Iterable[Path] = ()
+) -> int:
     """
     Apaga arquivos parciais deste programa que sobraram de um processo morto.
 
@@ -240,6 +271,9 @@ def remove_stale_partials(folder: Path, *, max_age_s: float = 3600.0) -> int:
     fases) e só em `folder`, sem entrar em subpastas: o step passa as pastas em que
     grava. Um arquivo modificado há menos de `max_age_s` pode ser de outra execução
     em andamento e fica. Link simbólico e pasta ficam.
+
+    `legacy_dests`: os arquivos que o step grava em `folder`; os parciais deles com o
+    nome da versão anterior também saem (ver `_legacy_partial`).
     """
     import time
 
@@ -247,10 +281,11 @@ def remove_stale_partials(folder: Path, *, max_age_s: float = 3600.0) -> int:
         entries = list(os.scandir(folder))
     except (FileNotFoundError, NotADirectoryError):
         return 0
+    dests = [d for d in legacy_dests if d.parent == folder]
     now = time.time()
     removed = 0
     for entry in entries:
-        if not entry.name.startswith(PARTIAL_PREFIX):
+        if not entry.name.startswith(PARTIAL_PREFIX) and not _legacy_partial(entry.name, dests):
             continue
         try:
             if (
