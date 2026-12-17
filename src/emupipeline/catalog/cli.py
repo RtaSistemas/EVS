@@ -75,7 +75,8 @@ def _settings(db_arg: str | None) -> _Settings:
 
 def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = None) -> str:
     right = right or set()
-    cells = [[str(c) for c in row] for row in rows]
+    # Nome que não é UTF-8 sai escapado (\\xe9) antes de medir: a coluna fica alinhada.
+    cells = [[printable(str(c)) for c in row] for row in rows]
     widths = [
         max(len(h), *(len(r[i]) for r in cells)) if cells else len(h) for i, h in enumerate(headers)
     ]
@@ -175,7 +176,7 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
     print(printable(f"  Dispositivo : {report.device}"))
     print(printable(f"  Pasta       : {report.root}"))
     if report.volume_key:
-        print(f"  Volume      : {report.volume_key}")
+        print(printable(f"  Volume      : {report.volume_key}"))
     print(
         f"  Arquivos    : {report.seen} ({human_size(report.total_bytes)})  ignorados: {report.ignored}"
     )

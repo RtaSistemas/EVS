@@ -271,6 +271,7 @@ class TestStepsUseTrash:
         assert not png.exists() and (out / "sf2.webp").is_file()
         assert self._restore_all(tmp_project) == [str(png)]
         assert file_sha256(png) == digest
+        assert not (out / "sf2.webp").exists()  # a saída não fica ao lado do original
 
     def test_compress_cue_and_bin(self, config_factory, tmp_project: Path) -> None:
         config_factory({"compress": {"delete_original": True}})
@@ -328,6 +329,8 @@ class TestStepsUseTrash:
         assert src.with_suffix(".mp4").read_bytes() == b"NOVO" * 50
         self._restore_all(tmp_project)
         assert file_sha256(src) == digest
+        # Antes: intro.mkv voltava e intro.mp4 ficava ao lado (o optimize pulava os dois).
+        assert not src.with_suffix(".mp4").exists()
 
     def test_optimize_mp4_in_place_keeps_original_in_trash(
         self, config_factory, tmp_project: Path
@@ -1309,3 +1312,243 @@ class TestManifestBytes:
     def test_reading_goes_on_after_a_damaged_line(self, tmp_path: Path, bad: bytes) -> None:
         data = bad + b'\n{"source": "/a", "trash_path": "/b"}\n' + bad + b"\n"
         assert self._read(tmp_path, data) == ([{"source": "/a", "trash_path": "/b"}], 2)
+
+
+class TestReplacedByOtherName:
+    """kof97.avi virou kof97.mp4: restaurar tira o .mp4 que a execução gravou (WO-001 T2)."""
+
+    def _run(self, tmp_path: Path) -> tuple[Path, Path, Path]:
+        base = tmp_path / "base"
+        avi = _file(base / "videos" / "kof97.avi", b"avi original")
+        mp4 = _file(base / "videos" / "kof97.mp4", b"mp4 novo")
+        Trash(base, "r1").discard(avi, step="optimize", reason="x", replaced_by=mp4)
+        return base, avi, mp4
+
+    def test_manifest_records_the_output(self, tmp_path: Path) -> None:
+        base, _avi, mp4 = self._run(tmp_path)
+        (entry,) = _manifest(base / "videos" / ".emupipeline-original" / "r1")
+        st = mp4.stat()
+        assert entry["replaced_by"] == {
+            "path": str(mp4),
+            "size": st.st_size,
+            "mtime_ns": st.st_mtime_ns,
+        }
+
+    def test_without_output_the_field_is_absent(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        Trash(base, "r1").discard(src, step="s", reason="x")
+        (entry,) = _manifest(base / ".emupipeline-original" / "r1")
+        assert "replaced_by" not in entry
+
+    def test_output_is_put_aside_and_the_original_comes_back(self, tmp_path: Path) -> None:
+        """Antes: kof97.avi voltava e kof97.mp4 ficava ao lado (o optimize pulava os dois)."""
+        base, avi, mp4 = self._run(tmp_path)
+        res = restore(base, "r1")
+        assert avi.read_bytes() == b"avi original"
+        assert not mp4.exists()
+        assert res.restored == [str(avi)]
+        assert res.removed_outputs == [str(mp4)]
+        assert res.changed_outputs == []
+        # A saída foi para os originais de uma execução restore-…: também restaurável.
+        (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
+        assert swap.files == 1
+        assert restore(base, swap.run_id).restored == [str(mp4)]
+        assert mp4.read_bytes() == b"mp4 novo"
+
+    def test_dry_run_shows_it_and_touches_nothing(self, tmp_path: Path) -> None:
+        base, avi, mp4 = self._run(tmp_path)
+        res = restore(base, "r1", dry_run=True)
+        assert res.restored == [str(avi)]
+        assert res.removed_outputs == [str(mp4)]
+        assert not avi.exists() and mp4.read_bytes() == b"mp4 novo"
+        assert [r.run_id for r in list_runs(base)] == ["r1"]
+
+    @pytest.mark.parametrize("change", ["content", "size_same_mtime", "same_size_mtime"])
+    def test_output_changed_afterwards_is_a_conflict(self, tmp_path: Path, change: str) -> None:
+        import os
+
+        base, avi, mp4 = self._run(tmp_path)
+        if change == "content":
+            mp4.write_bytes(b"editado pelo usuario")
+        elif change == "size_same_mtime":  # outro tamanho, a mesma data
+            st = mp4.stat()
+            mp4.write_bytes(b"editado pelo usuario")
+            os.utime(mp4, ns=(st.st_atime_ns, st.st_mtime_ns))
+        else:  # mesmo tamanho, outra data: outro arquivo
+            st = mp4.stat()
+            os.utime(mp4, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        before = mp4.read_bytes()
+        res = restore(base, "r1")
+        assert res.changed_outputs == [{"source": str(avi), "output": str(mp4)}]
+        assert res.restored == [] and res.removed_outputs == []
+        assert not avi.exists() and mp4.read_bytes() == before  # nada apagado
+        assert [r.run_id for r in list_runs(base)] == ["r1"]
+
+    def test_changed_output_with_replace_existing_is_put_aside(self, tmp_path: Path) -> None:
+        base, avi, mp4 = self._run(tmp_path)
+        mp4.write_bytes(b"editado pelo usuario")
+        res = restore(base, "r1", replace_existing=True)
+        assert res.removed_outputs == [str(mp4)] and res.restored == [str(avi)]
+        assert not mp4.exists()
+        (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
+        assert swap.files == 1
+
+    def test_output_already_gone(self, tmp_path: Path) -> None:
+        base, avi, mp4 = self._run(tmp_path)
+        mp4.unlink()
+        res = restore(base, "r1")
+        assert res.restored == [str(avi)] and res.removed_outputs == []
+        assert res.changed_outputs == []
+
+    def test_output_is_kept_when_the_original_cannot_come_back(self, tmp_path: Path) -> None:
+        base, avi, mp4 = self._run(tmp_path)
+        _file(avi, b"o usuario pos outro avi")
+        res = restore(base, "r1")
+        assert res.conflicts == [str(avi)] and res.removed_outputs == []
+        assert mp4.read_bytes() == b"mp4 novo"
+
+    def test_occupied_original_with_replace_existing_puts_both_aside(self, tmp_path: Path) -> None:
+        base, avi, mp4 = self._run(tmp_path)
+        _file(avi, b"o usuario pos outro avi")
+        res = restore(base, "r1", replace_existing=True)
+        assert res.removed_outputs == [str(mp4)] and res.replaced == [str(avi)]
+        assert avi.read_bytes() == b"avi original" and not mp4.exists()
+        (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
+        assert swap.files == 2
+
+    def test_output_with_the_same_path_is_not_an_output(self, tmp_path: Path) -> None:
+        """replaced_by igual ao próprio arquivo: o mesmo que png → png (conflito)."""
+        base = tmp_path / "base"
+        src = _file(base / "a.png", b"antigo")
+        Trash(base, "r1").discard(src, step="s", reason="x", replaced_by=src)
+        _file(src, b"novo")
+        manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
+        (entry,) = _manifest(manifest.parent)
+        st = src.lstat()
+        entry["replaced_by"].update(size=st.st_size, mtime_ns=st.st_mtime_ns)
+        manifest.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+        res = restore(base, "r1")
+        assert res.conflicts == [str(src)] and res.removed_outputs == []
+        assert src.read_bytes() == b"novo"
+
+    def test_output_is_kept_when_the_original_is_corrupt(self, tmp_path: Path) -> None:
+        base, avi, mp4 = self._run(tmp_path)
+        held = base / "videos" / ".emupipeline-original" / "r1" / "files" / "kof97.avi"
+        held.write_bytes(b"adulterado")
+        res = restore(base, "r1")
+        assert res.corrupt == [str(avi)] and res.removed_outputs == []
+        assert mp4.read_bytes() == b"mp4 novo"
+
+    def test_output_is_kept_when_the_original_was_deleted_for_good(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        avi = _file(base / "kof97.avi", b"avi")
+        mp4 = _file(base / "kof97.mp4", b"mp4")
+        Trash(base, "r1", delete_mode="permanent").discard(
+            avi, step="s", reason="x", replaced_by=mp4
+        )
+        res = restore(base, "r1")
+        assert res.permanent == [str(avi)] and res.removed_outputs == []
+        assert mp4.exists()
+
+    def test_previous_output_with_the_same_name_comes_back_too(self, tmp_path: Path) -> None:
+        """Já havia um kof97.mp4: ele foi guardado antes; os dois originais voltam, sem conflito."""
+        base = tmp_path / "base"
+        avi = _file(base / "kof97.avi", b"avi")
+        mp4 = _file(base / "kof97.mp4", b"mp4 antigo")
+        t = Trash(base, "r1")
+        t.discard(mp4, step="optimize", reason="x")
+        _file(mp4, b"mp4 novo")
+        t.discard(avi, step="optimize", reason="x", replaced_by=mp4)
+        planned = restore(base, "r1", dry_run=True)
+        assert sorted(planned.restored) == sorted([str(avi), str(mp4)])
+        assert planned.conflicts == []
+        res = restore(base, "r1")
+        assert res.conflicts == [] and res.removed_outputs == [str(mp4)]
+        assert avi.read_bytes() == b"avi" and mp4.read_bytes() == b"mp4 antigo"
+
+    def test_output_of_an_intermediate_version_is_removed(self, tmp_path: Path) -> None:
+        """Preset no lugar (sf2.png) e depois WebP na mesma execução: volta só o PNG original."""
+        base = tmp_path / "base"
+        png = _file(base / "sf2.png", b"original")
+        t = Trash(base, "r1")
+        t.discard(png, step="presets", reason="x")
+        _file(png, b"depois do preset")
+        webp = _file(base / "sf2.webp", b"webp")
+        t.discard(png, step="convert", reason="x", replaced_by=webp)
+        res = restore(base, "r1")
+        assert png.read_bytes() == b"original" and not webp.exists()
+        assert res.superseded == [str(png)] and res.removed_outputs == [str(webp)]
+
+    def test_same_name_replacement_is_unchanged(self, tmp_path: Path) -> None:
+        """png → png no lugar: sem replaced_by; conflito até --replace-existing, como antes."""
+        base = tmp_path / "base"
+        src = _file(base / "a.png", b"antigo")
+        Trash(base, "r1").discard(src, step="s", reason="x")
+        src.write_bytes(b"novo")
+        res = restore(base, "r1")
+        assert res.conflicts == [str(src)] and res.removed_outputs == []
+        res = restore(base, "r1", replace_existing=True)
+        assert src.read_bytes() == b"antigo" and res.removed_outputs == []
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "kof97.mp4",
+            {"path": 1, "size": 1, "mtime_ns": 1},
+            {"path": "x", "size": "1", "mtime_ns": 1},
+            {"path": "x", "size": 1, "mtime_ns": None},
+            {"path": "x", "size": 1},
+        ],
+    )
+    def test_malformed_record_behaves_like_an_old_manifest(self, tmp_path: Path, bad) -> None:
+        base = tmp_path / "base"
+        avi = _file(base / "kof97.avi", b"avi")
+        mp4 = _file(base / "kof97.mp4", b"mp4")
+        held = Trash(base, "r1").discard(avi, step="s", reason="x")
+        manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
+        (entry,) = _manifest(manifest.parent)
+        if isinstance(bad, dict) and bad.get("path") == "x":
+            bad = {**bad, "path": str(mp4)}
+        entry["replaced_by"] = bad
+        manifest.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+        assert held is not None
+        res = restore(base, "r1")
+        assert res.restored == [str(avi)] and res.removed_outputs == []
+        assert mp4.exists() and res.damaged_lines == 0
+
+    def test_failure_to_put_the_output_aside_keeps_the_original_held(self, tmp_path: Path) -> None:
+        base, avi, mp4 = self._run(tmp_path)
+        with patch.object(Trash, "discard", side_effect=TrashError("disco cheio")):
+            res = restore(base, "r1")
+        assert res.failed == [{"source": str(mp4), "reason": "disco cheio"}]
+        assert res.restored == [] and not avi.exists() and mp4.exists()
+
+    def test_cli_says_the_output_was_removed(self, config_factory, tmp_project, capsys) -> None:
+        from emupipeline.trash.cli import main
+
+        config_factory()
+        avi = _file(tmp_project / "kof97.avi", b"avi")
+        mp4 = _file(tmp_project / "kof97.mp4", b"mp4")
+        Trash(tmp_project, "r1").discard(avi, step="s", reason="x", replaced_by=mp4)
+        assert main(["restore", "r1", "--dry-run"]) == 0
+        assert f"Removeria a saída da execução: {mp4}" in capsys.readouterr().out
+        mp4.write_bytes(b"mudou")
+        assert main(["restore", "r1"]) == 1
+        out = capsys.readouterr().out
+        assert f"{mp4} mudou depois da execução" in out and "--replace-existing" in out
+        assert main(["restore", "r1", "--replace-existing"]) == 0
+        assert f"Saída da execução guardada nos originais: {mp4}" in capsys.readouterr().out
+
+    def test_unreadable_original_is_reported_once_and_not_retried(self, tmp_path: Path) -> None:
+        """Erro ao conferir o original: vai para `failed`; a intermediária não volta no lugar."""
+        base = tmp_path / "base"
+        src = _file(base / "a.png", b"original")
+        t = Trash(base, "r1")
+        t.discard(src, step="s", reason="x")
+        _file(src, b"meio")
+        t.discard(src, step="s", reason="x")
+        with patch.object(trash_mod, "file_sha256", side_effect=OSError("ilegível")):
+            res = restore(base, "r1")
+        assert res.failed == [{"source": str(src), "reason": "ilegível"}]
+        assert res.restored == [] and res.superseded == [str(src)] and not src.exists()

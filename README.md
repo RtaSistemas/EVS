@@ -431,6 +431,8 @@ flowchart TD
     F -- copy --> CP["Copy the file"]
 ```
 
+**When two pictures want the same game:** a ROM-name match beats a title match, and a title match beats a fuzzy one; then the higher score wins; then the picture of the game itself beats the picture of a clone (a clone's picture is saved under the parent's name). A later run replaces a placed picture only with a strictly better match.
+
 **How names are cleaned before the fuzzy test:** The step removes tags such as `(USA)` or `[!]`, changes letters to lowercase, and removes punctuation and extra spaces.
 
 **Pick a good `images.fuzzy_threshold`:**
@@ -742,6 +744,7 @@ The command is `emupipeline trash`. It also finds the runs of older versions, wh
    - EmuPipeline puts each file back in its original folder.
    - If a file with that name exists in the original folder, EmuPipeline does **not** replace it. It shows the file as a conflict. To replace it, add `--replace-existing`. Then the current file is kept too, so you can also get it back.
    - EmuPipeline compares each file with its SHA-256 before it moves the file. If the kept file changed, it does not move the file.
+   - If the run replaced a file with a file of another name (`kof97.avi` → `kof97.mp4`, `sf2.png` → `sf2.webp`), the restore first puts that new file aside (you can restore it too), so the two files are not left side by side. If you changed the new file after the run (other size or date), EmuPipeline keeps it, does not put the original back, and shows a conflict; `--replace-existing` puts it aside and brings the original back.
    - If one run put aside the same file twice (for example, two steps changed the same picture), the restore brings back the **first** version: the file as it was before the run. The later versions stay in the originals folder, and the result lists them as `superseded`.
    - If one file cannot be put back (for example, no permission to write in its folder), EmuPipeline shows the file and the reason, puts back the other files, and ends with exit code 1. Run the restore again after you fix the problem.
    - If a line of the run's list (`manifest.jsonl`) is damaged (for example, after a power cut), EmuPipeline skips that line and tells you how many it skipped. The other files still come back.
@@ -998,7 +1001,7 @@ Only one scan of a catalog runs at a time (terminal or panel). A second scan sto
 - A quick fingerprint finds the same file on two devices. It cannot match a DAT.
 - RVZ, CSO and similar formats change the data. Their hash never matches the DAT of the original disc.
 - The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`. Add your own in `catalog.ignore_dirs`, `catalog.ignore_files`, and `catalog.ignore_extensions`. Folder and file names accept `*` (any text) and `?` (one character), without case: `*.bak`, `backup*`. Brackets are plain text, so `Game [USA].zip` is only that name.
-- A folder that cannot be read is reported, and nothing in it is removed from the catalog. A file name that is not valid UTF-8 is skipped and counted as an error.
+- A folder that cannot be read is reported, and nothing in it is removed from the catalog. File and folder names that are not valid UTF-8 (for example Latin-1 names from an old disk) are cataloged too: the catalog keeps their original bytes, a new scan finds the same entry, and `status` and `devices` show the bad bytes as `\xe9`.
 
 **Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast.
 

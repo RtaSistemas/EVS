@@ -193,15 +193,18 @@ class BaseProcessor(ABC):
             self._context = RunContext.from_current_config()
         return self._context
 
-    def discard(self, path: Path, reason: str) -> Path | None:
+    def discard(self, path: Path, reason: str, *, replaced_by: Path | None = None) -> Path | None:
         """
         Descarta um arquivo do usuário: vai para a pasta de originais (WO-001 T2, WO-004).
 
         Único jeito de um step apagar ou substituir um arquivo do usuário.
         Arquivos temporários criados pelo próprio step não passam por aqui.
+        `replaced_by`: a saída com outro nome que tomou o lugar (ver `Trash.discard`).
         """
         size = Path(path).lstat().st_size
-        held = self.context.trash.discard(path, step=self.name, reason=reason)
+        held = self.context.trash.discard(
+            path, step=self.name, reason=reason, replaced_by=replaced_by
+        )
         if held is not None:
             with self._stats_lock:
                 self.trashed_bytes += size
@@ -262,7 +265,8 @@ class BaseProcessor(ABC):
             self._stop_for_space(str(exc))
             raise
         if dest != src and (src.exists() or src.is_symlink()):
-            self.discard(src, reason=reason)
+            # Restaurar precisa saber que `dest` tomou o lugar (senão ficam os dois).
+            self.discard(src, reason=reason, replaced_by=dest)
 
     def space_factor(self, src: Path) -> float:
         """Quantas vezes o tamanho de `src` o resultado pode ocupar (estimativa conservadora)."""

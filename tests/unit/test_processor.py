@@ -543,6 +543,33 @@ class TestInPlace:
         assert not src.exists() and dest.read_bytes() == b"webp"
         assert list((src.parent / ".emupipeline-original").rglob("sf2.png"))
 
+    def test_new_name_is_recorded_as_the_replacement(self, config_factory, tmp_path, tmp_project):
+        """Restaurar precisa saber que sf2.webp tomou o lugar de sf2.png."""
+        import json
+
+        step = self._step(config_factory, tmp_path)
+        src = tmp_project / "output" / "images" / "sf2.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"png")
+        dest = src.with_suffix(".webp")
+        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"webp"), reason="teste")
+        (manifest,) = (src.parent / ".emupipeline-original").rglob("manifest.jsonl")
+        (entry,) = [json.loads(x) for x in manifest.read_text(encoding="utf-8").splitlines()]
+        assert entry["replaced_by"]["path"] == str(dest.absolute())
+        assert entry["replaced_by"]["size"] == 4
+
+    def test_same_name_records_no_replacement(self, config_factory, tmp_path, tmp_project):
+        import json
+
+        step = self._step(config_factory, tmp_path)
+        src = tmp_project / "output" / "images" / "sf2.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"velho")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="teste")
+        (manifest,) = (src.parent / ".emupipeline-original").rglob("manifest.jsonl")
+        (entry,) = [json.loads(x) for x in manifest.read_text(encoding="utf-8").splitlines()]
+        assert "replaced_by" not in entry
+
     def test_failure_changes_nothing(self, config_factory, tmp_path, tmp_project):
         step = self._step(config_factory, tmp_path)
         src = tmp_project / "output" / "images" / "sf2.png"

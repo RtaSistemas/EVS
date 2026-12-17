@@ -102,6 +102,26 @@ class TestCommands:
         assert "jogos (c\\xf3pia)" in out
         assert "ruim\\xe9.dat" in err
 
+    def test_real_scan_of_non_utf8_names_and_listing(
+        self, tmp_path: Path, library: Path, strict_stdio: Any
+    ) -> None:
+        """Antes: a varredura real quebrava no SQLite (surrogates not allowed)."""
+        import os
+
+        root = library.rename(library.with_name(os.fsdecode(b"jogos (c\xf3pia)")))
+        gb = root / "Emulation" / "roms" / os.fsdecode(b"gb-jap\xe3o")
+        gb.mkdir(parents=True)
+        (gb / os.fsdecode(b"Pok\xe9mon.gb")).write_bytes(b"pk")
+        db = str(tmp_path / "c.db")
+        with strict_stdio() as read:
+            assert run("--db", db, "scan", str(root), "--device", "d") == 0
+            assert run("--db", db, "scan", str(root), "--device", "d") == 0
+            assert run("--db", db, "devices") == 0
+            assert run("--db", db, "status") == 0
+        out, _err = read()
+        assert "jogos (c\\xf3pia)" in out  # devices: a pasta, escapada
+        assert "gbjap\\xe3o" in out  # status: o sistema (nome normalizado, escapado)
+
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2
         assert "não encontrado" in capsys.readouterr().err

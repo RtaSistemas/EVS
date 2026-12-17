@@ -93,3 +93,30 @@ class TestConnect:
             )
             conn.execute("DELETE FROM device WHERE id = 1")
         assert conn.execute("SELECT count(*) FROM file").fetchone()[0] == 0
+
+
+class TestPathsInTheDb:
+    """Nome que não é UTF-8 (Latin-1) vai como BLOB com os bytes originais, sem perda."""
+
+    def test_utf8_stays_text(self) -> None:
+        from emupipeline.catalog.db import path_from_db, path_to_db
+
+        assert path_to_db("psx/Pokémon.bin") == "psx/Pokémon.bin"
+        assert path_from_db("psx/Pokémon.bin") == "psx/Pokémon.bin"
+
+    def test_latin1_goes_as_bytes_and_comes_back(self, tmp_path) -> None:
+        import os
+
+        from emupipeline.catalog.db import path_from_db, path_to_db
+
+        name = os.fsdecode(b"psx/Pok\xe9mon.bin")
+        assert path_to_db(name) == b"psx/Pok\xe9mon.bin"
+        assert path_from_db(path_to_db(name)) == name
+        # Um nome que tem "\xe9" escrito (texto) não se confunde com ele.
+        assert path_to_db("psx/Pok\\xe9mon.bin") == "psx/Pok\\xe9mon.bin"
+        conn = connect(tmp_path / "c.db")
+        conn.execute("CREATE TEMP TABLE t (p TEXT UNIQUE)")
+        conn.execute("INSERT INTO t VALUES (?)", (path_to_db(name),))
+        conn.execute("INSERT INTO t VALUES (?)", (path_to_db("psx/Pok\\xe9mon.bin"),))
+        (got,) = conn.execute("SELECT p FROM t WHERE p = ?", (path_to_db(name),)).fetchone()
+        assert path_from_db(got) == name
