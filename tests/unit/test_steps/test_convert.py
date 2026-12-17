@@ -47,17 +47,40 @@ class TestInPlace:
         assert (imgs / "test.webp").read_bytes() == _VALID_WEBP
         assert _kept(imgs) == ["test.png"]
 
-    def test_existing_good_webp_keeps_the_png_without_converting(
+    def test_png_that_made_the_webp_is_kept_without_converting(
         self, config_factory, imgs, fake_magick, programs
     ):
-        """Antes era o step 14 que fazia isto; agora o próprio converter."""
+        """O mesmo PNG que gerou o WebP voltou: guarda o PNG, sem converter de novo."""
         config_factory()
         (imgs / "sf2.png").write_bytes(_VALID_PNG)
-        (imgs / "sf2.webp").write_bytes(_VALID_WEBP)
+        WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        programs.calls.clear()
         result = WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
         assert result == "already_converted"
-        assert _visible(imgs) == ["sf2.webp"] and _kept(imgs) == ["sf2.png"]
+        assert _visible(imgs) == ["sf2.webp"] and _kept(imgs) == ["sf2.png", "sf2.png"]
         assert not [c for c in programs.called("magick") if c[-1].startswith("webp:")]
+
+    def test_different_png_replaces_the_webp(self, config_factory, imgs, fake_magick):
+        """Antes: WebP que decodifica = 'já convertido', e a arte nova ia para a lixeira."""
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"nova")
+        (imgs / "sf2.webp").write_bytes(b"WEBP de outra imagem")
+        assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png") == (
+            "converted"
+        )
+        assert (imgs / "sf2.webp").read_bytes() == _VALID_WEBP
+        assert _kept(imgs) == ["sf2.png", "sf2.webp"]
+
+    def test_quality_change_converts_again(self, config_factory, imgs, fake_magick):
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        config_factory({"webp": {"quality": 60}})
+        assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png") == (
+            "converted"
+        )
 
     def test_two_images_that_become_the_same_webp(self, config_factory, imgs, fake_magick):
         """sf2.png e sf2.jpg viram sf2.webp: só um é convertido; o outro fica e avisa."""
