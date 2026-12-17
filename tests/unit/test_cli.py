@@ -350,3 +350,65 @@ def _result(
     return MagicMock(
         status=status, steps=steps or [], reports=reports or [], trash=trash or {}, run_id="r1"
     )
+
+
+class TestArgumentValidation:
+    """Argumento errado: mensagem clara do argparse e código 2, nunca traceback nem silêncio."""
+
+    def _error(self, capsys, *argv: str) -> str:
+        with pytest.raises(SystemExit) as exc:
+            _main(*argv)
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "Traceback" not in err
+        return err
+
+    def test_skip_that_is_not_a_number(self, config_factory, capsys) -> None:
+        config_factory()
+        err = self._error(capsys, "--pipeline", "--skip", "abc")
+        assert "--skip" in err and "abc" in err
+
+    def test_skip_of_a_step_that_does_not_exist(self, config_factory, capsys) -> None:
+        config_factory()
+        err = self._error(capsys, "--pipeline", "--skip", "1,99")
+        assert "99" in err and "--list-steps" in err
+
+    def test_skip_of_a_step_outside_the_pipeline(self, config_factory, capsys) -> None:
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        config_factory()
+        autodiscover()
+        manual = next(c for c in get_all_steps().values() if c.meta.pipeline_order >= 999)
+        err = self._error(capsys, "--pipeline", "--skip", str(manual.meta.menu_number))
+        assert "não faz parte do pipeline" in err
+
+    def test_skip_without_pipeline(self, config_factory, capsys) -> None:
+        config_factory()
+        with patch.object(cli, "interactive_menu") as menu:
+            err = self._error(capsys, "--skip", "1")
+        menu.assert_not_called()
+        assert "--pipeline" in err
+
+    def test_step_and_pipeline_together(self, config_factory, capsys) -> None:
+        config_factory()
+        with patch.object(cli, "_run_pipeline") as run:
+            err = self._error(capsys, "--step", "1", "--pipeline")
+        run.assert_not_called()
+        assert "--step" in err and "--pipeline" in err
+
+    def test_step_that_does_not_exist(self, config_factory, capsys) -> None:
+        config_factory()
+        err = self._error(capsys, "--step", "99")
+        assert "99" in err
+
+    def test_valid_skip_reaches_the_pipeline(self, config_factory) -> None:
+        config_factory()
+        fake = type("R", (), {"status": "done"})()
+        with (
+            patch.object(cli, "_run_pipeline", return_value=fake) as run,
+            patch.object(cli, "_print_result"),
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main("--dry-run", "--pipeline", "--skip", "1")
+        assert exc.value.code == 0
+        assert run.call_args.kwargs["skip_steps"] == {1}

@@ -19,6 +19,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **`<path>` do gamelist.xml:** era relativo à pasta acima das ROMs (`./roms/sf2.zip`) enquanto o `<image>` era relativo à pasta do gamelist; com o gamelist na pasta das ROMs, o ES não achava os jogos. Agora os dois são relativos à pasta do gamelist (`./sf2.zip`); fora dela, caminho completo. Um jogo gravado com o caminho antigo é reconhecido e mantém favoritos, contagem de partidas etc.
 - **Vídeos: simular e auditar contam como a execução real:** o step 8 só lia o codec atual (ffprobe) no modo normal; simular e auditar contavam como "reencodaria" os vídeos que já estão no codec alvo. A leitura do codec (só leitura) agora acontece em todo modo.
 - **Ctrl+C no terminal:** `emupipeline` (menu, `--pipeline`, `--step`) saía com código 0, como se tivesse dado certo. Agora sai com 130, como `catalog` e `tools`.
+- **Opções do terminal conferidas:** `--skip abc` dava traceback, `--skip 99` era ignorado, `--skip` sem `--pipeline` abria o menu e `--step 1 --pipeline` rodava o pipeline inteiro. Agora cada caso para com uma mensagem clara e código 2: `--skip` só com `--pipeline` e só com números de steps do pipeline; `--step` só com um step que existe; `--pipeline`, `--step` e `--web` não se misturam.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 

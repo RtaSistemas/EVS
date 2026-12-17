@@ -769,7 +769,7 @@ emupipeline [options]
 | `--pipeline` | Run the 8 automatic steps. |
 | `--step N` | Run one step. `N` is the menu number. |
 | `--list-steps` | Show all steps and exit. |
-| `--skip N[,N...]` | With `--pipeline`: skip these steps. Example: `--skip 6,8`. |
+| `--skip N[,N...]` | With `--pipeline` only: skip these steps. Example: `--skip 6,8`. Each number must be a step of the pipeline. |
 | `--stop-on-error` | With `--pipeline`: stop at the first error. This is the default. |
 | `--continue-on-error` | With `--pipeline`: run the next step after an error. |
 | `--dry-run` | Do not change files. |
@@ -778,6 +778,8 @@ emupipeline [options]
 | `--reverify` | Step 12 only (compress ROMs): check the CHD, RVZ, and CSO files that exist already, and make again each one that fails the check. The other steps do not read this option. (Step 6 always checks the picture that it made before.) |
 | `--check-env` | Check the external programs, then exit. |
 | `--web` | Open the Control Center in the browser. See [section 10](#10-control-center-web-interface). |
+
+Use only one of `--pipeline`, `--step`, and `--web`. A wrong option or step number stops with a message and exit code 2. `Ctrl+C` stops with exit code 130.
 | `--version` | Show the version. |
 
 Other commands:
