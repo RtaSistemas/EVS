@@ -68,6 +68,10 @@ class InstallError(RuntimeError):
     """A instalação falhou. A mensagem explica o motivo e o que fazer."""
 
 
+# Python 3.11.0–3.11.3 não tem os filtros do tarfile (data_filter): ali a validação
+# dos membros em _safe_untar é a única proteção. Uma constante, para o teste simular.
+_TAR_FILTERS = hasattr(tarfile, "data_filter")
+
 def cache_dir() -> Path:
     """Pasta de downloads (~/.cache/emupipeline/downloads ou $XDG_CACHE_HOME/…)."""
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
@@ -726,7 +730,7 @@ def _safe_untar(archive: Path, dest: Path) -> None:  # noqa: C901 — cada recus
                 if m.isdev():
                     continue
                 members.append(m)
-            if hasattr(tarfile, "data_filter"):
+            if _TAR_FILTERS:
                 tar.extractall(dest, members=members, filter="data")  # noqa: S202 — membros validados acima (sem .. nem links para fora)
             else:  # Python 3.11.0–3.11.3: sem filtros; a validação acima é a proteção
                 tar.extractall(dest, members=members)  # noqa: S202 — membros validados acima (sem .. nem links para fora)

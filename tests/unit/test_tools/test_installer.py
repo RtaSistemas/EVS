@@ -817,7 +817,7 @@ class TestTarHardLinks:
                 ("a/b/c/h", b"PWNED"),
             ],
         )
-        monkeypatch.delattr(tarfile, "data_filter")
+        monkeypatch.setattr("emupipeline.tools.installer._TAR_FILTERS", False)
         with pytest.raises(InstallError, match="link para fora"):
             _safe_untar(archive, dest)
         assert victim.read_text(encoding="utf-8") == "ORIGINAL"
@@ -839,7 +839,7 @@ class TestTarHardLinks:
         archive = self._tar(tmp_path, [("bin/tool", b"ok"), self._hard("bin/h", "bin/tool")])
         dest = tmp_path / "out"
         dest.mkdir()
-        monkeypatch.delattr(tarfile, "data_filter")
+        monkeypatch.setattr("emupipeline.tools.installer._TAR_FILTERS", False)
         _safe_untar(archive, dest)
         assert (dest / "bin" / "h").read_bytes() == b"ok"
 
