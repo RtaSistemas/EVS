@@ -1198,7 +1198,8 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | A step: program not found | The path in `tools.<id>.path` is wrong. | Correct the path. Make the file executable. Or remove the line, to use the program that `emupipeline tools install` installed. |
 | Many pictures have no match | `fuzzy_threshold` is too high, or names are very different. | Try `0.70`. Read `unmatched_images.txt`. |
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |
-| Compress step skips a system | The tool for that format is missing, or the folder name is not in the list. | Install `chdman`, `DolphinTool`, or `maxcso`. Rename the folder. |
+| Compress step: `ROM(s) em … precisam do chdman` | The tool for that format is missing. The step stops before it compresses anything, in every mode. | `emupipeline tools install chdman` (or `dolphin-tool`, `maxcso`). |
+| Compress step skips a system | The folder name is not in the list. | Rename the folder. |
 | `--web` says that packages are missing | Installed from the source code without the `[web]` extra. | `pip install -e ".[web]"`, or use the binary. |
 | `catalog status` shows 0% identified | No DAT is imported, or the DAT is for a different system or version. | Run `catalog import-dat` with the correct DAT. |
 | `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan with `--rescan`. |

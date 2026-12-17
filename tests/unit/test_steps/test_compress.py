@@ -112,6 +112,75 @@ class TestBinaryNotFound:
 
         assert rc.get_stats().get("skipped_no_bin", 0) >= 1
 
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_files_that_need_a_missing_tool_fail_the_step(self, config_factory, tmp_project, mode):
+        """D13: ROM que precisa do chdman ausente → erro com a instrução, em todo modo.
+
+        Antes: aviso "Pulando sistema", depois "Nenhuma ROM para comprimir." e sucesso.
+        """
+        config_factory()
+        ps1_dir = tmp_project / "source" / "roms" / "ps1"
+        ps1_dir.mkdir()
+        _make_iso(ps1_dir / "a.iso")
+        _make_iso(ps1_dir / "b.iso")
+        psp_dir = tmp_project / "source" / "roms" / "psp"
+        psp_dir.mkdir()
+        _make_iso(psp_dir / "c.iso")
+
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor(mode=mode, audit=AuditReport())
+
+        def mock_which(name: str) -> str | None:
+            return None if "chdman" in name else _REAL_BIN
+
+        with (
+            patch("shutil.which", side_effect=mock_which),
+            patch("emupipeline.core.exec.subprocess.run") as mock_run,
+            patch.object(rc.logger, "error") as error,
+            patch.object(rc.logger, "info") as info,
+        ):
+            rc.run()
+        mock_run.assert_not_called()  # nem o PSP (com maxcso): para antes de qualquer arquivo
+        messages = [str(c.args[0]) for c in error.call_args_list]
+        assert len(messages) == 1, messages
+        assert "2 ROM(s)" in messages[0] and "ps1" in messages[0]
+        assert "emupipeline tools install chdman" in messages[0]
+        assert not any("Nenhuma ROM" in str(c.args[0]) for c in info.call_args_list)
+        assert rc.get_stats().get("skipped_no_bin") == 2
+
+    def test_missing_tool_without_files_for_it_is_not_an_error(self, config_factory, tmp_project):
+        config_factory()
+        (tmp_project / "source" / "roms" / "ps1").mkdir()  # pasta vazia
+
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+        with (
+            patch("shutil.which", return_value=None),
+            patch.object(rc.logger, "error") as error,
+        ):
+            rc.run()
+        error.assert_not_called()
+
+    def test_already_compressed_rom_does_not_need_the_tool(self, config_factory, tmp_project):
+        config_factory()
+        ps1_dir = tmp_project / "source" / "roms" / "ps1"
+        ps1_dir.mkdir()
+        _make_iso(ps1_dir / "a.iso")
+        (ps1_dir / "a.chd").write_bytes(b"CHD")
+
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+        with (
+            patch("shutil.which", return_value=None),
+            patch.object(rc.logger, "error") as error,
+        ):
+            rc.run()
+        error.assert_not_called()
+        assert rc.get_stats().get("skipped_exists") == 1
+
 
 # ---------------------------------------------------------------------------
 # Arquivo já comprimido (destino existe)

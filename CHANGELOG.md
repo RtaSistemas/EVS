@@ -13,6 +13,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - **Normalizar com imagens em link:** com `images.mode: symlink` (step 5), o step 16 quebrava com `ValueError` em todos os modos. Agora a pasta de mídia é a do link (o alvo não é seguido nem alterado).
 - **ImageMagick e upscayl obrigatórios (D13):** sem o `magick`, os steps de imagem (6, 7, 13, 15, 16) param no início, em todo modo, com uma linha de erro e a instrução de instalação; antes a simulação dizia sucesso e a execução real tentava cada arquivo até o disjuntor. `--check-env`, o painel (ferramentas que faltam) e `/api/steps` agora contam os dois como obrigatórios. A mensagem não tem mais espaço duplo.
+- **Comprimir sem a ferramenta:** sem o `chdman` (ou `dolphin-tool`, `maxcso`), o step 12 avisava "Pulando sistema", dizia "Nenhuma ROM para comprimir." e terminava com sucesso. Agora, se há ROMs que precisam da ferramenta que falta, o step para antes de qualquer arquivo com erro e a instrução de instalação.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
