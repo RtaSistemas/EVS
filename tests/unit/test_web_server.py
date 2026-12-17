@@ -644,29 +644,109 @@ class TestNetworkMode:
         ):
             wildcard = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
             specific = server.network_hosts("10.0.0.5")
+            v6 = server.network_hosts("FD00::5")
         assert "*" not in wildcard and "0.0.0.0" not in wildcard  # noqa: S104 — idem
-        assert {"127.0.0.1", "localhost", "meupc", "192.168.0.10"} <= set(wildcard)
+        assert {"127.0.0.1", "localhost", "meupc", "meupc.local", "192.168.0.10"} <= set(wildcard)
         assert "10.0.0.5" in specific and "10.0.0.5" not in wildcard
+        assert "[fd00::5]" in v6
+
+    def test_host_names_are_lowercase_with_dot_local(self) -> None:
+        """O navegador manda o Host em minúsculas e o Starlette compara o texto exato."""
+        from emupipeline.web import server
+
+        with (
+            patch.object(server.socket, "gethostname", return_value="Gaming-PC"),
+            patch.object(server, "machine_addresses", return_value=[]),
+        ):
+            hosts = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
+            already = server.network_hosts("::")
+        assert "gaming-pc" in hosts and "gaming-pc.local" in hosts
+        assert hosts == [h.lower() for h in hosts]
+        with patch.object(server.socket, "gethostname", return_value="pc.local"):
+            assert "pc.local.local" not in server.network_hosts("::")
+        assert already == hosts
+
+    def test_lowercase_and_dot_local_hosts_reach_the_panel(self, config_factory) -> None:
+        from emupipeline.web import server
+
+        config_factory()
+        with (
+            patch.object(server.socket, "gethostname", return_value="Gaming-PC"),
+            patch.object(server, "machine_addresses", return_value=[]),
+        ):
+            hosts = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
+        app = create_app(JobManager(), allowed_hosts=hosts, token=self.TOKEN)
+        with TestClient(app) as c:
+            c.cookies.set("emupipeline_token", self.TOKEN)
+            for host in ("gaming-pc:8765", "gaming-pc.local:8765"):
+                assert c.get("/api/info", headers={"Host": host}).status_code == 200, host
+            assert c.get("/api/info", headers={"Host": "other:8765"}).status_code == 400
 
     def test_machine_addresses(self) -> None:
         from emupipeline.web import server
 
-        infos = [(2, 1, 6, "", ("192.168.0.10", 0)), (10, 1, 6, "", ("fe80::1", 0, 0, 2))]
+        infos = [(2, 1, 6, "", ("192.168.0.10", 0)), (10, 1, 6, "", ("fe80::1%eth0", 0, 0, 2))]
         with (
             patch.object(server.socket, "getaddrinfo", return_value=infos),
+            patch.object(server, "_interface_addresses", return_value=["10.8.0.2", "[fd00::2]"]),
             patch.object(server, "_primary_address", return_value="192.168.0.10"),
         ):
-            assert server.machine_addresses() == ["192.168.0.10", "[fe80::1]"]
+            assert server.machine_addresses() == [
+                "192.168.0.10",
+                "[fe80::1]",
+                "10.8.0.2",
+                "[fd00::2]",
+            ]
         with (
             patch.object(server.socket, "getaddrinfo", side_effect=OSError("sem rede")),
+            patch.object(server, "_interface_addresses", return_value=[]),
             patch.object(server, "_primary_address", return_value="10.1.2.3"),
         ):
             assert server.machine_addresses() == ["10.1.2.3"]
         with (
             patch.object(server.socket, "getaddrinfo", return_value=[]),
+            patch.object(server, "_interface_addresses", return_value=[]),
             patch.object(server, "_primary_address", return_value=None),
         ):
             assert server.machine_addresses() == []
+
+    def test_addresses_of_every_interface(self, tmp_path: Path) -> None:
+        """Não só a rota padrão: a VPN, o segundo cabo, o Wi-Fi e os IPv6 de cada um."""
+        import socket as real_socket
+
+        from emupipeline.web import server
+
+        def ioctl(fd: int, request: int, arg: bytes) -> bytes:
+            assert request == server.SIOCGIFADDR
+            name = arg[:16].rstrip(b"\0").decode()
+            if name == "wlan0":
+                raise OSError("sem IPv4")
+            ip = {"lo": "127.0.0.1", "eth0": "192.168.0.10", "tun0": "10.8.0.2"}[name]
+            return arg[:20] + real_socket.inet_aton(ip) + arg[24:]
+
+        inet6 = tmp_path / "if_inet6"
+        inet6.write_text(
+            "00000000000000000000000000000001 01 80 10 80       lo\n"
+            "fd000000000000000000000000000002 04 40 00 00    wlan0\n",
+            encoding="utf-8",
+        )
+        names = [(1, "lo"), (2, "eth0"), (3, "tun0"), (4, "wlan0")]
+        with (
+            patch.object(server.socket, "if_nameindex", return_value=names),
+            patch.object(server.fcntl, "ioctl", side_effect=ioctl),
+            patch.object(server, "IF_INET6", inet6),
+        ):
+            found = server._interface_addresses()
+        assert found == ["127.0.0.1", "192.168.0.10", "10.8.0.2", "[::1]", "[fd00::2]"]
+
+    def test_interface_listing_failures_give_nothing(self, tmp_path: Path) -> None:
+        from emupipeline.web import server
+
+        with (
+            patch.object(server.socket, "if_nameindex", side_effect=OSError("sem")),
+            patch.object(server, "IF_INET6", tmp_path / "missing"),
+        ):
+            assert server._interface_addresses() == []
 
     def test_primary_address_sends_nothing(self) -> None:
         from unittest.mock import MagicMock
