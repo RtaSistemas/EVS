@@ -121,6 +121,25 @@ class TestNotTwice:
         assert step.get_stats()["up_to_date"] == 3
         assert len(norm_env.programs.called("magick")) == calls
 
+    def test_convert_to_webp_does_not_make_the_logo_new(self, norm_env: Any) -> None:
+        """normalize grava PNG (transparência), convert faz WebP: o próximo normalize pula.
+
+        Antes, o WebP era um arquivo "novo" e voltava a PNG a cada execução (perda sem fim).
+        """
+        from emupipeline.steps.step_convert import WebPConverter
+
+        marquees = norm_env.src / "snes" / "marquees"
+        norm_env.make()().run()
+        WebPConverter(mode=ExecutionMode.NORMAL).run()
+        assert (marquees / "mario.webp").is_file()
+        kept = _kept(norm_env)
+        step = norm_env.make()()
+        step.run()
+        assert step.get_stats()["up_to_date"] == 3
+        assert "normalized" not in step.get_stats()
+        assert sorted(p.name for p in marquees.iterdir() if p.is_file()) == ["mario.webp"]
+        assert _kept(norm_env) == kept
+
     def test_other_device_runs_again(self, norm_env: Any) -> None:
         norm_env.make(device="deck")().run()
         step = norm_env.make(device="tv")()

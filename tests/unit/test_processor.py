@@ -7,7 +7,7 @@ Prioridade P1.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor, ExecutorType
@@ -585,3 +585,207 @@ class TestHashOncePerFile:
             files.append(tmp_path / name)
         Hashes("h").run_parallel(files)
         assert sorted(reads) == ["a.png", "b.png"]
+
+
+class TestDoneSurvivesInPlace:
+    """O registro de core.done acompanha o arquivo quando outro step o grava no lugar."""
+
+    def _step(self, config_factory: Any, step_id: str = "outro") -> BaseProcessor:
+        from emupipeline.core.step_interface import StepMeta
+
+        class _S(BaseProcessor):
+            meta = StepMeta(id=step_id, menu_number=99, label="s", group="g", description="d")
+
+            def process_file(self, file_path: Path) -> str:
+                return "ok"
+
+        config_factory()
+        return _S("S")
+
+    def _image(self, tmp_project: Path, data: bytes = b"ampliada") -> Path:
+        f = tmp_project / "output" / "images" / "sf2.png"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(data)
+        return f
+
+    def test_records_are_carried_to_the_new_content(self, config_factory, tmp_project) -> None:
+        """upscale → preset: o conteúdo novo continua 'ampliado' (não amplia de novo)."""
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        done.mark_done(tmp_project, "upscale_images", src, "k1")
+        dest = src.with_suffix(".webp")
+        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"preset"), reason="t")
+        assert done.is_done(tmp_project, "upscale_images", dest, "k1")
+        assert not done.is_done(tmp_project, "outro", dest, None)
+
+    def test_a_file_without_records_gives_nothing(self, config_factory, tmp_project) -> None:
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        other = self._image(tmp_project, b"outra")
+        done.mark_done(tmp_project, "upscale_images", other, "k1")
+        src = other.with_name("kof.png")
+        src.write_bytes(b"sem registro")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        assert not done.is_done(tmp_project, "upscale_images", src, None)
+
+    def test_done_key_is_recorded_before_the_output_appears(
+        self, config_factory, tmp_project
+    ) -> None:
+        """Gravar e só depois registrar: um kill no meio fazia ampliar de novo (2× → 4×)."""
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+
+        def write(tmp: Path) -> None:
+            tmp.write_bytes(b"novo")
+
+        step.replace_in_place(src, src, write, reason="t", done_key="k")
+        assert step.already_done(src, "k")
+        assert done.is_done(tmp_project, "outro", src, "k")
+        assert not step.already_done(src, "outra")
+
+    def test_without_done_key_the_step_records_nothing(self, config_factory, tmp_project) -> None:
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        assert not step.already_done(src)
+
+    def test_registry_failure_leaves_the_original(self, config_factory, tmp_project) -> None:
+        from unittest.mock import patch
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        with (
+            patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("travado")),
+            pytest.raises(RuntimeError),
+        ):
+            step.replace_in_place(
+                src, src.with_suffix(".webp"), lambda t: t.write_bytes(b"n"), reason="t",
+                done_key="k",
+            )  # fmt: skip
+        assert sorted(p.name for p in src.parent.iterdir()) == ["sf2.png"]
+        assert src.read_bytes() == b"ampliada"
+
+    def test_already_done_without_key_means_any_settings(self, config_factory, tmp_project) -> None:
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        assert not step.already_done(src)
+        step.mark_done(src, "k1")
+        assert step.already_done(src)
+        assert step.already_done(src, "k1")
+        assert not step.already_done(src, "k2")
+
+
+class TestFilesProcessedCountsFiles:
+    """metrics.json: processados ≤ arquivos; contagens extras e 'nada a fazer' não somam."""
+
+    def test_extra_tallies_are_not_files(self, config_factory, tmp_project) -> None:
+        class Tally(BaseProcessor):
+            def process_file(self, file_path: Path) -> str:
+                self.update_stat("small")
+                self.update_stat("blurry")
+                return "measured"
+
+        config_factory()
+        proc = Tally("t")
+        proc.run_parallel(_files(tmp_project, ["a.png", "b.png"]), threads=1)
+        assert proc.last_metrics is not None
+        assert proc.last_metrics.files_processed == 2
+        assert proc.last_metrics.files_skipped == 0
+        assert proc.get_stats()["small"] == 2  # o painel continua vendo as contagens
+
+    @pytest.mark.parametrize(
+        "status", ["already_done", "up_to_date", "no_profile", "already_converted"]
+    )
+    def test_nothing_done_counts_as_skipped(self, config_factory, tmp_project, status) -> None:
+        class Noop(BaseProcessor):
+            def process_file(self, file_path: Path) -> str:
+                return status if file_path.stem == "a" else "converted"
+
+        config_factory()
+        proc = Noop("n")
+        proc.run_parallel(_files(tmp_project, ["a.png", "b.png"]), threads=1)
+        assert proc.last_metrics is not None
+        assert proc.last_metrics.files_processed == 1
+        assert proc.last_metrics.files_skipped == 1
+
+    def test_collisions_still_count_as_skipped(self, config_factory, tmp_project) -> None:
+        config_factory()
+        proc = SizedProcessor("s")
+        files = _files(tmp_project, ["a.png", "a.jpg"])
+        kept = proc.unique_outputs(files, lambda p: p.with_suffix(".webp"))
+        proc.run_parallel(kept, threads=1)
+        assert proc.last_metrics is not None
+        assert (proc.last_metrics.files_processed, proc.last_metrics.files_skipped) == (1, 1)
+
+
+class _ProcDiscard(BaseProcessor):
+    """Step em processos filhos que descarta cada arquivo (pasta de originais)."""
+
+    _executor_type = ExecutorType.PROCESS
+
+    def process_file(self, file_path: Path) -> str:
+        self.discard(file_path, reason="teste")
+        return "processed"
+
+
+class TestProcessExecutor:
+    """ExecutorType.PROCESS: o filho usa a mesma execução (run_id, config, delete_mode)."""
+
+    def test_child_keeps_the_run_id_config_and_delete_mode(self, config_factory) -> None:
+        import pickle
+        from dataclasses import replace
+
+        from emupipeline.core.run_context import RunContext
+        from emupipeline.core.trash import Trash
+
+        cfg = config_factory()
+        ctx = RunContext.from_current_config(run_id="20261216-000000-abcdef", app=cfg)
+        ctx = replace(ctx, trash=Trash(ctx.base_dir, ctx.run_id, delete_mode="permanent"))
+        step = _ProcDiscard("p")
+        step.bind_context(ctx)
+        sent = pickle.dumps(step)
+        config_factory({"global": {"threads": 7}})  # outro config gravado no meio da execução
+        child = pickle.loads(sent)  # noqa: S301 — dado gerado aqui mesmo
+        assert child.context.run_id == "20261216-000000-abcdef"
+        assert child.context.trash.run_id == "20261216-000000-abcdef"
+        assert child.context.trash.delete_mode == "permanent"
+        assert child.context.base_dir == ctx.base_dir
+        assert child.context.app.revision == cfg.revision
+        assert child.context.config == cfg.schema
+        assert child.config.revision == cfg.revision
+
+    def test_without_a_context_the_child_makes_its_own(self, config_factory) -> None:
+        import pickle
+
+        config_factory()
+        child = pickle.loads(pickle.dumps(_ProcDiscard("p")))  # noqa: S301 — dado gerado aqui
+        assert child._context is None
+
+    def test_originals_of_every_file_go_to_the_run_folder(
+        self, config_factory, tmp_project
+    ) -> None:
+        """Cada arquivo ia para um run_id novo: `trash restore <run_id>` não achava nada."""
+        cfg = config_factory()
+        lib = tmp_project / "output" / "images"
+        files = []
+        for name in ("a.png", "b.png", "c.png"):
+            (lib / name).write_bytes(name.encode())
+            files.append(lib / name)
+        from emupipeline.core import state
+        from emupipeline.core.run_context import RunContext
+
+        # Banco já criado: dois processos criando o state.db ao mesmo tempo é outro assunto.
+        with state.connect(cfg.base_dir):
+            pass
+        ctx = RunContext.from_current_config(run_id="20261216-000000-abcdef", app=cfg)
+        step = _ProcDiscard("p")
+        step.bind_context(ctx)
+        step.run_parallel(files, threads=2)
+        assert step.get_stats() == {"processed": 3}
+        runs = [p.name for p in (lib / ".emupipeline-original").iterdir() if p.is_dir()]
+        assert runs == ["20261216-000000-abcdef"]

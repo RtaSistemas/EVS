@@ -9,6 +9,12 @@ pulado; arquivo mudado (pelo usuário) ou configuração nova roda de novo.
 
 A chave é o conteúdo, não o caminho: mover ou renomear não faz reprocessar.
 Perguntar nunca cria o banco (simular e auditar não gravam nada).
+
+Linhagem: quando outro step grava o arquivo no lugar (preset depois do upscale,
+WebP depois do normalize), o conteúdo novo herda os registros do anterior
+(`inherit`, chamado por `BaseProcessor.replace_in_place`). Sem isso, o upscale via
+uma imagem "nova" e a ampliava outra vez. Sem chave, `is_done` pergunta se o
+arquivo descende de um resultado do step com qualquer configuração.
 """
 
 from __future__ import annotations
@@ -29,18 +35,27 @@ def settings_key(settings: Mapping[str, Any]) -> str:
     return text_sha256(json.dumps(settings, sort_keys=True, default=str))[:16]
 
 
-def is_done(base_dir: Path, step: str, path: Path, key: str) -> bool:
-    """`path` é um resultado de `step` com estas configurações? Não cria o banco."""
+def is_done(base_dir: Path, step: str, path: Path, key: str | None) -> bool:
+    """
+    `path` é um resultado de `step` com estas configurações? Não cria o banco.
+
+    `key=None`: com qualquer configuração (o upscale nunca amplia o que já ampliou).
+    """
     if not path.is_file() or not state.state_path(base_dir).exists():
         return False
     digest = file_sha256(path)  # fora da conexão: hashear é o lento
     with state.peek(base_dir) as conn:
         if conn is None:
             return False
-        row = conn.execute(
-            "SELECT 1 FROM produced WHERE step = ? AND sha256 = ? AND settings = ?",
-            (step, digest, key),
-        ).fetchone()
+        if key is None:
+            row = conn.execute(
+                "SELECT 1 FROM produced WHERE step = ? AND sha256 = ?", (step, digest)
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT 1 FROM produced WHERE step = ? AND sha256 = ? AND settings = ?",
+                (step, digest, key),
+            ).fetchone()
     return row is not None
 
 
@@ -53,4 +68,29 @@ def mark_done(base_dir: Path, step: str, path: Path, key: str) -> None:
         conn.execute(
             "INSERT OR IGNORE INTO produced (step, sha256, settings) VALUES (?, ?, ?)",
             (step, digest, key),
+        )
+
+
+def tracked_sha256(base_dir: Path, path: Path) -> str | None:
+    """SHA-256 de `path` se pode haver registros dele (o banco existe); senão None, sem ler."""
+    if not state.state_path(base_dir).exists():
+        return None
+    return file_sha256(path)
+
+
+def inherit(base_dir: Path, parent_sha256: str, child: Path) -> None:
+    """
+    `child` (o conteúdo novo de um arquivo gravado no lugar) herda os registros do anterior.
+
+    Todos os steps e configurações do conteúdo `parent_sha256` passam a valer para
+    `child`. Sem banco, não há o que herdar e nada é criado.
+    """
+    if not state.state_path(base_dir).exists():
+        return
+    digest = file_sha256(child)  # fora da trava
+    with state.connect(base_dir) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO produced (step, sha256, settings) "
+            "SELECT step, ?, settings FROM produced WHERE sha256 = ?",
+            (digest, parent_sha256),
         )

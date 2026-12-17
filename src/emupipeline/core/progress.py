@@ -132,9 +132,14 @@ def stat_label(key: str, overrides: Mapping[str, str] | None = None) -> str:
     return key.replace("_", " ")
 
 
+# Resultados "nada a fazer": o arquivo já estava pronto. Contam como pulados (métricas
+# e disjuntor), não como processados.
+NOTHING_TO_DO = frozenset({"already_done", "up_to_date", "no_profile", "already_converted"})
+
+
 def is_skip(key: str) -> bool:
-    """True para estatísticas de arquivos pulados."""
-    return key == "skipped" or key.startswith("skipped_")
+    """True para estatísticas de arquivos pulados (inclusive os que já estavam prontos)."""
+    return key == "skipped" or key.startswith("skipped_") or key in NOTHING_TO_DO
 
 
 def human_size(n: float) -> str:

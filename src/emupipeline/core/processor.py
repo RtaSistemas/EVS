@@ -207,7 +207,13 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     def replace_in_place(
-        self, src: Path, dest: Path, write: Callable[[Path], object], *, reason: str
+        self,
+        src: Path,
+        dest: Path,
+        write: Callable[[Path], object],
+        *,
+        reason: str,
+        done_key: str | None = None,
     ) -> None:
         """
         Grava `dest` por `write(tmp)` e guarda o anterior na pasta de originais.
@@ -216,11 +222,20 @@ class BaseProcessor(ABC):
         sf2.webp); nesse caso `src` também é guardado. Se `write` levantar, nada
         muda. Conferir a saída (decodificar) é dentro de `write`.
 
+        Registro do que já foi feito (core.done), antes de a saída tomar o lugar:
+        o conteúdo novo herda os registros do anterior (o upscale não amplia de
+        novo uma imagem só porque um preset a mudou) e, com `done_key`, vira um
+        resultado deste step. Um kill entre gravar e registrar fazia a próxima
+        execução processar a saída de novo (2× virava 4×); agora, ou o registro
+        falha e nada muda, ou o arquivo antigo continua no lugar (e é refeito).
+
         Antes de gravar, confere o espaço (`core.space`): o anterior fica guardado ao
         lado, então o novo arquivo é espaço a mais. Sem espaço (com a reserva), levanta
         `NotEnoughSpace` e o lote para.
         """
         need = int(src.stat().st_size * self.space_factor(src))
+        base = Path(self.config.base_dir)
+        parent = done.tracked_sha256(base, src)
         try:
             # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
             with (
@@ -230,6 +245,10 @@ class BaseProcessor(ABC):
                 space.reserve(dest.parent, need, writing=tmp),
             ):
                 write(tmp)
+                if parent is not None:
+                    done.inherit(base, parent, tmp)
+                if done_key is not None:
+                    done.mark_done(base, self._step_id(), tmp, done_key)
         except space.NotEnoughSpace as exc:
             self._stop_for_space(str(exc))
             raise
@@ -275,8 +294,8 @@ class BaseProcessor(ABC):
         meta = getattr(type(self), "meta", None)
         return getattr(meta, "id", None) or self.name.lower()
 
-    def already_done(self, path: Path, key: str) -> bool:
-        """`path` já é um resultado deste step com estas configurações (core.done)?"""
+    def already_done(self, path: Path, key: str | None = None) -> bool:
+        """`path` já é um resultado deste step com estas configurações (sem `key`: com qualquer)?"""
         return done.is_done(Path(self.config.base_dir), self._step_id(), path, key)
 
     def mark_done(self, path: Path, key: str) -> None:
@@ -288,23 +307,36 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     # Atributos que não atravessam processos: locks, andamento, contexto (com a
-    # pasta de originais) e a auditoria. São refeitos no processo filho.
+    # pasta de originais) e a auditoria. São refeitos no processo filho; o contexto,
+    # com o mesmo run_id, config e delete_mode (`_CONTEXT_SEED`).
     _NOT_PICKLED = ("_stats_lock", "_records_lock", "_tracker", "_context", "_audit")
+    _CONTEXT_SEED = "_context_seed"
 
     def __getstate__(self) -> dict[str, Any]:
         """Estado enviado ao processo filho, sem os objetos que não serializam."""
         state = self.__dict__.copy()
         for key in self._NOT_PICKLED:
             state.pop(key, None)
+        context = self._context
+        if context is not None:
+            # Sem isto, cada arquivo do filho criava uma execução nova (outro run_id e o
+            # config lido de novo): `trash restore <run_id>` não achava os originais.
+            state[self._CONTEXT_SEED] = (
+                context.run_id,
+                context.app,
+                context.base_dir,
+                context.trash.delete_mode,
+            )
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Refaz no processo filho o que __getstate__ deixou de fora."""
+        seed = state.pop(self._CONTEXT_SEED, None)
         self.__dict__.update(state)
         self._stats_lock = threading.Lock()
         self._records_lock = threading.Lock()
         self._tracker = None
-        self._context = None
+        self._context = None if seed is None else _rebuild_context(*seed)
         self._audit = None
 
     def stat_label(self, key: str) -> str:
@@ -576,10 +608,12 @@ class BaseProcessor(ABC):
                     self._metrics.extra["aborted_by_breaker"] = True
         stats = self.get_stats()
         if self._metrics:
+            with self._records_lock:
+                statuses = [r.status for r in self._records]
+            # Processados: pelo resultado de cada arquivo, não pelas estatísticas (onde
+            # um step também conta classes, como a triagem: small, blurry…).
             self._metrics.files_processed = sum(
-                v
-                for k, v in stats.items()
-                if k not in _NOT_PROCESSED and k not in SIZE_KEYS and not is_skip(k)
+                1 for st in statuses if st not in _NOT_PROCESSED and not is_skip(st)
             )
             self._metrics.files_skipped = sum(v for k, v in stats.items() if is_skip(k))
             self._metrics.files_error = stats.get("error", 0)
@@ -757,6 +791,20 @@ class BaseProcessor(ABC):
         self._metrics.files_skipped = sum(v for k, v in stats.items() if "skip" in k)
         self._metrics.files_error = stats.get("error", 0)
         self._metrics.finish()
+
+
+def _rebuild_context(run_id: str, app: Any, base_dir: Path, delete_mode: str) -> RunContext:
+    """O mesmo contexto da execução, num processo filho (ExecutorType.PROCESS)."""
+    from emupipeline.core.run_context import RunContext
+    from emupipeline.core.trash import Trash
+
+    return RunContext(
+        run_id=run_id,
+        config=app.schema,
+        base_dir=base_dir,
+        trash=Trash(base_dir, run_id, delete_mode=delete_mode),
+        app=app,
+    )
 
 
 class WholeRunStep(BaseProcessor):

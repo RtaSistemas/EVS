@@ -143,6 +143,14 @@ class TestStep:
         html = report.with_suffix(".html").read_text(encoding="utf-8")
         assert "sf2_copia.png" in html and "<script" not in html
 
+    def test_metrics_count_files_not_classes(self, triage_env: Path) -> None:
+        """metrics.json somava as classes (blank, small…) aos arquivos processados."""
+        step = _run()
+        files = len([p for p in triage_env.iterdir() if p.is_file()])
+        assert step.last_metrics.files_total == files
+        assert step.last_metrics.files_processed == files
+        assert step.get_stats()["blank"] == 1  # a contagem por classe continua no painel
+
     def test_second_run_uses_the_cache(self, triage_env: Path, programs: Any) -> None:
         _run()
         before = len(programs.called("magick"))

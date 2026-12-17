@@ -254,7 +254,7 @@ This is a typical layout:
 
 **How deep the steps read.** `scan.recursive` (default `true`) and `scan.max_depth` (default: no limit; `0` = only the folder, `1` = also its direct subfolders). For ES-DE (`downloaded_media/<system>/<type>/file`), `2` is enough. A step never reads a hidden folder (a name that starts with `.`).
 
-**A file is not processed twice.** EmuPipeline records, by content, each file that a step made and the settings it used (`.emupipeline/state.db`). The next run skips these files. A file that you change, or a different setting (for example a different upscale model), is processed again.
+**A file is not processed twice.** EmuPipeline records, by content, each file that a step made and the settings it used (`.emupipeline/state.db`). The next run skips these files. When another step changes the file in place (a preset after the upscale, WebP after normalize), the new file keeps these records. A file that you change, or a different setting (for example a different normalize device), is processed again. Exception: the upscale never enlarges a picture that it enlarged before, also with a different model or scale (the sizes would multiply). To upscale with other settings, restore the original first (`emupipeline trash restore`).
 
 **Important:** Put the DAT file in place before you start. Three steps need it (validate ROMs, organize pictures, make `gamelist.xml`). Two more steps read it themselves (split DAT, organize ROMs).
 
