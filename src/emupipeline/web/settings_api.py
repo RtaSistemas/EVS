@@ -110,7 +110,7 @@ def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
         try:
             found = stat.S_ISDIR(path.stat().st_mode)
         except (FileNotFoundError, NotADirectoryError):
-            found = False
+            found = False  # pragma: no mutate — só lido como booleano
     except (OSError, RuntimeError) as exc:
         return None, (400, {"detail": f"caminho inválido: {exc}"})
     if not found:

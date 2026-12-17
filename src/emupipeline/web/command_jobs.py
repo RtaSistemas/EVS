@@ -43,7 +43,7 @@ def self_command(*args: str) -> list[str]:
     No binário do PyInstaller (`sys.frozen`) o próprio binário é o comando; instalado
     como pacote, é o interpretador com `-m emupipeline`.
     """
-    if getattr(sys, "frozen", False):
+    if getattr(sys, "frozen", False):  # pragma: no mutate — None e False são falsos
         return [sys.executable, *args]
     return [sys.executable, "-m", "emupipeline", *args]
 
@@ -246,7 +246,7 @@ class CommandJobs:
             ):
                 with self._lock:
                     self._proc = proc
-                    self._launching = False
+                    self._launching = False  # pragma: no mutate — só lido como booleano
                     stop_now = self._cancelled
                 if stop_now:
                     self._stop(proc)
@@ -264,7 +264,7 @@ class CommandJobs:
             self.events.publish("cmd", job=job["id"], line=f"Não foi possível iniciar: {exc}")
         with self._lock:
             self._proc = None
-            self._launching = False
+            self._launching = False  # pragma: no mutate — só lido como booleano
             cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
         job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"

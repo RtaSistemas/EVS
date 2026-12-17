@@ -542,3 +542,40 @@ class TestMutationDetails:
         assert text.startswith("EmuPipeline backup\n==================\n\n")
         assert "This pack does not grant any license. Every file keeps the license of its" in text
         assert text.endswith(f"Made by emupipeline {__version__} on 2026-12-06T10:00:00Z.\n")
+
+
+class TestLinksDoNotStopTheRest:
+    """Um link pulado não interrompe a coleta: os itens depois dele continuam no pacote."""
+
+    def test_a_linked_tool_folder_before_a_real_one(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        elsewhere = tmp_path / "fora"
+        elsewhere.mkdir()
+        _tool(downloads, "ffmpeg", "f.tar.xz", b"abc")
+        (downloads / "aaa-link").symlink_to(elsewhere, target_is_directory=True)
+        tools = [i.rel for i in pack.collect(dats_root) if i.kind == "tool"]
+        assert tools == ["tools/ffmpeg/f.tar.xz"]
+
+    def test_a_partial_download_before_a_finished_one(
+        self, downloads: Path, dats_root: Path
+    ) -> None:
+        _tool(downloads, "ffmpeg", "a.tar.xz.part", b"meio")
+        _tool(downloads, "ffmpeg", "b.tar.xz", b"inteiro")
+        tools = [i.rel for i in pack.collect(dats_root) if i.kind == "tool"]
+        assert tools == ["tools/ffmpeg/b.tar.xz"]
+
+    def test_a_linked_dat_before_a_real_one(self, dats_root: Path, tmp_path: Path) -> None:
+        secret = tmp_path / "segredo.txt"
+        secret.write_text("x", encoding="utf-8")
+        (dats_root / "fbneo" / "0-link.dat").symlink_to(secret)
+        rels = [i.rel for i in pack.collect(dats_root)]
+        assert "dats/fbneo/0-link.dat" not in rels and "dats/fbneo/A.dat" in rels
+
+
+class TestEmptyPackSums:
+    def test_an_unreadable_sums_file_does_not_match_an_empty_manifest(self, tmp_path: Path) -> None:
+        """Ilegível nunca confere, nem com o manifesto vazio (cujo SHA256SUMS seria "")."""
+        out = tmp_path / "out"
+        (out / "SHA256SUMS").mkdir(parents=True)
+        assert pack._check_sums(out, []) == ["SHA256SUMS não confere com o manifesto"]
