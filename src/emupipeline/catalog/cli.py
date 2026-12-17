@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from emupipeline.catalog.identify import DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_EXTS
-from emupipeline.core.progress import human_size
+from emupipeline.core.progress import human_size, printable
 
 
 @dataclass
@@ -107,7 +107,7 @@ def _open(settings: _Settings, *, create: bool = True) -> Any:
 def cmd_init(args: argparse.Namespace, settings: _Settings) -> int:
     conn = _open(settings)
     conn.close()
-    print(f"Catálogo pronto: {settings.db}")
+    print(printable(f"Catálogo pronto: {settings.db}"))
     return 0
 
 
@@ -122,7 +122,7 @@ def cmd_import_dat(args: argparse.Namespace, settings: _Settings) -> int:
         try:
             result = import_dat(conn, path, system=args.system)
         except (DatParseError, OSError) as exc:
-            print(f"✗ {path.name}: {exc}", file=sys.stderr)
+            print(printable(f"✗ {path.name}: {exc}"), file=sys.stderr)
             failed += 1
             continue
         label = {
@@ -162,7 +162,7 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
     try:
         report = Scanner(conn, options, setup_logger("Catalog")).run()
     except ScanError as exc:
-        print(f"✗ {exc}", file=sys.stderr)
+        print(printable(f"✗ {exc}"), file=sys.stderr)
         return 2
     finally:
         if conn is not None:
@@ -171,8 +171,8 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
 
     title = "SIMULAÇÃO (nada foi gravado)" if report.dry_run else f"Varredura: {report.status}"
     print(f"\n{title}")
-    print(f"  Dispositivo : {report.device}")
-    print(f"  Pasta       : {report.root}")
+    print(printable(f"  Dispositivo : {report.device}"))
+    print(printable(f"  Pasta       : {report.root}"))
     if report.volume_key:
         print(f"  Volume      : {report.volume_key}")
     print(
@@ -196,7 +196,7 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
     if report.errors:
         print(f"\n  {report.errors} problema(s). Primeiros:")
         for msg in report.error_samples[:10]:
-            print(f"    - {msg}")
+            print(printable(f"    - {msg}"))
     return 0 if report.status in ("done",) else 1
 
 
@@ -372,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.func(args, _settings(args.db)))
     except CatalogError as exc:
-        print(f"✗ {exc}", file=sys.stderr)
+        print(printable(f"✗ {exc}"), file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("\nInterrompido.", file=sys.stderr)

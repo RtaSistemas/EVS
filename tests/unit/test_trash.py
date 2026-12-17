@@ -420,6 +420,47 @@ class TestSummaryAndCli:
         assert main(["restore", "nao-existe"]) == 2
 
 
+class TestCliNonUtf8Names:
+    """Nome latin-1 (surrogate) num terminal UTF-8: o comando não quebra no meio."""
+
+    def test_restore_prints_the_name_escaped(
+        self, config_factory, tmp_project: Path, strict_stdio
+    ) -> None:
+        """Antes: os arquivos voltavam e o print levantava UnicodeEncodeError (traceback)."""
+        import os
+
+        from emupipeline.trash.cli import main
+
+        config_factory()
+        src = _file(tmp_project / "imgs" / os.fsdecode(b"jog\xe9.png"), b"x")
+        Trash(tmp_project, "20200101-000000-abcdef").discard(src, step="s", reason="x")
+        with strict_stdio() as read:
+            assert main(["list"]) == 0
+            assert main(["restore", "20200101-000000-abcdef", "--dry-run"]) == 0
+            assert main(["restore", "20200101-000000-abcdef"]) == 0
+        assert src.read_bytes() == b"x"
+        out, _err = read()
+        assert "Restaurado: " in out and "jog\\xe9.png" in out
+
+    def test_failure_lines_are_escaped(
+        self, config_factory, tmp_project: Path, strict_stdio
+    ) -> None:
+        import os
+
+        from emupipeline.trash.cli import main
+
+        config_factory()
+        src = _file(tmp_project / os.fsdecode(b"caf\xe9.png"), b"x")
+        Trash(tmp_project, "r1").discard(src, step="s", reason="x")
+        with (
+            patch.object(Path, "replace", side_effect=OSError(f"negado: {src}")),
+            strict_stdio() as read,
+        ):
+            assert main(["restore", "r1"]) == 1
+        out, _err = read()
+        assert out.count("caf\\xe9.png") == 2
+
+
 class TestCliWithoutConfig:
     """Sem configuração (ou com uma inválida): mensagem e código 2, sem traceback."""
 

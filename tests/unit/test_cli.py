@@ -335,6 +335,15 @@ class TestFullPipelineAndSummary:
         assert "r.csv" in out
         assert "pasta de originais" in out.lower() and "lixeira" not in out.lower()
 
+    def test_summary_with_a_non_utf8_name_in_the_error(self, strict_stdio) -> None:
+        """Antes: a execução terminava e o resumo levantava UnicodeEncodeError no terminal."""
+        step = MagicMock(state="error", menu_number=3, label="Otimizar", error="x \udce9.mkv")
+        step.to_dict.return_value = {"duration_s": 1.5}
+        with strict_stdio() as read:
+            cli._print_result(_result(status="failed", steps=[step], reports=["r\udce9.csv"]))
+        out, _err = read()
+        assert "x \\xe9.mkv" in out and "r\\xe9.csv" in out
+
 
 def _result(
     status: str = "done",

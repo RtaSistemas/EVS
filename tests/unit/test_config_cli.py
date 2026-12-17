@@ -144,6 +144,20 @@ class TestImportExport:
         assert code == 0 and now is not None and now.data["videos"]["crf"] == 21
         assert f"versão {now.id}" in out
 
+    def test_export_to_a_non_utf8_name_is_printed_escaped(
+        self, config_factory: Any, tmp_path: Path, strict_stdio: Any
+    ) -> None:
+        import os
+
+        config_factory()
+        dump = tmp_path / os.fsdecode(b"c\xf3pia.json")
+        with strict_stdio() as read:
+            assert main(["export", str(dump)]) == 0
+            assert main(["export", str(dump)]) == 2
+        out, err = read()
+        assert "c\\xf3pia.json" in out and "c\\xf3pia.json" in err
+        assert dump.exists()
+
     def test_export_does_not_overwrite(
         self, config_factory: Any, capsys: Any, tmp_path: Path
     ) -> None:

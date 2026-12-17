@@ -129,6 +129,21 @@ class TestTracker:
         assert caplog.records == []
 
 
+class TestPrintable:
+    @pytest.mark.parametrize(
+        ("text", "shown"),
+        [
+            ("Pokémon ✓", "Pokémon ✓"),
+            ("Pok\udce9mon", "Pok\\xe9mon"),
+            ("x\ud800y", "x\\ud800y"),
+            ("", ""),
+        ],
+    )
+    def test_shown_in_a_strict_utf8_terminal(self, text: str, shown: str) -> None:
+        assert pg.printable(text) == shown
+        shown.encode("utf-8")  # não levanta
+
+
 class TestFileReport:
     def test_non_utf8_name_keeps_its_bytes(self, tmp_path: Path) -> None:
         """Antes: nome latin-1 (surrogate) derrubava o relatório e o fim do step."""
