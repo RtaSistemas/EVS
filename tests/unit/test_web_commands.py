@@ -119,6 +119,19 @@ class TestBuildCommand:
             "--models", "realesrgan-x4plus", "--tiles", "0,128", "--images", "3", "--scale", "2",
         ]  # fmt: skip
 
+    def test_frozen_binary_runs_itself_without_dash_m(self) -> None:
+        """No binário do PyInstaller, `<binário> -m emupipeline …` falhava."""
+        with patch.object(cj.sys, "frozen", True, create=True):
+            cmd = cj.CommandJobs(EventLog()).build_command("upscale-bench", {})
+            assert cj.self_command("tools", "check") == [sys.executable, "tools", "check"]
+        assert cmd == [sys.executable, "upscale-bench"]
+
+    def test_installed_package_runs_with_dash_m(self) -> None:
+        assert not hasattr(sys, "frozen")  # pacote instalado: o atributo nem existe
+        assert cj.self_command("x") == [sys.executable, "-m", "emupipeline", "x"]
+        with patch.object(cj.sys, "frozen", False, create=True):
+            assert cj.self_command("x") == [sys.executable, "-m", "emupipeline", "x"]
+
     def test_bench_defaults_add_nothing(self) -> None:
         cmd = cj.CommandJobs(EventLog()).build_command("upscale-bench", {})
         assert cmd == [sys.executable, "-m", "emupipeline", "upscale-bench"]

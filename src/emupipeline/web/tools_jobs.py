@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -24,6 +23,7 @@ from emupipeline.core.exec import lines as output_lines
 from emupipeline.tools.manifest import get_tool
 from emupipeline.tools.prefix import privilege_helper, resolve_prefix
 from emupipeline.web import idle
+from emupipeline.web.command_jobs import self_command
 from emupipeline.web.idle import IdleGuard, stop_gently
 
 if TYPE_CHECKING:
@@ -75,17 +75,7 @@ class ToolJobs:
         except (KeyError, ValueError) as exc:
             raise ToolJobError(str(exc.args[0] if exc.args else exc)) from exc
 
-        cmd = [
-            sys.executable,
-            "-m",
-            "emupipeline",
-            "tools",
-            action,
-            *tools,
-            "--prefix",
-            target.kind,
-            "--json",
-        ]
+        cmd = self_command("tools", action, *tools, "--prefix", target.kind, "--json")
         if action != "remove":
             cmd.append("--yes")
         if force and action != "remove":

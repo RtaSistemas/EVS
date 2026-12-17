@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -72,6 +73,17 @@ class TestToolJobs:
             pytest.raises(tj.ToolJobError, match="sudo"),
         ):
             jobs.build_command("install", ["ffmpeg"], "system")
+
+    def test_frozen_binary_runs_itself_without_dash_m(self, tmp_path: Any) -> None:
+        """No binário do PyInstaller, `<binário> -m emupipeline tools …` falhava."""
+        jobs = tj.ToolJobs(EventLog())
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch("sys.frozen", True, create=True),
+        ):
+            cmd, _ = jobs.build_command("install", ["chdman"], "user")
+        assert cmd[:4] == [sys.executable, "tools", "install", "chdman"]
 
     def test_invalid_requests(self) -> None:
         jobs = tj.ToolJobs(EventLog())
@@ -196,9 +208,7 @@ class TestJobLifecycle:
         assert order == ["running", "failed"]
         assert job["status"] == "running"  # a cópia publicada, não o job que a thread muda
 
-    def test_cancel_before_the_process_exists_stops_it_once_it_starts(
-        self, tmp_path: Any
-    ) -> None:
+    def test_cancel_before_the_process_exists_stops_it_once_it_starts(self, tmp_path: Any) -> None:
         """Cancelar logo depois de iniciar (antes do Popen) não fazia nada."""
         import signal
 

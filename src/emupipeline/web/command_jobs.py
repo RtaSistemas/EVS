@@ -36,6 +36,18 @@ class CommandError(ValueError):
     """Pedido inválido (parâmetro fora das regras)."""
 
 
+def self_command(*args: str) -> list[str]:
+    """
+    `emupipeline <args>` como subprocesso, com o mesmo programa que roda o painel.
+
+    No binário do PyInstaller (`sys.frozen`) o próprio binário é o comando; instalado
+    como pacote, é o interpretador com `-m emupipeline`.
+    """
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *args]
+    return [sys.executable, "-m", "emupipeline", *args]
+
+
 def _int(value: Any, name: str, low: int, high: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise CommandError(f"{name} deve ser um número inteiro entre {low} e {high}.")
@@ -148,17 +160,18 @@ class CommandJobs:
         Raises:
             CommandError: comando desconhecido ou parâmetro inválido.
         """
-        base = [sys.executable, "-m", "emupipeline"]
         if kind == "upscale-bench":
-            return [*base, "upscale-bench", *_bench_args(params)]
+            return self_command("upscale-bench", *_bench_args(params))
         if kind == "catalog-scan":
-            return [*base, "catalog", "scan", *_scan_args(params)]
+            return self_command("catalog", "scan", *_scan_args(params))
         if kind == "catalog-import-dat":
-            return [*base, "catalog", "import-dat", *_dat_args(params)]
+            return self_command("catalog", "import-dat", *_dat_args(params))
         if kind == "dats-fetch":
-            return [*base, "dats", "fetch", *_dats_args(params)]
+            return self_command("dats", "fetch", *_dats_args(params))
         if kind == "archive-pack":
-            return [*base, "archive", "pack", *(["--dry-run"] if params.get("dry_run") else [])]
+            return self_command(
+                "archive", "pack", *(["--dry-run"] if params.get("dry_run") else [])
+            )
         raise CommandError(f"Comando desconhecido: {kind}")
 
     def start(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
