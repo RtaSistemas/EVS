@@ -892,7 +892,7 @@ A step is marked as an error when it raises an error, counts an error, or writes
 
 - The page always opens in **Simulate** mode. You must choose **Execute** yourself each time.
 - Before a real run, a window lists every step that can delete files with the current config.
-- **Cancel** stops a run after the current step. A step that is running is not stopped in the middle.
+- **Cancel** stops the step that is running: files in work finish, and no other file starts. The step shows as cancelled, with the counts of the files that finished. The next steps do not start. (A step that works on the whole folder at once, not file by file, finishes first.)
 - A command from a card (catalog scan, DAT import, DAT download, pack, benchmark) and a tool install run as a separate program. **Cancel** stops it: first gently (like `Ctrl+C`), then by force. An install that runs as administrator (`pkexec`, destination `system`) cannot be stopped from the page; close the password window, or wait.
 - A command that writes no output for 60 minutes (a tool install: 20 minutes) is stopped, and the log says why.
 - Only one run can be active at a time.

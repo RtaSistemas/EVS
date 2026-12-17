@@ -969,6 +969,32 @@ class TestBreaker:
         assert rc.aborted_by_breaker is not None
 
 
+class TestCancel:
+    """Cancelar no painel: o laço próprio para entre uma ROM e outra."""
+
+    def test_cancel_stops_before_the_next_rom(self, config_factory, tmp_project):
+        config_factory()
+        ps1 = tmp_project / "source" / "roms" / "ps1"
+        ps1.mkdir()
+        for i in range(5):
+            _make_iso(ps1 / f"game{i}.iso")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor(mode=ExecutionMode.DRY_RUN)
+
+        def cancel_on_first(msg, *a, **kw):
+            if msg.startswith("[DRY]"):
+                rc.context.cancel.set()
+
+        with (
+            patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN),
+            patch.object(rc.logger, "info", side_effect=cancel_on_first),
+        ):
+            rc.run()
+        assert rc.get_stats() == {"dry_run": 1}
+        assert rc.stopped_by_cancel is True
+
+
 class TestOriginalsFolderIgnored:
     """EVS-WO-004 T0: o original guardado em .emupipeline-original não é comprimido de novo."""
 

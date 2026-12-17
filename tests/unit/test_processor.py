@@ -920,3 +920,50 @@ class TestRequiredTools:
     def test_step_that_needs_nothing_never_fails_the_check(self, config_factory: Any) -> None:
         config_factory()
         assert ConcreteProcessor("x").require_tools() is True
+
+
+class CancelOnFirst(BaseProcessor):
+    """Pede o cancelamento (como o botão do painel) durante o primeiro arquivo."""
+
+    def process_file(self, file_path: Path) -> str:
+        self.context.cancel.set()
+        time.sleep(0.05)
+        return "processed"
+
+
+class TestCancel:
+    """Cancelar no painel para o step em andamento: os que não começaram ficam de fora."""
+
+    def test_run_parallel_stops_submitting_and_in_flight_files_finish(
+        self, config_factory: Any, tmp_project: Path
+    ) -> None:
+        from unittest.mock import patch
+
+        config_factory()
+        files = _files(tmp_project, [f"f{i}.png" for i in range(8)])
+        p = CancelOnFirst("Cancel")
+        with (
+            patch.object(p.logger, "warning") as warning,
+            patch.object(p.logger, "error") as error,
+        ):
+            p.run_parallel(files, threads=1)
+        assert p.get_stats() == {"processed": 1}
+        assert p.stopped_by_cancel is True
+        error.assert_not_called()  # cancelar não é erro
+        lines = [str(c.args[0]) for c in warning.call_args_list]
+        assert any("Cancelado" in line and "7 arquivo(s) não começaram" in line for line in lines)
+
+    def test_without_cancel_every_file_runs(self, config_factory: Any, tmp_project: Path) -> None:
+        config_factory()
+        files = _files(tmp_project, [f"f{i}.png" for i in range(4)])
+        p = ConcreteProcessor("x")
+        p.run_parallel(files, threads=2)
+        assert p.get_stats() == {"processed": 4}
+        assert p.stopped_by_cancel is False
+
+    def test_cancelled_property_follows_the_run_event(self, config_factory: Any) -> None:
+        config_factory()
+        p = ConcreteProcessor("x")
+        assert p.cancelled is False
+        p.context.cancel.set()
+        assert p.cancelled is True

@@ -201,6 +201,44 @@ def _fake_file_run(self: Any, **kw: Any) -> None:
     self.end_files()
 
 
+def _cancel_midway(self: Any, **kw: Any) -> None:
+    """run() que recebe o cancelamento depois do primeiro arquivo (como o botão do painel)."""
+    from pathlib import Path
+
+    self.begin_files(3)
+    for name in ("a", "b", "c"):
+        if self.cancelled:
+            break
+        self.record_file(Path(f"/x/{name}.mkv"), "processed")
+        self.context.cancel.set()
+    self.end_files()
+
+
+class TestCancelDuringAStep:
+    def test_the_step_sees_the_pipeline_cancel_and_ends_cancelled(
+        self, config_factory: Any
+    ) -> None:
+        config_factory()
+        cancel = threading.Event()
+        with patch.object(_cls("kpi_report"), "run", _cancel_midway):
+            p = Pipeline(
+                [_cls("kpi_report"), _cls("compare_folders")], ExecutionMode.DRY_RUN,
+                cancel=cancel,
+            )  # fmt: skip
+            result = p.run()
+        assert cancel.is_set()
+        assert result.status == "cancelled"
+        assert [s.state for s in result.steps] == ["cancelled", "cancelled"]
+        assert result.steps[0].stats == {"processed": 1}
+        assert result.steps[0].error is None
+
+    def test_a_step_that_finished_before_the_cancel_is_done(self, config_factory: Any) -> None:
+        config_factory()
+        with patch.object(_cls("kpi_report"), "run", _fake_file_run):
+            result = Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+        assert result.steps[0].state == "done"
+
+
 class TestProgress:
     def test_progress_labels_savings_and_report(self, config_factory: Any) -> None:
         config_factory()

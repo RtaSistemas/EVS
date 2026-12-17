@@ -65,6 +65,8 @@ _file_note = threading.local()
 
 # Resultados que não contam como arquivo processado nas métricas.
 _NOT_PROCESSED = frozenset({"error", "dry_run", "audit_recorded", "not_applicable"})
+# Resultado interno de run_parallel: o arquivo nem começou (cancelamento); não é contado.
+_NOT_STARTED = "_not_started"
 
 
 class ExecutorType(Enum):
@@ -116,6 +118,8 @@ class BaseProcessor(ABC):
         self.aborted_by_breaker: str | None = None
         # Motivo, se faltou espaço e o lote parou (relatório de falhas, item 3).
         self.aborted_no_space: str | None = None
+        # True se um cancelamento (painel) parou o último lote antes do fim.
+        self.stopped_by_cancel = False
         self._tracker: ProgressTracker | None = None
         self._records: list[FileRecord] = []
         self._records_lock = threading.Lock()
@@ -308,6 +312,17 @@ class BaseProcessor(ABC):
             self.logger.error(msg)
         return not problems
 
+    @property
+    def cancelled(self) -> bool:
+        """
+        A execução pediu para parar (botão Cancelar do painel)?
+
+        Laços próprios (`begin_files`/`record_file`) conferem entre um arquivo e outro;
+        `run_parallel` já confere. Num processo filho é sempre False (quem cancela é o pai).
+        """
+        context = self._context
+        return context is not None and context.cancel.is_set()
+
     def _step_id(self) -> str:
         meta = getattr(type(self), "meta", None)
         return getattr(meta, "id", None) or self.name.lower()
@@ -475,10 +490,12 @@ class BaseProcessor(ABC):
                     if fut.cancelled():
                         continue
                     status, seconds, info = fut.result()
+                    if status == _NOT_STARTED:
+                        continue  # cancelado antes de começar: fica fora das contagens
                     self._finish_file(future_map[fut], status, seconds, info)
-                if tracker.tripped is not None:
-                    # Disjuntor: os que não começaram são cancelados; os que estão
-                    # rodando terminam e são contados normalmente.
+                if tracker.tripped is not None or self.cancelled:
+                    # Disjuntor ou cancelamento: os que não começaram são cancelados; os
+                    # que estão rodando terminam e são contados normalmente.
                     for fut in pending:
                         fut.cancel()
                     pending = {f for f in pending if not f.cancelled()}
@@ -490,6 +507,10 @@ class BaseProcessor(ABC):
         """Roda `process_file` e devolve (resultado, segundos, detalhes de `note()`)."""
         _file_note.info = {}
         start = time.monotonic()
+        if self.cancelled:
+            # Pediram para parar depois que este foi enfileirado: nem começa.
+            _file_note.info = None
+            return _NOT_STARTED, 0.0, {}
         if self.aborted_no_space is not None:
             # Já faltou espaço neste lote: o que ainda não começou nem tenta (sem ruído no log).
             _file_note.info = None
@@ -536,6 +557,7 @@ class BaseProcessor(ABC):
             self._records = []
         self.last_file_report = None
         self.aborted_no_space = None
+        self.stopped_by_cancel = False
         self._files_started = time.monotonic()
         self._tracker = ProgressTracker(
             self.name,
@@ -633,6 +655,17 @@ class BaseProcessor(ABC):
                 )
                 if self._metrics is not None:
                     self._metrics.extra["aborted_by_breaker"] = True
+        elif self.cancelled and self._tracker is not None:
+            done = self._tracker.snapshot()["done"]
+            left = self._tracker.total - done
+            if left > 0:
+                self.stopped_by_cancel = True
+                self.logger.warning(
+                    f"Cancelado: {done} de {self._tracker.total} arquivo(s) terminaram; "
+                    f"{left} arquivo(s) não começaram (os prontos ficam como estão)."
+                )
+                if self._metrics is not None:
+                    self._metrics.extra["cancelled"] = True
         stats = self.get_stats()
         if self._metrics:
             with self._records_lock:
