@@ -9,6 +9,11 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🖥️ Rodada de correções da interface 3 (2026-12-17)
+
+- **Relatórios isolados:** `/api/reports/<nome>` serve só `.csv`, `.json`, `.html`, `.txt` e `.log` (os outros não aparecem na lista e dão 404), com uma CSP própria (`sandbox`, sem script e sem acesso ao painel). O `<style>` dos relatórios volta a valer.
+- **Triagem:** o HTML traz miniaturas pequenas (lado maior 160 px, até 300) embutidas; abre igual pelo painel e pelo disco (antes usava `file://`, bloqueado no painel).
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.

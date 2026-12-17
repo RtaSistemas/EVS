@@ -871,7 +871,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Internet DATs** (right, *DATs da internet*) | The DATs that you downloaded, by source, and whether each file is intact | **Download** a DAT, and **Pack** the downloads into a backup pack ("only show" is on by default). See [section 12](#12-download-dats-and-make-backup-packs). |
 | **Upscale benchmark** (right) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
 | **Originals** (right) | The files that steps replaced and kept in `.emupipeline-original/`, by run, with the space used | **Restore** (it shows what will come back; a file that already exists is replaced only if you agree, and the current one is kept first). **Delete…** removes runs older than N days for good (it shows the space first; `0` deletes all). Both wait while a run is active. |
-| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab |
+| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab. Only `.csv`, `.json`, `.html`, `.txt` and `.log` are served, in a sandbox: a report page cannot run scripts or call the panel. |
 
 A step that needs a missing program shows the tag `falta <program>`. If you start it, the Control Center offers **Install now** first.
 

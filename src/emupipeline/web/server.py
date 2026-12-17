@@ -69,6 +69,15 @@ PATH_FIELDS: list[tuple[str, str, str]] = [
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
+# Tipos que a pasta de relatórios serve (o resto dá 404): extensão → Content-Type.
+REPORT_TYPES = {
+    ".csv": "text/csv; charset=utf-8",
+    ".json": "application/json",
+    ".html": "text/html; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".log": "text/plain; charset=utf-8",
+}
+
 
 def _app_version() -> str:
     from emupipeline import __version__
@@ -796,7 +805,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         folder = _reports_dir()
         if folder is None or not folder.is_dir():
             return {"folder": str(folder) if folder else None, "files": []}
-        files = [p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")]
+        files = [
+            p
+            for p in folder.iterdir()
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in REPORT_TYPES
+        ]
         files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         return {
             "folder": str(folder),
@@ -813,10 +826,13 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         safe = Path(name).name
         if folder is None or safe != name or safe.startswith("."):
             return JSONResponse({"detail": "Arquivo inválido."}, status_code=404)
+        media = REPORT_TYPES.get(Path(safe).suffix.lower())
+        if media is None:  # um .js ou .svg ao lado não vira recurso do painel
+            return JSONResponse({"detail": "Tipo de arquivo não servido."}, status_code=404)
         target = folder / safe
         if not target.is_file():
             return JSONResponse({"detail": "Arquivo não encontrado."}, status_code=404)
-        return FileResponse(target)
+        return FileResponse(target, media_type=media)
 
     @app.get("/api/imaging/presets")
     def imaging_presets() -> dict[str, Any]:

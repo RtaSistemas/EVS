@@ -11,7 +11,8 @@ faltam cabeçalhos que impedem o painel de carregar código de fora.
 - recusa com 403 todo pedido que não seja GET/HEAD/OPTIONS cujo `Origin` não
   seja o próprio painel (mesma origem do `Host`) nem um endereço local na mesma
   porta. Sem `Origin` (terminal, curl) o pedido passa;
-- põe CSP, nosniff e Referrer-Policy em toda resposta, inclusive erros 500.
+- põe CSP, nosniff e Referrer-Policy em toda resposta, inclusive erros 500. Os
+  relatórios (/api/reports/<nome>) ganham uma CSP própria, com `sandbox`.
 """
 
 from __future__ import annotations
@@ -39,6 +40,18 @@ SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"x-content-type-options", b"nosniff"),
     (b"referrer-policy", b"no-referrer"),
     (b"x-frame-options", b"DENY"),
+]
+# Relatório servido pelo painel (/api/reports/<nome>): documento à parte, numa origem
+# opaca (sandbox sem allow-same-origin nem allow-scripts). Um HTML na pasta de
+# relatórios não roda script nem fala com a API; o <style> e as miniaturas data: valem.
+REPORT_CSP = (
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+REPORT_PREFIX = "/api/reports/"
+REPORT_HEADERS: list[tuple[bytes, bytes]] = [
+    (b"content-security-policy", REPORT_CSP.encode()),
+    *SECURITY_HEADERS[1:],
 ]
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FOREIGN_SITES = frozenset({"cross-site", "same-site"})
@@ -88,6 +101,11 @@ class SecurityMiddleware:
                 return
 
         started = False
+        extra = (
+            REPORT_HEADERS
+            if str(scope.get("path", "")).startswith(REPORT_PREFIX)
+            else SECURITY_HEADERS
+        )
 
         async def send_with_headers(message: Message) -> None:
             nonlocal started
@@ -98,7 +116,7 @@ class SecurityMiddleware:
                     for k, v in message.get("headers", [])
                     if k.lower() not in {name for name, _ in SECURITY_HEADERS}
                 ]
-                message["headers"] = headers + SECURITY_HEADERS
+                message["headers"] = headers + extra
             await send(message)
 
         try:
