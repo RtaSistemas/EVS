@@ -14,6 +14,7 @@ const state = {
   instance: "",          // id do processo do servidor (muda quando ele reinicia)
   source: null,         // EventSource
   logLines: 0,
+  logJob: null,         // execução dona das linhas do log (uma nova limpa o log)
   timer: null,
 };
 
@@ -90,6 +91,33 @@ function restoreFocus(overlay) {
   const opener = dialogOpeners.get(overlay);
   dialogOpeners.delete(overlay);
   if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
+}
+
+// Diálogos abertos, do mais de cima para o de baixo (a mesma ordem do Esc).
+const DIALOG_ORDER = ["picker", "settings", "confirm", "missing", "tools", "cmd", "tri"];
+const FOCUSABLE_IN_DIALOG = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+
+function topDialog() {
+  for (const name of DIALOG_ORDER) {
+    const overlay = document.getElementById(`${name}-overlay`);
+    if (overlay && !overlay.classList.contains("hidden")) return overlay.querySelector(".modal");
+  }
+  return null;
+}
+
+/* Tab e Shift+Tab ficam dentro do diálogo de cima (o fundo não recebe o foco). */
+function trapTab(e) {
+  const modal = topDialog();
+  if (!modal) return;
+  const items = [...modal.querySelectorAll(FOCUSABLE_IN_DIALOG)]
+    .filter((n) => !n.disabled && n.getClientRects().length > 0);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const inside = modal.contains(document.activeElement);
+  if (!inside) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 
 let toastTimer = null;
@@ -279,10 +307,15 @@ function refreshRunButton() {
   if (state.running) {
     btn.textContent = "⏳ Rodando…";
     btn.disabled = true;
+    btn.title = "";
   } else {
     const n = selectedSteps().length;
+    // Instalação ou comando rodando: o servidor recusaria (409); espere terminar.
+    const busy = toolsState.busy ? "Espere a instalação de ferramentas terminar."
+      : cmdState.running || cmdState.starting ? "Espere o comando em andamento terminar." : "";
     btn.textContent = n ? `${MODE_INFO[mode].button} (${n})` : MODE_INFO[mode].button;
-    btn.disabled = n === 0;
+    btn.disabled = n === 0 || busy !== "";
+    btn.title = busy;
   }
   $("#btn-cancel").classList.toggle("hidden", !state.running);
   for (const i of document.querySelectorAll("#step-list input, input[name=mode], #opt-threads, #opt-errors, #btn-reload, #btn-preset-pipeline, #btn-preset-none")) {
@@ -363,7 +396,8 @@ function closeConfirm() {
 
 async function startRun(payload) {
   try {
-    clearLog();
+    // O log não é limpo aqui: uma recusa (409) apagaria o da execução anterior.
+    // A primeira linha da execução nova limpa o log (appendLog).
     const r = await api("/api/run", { method: "POST", body: payload });
     savePrefs();
     // Um job curto pode terminar antes desta resposta chegar. Se o SSE já
@@ -448,6 +482,9 @@ function renderJob() {
         s.error ? el("div", { class: "tl-error", text: s.error }) : null),
       el("span", { class: "tl-time", text: fmtDuration(s.state === "running" && s.progress ? s.progress.elapsed_s : s.duration_s) })));
   }
+  const error = $("#job-error");  // falha geral (ex.: outra execução segura a biblioteca)
+  error.textContent = job.error ? `Falha geral: ${job.error}` : "";
+  error.classList.toggle("hidden", !job.error);
   renderTrash(job);
   updateElapsed();
   clearInterval(state.timer);
@@ -530,6 +567,10 @@ const logPending = [];
 let logFlush = 0;
 
 function appendLog(ev) {
+  if (ev.job && ev.job !== state.logJob) {
+    if (state.logJob) clearLog();  // linhas de uma execução nova: começa limpo
+    state.logJob = ev.job;
+  }
   logPending.push(ev);
   if (!logFlush) logFlush = requestAnimationFrame(flushLog);
 }
@@ -611,10 +652,12 @@ async function onHello(hello) {
   state.running = false;
   state.job = null;
   clearLog();
+  state.logJob = null;
   renderJob();
   refreshRunButton();
   toast("O servidor reiniciou. A tela foi atualizada.");
   toolsState.busy = false;
+  refreshRunButton();
   syncCommandState();
   try {
     await Promise.all([loadInfo(), loadSteps()]);
@@ -761,12 +804,14 @@ function openMissing(payload, steps) {
   }
   $("#btn-missing-run").onclick = () => { closeMissing(); proceedRun(payload); };
   $("#btn-missing-install").onclick = () => { closeMissing(); openTools([...ids]); };
+  rememberOpener("missing");
   $("#missing-overlay").classList.remove("hidden");
   $("#btn-missing-install").focus();
 }
 
 function closeMissing() {
   $("#missing-overlay").classList.add("hidden");
+  restoreFocus("missing");
 }
 
 /* ── tela de ferramentas ────────────────────────────────────────── */
@@ -807,6 +852,7 @@ async function loadTools() {
     const data = await api("/api/tools");
     toolsState.data = data;
     toolsState.busy = data.running;
+    refreshRunButton();
     $("#tools-os").textContent = `${data.os.name}${data.os.atomic ? " (sistema imutável)" : ""}`;
     const opts = data.prefix.options;
     $("#prefix-user-path").textContent = shortPath(opts.user.root, 40);
@@ -970,18 +1016,24 @@ async function removeTool(t) {
 
 async function runTools(action, tools, prefix = currentPrefix(), latest = $("#tools-latest").checked) {
   if (!tools.length || toolsState.busy) return;
+  // Ocupado ANTES do pedido: um clique duplo mandava dois e o segundo limpava o
+  // andamento do primeiro.
+  toolsState.busy = true;
+  $("#tools-bars").replaceChildren();
+  $("#tools-log").replaceChildren();
+  toolsState.bars.clear();
+  renderTools();
+  refreshRunButton();
   try {
-    $("#tools-bars").replaceChildren();
-    $("#tools-log").replaceChildren();
-    toolsState.bars.clear();
     await api("/api/tools/run", { method: "POST", body: { action, tools, prefix, latest } });
     $("#tools-progress").classList.remove("hidden");
-    toolsState.busy = true;
     resetPlan();
-    renderTools();
   } catch (e) {
+    toolsState.busy = false;
     toast(e.message, true);
   }
+  renderTools();
+  refreshRunButton();
 }
 
 function toolBar(tool) {
@@ -1033,6 +1085,7 @@ function applyToolEvent(ev) {
 
 async function applyToolsJob(job) {
   toolsState.busy = job.status === "running";
+  refreshRunButton();
   if (job.status === "running") return;
   if (job.status === "done") toolsState.selected.clear();
   if (job.status === "cancelled") toast("Instalação cancelada.");
@@ -1100,6 +1153,7 @@ function bindEvents() {
   $("#btn-confirm-cancel").addEventListener("click", closeConfirm);
   $("#confirm-overlay").addEventListener("click", (e) => { if (e.target.id === "confirm-overlay") closeConfirm(); });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") { trapTab(e); return; }
     if (e.key !== "Escape") return;
     if (!$("#picker-overlay").classList.contains("hidden")) closePicker();
     else if (!$("#settings-overlay").classList.contains("hidden")) closeSettings();
