@@ -277,6 +277,29 @@ class TestDatMasterCache:
         )
         assert DatMaster(dat).title_map["tetris"].name == "b"
 
+    def test_without_config_there_is_no_cache(self, tmp_path, monkeypatch):
+        from emupipeline.core import dat_manager
+
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        warnings: list[str] = []
+        monkeypatch.setattr(dat_manager.log, "warning", warnings.append)
+        assert dat_manager._default_cache_db() is None
+        assert warnings == []
+
+    def test_invalid_config_warns_instead_of_silently_dropping_the_cache(
+        self, tmp_path, monkeypatch
+    ):
+        from emupipeline.core import dat_manager
+
+        bad = tmp_path / "config.yaml"
+        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
+        warnings: list[str] = []
+        monkeypatch.setattr(dat_manager.log, "warning", warnings.append)
+        assert dat_manager._default_cache_db() is None
+        assert len(warnings) == 1 and "crf" in warnings[0] and "sem cache" in warnings[0]
+
     def test_identity(self, sample_dat):
         from emupipeline.core.hashing import file_sha256
 

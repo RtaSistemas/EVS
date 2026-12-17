@@ -102,14 +102,24 @@ class GameInfo:
 
 
 def _default_cache_db() -> Path | None:
-    """<base_dir>/.cache/dat-cache.db do config atual (None sem config)."""
+    """
+    <base_dir>/.cache/dat-cache.db do config atual (None sem config).
+
+    Config inválido: o DAT ainda é lido (o cache é só cache), mas com um aviso;
+    antes o ConfigError (um SystemExit) era engolido sem dizer nada.
+    """
+    from emupipeline.core.config_schema import ConfigError
+
     try:
         from emupipeline.core.config import get_config
 
         cfg = get_config()
 
         return Path(cfg.base_dir) / ".cache" / "dat-cache.db"
-    except (FileNotFoundError, SystemExit, OSError, AttributeError):
+    except ConfigError as exc:
+        log.warning(f"Configuração inválida; o DAT será lido sem cache.{exc.code}")
+        return None
+    except (FileNotFoundError, OSError, AttributeError):
         return None
 
 

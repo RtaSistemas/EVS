@@ -133,6 +133,26 @@ class TestSettings:
         with pytest.raises(SystemExit, match="--db"):
             run("init")
 
+    def test_invalid_config_is_reported_not_ignored(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any
+    ) -> None:
+        """ConfigError é SystemExit: antes era engolido e o catálogo usava os padrões."""
+        bad = tmp_path / "config.yaml"
+        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
+        assert run("--db", str(tmp_path / "c.db"), "init") == 2
+        assert "crf" in capsys.readouterr().err
+        assert not (tmp_path / "c.db").exists()
+
+    def test_missing_legacy_config_file_is_reported(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any
+    ) -> None:
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "sumiu.yaml"))
+        assert run("--db", str(tmp_path / "c.db"), "init") == 2
+        assert "sumiu.yaml" in capsys.readouterr().err
+
 
 class TestDispatch:
     def test_emupipeline_catalog_goes_to_catalog_cli(self, monkeypatch: Any) -> None:
