@@ -207,6 +207,14 @@ class VideoOptimizer(BaseProcessor):
             "-y",
             "-i",
             str(src),
+            # Todas as faixas de vídeo, áudio e legenda (sem -map, o ffmpeg leva uma de
+            # cada e a conferência reprova). Anexos e dados ficam: o MP4 não os guarda.
+            "-map",
+            "0:v",
+            "-map",
+            "0:a?",
+            "-map",
+            "0:s?",
             "-c:v",
             self.codec,
             "-crf",
@@ -217,6 +225,10 @@ class VideoOptimizer(BaseProcessor):
             self._ffmpeg_threads,
             "-c:a",
             "copy",
+            # A saída é sempre .mp4: legenda de texto vira mov_text. Legenda em imagem
+            # (PGS, VobSub) não cabe no MP4; o ffmpeg falha e o original fica.
+            "-c:s",
+            "mov_text",
             str(tmp),
         ]
         self.logger.debug(f"ffmpeg: {' '.join(cmd)}")

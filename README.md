@@ -513,12 +513,13 @@ flowchart TD
     C -- No --> D["ffmpeg writes a<br/>temporary file"]
     D --> X{"Temporary file<br/>is empty?"}
     X -- Yes --> ER["Error. Keep the original."]
-    X -- No --> V{"ffprobe: video stream<br/>and same duration?"}
+    X -- No --> V{"ffprobe: same video, audio and<br/>subtitle streams, same duration?"}
     V -- No --> ER
     V -- Yes --> E["The new video takes the place.<br/>The original goes to .emupipeline-original"]
 ```
 
 - `videos.crf` sets quality. Lower is better and larger. `28` is good for retro videos.
+- Every video, audio, and subtitle track goes into the new `.mp4` (text subtitles become `mov_text`). If the new file has a different number of tracks of any of these kinds, it fails the check and the original stays. Attachments (for example fonts in an MKV) are not copied: MP4 cannot hold them. Picture subtitles (PGS, VobSub) do not fit in MP4, so such a video stays as it is (error in the summary).
 - The program writes the new file first and replaces the old file only at the end. A crash cannot leave a broken video.
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
 - Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is larger than the old file, the line is a warning.
