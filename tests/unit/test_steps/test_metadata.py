@@ -337,6 +337,29 @@ class TestExistingGamelist:
         (kept,) = xml.parent.glob(".emupipeline-original/*/files/gamelist.xml")
         assert kept.read_text(encoding="utf-8") == "<gameList><game>"
 
+    def test_second_run_with_nothing_new_does_not_rewrite(self, dat, config_factory, tmp_project):
+        """Antes: cada execução regravava o gamelist e guardava uma cópia nos originais."""
+        xml = self._run(dat, config_factory, tmp_project, self.OLD)
+        written = xml.read_bytes()
+        inode = xml.stat().st_ino
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        step = MetadataGenerator(dat=dat)
+        step.run()
+        assert xml.read_bytes() == written
+        assert xml.stat().st_ino == inode  # não foi trocado
+        assert len(list(xml.parent.glob(".emupipeline-original/*/files/gamelist.xml"))) == 1
+        assert step.get_stats().get("entries") == 1
+
+    def test_a_change_is_written(self, dat, config_factory, tmp_project):
+        xml = self._run(dat, config_factory, tmp_project, self.OLD)
+        (tmp_project / "output" / "roms" / "kof97.zip").write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        assert "./roms/kof97.zip" in {g.findtext("path") for g in _parse(xml).findall("game")}
+        assert len(list(xml.parent.glob(".emupipeline-original/*/files/gamelist.xml"))) == 2
+
     def test_no_previous_gamelist_keeps_nothing(self, generator, tmp_project):
         (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
         generator.run()

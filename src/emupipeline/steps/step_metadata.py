@@ -6,11 +6,13 @@
   descrições do scraper… Cada jogo (casado por `<path>`) mantém os campos que este
   step não gera; os que ele gera ficam com o valor novo. Jogos que o step não gera
   (CHD, outros sistemas) continuam no arquivo. O anterior vai para a pasta de
-  originais e o novo é gravado de forma atômica.
+  originais e o novo é gravado de forma atômica; se o resultado é igual ao que já
+  está lá, nada é gravado nem guardado.
 """
 
 from __future__ import annotations
 
+import io
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -108,12 +110,19 @@ class MetadataGenerator(WholeRunStep):
             self._merge_existing(root, xml_out)
         tree = ET.ElementTree(root)
         ET.indent(tree, space="  ")
+        buffer = io.BytesIO()
+        tree.write(buffer, encoding="UTF-8", xml_declaration=True)
+        data = buffer.getvalue()
+        self.update_stat("entries", count)
+        if xml_out.is_file() and xml_out.read_bytes() == data:
+            # Nada mudou: não regrava nem guarda outra cópia igual nos originais.
+            self.logger.info(f"gamelist.xml já atualizado: {count} jogos ({xml_out})")
+            return
         with atomic_write(
             xml_out,
             discard_existing=lambda old: self.discard(old, reason="gamelist.xml gerado de novo"),
         ) as tmp:
-            tree.write(tmp, encoding="UTF-8", xml_declaration=True)
-        self.update_stat("entries", count)
+            tmp.write_bytes(data)
         self.logger.info(f"gamelist.xml gerado: {count} jogos → {xml_out}")
 
     def _merge_existing(self, root: ET.Element, xml_out: Path) -> None:

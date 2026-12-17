@@ -15,6 +15,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **ImageMagick e upscayl obrigatórios (D13):** sem o `magick`, os steps de imagem (6, 7, 13, 15, 16) param no início, em todo modo, com uma linha de erro e a instrução de instalação; antes a simulação dizia sucesso e a execução real tentava cada arquivo até o disjuntor. `--check-env`, o painel (ferramentas que faltam) e `/api/steps` agora contam os dois como obrigatórios. A mensagem não tem mais espaço duplo.
 - **Comprimir sem a ferramenta:** sem o `chdman` (ou `dolphin-tool`, `maxcso`), o step 12 avisava "Pulando sistema", dizia "Nenhuma ROM para comprimir." e terminava com sucesso. Agora, se há ROMs que precisam da ferramenta que falta, o step para antes de qualquer arquivo com erro e a instrução de instalação.
 - **Cancelar no painel para o step em andamento:** antes, o pedido só valia entre um step e outro (um upscale de horas ia até o fim). Agora o step recebe o pedido: não começa arquivos novos, os que estão em andamento terminam e ficam como estão, e o step termina como cancelado com as contagens do que terminou.
+- **gamelist.xml sem mudança:** o step 9 regravava o arquivo e guardava uma cópia na pasta de originais a cada execução, mesmo sem nada novo. Agora, se o resultado é igual ao arquivo atual, nada é gravado nem guardado.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
