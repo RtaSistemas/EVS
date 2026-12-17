@@ -142,30 +142,90 @@ class TestAtomicWrite:
 
 
 class TestReplaceDirectory:
-    def test_replaces_whole_content(self, tmp_path):
+    @staticmethod
+    def _ours(dest):
+        """Uma pasta que o próprio replace_directory criou, com `old.txt` dentro."""
         from emupipeline.core.transaction import replace_directory
 
-        dest = tmp_path / "out"
-        dest.mkdir()
-        (dest / "old.txt").write_text("old")
+        with replace_directory(dest) as staging:
+            (staging / "old.txt").write_text("old")
+        return dest
+
+    def test_replaces_whole_content(self, tmp_path):
+        from emupipeline.core.transaction import DIR_MARKER, replace_directory
+
+        dest = self._ours(tmp_path / "out")
         with replace_directory(dest) as staging:
             (staging / "new.txt").write_text("new")
-        assert sorted(p.name for p in dest.iterdir()) == ["new.txt"]
+        assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "new.txt"])
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
 
     def test_error_keeps_old_content(self, tmp_path):
         import pytest
 
-        from emupipeline.core.transaction import replace_directory
+        from emupipeline.core.transaction import DIR_MARKER, replace_directory
 
-        dest = tmp_path / "out"
-        dest.mkdir()
-        (dest / "old.txt").write_text("old")
+        dest = self._ours(tmp_path / "out")
         with pytest.raises(RuntimeError), replace_directory(dest) as staging:
             (staging / "new.txt").write_text("new")
             raise RuntimeError("falhou no meio")
-        assert sorted(p.name for p in dest.iterdir()) == ["old.txt"]
+        assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "old.txt"])
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+    def test_refuses_a_folder_it_did_not_create(self, tmp_path):
+        """Pasta com arquivos de outra origem (a biblioteca, por engano): nada é apagado."""
+        import pytest
+
+        from emupipeline.core.transaction import ForeignDirectoryError, replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        (dest / "jogo.png").write_text("do usuário")
+        ran = []
+        with (
+            pytest.raises(ForeignDirectoryError, match="não foi criada por este programa"),
+            replace_directory(dest) as staging,
+        ):
+            ran.append(staging)
+        assert ran == []
+        assert sorted(p.name for p in dest.iterdir()) == ["jogo.png"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+    def test_refuses_a_folder_with_only_hidden_files(self, tmp_path):
+        import pytest
+
+        from emupipeline.core.transaction import ForeignDirectoryError, replace_directory
+
+        dest = tmp_path / "out"
+        (dest / ".git").mkdir(parents=True)
+        with pytest.raises(ForeignDirectoryError), replace_directory(dest):
+            pass
+        assert (dest / ".git").is_dir()
+
+    def test_a_marker_that_is_a_folder_does_not_count(self, tmp_path):
+        import pytest
+
+        from emupipeline.core.transaction import (
+            DIR_MARKER,
+            ForeignDirectoryError,
+            replace_directory,
+        )
+
+        dest = tmp_path / "out"
+        (dest / DIR_MARKER).mkdir(parents=True)
+        (dest / "jogo.png").write_text("do usuário")
+        with pytest.raises(ForeignDirectoryError), replace_directory(dest):
+            pass
+        assert (dest / "jogo.png").exists()
+
+    def test_an_empty_existing_folder_is_taken(self, tmp_path):
+        from emupipeline.core.transaction import DIR_MARKER, replace_directory
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with replace_directory(dest) as staging:
+            (staging / "x").write_text("x")
+        assert sorted(p.name for p in dest.iterdir()) == sorted([DIR_MARKER, "x"])
 
     def test_creates_when_missing(self, tmp_path):
         from emupipeline.core.transaction import replace_directory
@@ -212,21 +272,185 @@ class TestStalePartials:
         return path
 
     def test_removes_only_old_leftovers_of_this_program(self, tmp_path):
-        from emupipeline.core.transaction import remove_stale_partials
+        from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
 
-        stale = self._old(tmp_path / "jogos" / ".tmp_sf2_abc123.chd")
-        partial = self._old(tmp_path / "jogos" / "sf2.partial.chd")
-        fresh = self._old(tmp_path / "jogos" / "kof.partial.chd", age=10)
-        game = self._old(tmp_path / "jogos" / "sf2.chd")
-        assert remove_stale_partials(tmp_path) == 2
-        assert not stale.exists() and not partial.exists()
+        jogos = tmp_path / "jogos"
+        stale = self._old(jogos / f"{PARTIAL_PREFIX}sf2-1a2b3c4d.chd")
+        stale2 = self._old(jogos / f"{PARTIAL_PREFIX}kof.chd")
+        fresh = self._old(jogos / f"{PARTIAL_PREFIX}mk.chd", age=10)
+        game = self._old(jogos / "sf2.chd")
+        assert remove_stale_partials(jogos) == 2
+        assert not stale.exists() and not stale2.exists()
         assert fresh.exists() and game.exists()
 
-    def test_never_touches_the_originals_folder(self, tmp_path):
-        """O que está guardado em .emupipeline-original é do usuário: restaurável, nunca apagado."""
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Game (Disc 1).partial.iso",
+            "sf2.partial.chd",
+            ".tmp_notas.txt",
+            ".tmp_sf2_abc123.chd",
+            "emupipeline-partial-sem-ponto.chd",
+            "x.emupipeline-partial-y.chd",
+        ],
+    )
+    def test_user_files_with_similar_names_are_kept(self, tmp_path, name):
+        """Antes, `*.partial.*` e `.tmp_*` com mais de 1 h eram apagados para sempre."""
         from emupipeline.core.transaction import remove_stale_partials
 
-        kept = self._old(tmp_path / ".emupipeline-original" / "r1" / "files" / "v.partial.mkv")
-        hidden = self._old(tmp_path / "jogos" / ".git" / ".tmp_x_1.bin")
+        kept = self._old(tmp_path / name)
         assert remove_stale_partials(tmp_path) == 0
-        assert kept.exists() and hidden.exists()
+        assert kept.exists()
+
+    def test_subfolders_are_not_entered(self, tmp_path):
+        """Só a pasta em que o step grava: nada de varrer a árvore inteira."""
+        from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
+
+        deep = self._old(tmp_path / "sub" / f"{PARTIAL_PREFIX}a.chd")
+        kept = self._old(tmp_path / ".emupipeline-original" / "r1" / f"{PARTIAL_PREFIX}v.mkv")
+        assert remove_stale_partials(tmp_path) == 0
+        assert deep.exists() and kept.exists()
+
+    def test_links_and_folders_with_the_prefix_are_kept(self, tmp_path):
+        import os
+        import time
+
+        from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
+
+        target = self._old(tmp_path / "jogo.iso")
+        link = tmp_path / f"{PARTIAL_PREFIX}link.iso"
+        link.symlink_to(target)
+        then = time.time() - 7200
+        os.utime(link, (then, then), follow_symlinks=False)
+        folder = tmp_path / f"{PARTIAL_PREFIX}pasta"
+        folder.mkdir()
+        os.utime(folder, (then, then))
+        assert remove_stale_partials(tmp_path) == 0
+        assert link.is_symlink() and target.exists() and folder.is_dir()
+
+    def test_missing_folder_is_zero(self, tmp_path):
+        from emupipeline.core.transaction import remove_stale_partials
+
+        assert remove_stale_partials(tmp_path / "nao-existe") == 0
+
+    def test_atomic_write_temp_uses_the_prefix(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX
+
+        with atomic_write(tmp_path / "capa.png") as tmp:
+            assert tmp.name.startswith(PARTIAL_PREFIX)
+            assert tmp.name.endswith(".png")
+            assert tmp.parent == tmp_path
+            tmp.write_bytes(b"x")
+
+    def test_partial_path_is_hidden_and_keeps_the_extension(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        p = partial_path(tmp_path / "ps1" / "game.chd")
+        assert p == tmp_path / "ps1" / f"{PARTIAL_PREFIX}game.chd"
+        assert PARTIAL_PREFIX == ".emupipeline-partial-"
+
+
+class TestFileMode:
+    """Gravar no lugar não muda as permissões: antes, todo arquivo saía 0600 (mkstemp)."""
+
+    @staticmethod
+    def _mode(path) -> int:
+        import stat
+
+        return stat.S_IMODE(path.stat().st_mode)
+
+    @pytest.fixture
+    def umask(self):
+        import os
+
+        old = os.umask(0o022)
+        yield os.umask
+        os.umask(old)
+
+    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o755])
+    def test_replacing_keeps_the_old_mode(self, tmp_path, umask, mode):
+        dest = tmp_path / "cover.png"
+        dest.write_bytes(b"old")
+        dest.chmod(mode)
+        with atomic_write(dest) as tmp:
+            tmp.write_bytes(b"new")
+        assert self._mode(dest) == mode
+
+    def test_mode_survives_discarding_the_old_file(self, tmp_path, umask):
+        dest = tmp_path / "cover.png"
+        dest.write_bytes(b"old")
+        dest.chmod(0o640)
+        kept = tmp_path / "kept.png"
+        with atomic_write(dest, discard_existing=lambda old: old.replace(kept)) as tmp:
+            tmp.write_bytes(b"new")
+        assert dest.read_bytes() == b"new"
+        assert self._mode(dest) == 0o640
+
+    @pytest.mark.parametrize(("mask", "expected"), [(0o022, 0o644), (0o077, 0o600), (0, 0o666)])
+    def test_a_new_file_follows_the_umask(self, tmp_path, umask, mask, expected):
+        umask(mask)
+        dest = tmp_path / "novo.png"
+        with atomic_write(dest) as tmp:
+            assert self._mode(tmp) == expected
+            tmp.write_bytes(b"new")
+        assert self._mode(dest) == expected
+
+
+class TestLongNames:
+    """Um nome válido de até 255 bytes também grava: o temporário cabe no limite."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "A" * 236 + ".png",
+            "A" * 251 + ".png",
+            "é" * 125 + ".png",
+            "Jogo " + "ç" * 120 + ".webp",
+            "B" * 255,
+            "x." + "y" * 253,
+        ],
+    )
+    def test_atomic_write_with_a_long_name(self, tmp_path, name):
+        import os
+
+        dest = tmp_path / name
+        assert len(os.fsencode(dest.name)) <= 255
+        dest.write_bytes(b"velho")
+        with atomic_write(dest) as tmp:
+            assert len(os.fsencode(tmp.name)) <= 255
+            tmp.name.encode("utf-8")  # cortado no limite de um caractere
+            tmp.write_bytes(b"novo")
+        assert dest.read_bytes() == b"novo"
+        assert sorted(p.name for p in tmp_path.iterdir()) == [name]
+
+    def test_long_name_keeps_the_extension(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        p = partial_path(tmp_path / ("A" * 240 + ".chd"), "-1a2b3c4d")
+        assert p.name.startswith(PARTIAL_PREFIX + "A")
+        assert p.name.endswith("A-1a2b3c4d.chd")
+        assert len(p.name.encode()) == 255
+
+    def test_short_name_is_not_cut(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        stem = "A" * (255 - len(PARTIAL_PREFIX) - len(".chd"))
+        assert partial_path(tmp_path / f"{stem}.chd").name == f"{PARTIAL_PREFIX}{stem}.chd"
+
+    def test_non_utf8_name_is_cut_in_bytes(self, tmp_path):
+        import os
+
+        from emupipeline.core.transaction import partial_path
+
+        name = os.fsdecode(b"\xe9" * 240 + b".png")
+        p = partial_path(tmp_path / name, "-1a2b3c4d")
+        assert len(os.fsencode(p.name)) == 255
+        assert p.name.endswith("-1a2b3c4d.png")
+
+    def test_extension_limit_is_32_bytes(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        ok = "." + "e" * 31
+        assert partial_path(tmp_path / f"a{ok}", "-t").name == f"{PARTIAL_PREFIX}a-t{ok}"
+        long = "." + "e" * 32
+        assert partial_path(tmp_path / f"a{long}", "-t").name == f"{PARTIAL_PREFIX}a{long}-t"

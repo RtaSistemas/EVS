@@ -860,3 +860,240 @@ class TestLockDetails:
         with patch.object(trash_mod, "_purge", wraps=trash_mod._purge) as inner:
             purge(tmp_path, older_than_days=0)
         assert inner.call_args.kwargs["dry_run"] is False
+
+
+class TestRecordedOrNotMoved:
+    """Auditoria: um original movido sem linha no manifesto some de list/restore/purge."""
+
+    def test_non_utf8_name_is_recorded_and_restored(self, tmp_path: Path) -> None:
+        import os
+
+        base = tmp_path / "base"
+        src = _file(base / "lib" / os.fsdecode(b"Pok\xe9mon.png"), b"original")
+        Trash(base, "r1").discard(src, step="s", reason="x")
+        (info,) = list_runs(base)
+        assert info.files == 1
+        assert restore(base, "r1").restored == [str(src)]
+        assert src.read_bytes() == b"original"
+
+    def test_non_utf8_name_is_escaped_only_on_its_own_line(self, tmp_path: Path) -> None:
+        import os
+
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        t.discard(_file(base / os.fsdecode(b"Caf\xe9.png")), step="s", reason="à mão")
+        t.discard(_file(base / "b.png"), step="s", reason="à mão")
+        bad, good = (
+            (base / ".emupipeline-original" / "r1" / "manifest.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        )
+        assert "\\udce9" in bad and "\\u00e0" in bad  # tudo em ASCII: volta igual no json
+        assert "à mão" in good  # o resto continua legível
+
+    def test_manifest_failure_puts_the_file_back(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        with (
+            patch.object(Trash, "_write_manifest", side_effect=OSError(errno.ENOSPC, "cheio")),
+            pytest.raises(TrashError, match="não consegui registrar"),
+        ):
+            Trash(base, "r1").discard(src, step="s", reason="x")
+        assert src.read_bytes() == b"conteudo original"
+        held = base / ".emupipeline-original" / "r1" / "files"
+        assert not held.exists() or not any(held.iterdir())
+
+    def test_state_failure_moves_nothing(self, tmp_path: Path) -> None:
+        import sqlite3
+
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        boom = sqlite3.OperationalError("database is locked")
+        with patch.object(Trash, "_register", side_effect=boom), pytest.raises(sqlite3.Error):
+            Trash(base, "r1").discard(src, step="s", reason="x")
+        assert src.read_bytes() == b"conteudo original"
+
+    def test_permanent_mode_records_before_deleting(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        t = Trash(base, "r1", delete_mode="permanent")
+        with (
+            patch.object(Trash, "_write_manifest", side_effect=OSError(errno.ENOSPC, "cheio")),
+            pytest.raises(OSError),
+        ):
+            t.discard(src, step="s", reason="x")
+        assert src.exists() and t.summary.files == 0
+
+    def test_in_place_write_of_a_non_utf8_name_keeps_both(self, tmp_path: Path) -> None:
+        import os
+
+        from emupipeline.core.transaction import atomic_write
+
+        base = tmp_path / "base"
+        src = _file(base / "images" / os.fsdecode(b"Caf\xe9.png"), b"ORIGINAL")
+        t = Trash(base, "r1")
+        with atomic_write(
+            src, discard_existing=lambda old: t.discard(old, step="s", reason="r")
+        ) as tmp:
+            tmp.write_bytes(b"NEW")
+        assert src.read_bytes() == b"NEW"
+        assert restore(base, "r1", replace_existing=True).restored == [str(src)]
+        assert src.read_bytes() == b"ORIGINAL"
+
+    def test_a_torn_last_line_does_not_swallow_the_next_entry(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        t.discard(_file(base / "a.png", b"a"), step="s", reason="x")
+        manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
+        with manifest.open("a", encoding="utf-8") as fh:
+            fh.write('{"source": "/x/y.png", "trash_pa')  # queda no meio da escrita
+        b = t.discard(_file(base / "b.png", b"b"), step="s", reason="x")
+        assert b is not None
+        (info,) = list_runs(base)
+        assert (info.files, info.damaged_lines) == (2, 1)
+
+
+class TestDamagedManifest:
+    """Uma linha estragada não derruba list/restore/purge de todas as execuções."""
+
+    def _two_runs(self, tmp_path: Path) -> tuple[Path, Path]:
+        base = tmp_path / "base"
+        for i, lib in enumerate(("a", "b")):
+            Trash(base, f"run{i}").discard(
+                _file(tmp_path / lib / "x.png", b"c" + bytes([i])), step="s", reason="r"
+            )
+        return base, tmp_path / "b" / ".emupipeline-original" / "run1" / "manifest.jsonl"
+
+    def test_torn_line_is_skipped_and_counted(self, tmp_path: Path) -> None:
+        base, manifest = self._two_runs(tmp_path)
+        with manifest.open("a", encoding="utf-8") as fh:
+            fh.write('{"source": "/x/y.png", "trash_pa')
+        runs = {r.run_id: r for r in list_runs(base)}
+        assert (runs["run1"].files, runs["run1"].damaged_lines) == (1, 1)
+        assert (runs["run0"].files, runs["run0"].damaged_lines) == (1, 0)
+        assert restore(base, "run0").restored == [str(tmp_path / "a" / "x.png")]
+        res = restore(base, "run1")
+        assert res.restored == [str(tmp_path / "b" / "x.png")]
+        assert res.damaged_lines == 1
+        assert [r.run_id for r in purge(base, older_than_days=0)] == ["run1", "run0"]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            '["lista"]',
+            '{"trash_path": "/x"}',
+            '{"source": 3, "trash_path": "/x"}',
+            '{"source": "/x", "trash_path": 7}',
+            '{"source": "/x", "trash_path": "/y", "size": "grande"}',
+            '{"source": "/x", "trash_path": "/y", "sha256": 5}',
+            "\xff\xfe",
+        ],
+    )
+    def test_entries_with_a_bad_shape_are_skipped(self, tmp_path: Path, line: str) -> None:
+        base, manifest = self._two_runs(tmp_path)
+        with manifest.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+        runs = {r.run_id: r for r in list_runs(base)}
+        assert (runs["run1"].files, runs["run1"].damaged_lines) == (1, 1)
+        assert restore(base, "run1").restored == [str(tmp_path / "b" / "x.png")]
+
+    def test_entry_without_size_and_sha_is_still_good(self, tmp_path: Path) -> None:
+        base, manifest = self._two_runs(tmp_path)
+        (entry,) = _manifest(manifest.parent)
+        del entry["size"], entry["sha256"]
+        manifest.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+        runs = {r.run_id: r for r in list_runs(base)}
+        assert (runs["run1"].files, runs["run1"].damaged_lines) == (1, 0)
+
+    def test_blank_lines_are_not_damage(self, tmp_path: Path) -> None:
+        base, manifest = self._two_runs(tmp_path)
+        with manifest.open("a", encoding="utf-8") as fh:
+            fh.write("\n   \n")
+        runs = {r.run_id: r for r in list_runs(base)}
+        assert (runs["run1"].files, runs["run1"].damaged_lines) == (1, 0)
+
+    def test_damage_adds_up_over_the_folders_of_a_run(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        for lib in ("a", "b"):
+            t.discard(_file(tmp_path / lib / "x.png", lib.encode()), step="s", reason="r")
+            manifest = tmp_path / lib / ".emupipeline-original" / "r1" / "manifest.jsonl"
+            with manifest.open("a", encoding="utf-8") as fh:
+                fh.write("{quebrada\n")
+        (info,) = list_runs(base)
+        assert (info.files, info.damaged_lines) == (2, 2)
+
+    def test_invalid_utf8_bytes_are_one_damaged_line(self, tmp_path: Path) -> None:
+        base, manifest = self._two_runs(tmp_path)
+        with manifest.open("ab") as fh:
+            fh.write(b'{"source": "\xff"}\n')
+        runs = {r.run_id: r for r in list_runs(base)}
+        assert (runs["run1"].files, runs["run1"].damaged_lines) == (1, 1)
+
+    def test_cli_list_reports_damaged_lines(
+        self, config_factory, tmp_project: Path, capsys
+    ) -> None:
+        from emupipeline.trash.cli import main
+
+        config_factory()
+        Trash(tmp_project, "r1").discard(_file(tmp_project / "a.png"), step="s", reason="x")
+        manifest = tmp_project / ".emupipeline-original" / "r1" / "manifest.jsonl"
+        with manifest.open("a", encoding="utf-8") as fh:
+            fh.write("{quebrada\n{outra\n")
+        assert main(["list"]) == 0
+        assert "2 linha(s) do registro estragada(s)" in capsys.readouterr().out
+        assert main(["restore", "r1"]) == 0
+        assert "2 linha(s) do registro estragada(s)" in capsys.readouterr().out
+
+
+class TestRestoreFailures:
+    """Uma falha no meio não joga fora o que já voltou."""
+
+    def test_os_error_on_one_file_is_reported_and_the_rest_comes_back(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        bad = _file(base / "a.png", b"a")
+        good = _file(base / "b.png", b"b")
+        t.discard(bad, step="s", reason="x")
+        t.discard(good, step="s", reason="x")
+        real_replace = Path.replace
+
+        def replace(self: Path, target: Path) -> Path:
+            if Path(target) == bad:
+                raise PermissionError(errno.EACCES, "Permissão negada", str(target))
+            return real_replace(self, target)
+
+        with patch.object(Path, "replace", replace):
+            res = restore(base, "r1")
+        assert res.restored == [str(good)]
+        assert res.failed == [
+            {"source": str(bad), "reason": f"[Errno 13] Permissão negada: '{bad}'"}
+        ]
+        assert good.read_bytes() == b"b"
+        assert restore(base, "r1").restored == [str(bad)]  # o guardado continua lá
+
+    def test_trash_error_on_one_file_is_reported(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        bad = _file(base / "a.png", b"a")
+        good = _file(base / "b.png", b"b")
+        t.discard(bad, step="s", reason="x")
+        t.discard(good, step="s", reason="x")
+        bad.mkdir()  # no lugar do arquivo agora há uma pasta: não dá para guardá-la
+        res = restore(base, "r1", replace_existing=True)
+        assert res.restored == [str(good)]
+        assert res.failed == [{"source": str(bad), "reason": f"Não é um arquivo: {bad}"}]
+        assert res.replaced == []
+
+    def test_cli_prints_failures_and_exits_1(
+        self, config_factory, tmp_project: Path, capsys
+    ) -> None:
+        from emupipeline.trash.cli import main
+
+        config_factory()
+        src = _file(tmp_project / "a.png")
+        Trash(tmp_project, "r1").discard(src, step="s", reason="x")
+        src.mkdir()
+        assert main(["restore", "r1", "--replace-existing"]) == 1
+        out = capsys.readouterr().out
+        assert f"✗ Não consegui restaurar: {src} — Não é um arquivo: {src}" in out

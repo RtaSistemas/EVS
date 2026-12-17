@@ -98,6 +98,101 @@ class TestConfigValidation:
             config_factory({"paths": {"videos": bad}})
 
 
+class TestCompareOutputOverlap:
+    """compare.output_dir é apagada e recriada: nunca sobre uma pasta de dados do usuário."""
+
+    @staticmethod
+    def _errors(config_factory, overrides: dict) -> list[tuple[str, str]]:
+        from emupipeline.core.config_schema import ConfigError
+
+        with pytest.raises(ConfigError) as info:
+            config_factory(overrides)
+        return [(e.field, e.message) for e in info.value.errors]
+
+    @pytest.mark.parametrize(
+        ("out", "key", "how"),
+        [
+            ("output/images", "paths.images", "é a mesma pasta que"),
+            ("output", "paths.images", "contém"),
+            ("output/images/sub", "paths.images", "fica dentro de"),
+            ("output/roms", "paths.output_roms", "é a mesma pasta que"),
+            ("source/roms/x", "paths.input_roms", "fica dentro de"),
+            ("source/videos", "paths.videos", "é a mesma pasta que"),
+            ("source/images", "paths.images_inbox", "é a mesma pasta que"),
+            ("ports", "ports.source_dir", "é a mesma pasta que"),
+        ],
+    )
+    def test_library_folders_are_refused(
+        self, config_factory, tmp_project: Path, out: str, key: str, how: str
+    ) -> None:
+        errors = self._errors(config_factory, {"compare": {"output_dir": out}})
+        fields = {f for f, _ in errors}
+        assert fields == {"compare.output_dir"}
+        assert any(key in m and m.startswith(how) for _, m in errors), errors
+
+    def test_compare_sources_and_compress_output_are_refused(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        a, b, c = (tmp_project / n for n in ("a", "b", "c"))
+        errors = self._errors(
+            config_factory,
+            {
+                "compare": {"source_a": str(a), "source_b": str(b), "output_dir": "."},
+            },
+        )
+        assert errors[0][0] == "compare.output_dir"
+        errors = self._errors(
+            config_factory,
+            {"compare": {"source_a": str(a), "source_b": str(b / "x"), "output_dir": "b"}},
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["contém compare.source_b"]
+        errors = self._errors(
+            config_factory,
+            {
+                "compare": {"source_a": str(a / "in"), "output_dir": "a"},
+                "compress": {"output_dir": str(c)},
+            },
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["contém compare.source_a"]
+        errors = self._errors(
+            config_factory, {"compare": {"output_dir": "c/x"}, "compress": {"output_dir": "c"}}
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["fica dentro de compress.output_dir"]
+
+    def test_every_conflict_is_one_field_error(self, config_factory, tmp_project: Path) -> None:
+        errors = self._errors(
+            config_factory,
+            {"compare": {"source_a": str(tmp_project / "output" / "a"), "output_dir": "output"}},
+        )
+        keys = sorted(m.split(" (")[0] for _, m in errors)
+        assert keys == [
+            "contém compare.source_a",
+            "contém paths.images",
+            "contém paths.output_roms",
+            "contém ports.output_dir",
+        ]
+
+    def test_message_names_the_folder(self, config_factory, tmp_project: Path) -> None:
+        (field, msg), *_ = self._errors(config_factory, {"compare": {"output_dir": "output/roms"}})
+        roms = (tmp_project / "output" / "roms").resolve()
+        assert msg == (
+            f"é a mesma pasta que paths.output_roms ({roms}); o step apaga e recria esta pasta"
+        )
+
+    def test_sibling_folders_load(self, config_factory, tmp_project: Path) -> None:
+        cfg = config_factory(
+            {
+                "compare": {
+                    "source_a": str(tmp_project / "output" / "images"),
+                    "source_b": str(tmp_project / "source" / "images"),
+                    "output_dir": "output/images_common",
+                },
+                "compress": {"output_dir": "output/chd"},
+            }
+        )
+        assert cfg.get("compare", "output_dir") == "output/images_common"
+
+
 class TestRefusalMessage:
     """A recusa diz qual chave, qual caminho e por quê (mutantes de T15 sobreviviam)."""
 

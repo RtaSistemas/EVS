@@ -124,9 +124,9 @@ class TestFolderComparatorBasic:
         (dir_a / "sf2.png").write_bytes(b"fresh")
         (dir_b / "sf2.png").write_bytes(b"fresh")
 
-        # Cria o output_dir com arquivo antigo antes de rodar
+        # Uma execução anterior criou o output_dir; depois apareceu um arquivo antigo nele
         out_dir = tmp_project / "output" / "common_existing"
-        out_dir.mkdir(parents=True)
+        FolderComparator(mode=ExecutionMode.NORMAL).run(dir_a=str(dir_a), dir_b=str(dir_b))
         (out_dir / "old_file.txt").write_bytes(b"old")
 
         comparator = FolderComparator(mode=ExecutionMode.NORMAL)
@@ -182,7 +182,7 @@ class TestSafeOutputDir:
 
         a, b = self._dirs(tmp_project)
         out = tmp_project / "output" / "common"
-        out.mkdir(parents=True)
+        FolderComparator().run(dir_a=str(a), dir_b=str(b))
         (out / "old.txt").write_text("antigo", encoding="utf-8")
         with (
             patch("emupipeline.steps.step_compare.shutil.copy2", side_effect=OSError("disco")),
@@ -191,6 +191,21 @@ class TestSafeOutputDir:
             FolderComparator().run(dir_a=str(a), dir_b=str(b))
         assert (out / "old.txt").read_text(encoding="utf-8") == "antigo"
         assert not [p for p in out.parent.iterdir() if p.name.startswith((".txn_", ".old_"))]
+
+    def test_folder_it_did_not_create_is_kept(self, config_factory, tmp_project):
+        """Uma pasta que já tinha arquivos do usuário não é apagada: o step para com erro."""
+        from emupipeline.core.transaction import ForeignDirectoryError
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/minhas"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "minhas"
+        out.mkdir(parents=True)
+        (out / "foto.png").write_bytes(b"do usuario")
+        with pytest.raises(ForeignDirectoryError):
+            FolderComparator().run(dir_a=str(a), dir_b=str(b))
+        assert sorted(p.name for p in out.iterdir()) == ["foto.png"]
 
     def test_second_run_does_not_accumulate_stats(self, config_factory, tmp_project):
         config_factory({"compare": {"copy_common": False}})

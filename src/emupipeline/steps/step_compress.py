@@ -35,7 +35,7 @@ from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import remove_stale_partials
+from emupipeline.core.transaction import partial_path, remove_stale_partials
 from emupipeline.core.trash import TrashError
 from emupipeline.tools.locate import binary_path
 
@@ -201,9 +201,9 @@ class RomCompressor(WholeRunStep):
             tracker.start(str(rom_file))
             before = sum(f.stat().st_size for f in self._companions(rom_file))
             start = time.monotonic()
-            # Duas fases (T3): escreve em game.partial.chd, confere, e só então troca.
-            # A extensão final fica no fim: as ferramentas escolhem o formato por ela.
-            partial = dest.with_name(f"{dest.stem}.partial{dest.suffix}")
+            # Duas fases (T3): escreve em .emupipeline-partial-game.chd, confere, e só
+            # então troca. A extensão final fica no fim: as ferramentas escolhem por ela.
+            partial = partial_path(dest)
             partial.unlink(missing_ok=True)
             success = self._compress(
                 fmt=fmt,

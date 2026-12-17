@@ -472,3 +472,49 @@ class TestVerifyBeforeReplace:
         assert not src.exists()
         (kept,) = folder.glob(".emupipeline-original/*/files/game.avi")
         assert kept.read_bytes() == b"ORIGINAL" * 100
+
+
+class TestStalePartials:
+    """Só os temporários do próprio programa, só nas pastas em que o step grava."""
+
+    @staticmethod
+    def _old(path: Path) -> Path:
+        import os
+        import time
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        then = time.time() - 7200
+        os.utime(path, (then, then))
+        return path
+
+    def test_user_partial_files_are_kept(self, config_factory, tmp_project):
+        config_factory()
+        videos = tmp_project / "source" / "videos"
+        (videos / "sf2").mkdir(parents=True, exist_ok=True)
+        (videos / "sf2" / "intro.mp4").write_bytes(b"video")
+        user = self._old(videos / "sf2" / "Game (Disc 1).partial.iso")
+        user_tmp = self._old(videos / "sf2" / ".tmp_notas.mkv")
+        ours = self._old(videos / "sf2" / ".emupipeline-partial-intro-1a2b3c4d.mp4")
+        elsewhere = self._old(videos / "sem-video" / ".emupipeline-partial-x.mp4")
+
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        with patch.object(VideoOptimizer, "run_parallel"):
+            VideoOptimizer().run()
+        assert user.exists() and user_tmp.exists()
+        assert not ours.exists()
+        assert elsewhere.exists()
+
+    def test_dry_run_removes_nothing(self, config_factory, tmp_project):
+        config_factory()
+        videos = tmp_project / "source" / "videos"
+        videos.mkdir(parents=True, exist_ok=True)
+        (videos / "intro.mp4").write_bytes(b"video")
+        ours = self._old(videos / ".emupipeline-partial-intro.mp4")
+
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        with patch.object(VideoOptimizer, "run_parallel"):
+            VideoOptimizer(mode=ExecutionMode.DRY_RUN).run()
+        assert ours.exists()

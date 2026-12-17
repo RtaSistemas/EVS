@@ -91,7 +91,7 @@ ALLOW_DELETE_MODULES = {
 # (arquivo, função) → motivo. Tudo aqui apaga só arquivos que o programa criou.
 ALLOW_DELETE = {
     ("src/emupipeline/core/processor.py", "run_subprocess"): "saída parcial da própria ferramenta",
-    ("src/emupipeline/steps/step_compress.py", "run"): "game.partial.<ext> do próprio step",
+    ("src/emupipeline/steps/step_compress.py", "run"): ".emupipeline-partial-<jogo> do step",
     ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
     ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
     ("src/emupipeline/tools/sources.py", "download_file"): "o .part do próprio download",

@@ -22,14 +22,31 @@ cópia + verificação + deleção como fallback.
 
 from __future__ import annotations
 
+import os
+import secrets
 import shutil
+import stat
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+
+
+# Começo do nome de todo arquivo parcial do programa (atomic_write, escrita em duas fases).
+PARTIAL_PREFIX = ".emupipeline-partial-"
+# Maior nome de arquivo (bytes) no Linux (ext4, btrfs, xfs…).
+NAME_MAX = 255
+_MAX_SUFFIX = 32
+
+# Arquivo que replace_directory deixa na pasta que monta: só uma pasta com ele é trocada.
+DIR_MARKER = ".emupipeline-folder"
+
+
+class ForeignDirectoryError(RuntimeError):
+    """A pasta a substituir tem conteúdo e não foi criada por replace_directory."""
 
 
 class StagingTransaction:
@@ -98,6 +115,39 @@ class StagingTransaction:
         self._staging = None
 
 
+def partial_path(dest: Path, tag: str = "") -> Path:
+    """
+    Arquivo parcial deste programa para `dest`, na mesma pasta.
+
+    Oculto e com um prefixo que só o programa usa (`PARTIAL_PREFIX`): só esses nomes
+    são apagados por remove_stale_partials. A extensão final fica no fim (as
+    ferramentas escolhem o formato por ela); `tag` entra antes dela.
+
+    O nome cabe em NAME_MAX bytes: se preciso, o começo do nome original é cortado
+    (em bytes, sem partir um caractere). Extensão com mais de `_MAX_SUFFIX` bytes
+    não é extensão: vira parte do nome.
+    """
+    stem, suffix = dest.stem, dest.suffix
+    if len(os.fsencode(suffix)) > _MAX_SUFFIX:
+        stem, suffix = dest.name, ""
+    budget = NAME_MAX - len(os.fsencode(f"{PARTIAL_PREFIX}{tag}{suffix}"))
+    while len(os.fsencode(stem)) > budget:
+        stem = stem[:-1]
+    return dest.with_name(f"{PARTIAL_PREFIX}{stem}{tag}{suffix}")
+
+
+def _create_temp(dest_path: Path) -> Path:
+    """Cria o temporário ao lado de `dest_path` com o modo do umask (mkstemp daria 0600)."""
+    while True:
+        tmp = partial_path(dest_path, f"-{secrets.token_hex(4)}")
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:  # pragma: no cover — 2^32 nomes: só por colisão
+            continue
+        os.close(fd)
+        return tmp
+
+
 @contextmanager
 def atomic_write(
     dest_path: Path, *, discard_existing: Callable[[Path], object] | None = None
@@ -114,22 +164,17 @@ def atomic_write(
     `discard_existing` (ex.: `self.discard` do step) e o arquivo antigo vai
     para a pasta de originais logo antes da troca. Sem isso, o antigo é sobrescrito.
     """
-    import os
-
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_str = tempfile.mkstemp(
-        dir=dest_path.parent,
-        prefix=f".tmp_{dest_path.stem}_",
-        suffix=dest_path.suffix,
-    )
-    tmp = Path(tmp_str)
-    os.close(fd)
+    tmp = _create_temp(dest_path)
     try:
         yield tmp
         # Conteúdo no disco antes da troca: o anterior já saiu (pasta de originais), e
         # sem isso uma queda de energia deixaria um arquivo de 0 byte no lugar.
         with tmp.open("rb") as fh:
             os.fsync(fh.fileno())
+        # Substituir não muda as permissões do arquivo (o novo nasce com as do umask).
+        with suppress(FileNotFoundError):
+            tmp.chmod(stat.S_IMODE(dest_path.stat().st_mode))
         if discard_existing is not None and (dest_path.exists() or dest_path.is_symlink()):
             discard_existing(dest_path)
         tmp.replace(dest_path)  # atômico no mesmo fs
@@ -150,10 +195,23 @@ def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
         # só aqui `safe` passa a ter o conteúdo novo; o antigo foi removido
 
     Exceção dentro do `with` → a pasta nova é descartada e a antiga fica intacta.
+
+    Só troca uma pasta que ela mesma criou (tem `DIR_MARKER`) ou uma pasta vazia: uma
+    pasta com arquivos de outra origem levanta ForeignDirectoryError antes de qualquer
+    escrita (o antigo seria apagado sem ir para a pasta de originais).
     """
+    if dest_dir.is_dir() and not (dest_dir / DIR_MARKER).is_file() and any(dest_dir.iterdir()):
+        raise ForeignDirectoryError(
+            f"{dest_dir} já tem arquivos e não foi criada por este programa; nada foi "
+            "apagado. Esvazie a pasta ou escolha outra (ela é apagada e recriada)."
+        )
     dest_dir.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".txn_{dest_dir.name}_", dir=dest_dir.parent))
     try:
+        (staging / DIR_MARKER).write_text(
+            "Pasta criada pelo EmuPipeline: é apagada e recriada a cada execução.\n",
+            encoding="utf-8",
+        )
         yield staging
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
@@ -174,30 +232,33 @@ def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
         shutil.rmtree(old, ignore_errors=True)
 
 
-def remove_stale_partials(root: Path, *, max_age_s: float = 3600.0) -> int:
+def remove_stale_partials(folder: Path, *, max_age_s: float = 3600.0) -> int:
     """
-    Apaga arquivos temporários deste programa que sobraram de um processo morto.
+    Apaga arquivos parciais deste programa que sobraram de um processo morto.
 
-    Só nomes que o próprio programa cria: `.tmp_*` (atomic_write) e
-    `*.partial.*` (escrita em duas fases). Um arquivo modificado há menos de
-    `max_age_s` pode ser de outra execução em andamento e fica. Não entra em pasta
-    oculta (`.emupipeline-original/` guarda arquivos do usuário).
+    Só nomes que começam com `PARTIAL_PREFIX` (atomic_write e escrita em duas
+    fases) e só em `folder`, sem entrar em subpastas: o step passa as pastas em que
+    grava. Um arquivo modificado há menos de `max_age_s` pode ser de outra execução
+    em andamento e fica. Link simbólico e pasta ficam.
     """
     import time
 
-    if not root.is_dir():
+    try:
+        entries = list(os.scandir(folder))
+    except (FileNotFoundError, NotADirectoryError):
         return 0
     now = time.time()
     removed = 0
-    for pattern in (".tmp_*", "*.partial.*"):
-        for p in root.rglob(pattern):
-            # Nunca dentro de pasta oculta (originais guardados, .git): é do usuário.
-            if any(part.startswith(".") for part in p.relative_to(root).parts[:-1]):
-                continue
-            try:
-                if p.is_file() and now - p.stat().st_mtime > max_age_s:
-                    p.unlink()
-                    removed += 1
-            except OSError:
-                continue
+    for entry in entries:
+        if not entry.name.startswith(PARTIAL_PREFIX):
+            continue
+        try:
+            if (
+                entry.is_file(follow_symlinks=False)
+                and now - entry.stat(follow_symlinks=False).st_mtime > max_age_s
+            ):
+                Path(entry.path).unlink()
+                removed += 1
+        except OSError:
+            continue
     return removed

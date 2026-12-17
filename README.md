@@ -404,7 +404,7 @@ It compares the names of the `.zip` files in `paths.input_roms` with the names i
 
 If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`.
 
-> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder.
+> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. The configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file) or an empty folder; otherwise it stops and deletes nothing.
 
 ### 7.5 Organize pictures (`organize_images`)
 
@@ -731,6 +731,8 @@ The command is `emupipeline trash`. It also finds the runs of older versions, wh
    - If a file with that name exists in the original folder, EmuPipeline does **not** replace it. It shows the file as a conflict. To replace it, add `--replace-existing`. Then the current file is kept too, so you can also get it back.
    - EmuPipeline compares each file with its SHA-256 before it moves the file. If the kept file changed, it does not move the file.
    - If one run put aside the same file twice (for example, two steps changed the same picture), the restore brings back the **first** version: the file as it was before the run. The later versions stay in the originals folder, and the result lists them as `superseded`.
+   - If one file cannot be put back (for example, no permission to write in its folder), EmuPipeline shows the file and the reason, puts back the other files, and ends with exit code 1. Run the restore again after you fix the problem.
+   - If a line of the run's list (`manifest.jsonl`) is damaged (for example, after a power cut), EmuPipeline skips that line and tells you how many it skipped. The other files still come back.
 
 4. When you are sure that you do not need the old files, purge them. This deletes the files permanently and frees the disk space. When the last run in a folder is purged, the `.emupipeline-original` folder is removed too:
 
