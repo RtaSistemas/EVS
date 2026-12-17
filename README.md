@@ -535,6 +535,9 @@ flowchart TD
 
 **Output:** `paths.output_xml`
 
+- The game path and the picture path are relative to the folder of `gamelist.xml` (`./sf2.zip`, as EmulationStation reads them). A file outside that folder gets its full path. Put `gamelist.xml` in the ROM folder of the system.
+- If nothing changed, the file is not written again.
+
 ### 7.10 KPI report (`kpi_report`)
 
 **Goal:** Show how many files each folder has and how much disk space it uses. It writes `kpi.csv` to `paths.output_reports`.

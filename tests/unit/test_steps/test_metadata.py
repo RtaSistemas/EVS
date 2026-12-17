@@ -103,6 +103,52 @@ class TestNormalMode:
         game = ET.parse(tmp_project / "output" / "gamelist.xml").getroot().find("game")  # noqa: S314 — XML gerado pelo próprio teste
         assert game is not None and game.findtext("image") == str(images / "capcom" / "sf2.webp")
 
+    def test_rom_path_is_relative_to_the_gamelist_folder(self, dat, config_factory, tmp_project):
+        """gamelist.xml dentro da pasta das ROMs (como o ES lê): <path> é ./sf2.zip.
+
+        Antes era relativo à pasta acima das ROMs (./roms/sf2.zip), e o ES não achava o jogo.
+        """
+        roms = tmp_project / "output" / "roms"
+        config_factory({"paths": {"output_xml": str(roms / "gamelist.xml")}})
+        (roms / "sf2.zip").write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        game = _parse(roms / "gamelist.xml").find("game")
+        assert game is not None and game.findtext("path") == "./sf2.zip"
+
+    def test_rom_outside_the_gamelist_folder_uses_the_full_path(
+        self, dat, config_factory, tmp_project, tmp_path
+    ):
+        xml = tmp_path / "gamelists" / "mame" / "gamelist.xml"
+        xml.parent.mkdir(parents=True)
+        config_factory({"paths": {"output_xml": str(xml)}})
+        rom = tmp_project / "output" / "roms" / "sf2.zip"
+        rom.write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        game = _parse(xml).find("game")
+        assert game is not None and game.findtext("path") == str(rom)
+
+    def test_entry_written_with_the_old_path_is_merged(self, dat, config_factory, tmp_project):
+        """Gamelist gravado antes da correção (./roms/sf2.zip): os campos do usuário vêm junto."""
+        roms = tmp_project / "output" / "roms"
+        xml = roms / "gamelist.xml"
+        config_factory({"paths": {"output_xml": str(xml)}})
+        xml.write_text(
+            "<gameList><game><path>./roms/sf2.zip</path><favorite>true</favorite></game>"
+            "</gameList>",
+            encoding="utf-8",
+        )
+        (roms / "sf2.zip").write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        games = _parse(xml).findall("game")
+        assert [g.findtext("path") for g in games] == ["./sf2.zip"]
+        assert games[0].findtext("favorite") == "true"
+
     def test_entries_stat_set(self, generator, tmp_project):
         (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
         generator.run()
