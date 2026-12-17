@@ -6,6 +6,7 @@ import errno
 import json
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -1552,3 +1553,62 @@ class TestReplacedByOtherName:
             res = restore(base, "r1")
         assert res.failed == [{"source": str(src), "reason": "ilegível"}]
         assert res.restored == [] and res.superseded == [str(src)] and not src.exists()
+
+
+class TestOutputsAsideKeepsGoing:
+    """Uma saída que fica não impede as seguintes da mesma execução de saírem."""
+
+    def _run(self, tmp_path: Path) -> tuple[Path, list[tuple[Path, Path]]]:
+        base = tmp_path / "base"
+        trash = Trash(base, "r1")
+        pairs = []
+        for name in ("a", "b"):
+            avi = _file(base / "videos" / f"{name}.avi", f"avi {name}".encode())
+            mp4 = _file(base / "videos" / f"{name}.mp4", f"mp4 {name}".encode())
+            trash.discard(avi, step="optimize", reason="x", replaced_by=mp4)
+            pairs.append((avi, mp4))
+        return base, pairs
+
+    def _second_comes_back(self, base: Path, pairs: list[tuple[Path, Path]], **kw: Any) -> None:
+        (avi_b, mp4_b) = pairs[1]
+        res = restore(base, "r1", **kw)
+        assert str(mp4_b) in res.removed_outputs and not mp4_b.exists()
+        assert avi_b.read_bytes() == b"avi b"
+
+    def test_first_original_blocked_by_an_existing_file(self, tmp_path: Path) -> None:
+        base, pairs = self._run(tmp_path)
+        _file(pairs[0][0], b"outro avi no lugar")
+        self._second_comes_back(base, pairs)
+        assert pairs[0][1].exists()  # a saída do primeiro fica
+
+    def test_first_output_already_gone(self, tmp_path: Path) -> None:
+        base, pairs = self._run(tmp_path)
+        pairs[0][1].unlink()
+        self._second_comes_back(base, pairs)
+
+    def test_first_output_changed(self, tmp_path: Path) -> None:
+        base, pairs = self._run(tmp_path)
+        pairs[0][1].write_bytes(b"editado pelo usuario")
+        self._second_comes_back(base, pairs)
+
+    def test_first_output_fails_to_move(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import emupipeline.core.trash as t
+
+        base, pairs = self._run(tmp_path)
+        real = t.Trash.discard
+        first = pairs[0][1]
+
+        def flaky(self: Any, path: Path, *a: Any, **k: Any) -> Any:
+            if Path(path) == first:
+                raise OSError("disco cheio")
+            return real(self, path, *a, **k)
+
+        monkeypatch.setattr(t.Trash, "discard", flaky)
+        self._second_comes_back(base, pairs)
+
+    def test_a_run_without_manifest_has_no_damage(self, tmp_path: Path) -> None:
+        from emupipeline.core.trash import _read_manifest
+
+        assert _read_manifest(tmp_path) == ([], 0)

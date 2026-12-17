@@ -204,13 +204,15 @@ class Trash:
 
     def _write_manifest(self, run_dir: Path, entry: dict[str, Any]) -> None:
         run_dir.mkdir(exist_ok=True)  # dentro da pasta de originais, já criada por _mark
-        line = json.dumps(entry, ensure_ascii=False)  # legível: acento fica acento
+        line = json.dumps(entry, ensure_ascii=False)  # pragma: no mutate — None também é falso
         try:
             data = (line + "\n").encode("utf-8")
         except UnicodeEncodeError:
             # Nome que não é UTF-8 (ex.: latin-1 de um HD antigo): os.fsdecode deixa
             # surrogates (\udce9). Em ASCII o json os escreve como \udce9 e os lê de volta.
-            data = (json.dumps(entry) + "\n").encode("ascii")
+            data = (json.dumps(entry) + "\n").encode(
+                "ascii"
+            )  # pragma: no mutate — "ASCII" é o mesmo codec
         with _manifest_lock, (run_dir / MANIFEST).open("a+b") as fh:
             end = fh.seek(0, os.SEEK_END)
             if end:
