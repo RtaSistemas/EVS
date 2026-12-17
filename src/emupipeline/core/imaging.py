@@ -74,9 +74,10 @@ def _binary() -> str:
 
 
 def _limits_env(parallel: bool) -> dict[str, str]:
-    from emupipeline.core.config import get_config
+    from emupipeline.core.run_context import run_config
 
-    limits = get_config().schema.imaging.limits
+    # Os limites da execução em andamento (um salvar no meio não muda o que ela usa).
+    limits = run_config().schema.imaging.limits
     env = {
         "MAGICK_CONFIGURE_PATH": str(POLICY_DIR),
         "MAGICK_MEMORY_LIMIT": limits.memory,

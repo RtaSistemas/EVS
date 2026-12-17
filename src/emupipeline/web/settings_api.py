@@ -99,11 +99,16 @@ def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
     """A pasta absoluta e existente de `raw` (vazio = a home), ou a recusa."""
     if "\x00" in raw:
         return None, (400, {"detail": "caminho inválido"})
-    path = Path(raw).expanduser() if raw else Path.home()
-    if not path.is_absolute():
-        return None, (400, {"detail": "use um caminho absoluto"})
-    path = path.resolve()
-    if not path.is_dir():
+    try:
+        # `~ninguem` (RuntimeError) e nome longo demais (ENAMETOOLONG) são pedido ruim.
+        path = Path(raw).expanduser() if raw else Path.home()
+        if not path.is_absolute():
+            return None, (400, {"detail": "use um caminho absoluto"})
+        path = path.resolve()
+        found = path.is_dir()
+    except (OSError, RuntimeError) as exc:
+        return None, (400, {"detail": f"caminho inválido: {exc}"})
+    if not found:
         return None, (404, {"detail": f"pasta não encontrada: {path}"})
     return path, None
 

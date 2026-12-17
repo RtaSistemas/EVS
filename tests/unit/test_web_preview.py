@@ -123,6 +123,53 @@ class TestCacheIsSafe:
         cache = tmp_project / ".cache" / "previews"
         assert [p.name for p in cache.iterdir() if "after" in p.name or "tmp" in p.name] == []
 
+    def test_failed_render_leaves_no_orphan_before(
+        self, setup: Any, programs: Any, fake_magick: Any
+    ) -> None:
+        """Um "antes" sem "depois" ficava no cache para sempre (e contava no limite)."""
+        client, _, tmp_project = setup
+        programs.on("magick", lambda cmd: (1, "", "magick morreu"))
+        assert _preview(client).status_code == 500
+        assert list((tmp_project / ".cache" / "previews").iterdir()) == []
+
+    def test_a_pair_missing_its_before_is_made_again(self, setup: Any) -> None:
+        """Cache com só o "depois": devolvia um "antes" que dava 404."""
+        client, _, tmp_project = setup
+        first = _preview(client).json()
+        (tmp_project / ".cache" / "previews" / first["before"]).unlink()
+        second = _preview(client).json()
+        assert second == first
+        assert client.get(f"/api/imaging/preview/{second['before']}").status_code == 200
+
+    def test_a_pair_missing_its_after_is_made_again(self, setup: Any) -> None:
+        client, _, tmp_project = setup
+        first = _preview(client).json()
+        (tmp_project / ".cache" / "previews" / first["after"]).unlink()
+        assert _preview(client).json() == first
+        assert client.get(f"/api/imaging/preview/{first['after']}").status_code == 200
+
+    def test_pruning_keeps_or_drops_whole_pairs(self, tmp_path: Path) -> None:
+        """Pelo mtime de cada arquivo, o "antes" (mais velho) saía e o "depois" ficava."""
+        import os
+
+        from emupipeline.web import preview
+
+        pairs = preview.CACHE_FILES // 2 + 1
+        for i in range(pairs):
+            ident = f"{i:016x}"
+            for side, mtime in (("before", 1000 + i), ("after", 2000 + i)):
+                f = tmp_path / f"{ident}-{side}.png"
+                f.write_bytes(b"x")
+                os.utime(f, ns=(mtime * 10**9, mtime * 10**9))
+        # O par 0 tem o "antes" mais velho de todos e o "depois" mais novo de todos.
+        newest = 10**6 * 10**9
+        os.utime(tmp_path / f"{0:016x}-after.png", ns=(newest, newest))
+        preview._prune(tmp_path)
+        left = sorted(p.name for p in tmp_path.iterdir())
+        idents = {name[:16] for name in left}
+        assert len(left) == 2 * len(idents) == preview.CACHE_FILES
+        assert f"{0:016x}" in idents and f"{1:016x}" not in idents  # sai o par mais velho
+
     def test_magick_timeout_is_a_clean_error(self, setup: Any, programs: Any) -> None:
         import subprocess
 

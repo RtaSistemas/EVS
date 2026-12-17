@@ -284,10 +284,10 @@ def for_device(name: str, device: str, known: set[str] | dict[str, Any]) -> str 
 
 
 def resolve(name: str) -> Chain:
-    """O preset `name`: do config (imaging.presets) ou embutido."""
-    from emupipeline.core.config import get_config
+    """O preset `name`: do config da execução (imaging.presets) ou embutido."""
+    from emupipeline.core.run_context import run_config
 
-    user = get_config().schema.imaging.presets
+    user = run_config().schema.imaging.presets
     spec = user.get(name) or BUILTIN.get(name)
     if spec is None:
         known = sorted({*BUILTIN, *user})

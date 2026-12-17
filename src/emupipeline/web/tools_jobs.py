@@ -18,12 +18,14 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.exec import lines as output_lines
 from emupipeline.tools.manifest import get_tool
 from emupipeline.tools.prefix import privilege_helper, resolve_prefix
 from emupipeline.web import idle
+from emupipeline.web.command_jobs import self_command
 from emupipeline.web.idle import IdleGuard, stop_gently
 
 if TYPE_CHECKING:
@@ -37,6 +39,49 @@ class ToolJobError(ValueError):
     """Pedido inválido ou impossível (ex.: precisa de root e não há pkexec)."""
 
 
+def user_writable_code() -> list[Path]:
+    """
+    O que o pkexec rodaria como root e este usuário pode alterar.
+
+    O programa (binário congelado ou interpretador, o link e o destino) e o pacote
+    `emupipeline` com a pasta que o contém. Se algum deles é gravável, qualquer programa
+    deste usuário trocaria o código que vai receber a senha de administrador.
+    """
+    exe = Path(sys.executable)
+    candidates = [exe, exe.parent, exe.resolve(), exe.resolve().parent]
+    if not getattr(sys, "frozen", False):
+        import emupipeline
+
+        package = Path(emupipeline.__file__).resolve().parent
+        candidates += [package, package.parent]
+    unique = list(dict.fromkeys(candidates))
+    return [p for p in unique if os.access(p, os.W_OK)]
+
+
+def _root_helper(root: Path, action: str, tools: list[str]) -> str:
+    """
+    O pkexec para rodar a instalação como root, ou a recusa com o caminho pelo terminal.
+
+    Raises:
+        ToolJobError: sem pkexec, ou o código que rodaria como root é gravável por este usuário.
+    """
+    terminal = f"sudo emupipeline tools {action} {' '.join(tools)} --prefix system"
+    helper = privilege_helper()
+    if helper is None:
+        raise ToolJobError(
+            f"Instalar em {root} precisa de senha de administrador, mas o pkexec "
+            f'não está disponível. Escolha "Este usuário" ou rode no terminal: {terminal}'
+        )
+    writable = user_writable_code()
+    if writable:
+        raise ToolJobError(
+            f"O painel não instala em {root} como administrador: o código que rodaria como "
+            f"root pode ser alterado por este usuário ({', '.join(map(str, writable))}). "
+            f'Escolha "Este usuário" ou rode no terminal: {terminal}'
+        )
+    return helper
+
+
 class ToolJobs:
     """Uma instalação (ou remoção) por vez, com eventos no EventLog do painel."""
 
@@ -45,6 +90,8 @@ class ToolJobs:
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
+        # Entre o start() e o Popen: um Cancelar aqui é cumprido logo que o processo existir.
+        self._launching = False
         self._cancelled = False
         self.last: dict[str, Any] | None = None
 
@@ -73,17 +120,7 @@ class ToolJobs:
         except (KeyError, ValueError) as exc:
             raise ToolJobError(str(exc.args[0] if exc.args else exc)) from exc
 
-        cmd = [
-            sys.executable,
-            "-m",
-            "emupipeline",
-            "tools",
-            action,
-            *tools,
-            "--prefix",
-            target.kind,
-            "--json",
-        ]
+        cmd = self_command("tools", action, *tools, "--prefix", target.kind, "--json")
         if action != "remove":
             cmd.append("--yes")
         if force and action != "remove":
@@ -94,14 +131,7 @@ class ToolJobs:
 
         elevate = target.needs_root and os.geteuid() != 0
         if elevate:
-            helper = privilege_helper()
-            if helper is None:
-                raise ToolJobError(
-                    f"Instalar em {target.root} precisa de senha de administrador, mas o pkexec "
-                    'não está disponível. Escolha "Este usuário" ou rode no terminal: '
-                    f"sudo emupipeline tools {action} {' '.join(tools)} --prefix system"
-                )
-            cmd = [helper, *cmd]
+            cmd = [_root_helper(target.root, action, tools), *cmd]
         return cmd, elevate
 
     def start(
@@ -135,25 +165,34 @@ class ToolJobs:
                 "returncode": None,
             }
             self.last = job
+            started = dict(job)  # antes da thread: ela pode terminar e mudar o job
+            self.events.publish("toolsjob", job=started)
+            self._launching = True
             self._thread = threading.Thread(
                 target=self._run, args=(job, cmd), name="emupipeline-tools", daemon=True
             )
             self._thread.start()
-        self.events.publish("toolsjob", job=dict(job))
-        return job
+        return started
 
     def cancel(self) -> bool:
         """
         Encerra o instalação em andamento (senha esquecida, download parado).
 
         Returns:
-            True se havia um processo e ele foi avisado para terminar.
+            True se havia um processo e ele foi avisado para terminar (ou, se ele ainda
+            está nascendo, se vai ser parado assim que existir).
         """
         with self._lock:
+            if self._launching:
+                self._cancelled = True  # o processo ainda não existe: _run para ele ao nascer
+                return True
             proc = self._proc
             if proc is None or proc.poll() is not None:
                 return False
             self._cancelled = True
+        return self._stop(proc)
+
+    def _stop(self, proc: Any) -> bool:
         if stop_gently(proc):
             return True
         # Não deu para mandar o sinal (instalação em /opt já roda como root).
@@ -182,6 +221,10 @@ class ToolJobs:
             with output_lines(cmd) as proc, IdleGuard(proc, limit_s=idle.TOOLS_IDLE_S) as guard:
                 with self._lock:
                     self._proc = proc
+                    self._launching = False
+                    stop_now = self._cancelled
+                if stop_now:
+                    self._stop(proc)
                 if proc.stdout is None:
                     raise RuntimeError("estado interno inválido: proc.stdout é None")
                 for line in proc.stdout:
@@ -204,6 +247,7 @@ class ToolJobs:
             )
         with self._lock:
             self._proc = None
+            self._launching = False
             cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
         job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"

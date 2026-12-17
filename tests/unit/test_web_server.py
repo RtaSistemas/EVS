@@ -124,6 +124,29 @@ class TestSettings:
         assert settings.current().source == "painel"
         assert get_config().get("videos", "crf") == 22  # próximas execuções
 
+    @pytest.mark.parametrize("route", ["save", "restore", "reload"])
+    def test_new_config_is_applied_under_the_start_lock(self, client, route: str) -> None:
+        """Uma tarefa que começasse no meio teria os handlers de log fechados."""
+        from emupipeline.core import settings
+
+        held: list[bool] = []
+        lock = client.app.state.start_lock
+        before = client.get("/api/settings").json()
+        with patch(
+            "emupipeline.core.logger.reset_loggers",
+            side_effect=lambda: held.append(lock.locked()),
+        ):
+            if route == "save":
+                payload = {"values": before["values"], "expected": before["revision"]}
+                r = client.post("/api/settings", json=payload)
+            elif route == "restore":
+                revision = settings.current().id  # type: ignore[union-attr]  # — já gravado
+                r = client.post("/api/settings/restore", json={"revision": revision})
+            else:
+                r = client.post("/api/config/reload")
+        assert r.status_code == 200 and held == [True]
+        assert not lock.locked()
+
     def test_invalid_comes_back_field_by_field(self, client) -> None:
         before = client.get("/api/settings").json()
         values = before["values"]
@@ -500,6 +523,148 @@ class TestOriginAndHeaders:
         assert (ui / "fonts" / "exo-2-latin-400-normal.woff2").exists()
 
 
+class TestNetworkMode:
+    """--host da rede: Host fixo e um token por execução (DNS rebinding, outra máquina)."""
+
+    TOKEN = "s3cret-token"
+    LAN = "http://192.168.0.10:8765"
+
+    @pytest.fixture
+    def lan(self, config_factory) -> Any:
+        config_factory()
+        hosts = ["127.0.0.1", "localhost", "[::1]", "192.168.0.10"]
+        app = create_app(JobManager(), allowed_hosts=hosts, token=self.TOKEN)
+        with TestClient(app, base_url=self.LAN) as c:
+            yield c
+
+    def test_rebinding_host_is_refused(self, lan) -> None:
+        """Com allowed_hosts=["*"], um site que reaponta o DNS passava pelo Origin."""
+        lan.cookies.set("emupipeline_token", self.TOKEN)
+        r = lan.post(
+            "/api/cancel",
+            headers={"Host": "attacker.example:8765", "Origin": "http://attacker.example:8765"},
+        )
+        assert r.status_code == 400
+
+    @pytest.mark.parametrize("path", ["/api/info", "/api/events", "/api/settings"])
+    def test_api_needs_the_token(self, lan, path: str) -> None:
+        r = lan.get(path)
+        assert r.status_code == 401 and "token" in r.json()["detail"]
+        assert lan.post("/api/cancel", headers={"Origin": self.LAN}).status_code == 401
+
+    def test_the_page_itself_opens_without_the_token(self, lan) -> None:
+        assert lan.get("/").status_code == 200  # a página avisa; só a API exige o token
+
+    def test_token_in_the_url_becomes_a_strict_cookie(self, lan) -> None:
+        r = lan.get(f"/?token={self.TOKEN}&x=1", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/?x=1"  # some da barra
+        cookie = r.headers["set-cookie"]
+        assert cookie.startswith(f"emupipeline_token={self.TOKEN};")
+        assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/" in cookie
+        assert r.headers["content-security-policy"].startswith("default-src 'self'")
+        assert lan.get("/api/info").status_code == 200
+        assert lan.post("/api/cancel", headers={"Origin": self.LAN}).status_code == 200
+
+    def test_only_the_token_moves_to_the_cookie(self, lan) -> None:
+        r = lan.get(f"/api/info?token={self.TOKEN}", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/api/info"
+
+    @pytest.mark.parametrize("wrong", ["", "s3cret", "s3cret-token-x", "S3CRET-TOKEN"])
+    def test_a_wrong_token_gets_nothing(self, lan, wrong: str) -> None:
+        r = lan.get(f"/?token={wrong}", follow_redirects=False)
+        assert r.status_code == 200 and "set-cookie" not in r.headers
+        lan.cookies.set("emupipeline_token", wrong)
+        assert lan.get("/api/info").status_code == 401
+
+    def test_loopback_mode_needs_no_token(self, client) -> None:
+        assert client.get("/api/info").status_code == 200
+        r = client.get("/?token=x", follow_redirects=False)
+        assert r.status_code == 200 and "set-cookie" not in r.headers
+
+    def test_network_hosts_are_pinned(self) -> None:
+        from emupipeline.web import server
+
+        with (
+            patch.object(server.socket, "gethostname", return_value="meupc"),
+            patch.object(server, "machine_addresses", return_value=["192.168.0.10"]),
+        ):
+            wildcard = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
+            specific = server.network_hosts("10.0.0.5")
+        assert "*" not in wildcard and "0.0.0.0" not in wildcard  # noqa: S104 — idem
+        assert {"127.0.0.1", "localhost", "meupc", "192.168.0.10"} <= set(wildcard)
+        assert "10.0.0.5" in specific and "10.0.0.5" not in wildcard
+
+    def test_machine_addresses(self) -> None:
+        from emupipeline.web import server
+
+        infos = [(2, 1, 6, "", ("192.168.0.10", 0)), (10, 1, 6, "", ("fe80::1", 0, 0, 2))]
+        with (
+            patch.object(server.socket, "getaddrinfo", return_value=infos),
+            patch.object(server, "_primary_address", return_value="192.168.0.10"),
+        ):
+            assert server.machine_addresses() == ["192.168.0.10", "[fe80::1]"]
+        with (
+            patch.object(server.socket, "getaddrinfo", side_effect=OSError("sem rede")),
+            patch.object(server, "_primary_address", return_value="10.1.2.3"),
+        ):
+            assert server.machine_addresses() == ["10.1.2.3"]
+        with (
+            patch.object(server.socket, "getaddrinfo", return_value=[]),
+            patch.object(server, "_primary_address", return_value=None),
+        ):
+            assert server.machine_addresses() == []
+
+    def test_primary_address_sends_nothing(self) -> None:
+        from unittest.mock import MagicMock
+
+        from emupipeline.web import server
+
+        probe = MagicMock()
+        probe.__enter__.return_value = probe
+        probe.getsockname.return_value = ("192.168.0.10", 40000)
+        with patch.object(server.socket, "socket", return_value=probe) as made:
+            assert server._primary_address() == "192.168.0.10"
+        made.assert_called_once_with(server.socket.AF_INET, server.socket.SOCK_DGRAM)
+        probe.connect.assert_called_once_with(("192.0.2.1", 9))
+        probe.send.assert_not_called()
+        probe.connect.side_effect = OSError("sem rota")
+        with patch.object(server.socket, "socket", return_value=probe):
+            assert server._primary_address() is None
+
+    def test_serve_on_the_network_prints_the_url_with_a_fresh_token(self) -> None:
+        from emupipeline.web import server
+
+        lines: list[str] = []
+        with (
+            patch.object(server, "create_app", wraps=server.create_app) as made,
+            patch.object(server, "_make_server") as srv,
+            patch.object(server, "machine_addresses", return_value=["192.168.0.10"]),
+        ):
+            server.serve("0.0.0.0", 8765, open_browser=False, announce=lines.append)  # noqa: S104 — servidor simulado
+            server.serve("0.0.0.0", 8765, open_browser=False, announce=lines.append)  # noqa: S104 — idem
+        assert srv.return_value.run.call_count == 2
+        tokens = [c.kwargs["token"] for c in made.call_args_list]
+        assert all(tokens) and tokens[0] != tokens[1] and len(tokens[0]) >= 32
+        assert "192.168.0.10" in made.call_args.kwargs["allowed_hosts"]
+        assert "*" not in made.call_args.kwargs["allowed_hosts"]
+        text = "\n".join(lines)
+        assert f"http://192.168.0.10:8765/?token={tokens[1]}" in text
+        assert "token" in text.lower() and "ATENÇÃO" in text
+
+    def test_serve_on_loopback_has_no_token(self) -> None:
+        from emupipeline.web import server
+
+        lines: list[str] = []
+        with (
+            patch.object(server, "create_app", wraps=server.create_app) as made,
+            patch.object(server, "_make_server"),
+        ):
+            server.serve("127.0.0.1", 8765, open_browser=False, announce=lines.append)
+        assert made.call_args.kwargs["token"] is None
+        assert "http://127.0.0.1:8765/\n" in "\n".join(lines) + "\n"
+        assert "token" not in "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # Originais (EVS-WO-007 T0)
 # ---------------------------------------------------------------------------
@@ -591,6 +756,58 @@ class TestOriginals:
             r = client.post("/api/originals/purge", json={"older_than_days": 0, "everything": True})
             assert r.status_code == 409
         assert not kept.exists()
+
+    @pytest.mark.parametrize(
+        ("name", "path", "body", "word"),
+        [
+            ("restore", "/api/originals/restore", {"run_id": RUN}, "restauração"),
+            ("purge", "/api/originals/purge", {"older_than_days": 1}, "limpeza"),
+        ],
+    )
+    def test_nothing_else_starts_while_originals_change(
+        self, client, kept: Path, name: str, path: str, body: dict[str, Any], word: str
+    ) -> None:
+        """Restaurar/apagar não marcava o painel ocupado: uma execução começava no meio."""
+        import threading
+
+        from emupipeline.web import originals_api
+
+        inside, release = threading.Event(), threading.Event()
+        real = getattr(originals_api, name)
+
+        def slow(*args: Any, **kwargs: Any) -> Any:
+            inside.set()
+            release.wait(5)
+            return real(*args, **kwargs)
+
+        done: list[Any] = []
+        with patch.object(originals_api, name, side_effect=slow):
+            worker = threading.Thread(target=lambda: done.append(client.post(path, json=body)))
+            worker.start()
+            assert inside.wait(5)
+            try:
+                for other, payload in (
+                    ("/api/run", {"steps": ["kpi_report"], "mode": "dry-run"}),
+                    ("/api/bench", {}),
+                    ("/api/tools/run", {"tools": ["chdman"], "prefix": "user"}),
+                    ("/api/originals/purge", {"older_than_days": 1, "dry_run": True}),
+                    ("/api/originals/restore", {"run_id": self.RUN, "dry_run": True}),
+                ):
+                    r = client.post(other, json=payload)
+                    assert r.status_code == 409 and word in r.json()["detail"], other
+            finally:
+                release.set()
+                worker.join(5)
+        assert done[0].status_code == 200
+        # Terminou: o painel está livre de novo.
+        r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
+        assert r.status_code == 200
+
+    def test_a_refused_request_does_not_leave_the_panel_busy(self, client) -> None:
+        r = client.post("/api/originals/restore", json={"run_id": "nao-existe"})
+        assert r.status_code == 404
+        r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
+        assert r.status_code == 200
 
     def test_from_other_origin_is_refused(self, client, kept: Path) -> None:
         r = client.post(
