@@ -13,7 +13,8 @@ Step 6 — Conversão PNG/JPG → WebP, no lugar (EVS-WO-005).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 from emupipeline.core import done, imaging, verify
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -22,9 +23,6 @@ from emupipeline.core.processor import BaseProcessor, ExecutorType
 from emupipeline.core.progress import size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @register
@@ -68,6 +66,10 @@ class WebPConverter(BaseProcessor):
         self.announce_space(files)
         self.run_parallel(files)
 
+    def _has_records(self, path: Path) -> bool:
+        """`path` é resultado de algum step (core.done)?"""
+        return done.has_records(Path(self.config.base_dir), file_sha256(path))
+
     def process_file(self, file_path: Path) -> str:
         dest = file_path.with_suffix(".webp")
         if self._mode == ExecutionMode.AUDIT:
@@ -88,7 +90,9 @@ class WebPConverter(BaseProcessor):
             checked = verify.image(dest)
             if not checked:
                 self.logger.warning(f"{dest.name} não decodifica ({checked}); refazendo.")
-            elif self.already_done(dest, key):
+            elif self.already_done(dest, key) or not self._has_records(dest):
+                # Sem registro nenhum: WebP de uma versão anterior (talvez ampliado e com
+                # preset) ou do usuário. Ele fica; refazer perderia esse trabalho.
                 self.discard(file_path, reason=f"{dest.name} já foi feito desta imagem")
                 self.note(detail=f"{dest.name} já existia; original guardado")
                 return "already_converted"

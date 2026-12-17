@@ -282,7 +282,13 @@ class ImageOrganizer(BaseProcessor):
         if "sha256" in rec:
             return bool(rec["sha256"] == digest)
         # Registro antigo, sem o hash: compara com o arquivo colocado (e guarda o hash).
-        if not existing or file_sha256(c.dest) != digest:
+        # Se ele já virou outro formato (sf2.png → sf2.webp, talvez ampliado e com
+        # preset), não há o que comparar: conta como o mesmo — colocar o PNG de novo
+        # faria o step 6 trocar o WebP pronto por uma conversão do original.
+        if existing:
+            if file_sha256(c.dest) != digest:
+                return False
+        elif not any(c.dest.with_suffix(ext).is_file() for ext in _PLACED_IMAGE_EXTS):
             return False
         if self._mode == ExecutionMode.NORMAL:
             self._remember(c, digest)
@@ -336,6 +342,10 @@ class ImageOrganizer(BaseProcessor):
             report = Path(reports_dir) / "unmatched_images.txt"
             report.write_text("\n".join(sorted(self._unmatched)), encoding="utf-8")
             self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
+
+
+# Formatos em que uma imagem colocada pode estar depois dos outros steps (WebP do step 6).
+_PLACED_IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".avif")
 
 
 def image_stem(images_dir: Path, game: GameInfo, organization_mode: str) -> Path | None:
