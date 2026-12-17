@@ -678,3 +678,46 @@ class TestDoneSurvivesInPlace:
         assert step.already_done(src)
         assert step.already_done(src, "k1")
         assert not step.already_done(src, "k2")
+
+
+class TestFilesProcessedCountsFiles:
+    """metrics.json: processados ≤ arquivos; contagens extras e 'nada a fazer' não somam."""
+
+    def test_extra_tallies_are_not_files(self, config_factory, tmp_project) -> None:
+        class Tally(BaseProcessor):
+            def process_file(self, file_path: Path) -> str:
+                self.update_stat("small")
+                self.update_stat("blurry")
+                return "measured"
+
+        config_factory()
+        proc = Tally("t")
+        proc.run_parallel(_files(tmp_project, ["a.png", "b.png"]), threads=1)
+        assert proc.last_metrics is not None
+        assert proc.last_metrics.files_processed == 2
+        assert proc.last_metrics.files_skipped == 0
+        assert proc.get_stats()["small"] == 2  # o painel continua vendo as contagens
+
+    @pytest.mark.parametrize(
+        "status", ["already_done", "up_to_date", "no_profile", "already_converted"]
+    )
+    def test_nothing_done_counts_as_skipped(self, config_factory, tmp_project, status) -> None:
+        class Noop(BaseProcessor):
+            def process_file(self, file_path: Path) -> str:
+                return status if file_path.stem == "a" else "converted"
+
+        config_factory()
+        proc = Noop("n")
+        proc.run_parallel(_files(tmp_project, ["a.png", "b.png"]), threads=1)
+        assert proc.last_metrics is not None
+        assert proc.last_metrics.files_processed == 1
+        assert proc.last_metrics.files_skipped == 1
+
+    def test_collisions_still_count_as_skipped(self, config_factory, tmp_project) -> None:
+        config_factory()
+        proc = SizedProcessor("s")
+        files = _files(tmp_project, ["a.png", "a.jpg"])
+        kept = proc.unique_outputs(files, lambda p: p.with_suffix(".webp"))
+        proc.run_parallel(kept, threads=1)
+        assert proc.last_metrics is not None
+        assert (proc.last_metrics.files_processed, proc.last_metrics.files_skipped) == (1, 1)

@@ -595,10 +595,12 @@ class BaseProcessor(ABC):
                     self._metrics.extra["aborted_by_breaker"] = True
         stats = self.get_stats()
         if self._metrics:
+            with self._records_lock:
+                statuses = [r.status for r in self._records]
+            # Processados: pelo resultado de cada arquivo, não pelas estatísticas (onde
+            # um step também conta classes, como a triagem: small, blurry…).
             self._metrics.files_processed = sum(
-                v
-                for k, v in stats.items()
-                if k not in _NOT_PROCESSED and k not in SIZE_KEYS and not is_skip(k)
+                1 for st in statuses if st not in _NOT_PROCESSED and not is_skip(st)
             )
             self._metrics.files_skipped = sum(v for k, v in stats.items() if is_skip(k))
             self._metrics.files_error = stats.get("error", 0)
