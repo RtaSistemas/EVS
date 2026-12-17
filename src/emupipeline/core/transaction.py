@@ -37,6 +37,9 @@ if TYPE_CHECKING:
 
 # Começo do nome de todo arquivo parcial do programa (atomic_write, escrita em duas fases).
 PARTIAL_PREFIX = ".emupipeline-partial-"
+# Maior nome de arquivo (bytes) no Linux (ext4, btrfs, xfs…).
+NAME_MAX = 255
+_MAX_SUFFIX = 32
 
 # Arquivo que replace_directory deixa na pasta que monta: só uma pasta com ele é trocada.
 DIR_MARKER = ".emupipeline-folder"
@@ -119,8 +122,18 @@ def partial_path(dest: Path, tag: str = "") -> Path:
     Oculto e com um prefixo que só o programa usa (`PARTIAL_PREFIX`): só esses nomes
     são apagados por remove_stale_partials. A extensão final fica no fim (as
     ferramentas escolhem o formato por ela); `tag` entra antes dela.
+
+    O nome cabe em NAME_MAX bytes: se preciso, o começo do nome original é cortado
+    (em bytes, sem partir um caractere). Extensão com mais de `_MAX_SUFFIX` bytes
+    não é extensão: vira parte do nome.
     """
-    return dest.with_name(f"{PARTIAL_PREFIX}{dest.stem}{tag}{dest.suffix}")
+    stem, suffix = dest.stem, dest.suffix
+    if len(os.fsencode(suffix)) > _MAX_SUFFIX:
+        stem, suffix = dest.name, ""
+    budget = NAME_MAX - len(os.fsencode(f"{PARTIAL_PREFIX}{tag}{suffix}"))
+    while len(os.fsencode(stem)) > budget:
+        stem = stem[:-1]
+    return dest.with_name(f"{PARTIAL_PREFIX}{stem}{tag}{suffix}")
 
 
 def _create_temp(dest_path: Path) -> Path:

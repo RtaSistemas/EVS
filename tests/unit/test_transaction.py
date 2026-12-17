@@ -394,3 +394,63 @@ class TestFileMode:
             assert self._mode(tmp) == expected
             tmp.write_bytes(b"new")
         assert self._mode(dest) == expected
+
+
+class TestLongNames:
+    """Um nome válido de até 255 bytes também grava: o temporário cabe no limite."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "A" * 236 + ".png",
+            "A" * 251 + ".png",
+            "é" * 125 + ".png",
+            "Jogo " + "ç" * 120 + ".webp",
+            "B" * 255,
+            "x." + "y" * 253,
+        ],
+    )
+    def test_atomic_write_with_a_long_name(self, tmp_path, name):
+        import os
+
+        dest = tmp_path / name
+        assert len(os.fsencode(dest.name)) <= 255
+        dest.write_bytes(b"velho")
+        with atomic_write(dest) as tmp:
+            assert len(os.fsencode(tmp.name)) <= 255
+            tmp.name.encode("utf-8")  # cortado no limite de um caractere
+            tmp.write_bytes(b"novo")
+        assert dest.read_bytes() == b"novo"
+        assert sorted(p.name for p in tmp_path.iterdir()) == [name]
+
+    def test_long_name_keeps_the_extension(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        p = partial_path(tmp_path / ("A" * 240 + ".chd"), "-1a2b3c4d")
+        assert p.name.startswith(PARTIAL_PREFIX + "A")
+        assert p.name.endswith("A-1a2b3c4d.chd")
+        assert len(p.name.encode()) == 255
+
+    def test_short_name_is_not_cut(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        stem = "A" * (255 - len(PARTIAL_PREFIX) - len(".chd"))
+        assert partial_path(tmp_path / f"{stem}.chd").name == f"{PARTIAL_PREFIX}{stem}.chd"
+
+    def test_non_utf8_name_is_cut_in_bytes(self, tmp_path):
+        import os
+
+        from emupipeline.core.transaction import partial_path
+
+        name = os.fsdecode(b"\xe9" * 240 + b".png")
+        p = partial_path(tmp_path / name, "-1a2b3c4d")
+        assert len(os.fsencode(p.name)) == 255
+        assert p.name.endswith("-1a2b3c4d.png")
+
+    def test_extension_limit_is_32_bytes(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        ok = "." + "e" * 31
+        assert partial_path(tmp_path / f"a{ok}", "-t").name == f"{PARTIAL_PREFIX}a-t{ok}"
+        long = "." + "e" * 32
+        assert partial_path(tmp_path / f"a{long}", "-t").name == f"{PARTIAL_PREFIX}a{long}-t"
