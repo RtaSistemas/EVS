@@ -55,6 +55,19 @@ class TestShowAndGet:
         assert code == 2 and "config import" in err
 
 
+class TestBrokenDatabase:
+    def test_a_file_that_is_not_a_database_exits_2_with_a_message(
+        self, tmp_path: Path, monkeypatch: Any, capsys: Any
+    ) -> None:
+        bad = tmp_path / "settings.db"
+        bad.write_bytes(b"isto nao e um banco sqlite" * 100)
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(bad))
+        for argv in (("show",), ("set", "videos.crf=23")):
+            code, _, err = _run(capsys, *argv)
+            assert code == 2
+            assert str(bad) in err and "not a database" in err
+
+
 class TestSet:
     def test_set_saves_a_new_version(self, config_factory: Any, capsys: Any) -> None:
         config_factory()

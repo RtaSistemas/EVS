@@ -132,6 +132,26 @@ class TestModesAndOptions:
         err = capsys.readouterr().err
         assert "emupipeline --web" in err and "Traceback" not in err
 
+    def test_check_env_without_config_says_where_to_configure(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        with pytest.raises(SystemExit) as exc:
+            _main("--check-env")
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "emupipeline --web" in err and "Traceback" not in err
+
+    def test_check_env_with_invalid_config_exits_2(self, tmp_path, monkeypatch, capsys) -> None:
+        bad = tmp_path / "config.yaml"
+        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
+        with pytest.raises(SystemExit) as exc:
+            _main("--check-env")
+        assert exc.value.code == 2
+        assert "crf" in capsys.readouterr().err
+
     def test_run_refused_while_another_process_holds_the_lock(self, config_factory, capsys) -> None:
         from emupipeline.core import runlock
         from emupipeline.core.config import get_config

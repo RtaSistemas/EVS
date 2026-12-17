@@ -420,6 +420,28 @@ class TestSummaryAndCli:
         assert main(["restore", "nao-existe"]) == 2
 
 
+class TestCliWithoutConfig:
+    """Sem configuração (ou com uma inválida): mensagem e código 2, sem traceback."""
+
+    @pytest.mark.parametrize("argv", [["list"], ["restore", "r1"], ["purge", "--older-than", "1"]])
+    def test_nothing_configured(self, tmp_path: Path, monkeypatch, capsys, argv) -> None:
+        from emupipeline.trash.cli import main
+
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        assert main(argv) == 2
+        assert "emupipeline --web" in capsys.readouterr().err
+
+    def test_invalid_config(self, tmp_path: Path, monkeypatch, capsys) -> None:
+        from emupipeline.trash.cli import main
+
+        bad = tmp_path / "config.yaml"
+        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
+        assert main(["list"]) == 2
+        assert "crf" in capsys.readouterr().err
+
+
 class TestRemainingBranches:
     """Ramos de erro e casos raros: a meta de trash.py é 100% (WO-001 T14)."""
 

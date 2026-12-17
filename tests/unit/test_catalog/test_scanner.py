@@ -145,6 +145,102 @@ class TestOddFolders:
         assert report.errors >= 1
 
 
+class TestConcurrentScans:
+    """Duas varreduras do mesmo catálogo ao mesmo tempo apagavam linhas uma da outra."""
+
+    def test_a_second_scan_is_refused_while_one_runs(self, conn, library: Path) -> None:
+        from emupipeline.catalog.db import connect
+
+        _scan(conn, library)
+        (library / "Emulation" / "roms" / "gb" / "New.gb").write_bytes(b"new")
+        db = library.parent / "catalog.db"
+        real = scanner_mod.identify
+        refused: list[str] = []
+        fired: list[bool] = []
+
+        def during(path: Path, **kw: Any) -> Any:
+            if not fired:
+                fired.append(True)
+                other = connect(db)
+                try:
+                    _scan(other, library)
+                except ScanError as exc:
+                    refused.append(str(exc))
+                finally:
+                    other.close()
+            return real(path, **kw)
+
+        with patch.object(scanner_mod, "identify", side_effect=during):
+            report = _scan(conn, library)
+        assert refused and "outra varredura" in refused[0]
+        assert report.status == "done" and report.removed == 0
+        assert len(_files(conn)) == 5
+
+    def test_the_lock_is_released_after_the_scan(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        assert _scan(conn, library).status == "done"
+
+    def test_the_lock_is_released_after_a_failure(self, conn, library: Path) -> None:
+        with (
+            patch.object(Scanner, "_store", side_effect=RuntimeError("disco caiu")),
+            pytest.raises(RuntimeError),
+        ):
+            _scan(conn, library)
+        assert _scan(conn, library).status == "done"
+
+    def test_the_lock_file_sits_next_to_the_catalog(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        assert (library.parent / "catalog.db.lock").exists()
+
+    def test_an_in_memory_catalog_needs_no_lock(self, library: Path) -> None:
+        from emupipeline.catalog.db import connect
+
+        mem = connect(":memory:")
+        try:
+            assert _scan(mem, library).new == 4
+        finally:
+            mem.close()
+
+
+class TestEmptyRoot:
+    """Pasta de rede desmontada: a raiz aparece vazia e não pode esvaziar o catálogo."""
+
+    def test_an_empty_root_does_not_remove_the_volume_rows(
+        self, conn, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        lib = tmp_path / "share"
+        (lib / "gb").mkdir(parents=True)
+        (lib / "gb" / "a.gb").write_bytes(b"a")
+        _scan(conn, lib, detect_root=False)
+        (lib / "gb" / "a.gb").unlink()
+        (lib / "gb").rmdir()
+        with caplog.at_level(logging.WARNING, logger=LOG.name):
+            report = _scan(conn, lib, detect_root=False)
+        assert report.seen == 0 and report.removed == 0
+        assert "gb/a.gb" in _files(conn)
+        assert any("vazia" in r.getMessage() for r in caplog.records)
+
+    def test_a_root_with_files_still_removes_what_vanished(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "share"
+        (lib / "gb").mkdir(parents=True)
+        (lib / "gb" / "a.gb").write_bytes(b"a")
+        (lib / "gb" / "b.gb").write_bytes(b"b")
+        _scan(conn, lib, detect_root=False)
+        (lib / "gb" / "a.gb").unlink()
+        report = _scan(conn, lib, detect_root=False)
+        assert report.removed == 1 and set(_files(conn)) == {"gb/b.gb"}
+
+    def test_an_empty_first_scan_is_quiet(
+        self, conn, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        lib = tmp_path / "new"
+        lib.mkdir()
+        with caplog.at_level(logging.WARNING, logger=LOG.name):
+            report = _scan(conn, lib, detect_root=False)
+        assert report.status == "done" and report.removed == 0
+        assert not any("vazia" in r.getMessage() for r in caplog.records)
+
+
 class TestIncremental:
     def test_second_scan_reads_nothing(self, conn, library: Path) -> None:
         _scan(conn, library)
@@ -300,6 +396,16 @@ class TestFiltersAndSystems:
         report = _scan(conn, lib, detect_root=False)
         assert set(_files(conn)) == {"gb/real.gb"}
         assert report.ignored == 2
+
+    def test_a_fifo_is_ignored_and_does_not_hang(self, conn, tmp_path: Path) -> None:
+        """Um FIFO (ou soquete, dispositivo) na pasta travava a varredura para sempre."""
+        lib = tmp_path / "lib"
+        (lib / "gb").mkdir(parents=True)
+        (lib / "gb" / "real.gb").write_bytes(b"r")
+        os.mkfifo(lib / "gb" / "pipe.gb")
+        report = _scan(conn, lib, detect_root=False)
+        assert set(_files(conn)) == {"gb/real.gb"}
+        assert report.ignored == 1 and report.seen == 1
 
     def test_system_change_is_updated_without_reading(self, conn, tmp_path: Path) -> None:
         lib = tmp_path / "lib"

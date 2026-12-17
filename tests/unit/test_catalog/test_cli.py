@@ -68,6 +68,23 @@ class TestCommands:
         )
         assert "não encontrada" in capsys.readouterr().err
 
+    def test_scan_refused_while_another_scan_holds_the_catalog(
+        self, tmp_path: Path, library: Path, capsys: Any
+    ) -> None:
+        """O painel roda o mesmo comando: o lock do terminal vale para os dois."""
+        import fcntl
+        import os
+
+        db = tmp_path / "c.db"
+        assert run("--db", str(db), "init") == 0
+        fd = os.open(f"{db}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert run("--db", str(db), "scan", str(library), "--device", "d") == 2
+        finally:
+            os.close(fd)
+        assert "outra varredura" in capsys.readouterr().err
+
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2
         assert "não encontrado" in capsys.readouterr().err
@@ -115,6 +132,26 @@ class TestSettings:
         assert catalog_cli._settings(None).db is None
         with pytest.raises(SystemExit, match="--db"):
             run("init")
+
+    def test_invalid_config_is_reported_not_ignored(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any
+    ) -> None:
+        """ConfigError é SystemExit: antes era engolido e o catálogo usava os padrões."""
+        bad = tmp_path / "config.yaml"
+        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
+        assert run("--db", str(tmp_path / "c.db"), "init") == 2
+        assert "crf" in capsys.readouterr().err
+        assert not (tmp_path / "c.db").exists()
+
+    def test_missing_legacy_config_file_is_reported(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any
+    ) -> None:
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "sumiu.yaml"))
+        assert run("--db", str(tmp_path / "c.db"), "init") == 2
+        assert "sumiu.yaml" in capsys.readouterr().err
 
 
 class TestDispatch:

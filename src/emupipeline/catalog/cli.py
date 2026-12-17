@@ -36,14 +36,26 @@ class _Settings:
 
 
 def _settings(db_arg: str | None) -> _Settings:
-    """Lê a configuração, se houver. Sem ela, usa os padrões."""
+    """
+    Lê a configuração, se houver. Sem ela, usa os padrões.
+
+    Raises:
+        CatalogError: a configuração existe mas é inválida (ou EMUPIPELINE_CONFIG
+            aponta para um arquivo que não existe); não vale ignorar em silêncio.
+    """
+    from emupipeline.catalog.db import CatalogError
+    from emupipeline.core.config import NotConfigured, get_config
+    from emupipeline.core.config_schema import ConfigError
+
     settings = _Settings(db=Path(db_arg).expanduser() if db_arg else None)
     try:
-        from emupipeline.core.config import get_config
-
         cfg = get_config()
-    except (FileNotFoundError, SystemExit):
+    except NotConfigured:
         return settings
+    except ConfigError as exc:
+        raise CatalogError(f"Configuração inválida.{exc.code}") from None
+    except FileNotFoundError as exc:
+        raise CatalogError(str(exc)) from None
     if settings.db is None:
         from emupipeline.catalog.db import configured_db_path
 

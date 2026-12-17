@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import sqlite3
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -205,4 +206,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except (_Refused, settings.SettingsError, OSError) as exc:
         print(f"✗ {exc}", file=sys.stderr)
+        return 2
+    except sqlite3.DatabaseError as exc:
+        print(
+            f"✗ Banco de configurações ilegível ({settings.settings_path()}): {exc}",
+            file=sys.stderr,
+        )
         return 2

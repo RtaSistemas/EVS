@@ -84,6 +84,40 @@ class TestLines:
         assert got == ["e"]
 
 
+class TestNoStdin:
+    """O programa não herda o stdin: um pedido de senha escondido (7z) não espera para sempre."""
+
+    @pytest.fixture
+    def open_stdin(self) -> Any:
+        """O fd 0 deste processo vira um pipe aberto e vazio (como um terminal calado)."""
+        import os
+
+        read_end, write_end = os.pipe()
+        saved = os.dup(0)
+        os.dup2(read_end, 0)
+        try:
+            yield
+        finally:
+            os.dup2(saved, 0)
+            for fd in (saved, read_end, write_end):
+                os.close(fd)
+
+    def test_run_child_reads_end_of_file_at_once(self, open_stdin: Any) -> None:
+        r = ex.run([PY, "-c", "import sys; print(repr(sys.stdin.read()))"], timeout=5)
+        assert r.stdout.strip() == "''"
+
+    def test_run_passes_devnull(self) -> None:
+        with patch("emupipeline.core.exec.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "", "")
+            ex.run(["7z", "l", "a.7z"], timeout=5)
+        assert run.call_args.kwargs["stdin"] is subprocess.DEVNULL
+
+    def test_lines_passes_devnull(self) -> None:
+        with patch("emupipeline.core.exec.subprocess.Popen") as popen, ex.lines(["x"]):
+            pass
+        assert popen.call_args.kwargs["stdin"] is subprocess.DEVNULL
+
+
 class TestSpawn:
     def test_detached_and_not_waited(self) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen") as popen:

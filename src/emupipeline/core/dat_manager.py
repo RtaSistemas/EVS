@@ -102,14 +102,24 @@ class GameInfo:
 
 
 def _default_cache_db() -> Path | None:
-    """<base_dir>/.cache/dat-cache.db do config atual (None sem config)."""
+    """
+    <base_dir>/.cache/dat-cache.db do config atual (None sem config).
+
+    Config inválido: o DAT ainda é lido (o cache é só cache), mas com um aviso;
+    antes o ConfigError (um SystemExit) era engolido sem dizer nada.
+    """
+    from emupipeline.core.config_schema import ConfigError
+
     try:
         from emupipeline.core.config import get_config
 
         cfg = get_config()
 
         return Path(cfg.base_dir) / ".cache" / "dat-cache.db"
-    except (FileNotFoundError, SystemExit, OSError, AttributeError):
+    except ConfigError as exc:
+        log.warning(f"Configuração inválida; o DAT será lido sem cache.{exc.code}")
+        return None
+    except (FileNotFoundError, OSError, AttributeError):
         return None
 
 
@@ -175,9 +185,11 @@ class DatMaster:
 
     def _index_game(self, game: GameInfo) -> None:
         self.rom_map[game.name] = game
-        is_clone = game.parent != game.name
-        # title_map prioriza o parent
-        if game.clean_title and (game.clean_title not in self.title_map or not is_clone):
+        if not game.clean_title:
+            return
+        # title_map prioriza o parent; entre iguais, vence o primeiro do DAT.
+        current = self.title_map.get(game.clean_title)
+        if current is None or (current.parent != current.name and game.parent == game.name):
             self.title_map[game.clean_title] = game
 
     def _parse_xml(self) -> None:

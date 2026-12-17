@@ -357,8 +357,16 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
     # Verifica ambiente e sai
     if hasattr(args, "check_env") and args.check_env:
         from emupipeline.core.config import get_config
+        from emupipeline.core.config_schema import ConfigError
 
-        cfg = get_config()
+        try:
+            cfg = get_config()
+        except NotConfigured as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            raise SystemExit(2) from None
+        except ConfigError as exc:
+            print(exc.code, file=sys.stderr)
+            raise SystemExit(2) from None
         from emupipeline.core.env_checker import EnvironmentChecker
 
         checker = EnvironmentChecker(cfg)

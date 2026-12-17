@@ -17,6 +17,17 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **metrics.json:** arquivos processados não somam mais as classes da triagem (small, blurry…) nem os que já estavam prontos (`already_done`, `up_to_date`, `no_profile`, `already_converted`, agora pulados).
 - **Steps em processos:** cada arquivo ia para uma pasta de originais com outro `run_id`; agora todos ficam na mesma execução e `trash restore <run_id>` acha tudo.
 
+### 🛡️ Auditoria: catálogo, configuração e terminal (2026-12-16)
+
+- **Catálogo, uma varredura por vez:** duas varreduras do mesmo `catalog.db` ao mesmo tempo (terminal e painel) apagavam as linhas uma da outra. Agora a segunda é recusada com uma mensagem clara (código 2); o lock fica em `<catalog.db>.lock`.
+- **Catálogo, FIFO na pasta:** um FIFO, soquete ou dispositivo no meio das ROMs travava `catalog scan` para sempre. Só arquivos comuns são lidos; o resto conta como ignorado.
+- **Catálogo, pasta vazia:** varrer uma pasta de rede desmontada (raiz vazia) apagava do catálogo todo o volume. Com zero arquivos vistos num volume que já tinha arquivos, nada é removido e aparece um aviso.
+- **DAT com título repetido:** com o cache do DAT, um título limpo (ex.: `Tetris (USA)` e `Tetris (Japan)`) podia apontar para outro jogo do que na primeira leitura do XML. Agora o cache devolve os jogos na ordem do DAT e, entre dois parents com o mesmo título, vence o primeiro do DAT (um parent continua vencendo um clone).
+- **Banco de configurações estragado:** se `settings.db` não for um banco SQLite (ou estiver travado), `emupipeline config` mostrava `cannot rollback - no transaction is active` e um traceback. Agora aparece o erro real e o caminho do banco, com código 2.
+- **`trash` e `--check-env` sem configuração:** `emupipeline trash list|restore|purge` e `emupipeline --check-env` mostravam um traceback quando nada estava configurado. Agora dizem onde configurar (ou quais campos estão inválidos) e saem com código 2.
+- **Catálogo com configuração inválida:** `emupipeline catalog` ignorava em silêncio uma configuração inválida (e um `EMUPIPELINE_CONFIG` apontando para arquivo inexistente) e seguia com os padrões. Agora mostra os campos recusados e sai com código 2. Sem configuração nenhuma continua como antes (`--db` obrigatório). O cache do DAT, com configuração inválida, avisa que vai ler o DAT sem cache.
+- **Programas externos sem stdin:** `catalog scan` podia parar para sempre num `.7z` com cabeçalho criptografado, porque o `7z` pedia a senha no terminal. Nenhum programa externo herda mais o stdin (recebe `/dev/null`).
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.
