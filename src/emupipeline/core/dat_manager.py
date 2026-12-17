@@ -298,7 +298,8 @@ class DatMaster:
     ) -> tuple[GameInfo | None, str | None]:
         """
         Busca em 3 camadas: exata ROM → exata título → fuzzy.
-        Retorna (GameInfo, match_type) ou (None, None).
+        Retorna (GameInfo, match_type) ou (None, None). O GameInfo é o do jogo casado:
+        um clone continua clone (`game.parent` dá o parent).
         """
         game, match_type, _ = self.search_scored(filename, fuzzy_threshold)
         return game, match_type
@@ -318,8 +319,9 @@ class DatMaster:
         #    "mahjong_game"); normalizar tira parênteses e "_" e cairia em outro jogo.
         for key in (raw, stem):
             if key in self.rom_map:
-                game = self.rom_map[key]
-                return self.rom_map.get(game.parent, game), "exact_rom", 1.0
+                # O próprio jogo (um clone continua clone): quem chama leva ao parent
+                # (step 5: image_stem) e sabe se a imagem é do jogo ou de um clone.
+                return self.rom_map[key], "exact_rom", 1.0
 
         # 2. Match exato pelo título limpo
         if stem in self.title_map:

@@ -9,6 +9,10 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
+
+- **Organizar imagens:** com `sf2.png` e a capa do clone `Street Fighter II' - Champion Edition.png` na caixa de entrada, `sf2.png` na biblioteca ficava com a capa do clone (todo exato empatava e decidia a ordem alfabética do caminho). Agora o nome da ROM vence o título, o título vence o aproximado, e a imagem do próprio jogo vence a de um clone; uma capa de clone já colocada é trocada pela do jogo na próxima execução.
+
 ### 🛡️ Painel em rede e instalação de ferramentas (2026-12-17)
 
 - **Instalar como administrador pelo painel:** a recusa só olhava o próprio interpretador e o pacote; um venv do root dentro da home do usuário passava, e bastava renomeá-lo para o `pkexec` rodar outro Python como root. Agora cada pasta até `/` (do interpretador, do pacote e de cada entrada do `sys.path` antes dele) precisa ser do root e não gravável pelo usuário, e o comando elevado roda com `python -I`.

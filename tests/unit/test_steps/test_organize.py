@@ -404,6 +404,73 @@ class TestPlanDecidePlace:
             assert org.get_stats()["matched"] == 1
             assert org.get_stats()["skipped_better_match"] == 2
 
+    CLONE_TITLE = "Street Fighter II' - Champion Edition.png"  # exact_title do clone sf2ce
+
+    def test_parent_rom_beats_clone_title_in_the_same_run(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """sf2.png e a capa do clone sf2ce: sf2.png fica com a do próprio jogo."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2.png", self.CLONE_TITLE)
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_own_title_beats_clone_title(self, config_factory, tmp_project, sample_dat):
+        """Dois exact_title: o do próprio jogo vence o do clone (não a ordem alfabética)."""
+        src, out = self._setup(config_factory, tmp_project)
+        own = "Street Fighter II_ The World Warrior.png"  # "_" vem depois de "'" no caminho
+        self._images(src, self.CLONE_TITLE, own)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == own.encode()
+
+    def test_own_rom_beats_clone_rom(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "SF2CE.png", "sf2.png")
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+
+    def test_exact_rom_beats_exact_title(self, config_factory, tmp_project, sample_dat):
+        """'Aaa…' viria antes de 'kof97.png' no caminho; o nome da ROM vence o título."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "kof97.png", "The King of Fighters '97.png")
+        self._run(sample_dat)
+        assert (out / "kof97.png").read_bytes() == b"kof97.png"
+
+    def test_clone_title_placed_earlier_is_replaced_by_parent_rom(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Uma execução antiga colocou a capa do clone: o nome da ROM do jogo a substitui."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.CLONE_TITLE)
+        self._run(sample_dat)
+        self._images(src, "sf2.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        # Estável: a próxima execução não troca de novo.
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_parent_rom_placed_earlier_is_kept(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2.png")
+        self._run(sample_dat)
+        self._images(src, self.CLONE_TITLE)
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_clone_flag_is_recorded(self, config_factory, tmp_project, sample_dat):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.CLONE_TITLE, "kof97.png")
+        self._run(sample_dat)
+        data = json.loads((out / ".emupipeline-placements.json").read_text(encoding="utf-8"))
+        assert data["entries"]["sf2.png"]["clone"] is True
+        assert data["entries"]["kof97.png"]["clone"] is False
+
     def test_higher_fuzzy_wins_in_the_same_run(self, config_factory, tmp_project, sample_dat):
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, FUZZY_LO, FUZZY_HI)

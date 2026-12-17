@@ -431,6 +431,8 @@ flowchart TD
     F -- copy --> CP["Copy the file"]
 ```
 
+**When two pictures want the same game:** a ROM-name match beats a title match, and a title match beats a fuzzy one; then the higher score wins; then the picture of the game itself beats the picture of a clone (a clone's picture is saved under the parent's name). A later run replaces a placed picture only with a strictly better match.
+
 **How names are cleaned before the fuzzy test:** The step removes tags such as `(USA)` or `[!]`, changes letters to lowercase, and removes punctuation and extra spaces.
 
 **Pick a good `images.fuzzy_threshold`:**

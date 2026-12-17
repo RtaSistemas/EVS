@@ -7,16 +7,18 @@ criando symlinks relativos ou cópias na pasta de saída organizada.
 Três fases (EVS-WO-001, T4 / decisão D3):
 
 1. **Planejar**: casa cada imagem com o DAT (sem escrever nada).
-2. **Decidir**: por destino fica um candidato — exato vence aproximado
-   (fuzzy); entre aproximados vence a maior nota; empate vai para o caminho
-   de origem em ordem alfabética. O resultado não depende da ordem das
+2. **Decidir**: por destino fica um candidato — o nome da ROM vence o título
+   exato, que vence o aproximado (fuzzy); entre aproximados vence a maior nota;
+   depois, a imagem do próprio jogo vence a de um clone levada ao parent. Só no
+   empate total decide o caminho de origem. O resultado não depende da ordem das
    threads (antes, duas imagens para o mesmo destino corriam uma contra a outra).
 3. **Colocar**: um escritor por destino; cria a cópia/link num temporário e
    troca por rename. O que estava lá vai para a pasta de originais.
 
 Contra execuções anteriores vale o registro `.emupipeline-placements.json` de
-cada pasta de saída: um exato substitui um aproximado; um aproximado só
-substitui outro aproximado de nota menor; nada substitui um exato nem um
+cada pasta de saída, com a mesma ordem: só um match estritamente melhor
+substitui o colocado (o nome da ROM substitui a capa de um clone colocada por
+título; um aproximado só substitui outro de nota menor); nada substitui um
 arquivo que o registro não conhece (este só com `images.overwrite: true` e
 match exato, como antes).
 
@@ -52,6 +54,17 @@ SIDECAR = ".emupipeline-placements.json"
 _STAT = {"copied": "matched", "linked": "matched", "no_match": "unmatched"}
 
 
+# Qualidade do tipo de match: menor = melhor. O nome da ROM é o mais forte; o título
+# limpo pode coincidir entre jogos; o aproximado é o mais fraco.
+_KIND_ORDER = {"exact_rom": 0, "exact_title": 1, "fuzzy": 2}
+
+
+def _quality(match_type: str, score: float, clone: bool) -> tuple[int, float, bool]:
+    """Chave de qualidade (menor = melhor): tipo do match, maior nota, o próprio jogo
+    antes de um clone levado ao parent."""
+    return (_KIND_ORDER.get(match_type, len(_KIND_ORDER)), -score, clone)
+
+
 @dataclass(frozen=True)
 class _Candidate:
     """Uma imagem casada com um destino."""
@@ -61,20 +74,28 @@ class _Candidate:
     match_type: str  # exact_rom | exact_title | fuzzy
     score: float
     rom_name: str
+    clone: bool = False  # casou com um clone, levado ao nome do parent
 
     @property
     def exact(self) -> bool:
         return self.match_type != "fuzzy"
 
-    def beats(self, match_type: str, score: float) -> bool:
-        """True se este candidato deve substituir uma colocação (match_type, score)."""
-        if self.exact:
-            return match_type == "fuzzy"
-        return match_type == "fuzzy" and self.score > score
+    def quality(self) -> tuple[int, float, bool]:
+        """Chave de qualidade deste candidato (menor = melhor)."""
+        return _quality(self.match_type, self.score, self.clone)
 
-    def rank(self) -> tuple[int, float, str]:
-        """Menor = melhor: exato primeiro, maior nota, depois o caminho."""
-        return (0 if self.exact else 1, -self.score, str(self.source))
+    def beats(self, rec: dict[str, Any]) -> bool:
+        """True se este candidato deve substituir a colocação registrada em `rec`.
+
+        Só um match estritamente melhor substitui: nunca oscila entre execuções.
+        """
+        return self.quality() < _quality(
+            str(rec.get("match_type")), float(rec.get("score", 0.0)), bool(rec.get("clone"))
+        )
+
+    def rank(self) -> tuple[int, float, bool, str]:
+        """Menor = melhor: a qualidade; só em empate total, o caminho (determinístico)."""
+        return (*self.quality(), str(self.source))
 
     def describe(self) -> str:
         return f"{self.match_type} {self.score:.2f} → {self.dest.name}"
@@ -210,7 +231,8 @@ class ImageOrganizer(BaseProcessor):
             )
             return "skipped_unsafe_name"
         dest = stem.with_name(f"{stem.name}{file_path.suffix.lower()}")
-        return _Candidate(file_path, dest, match_type, score, stem.name)
+        clone = game.parent not in ("", game.name)
+        return _Candidate(file_path, dest, match_type, score, stem.name, clone)
 
     # ── fase 3: colocar ────────────────────────────────────────────────────
 
@@ -272,7 +294,7 @@ class ImageOrganizer(BaseProcessor):
         if rec.get("source") == str(c.source) and rec.get("match_type") == c.match_type:
             # A mesma origem: só volta se o conteúdo mudou.
             return "skipped_exists" if self._unchanged(c, rec, existing) else None
-        if c.beats(str(rec.get("match_type")), float(rec.get("score", 0.0))):
+        if c.beats(rec):
             return None
         return "skipped_better_match"
 
@@ -321,6 +343,7 @@ class ImageOrganizer(BaseProcessor):
                 "sha256": digest,
                 "match_type": c.match_type,
                 "score": c.score,
+                "clone": c.clone,
                 "run_id": self.context.run_id,
             }
             self._dirty.add(c.dest.parent)

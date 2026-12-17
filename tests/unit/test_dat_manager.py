@@ -348,13 +348,13 @@ class TestDatMasterSearch:
         assert match_type in ("exact_title", "fuzzy")
         assert game.name == "kof97"
 
-    def test_clone_search_returns_parent(self, sample_dat):
+    def test_clone_search_returns_the_clone_with_its_parent(self, sample_dat):
         dat = DatMaster(sample_dat)
-        # Busca direto pelo nome do clone
+        # Busca direto pelo nome do clone: o próprio clone, que aponta o parent
+        # (o step 5 precisa saber que a imagem é do clone).
         game, _ = dat.search("sf2ce.png")
         assert game is not None
-        # A busca por ROM retorna o parent diretamente
-        assert game.name in ("sf2", "sf2ce")
+        assert (game.name, game.parent) == ("sf2ce", "sf2")
 
     def test_fuzzy_match_finds_close_title(self, sample_dat):
         dat = DatMaster(sample_dat)
