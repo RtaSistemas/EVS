@@ -582,6 +582,7 @@ class TestNetworkMode:
 
     TOKEN = "s3cret-token"
     LAN = "http://192.168.0.10:8765"
+    COOKIE = "emupipeline_token_8765"  # um nome por porta
 
     @pytest.fixture
     def lan(self, config_factory) -> Any:
@@ -593,7 +594,7 @@ class TestNetworkMode:
 
     def test_rebinding_host_is_refused(self, lan) -> None:
         """Com allowed_hosts=["*"], um site que reaponta o DNS passava pelo Origin."""
-        lan.cookies.set("emupipeline_token", self.TOKEN)
+        lan.cookies.set(self.COOKIE, self.TOKEN)
         r = lan.post(
             "/api/cancel",
             headers={"Host": "attacker.example:8765", "Origin": "http://attacker.example:8765"},
@@ -613,7 +614,7 @@ class TestNetworkMode:
         r = lan.get(f"/?token={self.TOKEN}&x=1", follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/?x=1"  # some da barra
         cookie = r.headers["set-cookie"]
-        assert cookie.startswith(f"emupipeline_token={self.TOKEN};")
+        assert cookie.startswith(f"{self.COOKIE}={self.TOKEN};")
         assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/" in cookie
         assert r.headers["content-security-policy"].startswith("default-src 'self'")
         assert lan.get("/api/info").status_code == 200
@@ -627,8 +628,74 @@ class TestNetworkMode:
     def test_a_wrong_token_gets_nothing(self, lan, wrong: str) -> None:
         r = lan.get(f"/?token={wrong}", follow_redirects=False)
         assert r.status_code == 200 and "set-cookie" not in r.headers
-        lan.cookies.set("emupipeline_token", wrong)
+        lan.cookies.set(self.COOKIE, wrong)
         assert lan.get("/api/info").status_code == 401
+
+    @pytest.mark.parametrize(
+        ("cookie", "status"),
+        [
+            # Outro painel (outra porta) do mesmo host gravou o mesmo nome: a cópia velha vem
+            # primeiro e a boa era ignorada.
+            ("emupipeline_token_8765=velho; emupipeline_token_8765={t}", 200),
+            ("emupipeline_token_8765={t}; emupipeline_token_8765=velho", 200),
+            ("emupipeline_token_8765=velho; emupipeline_token_8765=outro", 401),
+            ("emupipeline_token_9000={t}", 401),  # cookie de outra porta não vale aqui
+            ("emupipeline_token={t}", 401),  # o nome antigo, de antes da porta no nome
+            ("x_emupipeline_token_8765={t}", 401),
+        ],
+    )
+    def test_any_copy_of_this_ports_cookie_counts(self, lan, cookie: str, status: int) -> None:
+        headers = {"Cookie": cookie.format(t=self.TOKEN)}
+        assert lan.get("/api/info", headers=headers).status_code == status
+
+    @staticmethod
+    def _exchange(path: str, query: str, token: str) -> dict[str, str]:
+        """Chama o middleware direto (o httpx trataria //host como outro servidor)."""
+        import asyncio
+
+        from emupipeline.web.security import SecurityMiddleware
+
+        sent: list[dict[str, Any]] = []
+
+        async def app(scope: Any, receive: Any, send: Any) -> None:
+            raise AssertionError("a troca do token responde sozinha")
+
+        async def send(message: Any) -> None:
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": path,
+            "query_string": query.encode(),
+            "headers": [],
+            "server": ("192.168.0.10", 8765),
+        }
+        asyncio.run(SecurityMiddleware(app, token=token)(scope, None, send))  # type: ignore[arg-type]  # — receive não é usado
+        assert sent[0]["status"] == 303
+        return {k.decode(): v.decode() for k, v in sent[0]["headers"]}
+
+    @pytest.mark.parametrize(
+        ("path", "location"),
+        [
+            ("//evil.example/x", "/evil.example/x?y=1"),
+            ("///evil.example", "/evil.example?y=1"),
+            ("/\\evil.example/x", "/%5Cevil.example/x?y=1"),
+            ("/pasta/a b", "/pasta/a%20b?y=1"),
+        ],
+    )
+    def test_token_exchange_redirects_only_inside_the_panel(self, path: str, location: str) -> None:
+        """`//evil.example/x?token=…` mandava o navegador para outro site (open redirect)."""
+        headers = self._exchange(path, f"token={self.TOKEN}&y=1", self.TOKEN)
+        assert headers["location"] == location
+        assert headers["set-cookie"].startswith(f"{self.COOKIE}={self.TOKEN};")
+
+    def test_cookie_name_without_a_port(self) -> None:
+        from emupipeline.web.security import session_cookie
+
+        assert session_cookie({"server": ("h", 8765)}) == "emupipeline_token_8765"
+        assert session_cookie({"server": None}) == "emupipeline_token"
+        assert session_cookie({}) == "emupipeline_token"
 
     def test_loopback_mode_needs_no_token(self, client) -> None:
         assert client.get("/api/info").status_code == 200
@@ -676,8 +743,8 @@ class TestNetworkMode:
         ):
             hosts = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
         app = create_app(JobManager(), allowed_hosts=hosts, token=self.TOKEN)
-        with TestClient(app) as c:
-            c.cookies.set("emupipeline_token", self.TOKEN)
+        with TestClient(app, base_url=self.LAN) as c:
+            c.cookies.set(self.COOKIE, self.TOKEN)
             for host in ("gaming-pc:8765", "gaming-pc.local:8765"):
                 assert c.get("/api/info", headers={"Host": host}).status_code == 200, host
             assert c.get("/api/info", headers={"Host": "other:8765"}).status_code == 400

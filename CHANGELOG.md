@@ -13,6 +13,8 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - **Instalar como administrador pelo painel:** a recusa só olhava o próprio interpretador e o pacote; um venv do root dentro da home do usuário passava, e bastava renomeá-lo para o `pkexec` rodar outro Python como root. Agora cada pasta até `/` (do interpretador, do pacote e de cada entrada do `sys.path` antes dele) precisa ser do root e não gravável pelo usuário, e o comando elevado roda com `python -I`.
 - **Painel na rede pelo nome:** `http://Gaming-PC:8765` dava 400 (o navegador manda o nome em minúsculas e a lista guardava `Gaming-PC`); `<nome>.local` não era aceito; só o IP da rota padrão entrava (a VPN, o segundo cabo e os IPv6 não). Agora os nomes ficam em minúsculas, com `<nome>.local`, e entram os endereços de todas as interfaces.
+- **Dois painéis na rede no mesmo computador:** o cookie do token tinha o mesmo nome em todas as portas e só a primeira cópia era lida; abrir o segundo painel derrubava o primeiro com 401. Agora o cookie é `emupipeline_token_<porta>` e vale qualquer cópia certa. Quem estava com o painel aberto precisa abrir de novo o endereço com o token.
+- **Redirecionamento do token:** `//outro.site/x?token=…` mandava o navegador para outro site depois de trocar o token pelo cookie. Agora o destino é sempre um caminho do próprio painel.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
