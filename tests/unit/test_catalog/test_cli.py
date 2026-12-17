@@ -126,12 +126,17 @@ class TestSettings:
         config_factory({"paths": {"catalog_db": str(tmp_project / "meu.db")}})
         assert catalog_cli._settings(None).db == tmp_project / "meu.db"
 
-    def test_without_config_needs_db(self, monkeypatch: Any, tmp_path: Path, capsys: Any) -> None:
+    @pytest.mark.parametrize("command", [["init"], ["status"], ["devices"]])
+    def test_without_config_needs_db(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any, command: list[str]
+    ) -> None:
+        """Nada configurado: código 2, como os outros casos (antes, SystemExit com texto = 1)."""
         # Banco de configurações vazio: get_config() levanta NotConfigured (EVS-WO-006).
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
         assert catalog_cli._settings(None).db is None
-        with pytest.raises(SystemExit, match="--db"):
-            run("init")
+        assert run(*command) == 2
+        err = capsys.readouterr().err
+        assert "Nada configurado" in err and "--db" in err
 
     def test_invalid_config_is_reported_not_ignored(
         self, monkeypatch: Any, tmp_path: Path, capsys: Any

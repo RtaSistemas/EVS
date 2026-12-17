@@ -23,6 +23,8 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Configurações com o número certo de cada step:** a tela dizia "Comparar (step 9)" (é o 4) e "Ports (step 10)" (é o 11). Um teste confere cada "step N" das descrições contra o menu.
 - **Mensagem do disjuntor:** contava no momento do disparo ("3 erros em 3 arquivos tentados … 0 não processados") enquanto o resumo mostrava 4 erros. Agora diz quando parou e as contagens do fim: "parou depois de …. No fim: 4 erro(s) em 4 arquivo(s) tentados; nenhum arquivo ficou sem começar".
 - **Abrir pasta sem o xdg-open:** o painel mostrava `[Errno 2] No such file or directory: 'xdg-open'`. Agora diz que falta o `xdg-open` (pacote `xdg-utils`), o comando para instalar e o caminho da pasta.
+- **Comparar sem pastas:** a mensagem pedia para "passar dir_a/dir_b como parâmetros", o que nenhuma interface faz. Agora diz para configurar `compare.source_a` e `compare.source_b` (Configurações ou `emupipeline config set`).
+- **`catalog` sem nada configurado:** `catalog status` (e init, devices…) sem `--db` nem configuração saía com código 1; agora sai com 2, como os outros casos de "nada configurado".
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
