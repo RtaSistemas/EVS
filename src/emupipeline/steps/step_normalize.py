@@ -76,8 +76,14 @@ class ImageNormalize(BaseProcessor):
         self.logger.info(f"Normalizar ({self._device}): {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
 
-    def _profile(self, rel: Path) -> tuple[str, presets.Chain, str] | None:
-        """O preset da pasta de mídia mais próxima do arquivo."""
+    def _profile(self, file_path: Path) -> tuple[str, presets.Chain, str] | None:
+        """
+        O preset da pasta de mídia mais próxima do arquivo.
+
+        O caminho não segue link: o step 5 (`images.mode: symlink`) deixa em
+        `paths.images` links para fora dela, e a pasta de mídia é a do link.
+        """
+        rel = file_path.absolute().relative_to(self._src)
         for part in reversed(rel.parent.parts):
             if part.lower() in self._chains:
                 return self._chains[part.lower()]
@@ -85,13 +91,13 @@ class ImageNormalize(BaseProcessor):
 
     def _dest_of(self, file_path: Path) -> Path:
         """Onde o resultado é gravado: PNG se o preset da pasta põe transparência."""
-        profile = self._profile(file_path.resolve().relative_to(self._src))
+        profile = self._profile(file_path)
         if profile is not None and any(op == "transparent" for op, _ in profile[1].steps):
             return file_path.with_suffix(".png")
         return file_path
 
     def process_file(self, file_path: Path) -> str:
-        profile = self._profile(file_path.resolve().relative_to(self._src))
+        profile = self._profile(file_path)
         if profile is None:
             return "no_profile"
         name, chain, key = profile
