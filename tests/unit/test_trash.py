@@ -919,7 +919,7 @@ class TestRecordedOrNotMoved:
         t = Trash(base, "r1", delete_mode="permanent")
         with (
             patch.object(Trash, "_write_manifest", side_effect=OSError(errno.ENOSPC, "cheio")),
-            pytest.raises(OSError),
+            pytest.raises(TrashError, match="não consegui registrar"),
         ):
             t.discard(src, step="s", reason="x")
         assert src.exists() and t.summary.files == 0
@@ -1097,3 +1097,174 @@ class TestRestoreFailures:
         assert main(["restore", "r1", "--replace-existing"]) == 1
         out = capsys.readouterr().out
         assert f"✗ Não consegui restaurar: {src} — Não é um arquivo: {src}" in out
+
+
+class TestLineBeforeMove:
+    """A linha do manifesto vem antes do move: um kill entre os dois não perde o original."""
+
+    def test_kill_after_the_line_leaves_the_original_findable(self, tmp_path: Path) -> None:
+        """Antes: a linha vinha depois do move; um kill no meio deixava o original perdido."""
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        t = Trash(base, "r1")
+
+        class Killed(BaseException):
+            pass
+
+        with patch.object(Trash, "_move", side_effect=Killed), pytest.raises(Killed):
+            t.discard(src, step="s", reason="x")
+        (entry,) = _manifest(base / ".emupipeline-original" / "r1")
+        assert entry["source"] == str(src) and entry["trash_path"]
+        # O arquivo ficou no lugar: restaurar diz que já está lá; nada quebra.
+        assert restore(base, "r1").already == [str(src)]
+
+    def test_line_is_written_before_the_move(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        seen: list[bool] = []
+        real = Trash._write_manifest
+
+        def spy(self: Trash, run_dir: Path, entry: dict) -> None:
+            seen.append(src.exists())
+            real(self, run_dir, entry)
+
+        with patch.object(Trash, "_write_manifest", spy):
+            Trash(base, "r1").discard(src, step="s", reason="x")
+        assert seen == [True]
+
+    def test_move_error_cancels_the_line(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        t = Trash(base, "r1")
+        with (
+            patch("pathlib.Path.replace", side_effect=OSError(errno.EACCES, "negado")),
+            pytest.raises(TrashError),
+        ):
+            t.discard(src, step="s", reason="x")
+        run_dir = base / ".emupipeline-original" / "r1"
+        entry, cancel = _manifest(run_dir)
+        assert cancel == {"cancelled": entry["trash_path"]}
+        assert trash_mod._read_manifest(run_dir) == ([], 0)
+        (info,) = list_runs(base)
+        assert (info.files, info.damaged_lines) == (0, 0)
+        assert restore(base, "r1").already == []
+
+    def test_a_cancelled_try_does_not_hide_the_next_discard_of_the_same_file(
+        self, tmp_path: Path
+    ) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png", b"original")
+        t = Trash(base, "r1")
+        with (
+            patch.object(Trash, "_move", side_effect=TrashError("falhou")),
+            pytest.raises(TrashError),
+        ):
+            t.discard(src, step="s", reason="x")
+        t.discard(src, step="s", reason="x")
+        res = restore(base, "r1")
+        assert (res.restored, res.superseded) == ([str(src)], [])
+        assert src.read_bytes() == b"original"
+
+    def test_cancel_only_drops_its_own_entry(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        t.discard(_file(base / "a.png", b"a"), step="s", reason="x")
+        with (
+            patch.object(Trash, "_move", side_effect=TrashError("falhou")),
+            pytest.raises(TrashError),
+        ):
+            t.discard(_file(base / "b.png", b"b"), step="s", reason="x")
+        entries, damaged = trash_mod._read_manifest(base / ".emupipeline-original" / "r1")
+        assert [Path(e["source"]).name for e in entries] == ["a.png"] and damaged == 0
+
+    def test_failed_cancel_keeps_the_move_error(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        src = _file(base / "a.png")
+        t = Trash(base, "r1")
+        calls: list[dict] = []
+        real = Trash._write_manifest
+
+        def first_only(self: Trash, run_dir: Path, entry: dict) -> None:
+            calls.append(entry)
+            if len(calls) > 1:
+                raise OSError(errno.ENOSPC, "cheio")
+            real(self, run_dir, entry)
+
+        with (
+            patch.object(Trash, "_write_manifest", first_only),
+            patch.object(Trash, "_move", side_effect=TrashError("move falhou")),
+            pytest.raises(TrashError, match="move falhou"),
+        ):
+            t.discard(src, step="s", reason="x")
+        assert len(calls) == 2 and src.exists()
+        assert t.summary.files == 0
+
+    @pytest.mark.parametrize(
+        "line", ['{"cancelled": 5}', '{"cancelled": "/x", "source": "/y"}', '{"cancelled": null}']
+    )
+    def test_odd_cancel_lines_are_damage(self, tmp_path: Path, line: str) -> None:
+        run_dir = tmp_path / "r1"
+        run_dir.mkdir()
+        (run_dir / "manifest.jsonl").write_text(line + "\n", encoding="utf-8")
+        assert trash_mod._read_manifest(run_dir) == ([], 1)
+
+
+class TestManifestBytes:
+    """O que _write_manifest grava e _read_manifest lê, byte a byte (mutantes sobreviviam)."""
+
+    def _raw(self, base: Path) -> bytes:
+        return (base / ".emupipeline-original" / "r1" / "manifest.jsonl").read_bytes()
+
+    def test_non_utf8_line_is_exactly_the_ascii_json(self, tmp_path: Path) -> None:
+        import os
+
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / os.fsdecode(b"Caf\xe9.png")), step="s", reason="à")
+        raw = self._raw(base)
+        (entry,) = _manifest(base / ".emupipeline-original" / "r1")
+        assert raw == (json.dumps(entry) + "\n").encode("ascii")
+
+    def test_utf8_line_is_exactly_the_readable_json(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        Trash(base, "r1").discard(_file(base / "Café.png"), step="s", reason="à")
+        (entry,) = _manifest(base / ".emupipeline-original" / "r1")
+        assert self._raw(base) == (json.dumps(entry, ensure_ascii=False) + "\n").encode()
+
+    def test_a_line_without_newline_gets_exactly_one(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        t.discard(_file(base / "a.png", b"a"), step="s", reason="x")
+        manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
+        first = manifest.read_bytes()
+        manifest.write_bytes(first + b"{cortada")
+        t.discard(_file(base / "b.png", b"b"), step="s", reason="x")
+        raw = manifest.read_bytes()
+        assert raw.startswith(first + b"{cortada\n{")
+        assert raw.count(b"\n") == 3 and raw.endswith(b"}\n")
+
+    def test_whole_lines_get_no_blank_line_between(self, tmp_path: Path) -> None:
+        base = tmp_path / "base"
+        t = Trash(base, "r1")
+        t.discard(_file(base / "a.png", b"a"), step="s", reason="x")
+        t.discard(_file(base / "b.png", b"b"), step="s", reason="x")
+        raw = self._raw(base)
+        assert b"\n\n" not in raw and not raw.startswith(b"\n") and raw.count(b"\n") == 2
+
+    def _read(self, tmp_path: Path, data: bytes) -> tuple[list[dict], int]:
+        run_dir = tmp_path / "r1"
+        run_dir.mkdir(exist_ok=True)
+        (run_dir / "manifest.jsonl").write_bytes(data)
+        return trash_mod._read_manifest(run_dir)
+
+    def test_clean_manifest_has_no_damage(self, tmp_path: Path) -> None:
+        good = b'{"source": "/a", "trash_path": "/b"}\n'
+        assert self._read(tmp_path, good) == ([{"source": "/a", "trash_path": "/b"}], 0)
+
+    def test_reading_goes_on_after_a_blank_line(self, tmp_path: Path) -> None:
+        data = b'\n{"source": "/a", "trash_path": "/b"}\n'
+        assert self._read(tmp_path, data) == ([{"source": "/a", "trash_path": "/b"}], 0)
+
+    @pytest.mark.parametrize("bad", [b"{quebrada", b"\xff\xfe", b'["lista"]', b'""'])
+    def test_reading_goes_on_after_a_damaged_line(self, tmp_path: Path, bad: bytes) -> None:
+        data = bad + b'\n{"source": "/a", "trash_path": "/b"}\n' + bad + b"\n"
+        assert self._read(tmp_path, data) == ([{"source": "/a", "trash_path": "/b"}], 2)
