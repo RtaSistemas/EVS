@@ -307,23 +307,36 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     # Atributos que não atravessam processos: locks, andamento, contexto (com a
-    # pasta de originais) e a auditoria. São refeitos no processo filho.
+    # pasta de originais) e a auditoria. São refeitos no processo filho; o contexto,
+    # com o mesmo run_id, config e delete_mode (`_CONTEXT_SEED`).
     _NOT_PICKLED = ("_stats_lock", "_records_lock", "_tracker", "_context", "_audit")
+    _CONTEXT_SEED = "_context_seed"
 
     def __getstate__(self) -> dict[str, Any]:
         """Estado enviado ao processo filho, sem os objetos que não serializam."""
         state = self.__dict__.copy()
         for key in self._NOT_PICKLED:
             state.pop(key, None)
+        context = self._context
+        if context is not None:
+            # Sem isto, cada arquivo do filho criava uma execução nova (outro run_id e o
+            # config lido de novo): `trash restore <run_id>` não achava os originais.
+            state[self._CONTEXT_SEED] = (
+                context.run_id,
+                context.app,
+                context.base_dir,
+                context.trash.delete_mode,
+            )
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Refaz no processo filho o que __getstate__ deixou de fora."""
+        seed = state.pop(self._CONTEXT_SEED, None)
         self.__dict__.update(state)
         self._stats_lock = threading.Lock()
         self._records_lock = threading.Lock()
         self._tracker = None
-        self._context = None
+        self._context = None if seed is None else _rebuild_context(*seed)
         self._audit = None
 
     def stat_label(self, key: str) -> str:
@@ -778,6 +791,20 @@ class BaseProcessor(ABC):
         self._metrics.files_skipped = sum(v for k, v in stats.items() if "skip" in k)
         self._metrics.files_error = stats.get("error", 0)
         self._metrics.finish()
+
+
+def _rebuild_context(run_id: str, app: Any, base_dir: Path, delete_mode: str) -> RunContext:
+    """O mesmo contexto da execução, num processo filho (ExecutorType.PROCESS)."""
+    from emupipeline.core.run_context import RunContext
+    from emupipeline.core.trash import Trash
+
+    return RunContext(
+        run_id=run_id,
+        config=app.schema,
+        base_dir=base_dir,
+        trash=Trash(base_dir, run_id, delete_mode=delete_mode),
+        app=app,
+    )
 
 
 class WholeRunStep(BaseProcessor):

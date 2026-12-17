@@ -721,3 +721,71 @@ class TestFilesProcessedCountsFiles:
         proc.run_parallel(kept, threads=1)
         assert proc.last_metrics is not None
         assert (proc.last_metrics.files_processed, proc.last_metrics.files_skipped) == (1, 1)
+
+
+class _ProcDiscard(BaseProcessor):
+    """Step em processos filhos que descarta cada arquivo (pasta de originais)."""
+
+    _executor_type = ExecutorType.PROCESS
+
+    def process_file(self, file_path: Path) -> str:
+        self.discard(file_path, reason="teste")
+        return "processed"
+
+
+class TestProcessExecutor:
+    """ExecutorType.PROCESS: o filho usa a mesma execução (run_id, config, delete_mode)."""
+
+    def test_child_keeps_the_run_id_config_and_delete_mode(self, config_factory) -> None:
+        import pickle
+        from dataclasses import replace
+
+        from emupipeline.core.run_context import RunContext
+        from emupipeline.core.trash import Trash
+
+        cfg = config_factory()
+        ctx = RunContext.from_current_config(run_id="20261216-000000-abcdef", app=cfg)
+        ctx = replace(ctx, trash=Trash(ctx.base_dir, ctx.run_id, delete_mode="permanent"))
+        step = _ProcDiscard("p")
+        step.bind_context(ctx)
+        sent = pickle.dumps(step)
+        config_factory({"global": {"threads": 7}})  # outro config gravado no meio da execução
+        child = pickle.loads(sent)  # noqa: S301 — dado gerado aqui mesmo
+        assert child.context.run_id == "20261216-000000-abcdef"
+        assert child.context.trash.run_id == "20261216-000000-abcdef"
+        assert child.context.trash.delete_mode == "permanent"
+        assert child.context.base_dir == ctx.base_dir
+        assert child.context.app.revision == cfg.revision
+        assert child.context.config == cfg.schema
+        assert child.config.revision == cfg.revision
+
+    def test_without_a_context_the_child_makes_its_own(self, config_factory) -> None:
+        import pickle
+
+        config_factory()
+        child = pickle.loads(pickle.dumps(_ProcDiscard("p")))  # noqa: S301 — dado gerado aqui
+        assert child._context is None
+
+    def test_originals_of_every_file_go_to_the_run_folder(
+        self, config_factory, tmp_project
+    ) -> None:
+        """Cada arquivo ia para um run_id novo: `trash restore <run_id>` não achava nada."""
+        cfg = config_factory()
+        lib = tmp_project / "output" / "images"
+        files = []
+        for name in ("a.png", "b.png", "c.png"):
+            (lib / name).write_bytes(name.encode())
+            files.append(lib / name)
+        from emupipeline.core import state
+        from emupipeline.core.run_context import RunContext
+
+        # Banco já criado: dois processos criando o state.db ao mesmo tempo é outro assunto.
+        with state.connect(cfg.base_dir):
+            pass
+        ctx = RunContext.from_current_config(run_id="20261216-000000-abcdef", app=cfg)
+        step = _ProcDiscard("p")
+        step.bind_context(ctx)
+        step.run_parallel(files, threads=2)
+        assert step.get_stats() == {"processed": 3}
+        runs = [p.name for p in (lib / ".emupipeline-original").iterdir() if p.is_dir()]
+        assert runs == ["20261216-000000-abcdef"]
