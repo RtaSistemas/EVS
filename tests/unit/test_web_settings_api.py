@@ -165,6 +165,22 @@ class TestListDirs:
     def test_relative_path(self) -> None:
         assert settings_api.list_dirs("roms") == (400, {"detail": "use um caminho absoluto"})
 
+    def test_a_path_too_long_is_a_400_not_a_crash(self, tmp_path: Path) -> None:
+        """ENAMETOOLONG do is_dir() virava 500 (pasta e arquivo usam o mesmo seletor)."""
+        long = f"{tmp_path}/{'a' * 5000}"
+        for status, body in (
+            settings_api.list_dirs(long),
+            settings_api.list_dirs(long, files=True),
+            settings_api.make_dir(long, "nova"),
+        ):
+            assert status == 400 and body["detail"].startswith("caminho inválido: ")
+
+    def test_an_unknown_user_is_a_400_not_a_crash(self) -> None:
+        """`~ninguem` levanta RuntimeError no expanduser()."""
+        status, body = settings_api.list_dirs("~usuario-que-nao-existe-mesmo/x")
+        assert status == 400 and body["detail"].startswith("caminho inválido: ")
+        assert settings_api.make_dir("~usuario-que-nao-existe-mesmo", "x")[0] == 400
+
     def test_missing_folder(self, tmp_path: Path) -> None:
         gone = tmp_path / "nao"
         assert settings_api.list_dirs(str(gone)) == (
