@@ -580,7 +580,7 @@ The step measures each picture in `paths.images` with ImageMagick and gives it z
 | `pixel_art` | Few colors and hard edges. | `pixel_art_max_colors` (256), `pixel_art_min_sharpness` (0.05) |
 | duplicate | Pictures that look the same (perceptual hash). | `dhash_distance` (6 of 64 bits) |
 
-The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews). You decide what to do with each picture.
+The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews, at most 160 px, embedded in the file, so it opens the same from the panel or from disk; above 300 pictures the rest are listed by name). You decide what to do with each picture.
 
 The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from a test set of generated pictures (`tests/integration/test_triage_real.py`).
 
