@@ -414,6 +414,28 @@ class TestReports:
         assert cmd[1:] == [str(tmp_project / "output")]
         assert popen.call_args.kwargs["start_new_session"] is True
 
+    def test_missing_xdg_open_says_what_to_install(self, client, tmp_project: Path) -> None:
+        """Antes: "[Errno 2] No such file or directory: 'xdg-open'" cru na tela."""
+        missing = FileNotFoundError(2, "No such file or directory", "xdg-open")
+        with patch("emupipeline.core.exec.subprocess.Popen", side_effect=missing):
+            r = client.post("/api/open-folder", json={"key": "output_reports"})
+        body = r.json()
+        assert body["opened"] is False
+        assert "Errno" not in body["detail"]
+        assert "xdg-open" in body["detail"] and "xdg-utils" in body["detail"]
+        assert "sudo dnf install xdg-utils" in body["detail"]
+        assert str(tmp_project / "output" / "reports") in body["detail"]
+
+    def test_other_error_opening_the_folder_is_explained(self, client) -> None:
+        with patch(
+            "emupipeline.core.exec.subprocess.Popen", side_effect=PermissionError(13, "negado")
+        ):
+            r = client.post("/api/open-folder", json={"key": "output_reports"})
+        body = r.json()
+        assert body["opened"] is False
+        assert body["detail"].startswith("Não foi possível abrir a pasta")
+        assert "negado" in body["detail"]
+
 
 class TestReportIsolation:
     """Um relatório não roda código na origem do painel (CSP própria, só tipos conhecidos)."""
