@@ -208,6 +208,77 @@ class TestWalkFiles:
         assert list(walk_files(tmp_path / "nao_existe")) == []
 
 
+class TestWalkEverything:
+    """walk_files(include_hidden=, include_links=): conferir uma pasta inteira (pacote)."""
+
+    def _tree(self, root: Path, outside: Path) -> None:
+        for rel in ("a.png", "sub/.oculto.png", ".h/c.png"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"x")
+        outside.mkdir()
+        (outside / "f").write_bytes(b"y")
+        (root / "to_file").symlink_to(outside / "f")
+        (root / "to_dir").symlink_to(outside, target_is_directory=True)
+        (root / "broken").symlink_to(outside / "nao_existe")
+        (root / ".h" / "hidden_link").symlink_to(outside / "f")
+
+    def _walk(self, root: Path, **kw: bool) -> list[str]:
+        from emupipeline.core.paths import walk_files
+
+        return [p.relative_to(root).as_posix() for p in walk_files(root, **kw)]
+
+    def test_default_skips_hidden_and_yields_only_links_to_files(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r") == ["a.png", "to_file"]
+
+    def test_include_hidden(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", include_hidden=True) == [
+            "a.png",
+            "to_file",
+            ".h/c.png",
+            ".h/hidden_link",
+            "sub/.oculto.png",
+        ]
+
+    def test_include_links_yields_every_link_without_following(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", include_links=True) == [
+            "a.png",
+            "broken",
+            "to_dir",
+            "to_file",
+        ]
+
+    def test_both(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", include_hidden=True, include_links=True) == [
+            "a.png",
+            "broken",
+            "to_dir",
+            "to_file",
+            ".h/c.png",
+            ".h/hidden_link",
+            "sub/.oculto.png",
+        ]
+
+    def test_a_linked_folder_at_the_depth_limit_is_still_listed(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", recursive=False, include_links=True) == [
+            "a.png",
+            "broken",
+            "to_dir",
+            "to_file",
+        ]
+
+    def test_a_hidden_linked_folder_needs_include_hidden(self, tmp_path: Path) -> None:
+        root = tmp_path / "r"
+        root.mkdir()
+        (root / ".d").symlink_to(tmp_path, target_is_directory=True)
+        assert self._walk(root, include_links=True) == []
+        assert self._walk(root, include_links=True, include_hidden=True) == [".d"]
+
+
 class TestWalkDepth:
     """scan.max_depth (EVS-WO-005 T0): 0 = só a pasta, 1 = subpastas diretas…"""
 

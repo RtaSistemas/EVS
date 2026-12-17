@@ -198,8 +198,7 @@ def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:
     (out / MANIFEST).write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    sums = "".join(f"{i.sha256}  {i.rel}\n" for i in sorted(items, key=lambda i: i.rel))
-    (out / SUMS).write_text(sums, encoding="utf-8")
+    (out / SUMS).write_text(_sums_text([(i.rel, i.sha256) for i in items]), encoding="utf-8")
     (out / README).write_text(_readme(created), encoding="utf-8")
     return manifest
 
@@ -208,31 +207,66 @@ def verify(out: Path) -> list[str]:
     """Confere o pacote contra o próprio manifesto: lista o que sumiu ou mudou (vazia = ok).
 
     Caminho do manifesto que sai do pacote (`..`, absoluto) é um problema, não um arquivo
-    a conferir; arquivo no pacote que o manifesto não lista também aparece ("a mais").
+    a conferir; arquivo no pacote que o manifesto não lista também aparece ("a mais"),
+    inclusive com nome oculto. Link simbólico (no lugar de um arquivo, ou numa pasta do
+    caminho) é recusado: o conteúdo estaria fora do pacote. O SHA256SUMS precisa ser
+    exatamente o que o manifesto diz (é ele que o README manda conferir).
     """
     try:
         manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise PackError(f"{out / MANIFEST} não pôde ser lido: {exc}") from exc
+    entries = _manifest_items(manifest, out)
     problems = []
     listed: set[str] = set()
-    for rel, sha in _manifest_items(manifest, out):
+    base = out.resolve()
+    for rel, sha in entries:
         parts = PurePosixPath(rel)
         if parts.is_absolute() or ".." in parts.parts:
             problems.append(f"fora do pacote: {rel}")
             continue
         listed.add(parts.as_posix())
         path = out / rel
-        if not path.is_file():
+        if path.is_symlink() or not path.resolve().is_relative_to(base):
+            problems.append(f"link simbólico: {rel}")
+        elif not path.is_file():
             problems.append(f"ausente: {rel}")
         elif file_sha256(path) != sha:
             problems.append(f"alterado: {rel}")
+    return problems + _check_sums(out, entries) + _unexpected(out, listed)
+
+
+def _unexpected(out: Path, listed: set[str]) -> list[str]:
+    """Links simbólicos e arquivos a mais (nomes ocultos também) dentro do pacote."""
+    problems = []
     own = {MANIFEST, SUMS, README}
-    for path in walk_files(out):
+    for path in walk_files(out, include_hidden=True, include_links=True):
         rel = path.relative_to(out).as_posix()
-        if rel not in listed and rel not in own:
+        if path.is_symlink():
+            if rel not in listed:  # o listado já foi acusado no verify
+                problems.append(f"link simbólico: {rel}")
+        elif rel not in listed and rel not in own:
             problems.append(f"a mais: {rel}")
     return problems
+
+
+def _sums_text(entries: list[tuple[str, str]]) -> str:
+    """O SHA256SUMS de uma lista (caminho, sha256): uma linha por arquivo, pelo caminho."""
+    return "".join(f"{sha}  {rel}\n" for rel, sha in sorted(entries))
+
+
+def _check_sums(out: Path, entries: list[tuple[str, str]]) -> list[str]:
+    """O SHA256SUMS do pacote é exatamente o que o manifesto diz? (lista de problemas)"""
+    path = out / SUMS
+    if path.is_symlink():
+        return []  # acusado na varredura
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return [f"ausente: {SUMS}"]
+    except (OSError, ValueError):
+        text = None
+    return [] if text == _sums_text(entries) else [f"{SUMS} não confere com o manifesto"]
 
 
 def _manifest_items(manifest: Any, out: Path) -> list[tuple[str, str]]:
