@@ -45,6 +45,8 @@ class ToolJobs:
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
+        # Entre o start() e o Popen: um Cancelar aqui é cumprido logo que o processo existir.
+        self._launching = False
         self._cancelled = False
         self.last: dict[str, Any] | None = None
 
@@ -135,25 +137,34 @@ class ToolJobs:
                 "returncode": None,
             }
             self.last = job
+            started = dict(job)  # antes da thread: ela pode terminar e mudar o job
+            self.events.publish("toolsjob", job=started)
+            self._launching = True
             self._thread = threading.Thread(
                 target=self._run, args=(job, cmd), name="emupipeline-tools", daemon=True
             )
             self._thread.start()
-        self.events.publish("toolsjob", job=dict(job))
-        return job
+        return started
 
     def cancel(self) -> bool:
         """
         Encerra o instalação em andamento (senha esquecida, download parado).
 
         Returns:
-            True se havia um processo e ele foi avisado para terminar.
+            True se havia um processo e ele foi avisado para terminar (ou, se ele ainda
+            está nascendo, se vai ser parado assim que existir).
         """
         with self._lock:
+            if self._launching:
+                self._cancelled = True  # o processo ainda não existe: _run para ele ao nascer
+                return True
             proc = self._proc
             if proc is None or proc.poll() is not None:
                 return False
             self._cancelled = True
+        return self._stop(proc)
+
+    def _stop(self, proc: Any) -> bool:
         if stop_gently(proc):
             return True
         # Não deu para mandar o sinal (instalação em /opt já roda como root).
@@ -182,6 +193,10 @@ class ToolJobs:
             with output_lines(cmd) as proc, IdleGuard(proc, limit_s=idle.TOOLS_IDLE_S) as guard:
                 with self._lock:
                     self._proc = proc
+                    self._launching = False
+                    stop_now = self._cancelled
+                if stop_now:
+                    self._stop(proc)
                 if proc.stdout is None:
                     raise RuntimeError("estado interno inválido: proc.stdout é None")
                 for line in proc.stdout:
@@ -204,6 +219,7 @@ class ToolJobs:
             )
         with self._lock:
             self._proc = None
+            self._launching = False
             cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
         job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"

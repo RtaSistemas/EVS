@@ -172,6 +172,89 @@ class TestToolJobs:
         assert jobs.cancel() is False
 
 
+class TestJobLifecycle:
+    def test_running_is_published_before_the_job_can_end(self, tmp_path: Any) -> None:
+        """Uma falha rápida chegava antes do "running" e o painel ficava ocupado."""
+        events = EventLog()
+        jobs = tj.ToolJobs(events)
+        publish = events.publish
+
+        def main_thread_is_slow(kind: str, **data: Any) -> Any:
+            if kind == "toolsjob" and data["job"]["status"] == "running":
+                jobs.wait(5)  # o agendador deixa a thread terminar primeiro
+            return publish(kind, **data)
+
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch.object(events, "publish", side_effect=main_thread_is_slow),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+        ):
+            job = jobs.start("install", ["chdman"], "user")
+            jobs.wait(5)
+        order = [e["job"]["status"] for e in events.since(0) if e["type"] == "toolsjob"]
+        assert order == ["running", "failed"]
+        assert job["status"] == "running"  # a cópia publicada, não o job que a thread muda
+
+    def test_cancel_before_the_process_exists_stops_it_once_it_starts(
+        self, tmp_path: Any
+    ) -> None:
+        """Cancelar logo depois de iniciar (antes do Popen) não fazia nada."""
+        import signal
+
+        from tests.unit.test_web_commands import SlowLaunch
+
+        jobs = tj.ToolJobs(EventLog())
+        launch = SlowLaunch()
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=launch),
+        ):
+            jobs.start("install", ["chdman"], "user")
+            launch.called.wait(5)
+            assert jobs.cancel() is True
+            launch.go.set()
+            jobs.wait(5)
+        assert launch.proc.signals == [signal.SIGINT]
+        assert jobs.last is not None and jobs.last["status"] == "cancelled"
+        assert jobs.cancel() is False
+
+    def test_an_early_cancel_that_cannot_signal_reports_the_real_end(self, tmp_path: Any) -> None:
+        from tests.unit.test_web_commands import SlowLaunch
+
+        jobs = tj.ToolJobs(EventLog())
+        launch = SlowLaunch()
+
+        def refuse(sig: int) -> None:
+            launch.proc.stopped.set()
+            raise PermissionError("processo de root")
+
+        launch.proc.send_signal = refuse  # type: ignore[method-assign]  # — processo de root
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=launch),
+        ):
+            jobs.start("install", ["chdman"], "user")
+            launch.called.wait(5)
+            assert jobs.cancel() is True
+            launch.go.set()
+            jobs.wait(5)
+        assert jobs.last is not None and jobs.last["status"] == "done"
+
+    def test_a_launch_failure_leaves_nothing_to_cancel(self, tmp_path: Any) -> None:
+        jobs = tj.ToolJobs(EventLog())
+        free = Prefix("user", tmp_path / "t", tmp_path / "b")
+        with (
+            patch.object(tj, "resolve_prefix", return_value=free),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+        ):
+            jobs.start("install", ["chdman"], "user")
+            jobs.wait(5)
+        assert jobs.cancel() is False
+
+
 class TestEndpoints:
     def test_tools_list(self, client: Any) -> None:
         data = client.get("/api/tools").json()
