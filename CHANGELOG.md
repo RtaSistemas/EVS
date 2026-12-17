@@ -63,6 +63,13 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **`archive verify`:** acusa arquivos a mais com nome oculto, link simbólico no lugar de um arquivo (ou numa pasta) e `SHA256SUMS` diferente do manifesto.
 - **`archive pack`:** link simbólico nas pastas de downloads ou de DATs não entra no pacote (levaria um arquivo de fora); ele é pulado e aparece no resumo.
 - **Versão mostrada:** depois de atualizar, a versão nova aparece (o cache não confunde arquivos com a mesma data).
+### 🖥️ Rodada de correções da interface 3 (2026-12-17)
+
+- **Relatórios isolados:** `/api/reports/<nome>` serve só `.csv`, `.json`, `.html`, `.txt` e `.log` (os outros não aparecem na lista e dão 404), com uma CSP própria (`sandbox`, sem script e sem acesso ao painel). O `<style>` dos relatórios volta a valer.
+- **Triagem:** o HTML traz miniaturas pequenas (lado maior 160 px, até 300) embutidas; abre igual pelo painel e pelo disco (antes usava `file://`, bloqueado no painel).
+- **Configurações:** erro sem campo (`(config)`, nome desconhecido) aparece num aviso no topo, em vez de quebrar a tela; erros de grupo (`imaging`) e de dentro de um campo (`tools.<id>.path`, `imaging.presets.<nome>`) aparecem junto dele. Um 409 (outra aba gravou) relê a versão nova e mantém suas mudanças por cima; revise e grave de novo. JSON pela metade continua na caixa (e conta como mudança). Clique duplo em "restaurar" grava uma versão só.
+- **Painel:** clique duplo em "Instalar" manda um pedido só; a falha geral de uma execução (ex.: biblioteca em uso) aparece no Andamento; uma recusa ao Executar não apaga o log anterior, e Executar fica desligado durante instalação ou comando; reabrir o diálogo de um comando que roda não apaga a saída dele.
+- **Diálogos:** o seletor de pasta recebe o foco e o devolve a quem abriu; Tab não sai do diálogo aberto; "faltam ferramentas" devolve o foco ao Executar.
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 

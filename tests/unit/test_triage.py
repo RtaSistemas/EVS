@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 from pathlib import Path
 from typing import Any
@@ -128,6 +129,63 @@ def _run(mode: ExecutionMode = ExecutionMode.NORMAL, audit: AuditReport | None =
     return step
 
 
+def _measures(programs: Any) -> list[list[str]]:
+    """Chamadas do magick que medem (as miniaturas do relatório ficam de fora)."""
+    return [c for c in programs.called("magick") if not c[-1].startswith("webp:")]
+
+
+def _thumbs(programs: Any) -> list[list[str]]:
+    return [c for c in programs.called("magick") if c[-1].startswith("webp:")]
+
+
+class TestHtmlThumbnails:
+    """O HTML da triagem é autocontido: miniaturas pequenas em data:, nunca file://."""
+
+    def test_images_are_embedded_as_small_data_uris(
+        self, triage_env: Path, tmp_project: Path, programs: Any
+    ) -> None:
+        _run()
+        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
+        html = page.read_text(encoding="utf-8")
+        assert "file:" not in html
+        expected = base64.b64encode((FIXTURES / "valid.webp").read_bytes()).decode()
+        assert html.count(f'src="data:image/webp;base64,{expected}"') == 3  # 2 duplicadas + vazia
+        calls = _thumbs(programs)
+        assert len(calls) == 3  # uma miniatura por imagem
+        for cmd in calls:
+            assert cmd[cmd.index("-resize") + 1] == "160x160>"  # só reduz, lado maior 160
+            assert "-strip" in cmd
+            assert Path(cmd[-1].split(":", 1)[1]).parent != triage_env  # nada na biblioteca
+
+    def test_number_of_embedded_images_is_capped(
+        self, triage_env: Path, tmp_project: Path, programs: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setattr("emupipeline.steps.step_triage.MAX_THUMBS", 2)
+        _run()
+        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
+        html = page.read_text(encoding="utf-8")
+        assert html.count('src="data:') == 2 and len(_thumbs(programs)) == 2
+        assert "vazia.png" in html  # a terceira aparece pelo nome
+        assert "sem miniatura" in html
+
+    def test_failed_thumbnail_is_listed_by_name(
+        self, triage_env: Path, tmp_project: Path, programs: Any
+    ) -> None:
+        previous = programs.handlers["magick"]
+
+        def answer(cmd: list[str]) -> Any:
+            if cmd[-1].startswith("webp:"):
+                return (1, "", "magick: falhou")
+            return previous(cmd)
+
+        programs.on("magick", answer)
+        _run()
+        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
+        html = page.read_text(encoding="utf-8")
+        assert 'src="data:' not in html
+        assert html.count("sem miniatura") == 3 and "sf2_copia.png" in html
+
+
 class TestStep:
     def test_report_has_classes_and_duplicate_groups(
         self, triage_env: Path, tmp_project: Path
@@ -153,16 +211,16 @@ class TestStep:
 
     def test_second_run_uses_the_cache(self, triage_env: Path, programs: Any) -> None:
         _run()
-        before = len(programs.called("magick"))
+        before = len(_measures(programs))
         _run()
-        assert len(programs.called("magick")) == before  # nada medido de novo
+        assert len(_measures(programs)) == before  # nada medido de novo
 
     def test_changed_file_is_measured_again(self, triage_env: Path, programs: Any) -> None:
         _run()
-        before = len(programs.called("magick"))
+        before = len(_measures(programs))
         (triage_env / "sf2.png").write_bytes(b"outra imagem")
         _run()
-        assert len(programs.called("magick")) == before + 3  # identify, compare, dhash
+        assert len(_measures(programs)) == before + 3  # identify, compare, dhash
 
     def test_images_are_never_changed(self, triage_env: Path) -> None:
         sums = {p.name: file_sha256(p) for p in triage_env.iterdir()}

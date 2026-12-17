@@ -415,6 +415,60 @@ class TestReports:
         assert popen.call_args.kwargs["start_new_session"] is True
 
 
+class TestReportIsolation:
+    """Um relatório não roda código na origem do painel (CSP própria, só tipos conhecidos)."""
+
+    @pytest.mark.parametrize(
+        ("name", "media"),
+        [
+            ("audit_report.html", "text/html"),
+            ("kpi.csv", "text/csv"),
+            ("metrics.json", "application/json"),
+            ("validation_report.txt", "text/plain"),
+            ("run.log", "text/plain"),
+        ],
+    )
+    def test_known_reports_are_served_sandboxed(
+        self, client, tmp_project: Path, name: str, media: str
+    ) -> None:
+        (tmp_project / "output" / "reports" / name).write_text("x", encoding="utf-8")
+        r = client.get(f"/api/reports/{name}")
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith(media)
+        csp = r.headers["content-security-policy"]
+        directives = [d.strip() for d in csp.split(";")]
+        assert directives[0] == "sandbox"  # sem allow-scripts nem allow-same-origin
+        assert "allow-same-origin" not in csp and "allow-scripts" not in csp
+        assert "default-src 'none'" in directives
+        assert "script-src 'self'" not in csp and "connect-src 'self'" not in csp
+        assert "style-src 'unsafe-inline'" in directives  # o <style> do relatório vale
+        assert "img-src data:" in directives  # as miniaturas embutidas da triagem
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+    @pytest.mark.parametrize("name", ["evil.js", "page.htm", "x.svg", "sem_extensao"])
+    def test_other_files_in_the_reports_folder_are_not_served(
+        self, client, tmp_project: Path, name: str
+    ) -> None:
+        (tmp_project / "output" / "reports" / name).write_text("alert(1)", encoding="utf-8")
+        assert client.get(f"/api/reports/{name}").status_code == 404
+
+    def test_extension_check_ignores_case(self, client, tmp_project: Path) -> None:
+        (tmp_project / "output" / "reports" / "KPI.CSV").write_text("a", encoding="utf-8")
+        assert client.get("/api/reports/KPI.CSV").status_code == 200
+
+    def test_list_shows_only_served_files(self, client, tmp_project: Path) -> None:
+        folder = tmp_project / "output" / "reports"
+        for name in ("kpi.csv", "evil.js", "x.svg"):
+            (folder / name).write_text("a", encoding="utf-8")
+        files = client.get("/api/reports").json()["files"]
+        assert [f["name"] for f in files] == ["kpi.csv"]
+
+    @pytest.mark.parametrize("path", ["/api/reports", "/api/info", "/"])
+    def test_the_rest_of_the_panel_keeps_its_csp(self, client, path: str) -> None:
+        csp = client.get(path).headers["content-security-policy"]
+        assert csp.startswith("default-src 'self'") and "sandbox" not in csp
+
+
 # ---------------------------------------------------------------------------
 # Segurança e interface
 # ---------------------------------------------------------------------------

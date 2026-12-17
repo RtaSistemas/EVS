@@ -587,7 +587,7 @@ The step measures each picture in `paths.images` with ImageMagick and gives it z
 | `pixel_art` | Few colors and hard edges. | `pixel_art_max_colors` (256), `pixel_art_min_sharpness` (0.05) |
 | duplicate | Pictures that look the same (perceptual hash). | `dhash_distance` (6 of 64 bits) |
 
-The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews). You decide what to do with each picture.
+The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews, at most 160 px, embedded in the file, so it opens the same from the panel or from disk; above 300 pictures the rest are listed by name). You decide what to do with each picture.
 
 The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from a test set of generated pictures (`tests/integration/test_triage_real.py`).
 
@@ -865,7 +865,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | Area | What it shows | What you can do |
 |---|---|---|
 | Header | Version, external tools status, server status | Open **Settings** |
-| **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field, and nothing is saved. In **History**: see what changed in a version, and put it back. |
+| **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field (an error of the whole configuration shows at the top), and nothing is saved. JSON that is not finished stays in its box until you fix it. In **History**: see what changed in a version, and put it back. |
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
 | **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
@@ -880,7 +880,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Internet DATs** (right, *DATs da internet*) | The DATs that you downloaded, by source, and whether each file is intact | **Download** a DAT, and **Pack** the downloads into a backup pack ("only show" is on by default). See [section 12](#12-download-dats-and-make-backup-packs). |
 | **Upscale benchmark** (right) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
 | **Originals** (right) | The files that steps replaced and kept in `.emupipeline-original/`, by run, with the space used | **Restore** (it shows what will come back; a file that already exists is replaced only if you agree, and the current one is kept first). **Delete…** removes runs older than N days for good (it shows the space first; `0` deletes all). Both wait while a run is active. |
-| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab |
+| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab. Only `.csv`, `.json`, `.html`, `.txt` and `.log` are served, in a sandbox: a report page cannot run scripts or call the panel. |
 
 A step that needs a missing program shows the tag `falta <program>`. If you start it, the Control Center offers **Install now** first.
 
@@ -1190,7 +1190,7 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | `Nada configurado ainda` | The settings database is empty, and there is no old `config.yaml` to import. | Open `emupipeline --web` and fill in **Settings**, or run `emupipeline config import <file>`. |
 | `config.yaml antigo: … ignorado` in the log | The settings are in the database now. The program does not read the file again. | Change the settings in the Control Center or with `emupipeline config set`. To use the file: `emupipeline config import config.yaml`. |
 | `ERRO DE CONFIGURAÇÃO` with a field name | A value is not valid. Nothing was saved. | Read the field name and message. Correct the value. |
-| "a configuração mudou … depois que você leu" | Somebody saved a version (another tab, the terminal) after you opened Settings. | Close and open Settings again, then do your change again. |
+| "Outra janela gravou a versão N enquanto você editava" | Somebody saved a version (another tab, the terminal) after you opened Settings. | Settings reads the new version and keeps your changes on top of it. Check them and save again. |
 | `igir não encontrado` | igir is not installed. | `npm install -g igir`. Or set `roms.enable_igir: false`. |
 | ffmpeg errors | ffmpeg is missing or old. | Install ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
 | `ImageMagick (magick) não encontrado` | ImageMagick 7 is missing. The picture steps do not work without it. | `emupipeline tools install imagemagick` |
