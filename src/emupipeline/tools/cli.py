@@ -217,6 +217,12 @@ def _print_plans(out: _Out, plans: list[Plan]) -> None:
             out.event({"type": "plan", **plan.to_dict()})
             continue
         r = plan.release
+        if plan.newer_than_pin:
+            out.text(
+                f"\n  {plan.tool.label} {plan.installed_version}  (mais nova que a testada "
+                f"({r.version}); mantida. Use --force para voltar à testada)"
+            )
+            continue
         state = (
             "já atualizado"
             if plan.up_to_date
