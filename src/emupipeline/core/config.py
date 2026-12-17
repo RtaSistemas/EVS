@@ -496,8 +496,9 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
     Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
 
     - Toda pasta pode ficar fora do base_dir, mas nunca ser `/` ou a home inteira.
-    - Pastas que um step apaga ou recria (compare.output_dir) ficam dentro do base_dir e
-      não são, não contêm nem ficam dentro de uma pasta com arquivos do usuário.
+    - Pastas que um step apaga ou recria (compare.output_dir, com compare.copy_common)
+      ficam dentro do base_dir e não são, não contêm nem ficam dentro de uma pasta com
+      arquivos do usuário.
     """
     from emupipeline.core.paths import (
         UnsafePathError,
@@ -519,7 +520,9 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
     master = _master_dat_inside_output_dats(schema, base)
     if master:
         raise ConfigError(origin, master)
-    if out:
+    # Só copiando os arquivos em comum o step apaga e recria compare.output_dir;
+    # desligado, a pasta (sempre preenchida, padrão output/common_files) nem é usada.
+    if out and getattr(schema.compare, "copy_common", False):
         errors = _compare_output_overlaps(schema, base, out)
         if errors:
             raise ConfigError(origin, errors)

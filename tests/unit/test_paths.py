@@ -105,9 +105,35 @@ class TestCompareOutputOverlap:
     def _errors(config_factory, overrides: dict) -> list[tuple[str, str]]:
         from emupipeline.core.config_schema import ConfigError
 
+        compare = {"copy_common": True, **overrides.get("compare", {})}
         with pytest.raises(ConfigError) as info:
-            config_factory(overrides)
+            config_factory({**overrides, "compare": compare})
         return [(e.field, e.message) for e in info.value.errors]
+
+    def test_without_copying_the_folder_is_not_checked(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        """
+        copy_common desligado: o step não apaga nem cria a pasta, então ela não conflita.
+
+        Antes: output_dir (sempre preenchido) contra paths.output_roms=<base>/output
+        recusava o config inteiro, e todo comando saía com 2 (até trash restore).
+        """
+        cfg = config_factory(
+            {
+                "paths": {"output_roms": str(tmp_project / "output")},
+                "compare": {"copy_common": False},
+            }
+        )
+        assert cfg.get("compare", "copy_common") is False
+
+    def test_copying_into_the_library_is_still_refused(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        errors = self._errors(
+            config_factory, {"paths": {"output_roms": str(tmp_project / "output")}}
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["fica dentro de paths.output_roms"]
 
     @pytest.mark.parametrize(
         ("out", "key", "how"),
