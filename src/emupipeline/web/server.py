@@ -283,6 +283,9 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     # Uma tarefa por vez (steps, ferramentas, comando): conferir e iniciar sob a mesma
     # trava, senão duas abas podem passar pela conferência ao mesmo tempo.
     start_lock = threading.Lock()
+    app.state.start_lock = start_lock
+    # Restaurar ou apagar originais em andamento ("restore"/"purge"); muda sob start_lock.
+    originals_task: dict[str, str | None] = {"running": None}
 
     def _busy() -> JSONResponse | None:
         """409 se alguma tarefa está rodando; None se o painel está livre."""
@@ -292,6 +295,10 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             detail = "Espere a instalação de ferramentas terminar."
         elif command_jobs.running:
             detail = "Espere o comando em andamento terminar."
+        elif originals_task["running"] == "restore":
+            detail = "Espere a restauração dos originais terminar."
+        elif originals_task["running"] == "purge":
+            detail = "Espere a limpeza dos originais terminar."
         else:
             return None
         return JSONResponse({"detail": detail}, status_code=409)
@@ -343,23 +350,25 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     @app.post("/api/config/reload")
     def reload_config() -> JSONResponse:
         """Relê a configuração do banco (gravada por outro lugar: terminal, outra aba)."""
-        if jobs.running:
-            return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
-        cfg, error = _load_cfg()
-        if cfg is None:
-            return JSONResponse({"detail": error}, status_code=500)
-        try:
-            from emupipeline.core.config import reload_config
+        # Sob start_lock: uma tarefa que começasse agora teria os handlers de log fechados.
+        with start_lock:
+            if jobs.running:
+                return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
+            cfg, error = _load_cfg()
+            if cfg is None:
+                return JSONResponse({"detail": error}, status_code=500)
+            try:
+                from emupipeline.core.config import reload_config
 
-            # Config novo para as próximas execuções; uma execução em andamento
-            # (não há: 409 acima) continuaria com o dela.
-            cfg = reload_config()
-        except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
-            return JSONResponse({"detail": str(exc).strip()}, status_code=500)
-        # O log passa a ir para a pasta do config novo (paths.output_logs).
-        from emupipeline.core.logger import reset_loggers
+                # Config novo para as próximas execuções; uma execução em andamento
+                # (não há: 409 acima) continuaria com o dela.
+                cfg = reload_config()
+            except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
+                return JSONResponse({"detail": str(exc).strip()}, status_code=500)
+            # O log passa a ir para a pasta do config novo (paths.output_logs).
+            from emupipeline.core.logger import reset_loggers
 
-        reset_loggers()
+            reset_loggers()
         return JSONResponse({"reloaded": True, "config_origin": cfg.origin})
 
     # ── configurações (EVS-WO-006) ─────────────────────────────────────
@@ -507,10 +516,23 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             return None, JSONResponse({"detail": error}, status_code=500)
         return Path(cfg.base_dir), None
 
-    def _writing_base() -> tuple[Path | None, JSONResponse | None]:
-        if (busy := _busy()) is not None:
-            return None, busy
-        return _base_or_error()
+    def _originals_change(
+        task: str, change: Callable[[Path], tuple[int, dict[str, Any]]]
+    ) -> JSONResponse:
+        """Restaura ou apaga originais com o painel marcado ocupado (nada começa no meio)."""
+        with start_lock:
+            if (busy := _busy()) is not None:
+                return busy
+            base, error = _base_or_error()
+            if base is None:
+                return error  # type: ignore[return-value]  # — error existe quando base é None
+            originals_task["running"] = task
+        try:
+            status, body = change(base)
+        finally:
+            with start_lock:
+                originals_task["running"] = None
+        return JSONResponse(body, status_code=status)
 
     @app.get("/api/originals", response_model=None)
     def originals() -> dict[str, Any] | JSONResponse:
@@ -523,30 +545,28 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     @app.post("/api/originals/restore")
     def originals_restore(payload: RestoreOriginalsRequest) -> JSONResponse:
         """Devolve os arquivos de uma execução (nunca sobrescreve sem `replace_existing`)."""
-        base, error = _writing_base()
-        if base is None:
-            return error  # type: ignore[return-value]  # — error existe quando base é None
-        status, body = originals_api.restore(
-            base,
-            payload.run_id,
-            dry_run=payload.dry_run,
-            replace_existing=payload.replace_existing,
+        return _originals_change(
+            "restore",
+            lambda base: originals_api.restore(
+                base,
+                payload.run_id,
+                dry_run=payload.dry_run,
+                replace_existing=payload.replace_existing,
+            ),
         )
-        return JSONResponse(body, status_code=status)
 
     @app.post("/api/originals/purge")
     def originals_purge(payload: PurgeOriginalsRequest) -> JSONResponse:
         """Apaga de vez as execuções com mais de N dias (libera o espaço)."""
-        base, error = _writing_base()
-        if base is None:
-            return error  # type: ignore[return-value]  # — error existe quando base é None
-        status, body = originals_api.purge(
-            base,
-            payload.older_than_days,
-            dry_run=payload.dry_run,
-            everything=payload.everything,
+        return _originals_change(
+            "purge",
+            lambda base: originals_api.purge(
+                base,
+                payload.older_than_days,
+                dry_run=payload.dry_run,
+                everything=payload.everything,
+            ),
         )
-        return JSONResponse(body, status_code=status)
 
     @app.get("/api/fs/dirs")
     def fs_dirs(path: str = "", files: bool = False, hidden: bool = False) -> JSONResponse:
@@ -569,16 +589,19 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         """Config novo para as próximas execuções. "now" ou "next_run" (há uma rodando)."""
         from emupipeline.core.config import reset_config
 
-        if jobs.running:
-            reset_config()  # a execução atual continua com o config dela (RunContext)
-            return "next_run"
-        reset_config()
-        cfg, _error = _load_cfg()
-        if cfg is not None:
-            from emupipeline.core.logger import reset_loggers
+        # Sob start_lock: uma tarefa que começasse entre a conferência e o reset_loggers()
+        # teria os handlers de log fechados no meio.
+        with start_lock:
+            if jobs.running:
+                reset_config()  # a execução atual continua com o config dela (RunContext)
+                return "next_run"
+            reset_config()
+            cfg, _error = _load_cfg()
+            if cfg is not None:
+                from emupipeline.core.logger import reset_loggers
 
-            reset_loggers()  # o log passa a ir para a pasta do config novo
-        return "now"
+                reset_loggers()  # o log passa a ir para a pasta do config novo
+            return "now"
 
     @app.get("/api/steps")
     def steps() -> dict[str, Any]:

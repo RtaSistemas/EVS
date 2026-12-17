@@ -124,6 +124,29 @@ class TestSettings:
         assert settings.current().source == "painel"
         assert get_config().get("videos", "crf") == 22  # próximas execuções
 
+    @pytest.mark.parametrize("route", ["save", "restore", "reload"])
+    def test_new_config_is_applied_under_the_start_lock(self, client, route: str) -> None:
+        """Uma tarefa que começasse no meio teria os handlers de log fechados."""
+        from emupipeline.core import settings
+
+        held: list[bool] = []
+        lock = client.app.state.start_lock
+        before = client.get("/api/settings").json()
+        with patch(
+            "emupipeline.core.logger.reset_loggers",
+            side_effect=lambda: held.append(lock.locked()),
+        ):
+            if route == "save":
+                payload = {"values": before["values"], "expected": before["revision"]}
+                r = client.post("/api/settings", json=payload)
+            elif route == "restore":
+                revision = settings.current().id  # type: ignore[union-attr]  # — já gravado
+                r = client.post("/api/settings/restore", json={"revision": revision})
+            else:
+                r = client.post("/api/config/reload")
+        assert r.status_code == 200 and held == [True]
+        assert not lock.locked()
+
     def test_invalid_comes_back_field_by_field(self, client) -> None:
         before = client.get("/api/settings").json()
         values = before["values"]
@@ -591,6 +614,58 @@ class TestOriginals:
             r = client.post("/api/originals/purge", json={"older_than_days": 0, "everything": True})
             assert r.status_code == 409
         assert not kept.exists()
+
+    @pytest.mark.parametrize(
+        ("name", "path", "body", "word"),
+        [
+            ("restore", "/api/originals/restore", {"run_id": RUN}, "restauração"),
+            ("purge", "/api/originals/purge", {"older_than_days": 1}, "limpeza"),
+        ],
+    )
+    def test_nothing_else_starts_while_originals_change(
+        self, client, kept: Path, name: str, path: str, body: dict[str, Any], word: str
+    ) -> None:
+        """Restaurar/apagar não marcava o painel ocupado: uma execução começava no meio."""
+        import threading
+
+        from emupipeline.web import originals_api
+
+        inside, release = threading.Event(), threading.Event()
+        real = getattr(originals_api, name)
+
+        def slow(*args: Any, **kwargs: Any) -> Any:
+            inside.set()
+            release.wait(5)
+            return real(*args, **kwargs)
+
+        done: list[Any] = []
+        with patch.object(originals_api, name, side_effect=slow):
+            worker = threading.Thread(target=lambda: done.append(client.post(path, json=body)))
+            worker.start()
+            assert inside.wait(5)
+            try:
+                for other, payload in (
+                    ("/api/run", {"steps": ["kpi_report"], "mode": "dry-run"}),
+                    ("/api/bench", {}),
+                    ("/api/tools/run", {"tools": ["chdman"], "prefix": "user"}),
+                    ("/api/originals/purge", {"older_than_days": 1, "dry_run": True}),
+                    ("/api/originals/restore", {"run_id": self.RUN, "dry_run": True}),
+                ):
+                    r = client.post(other, json=payload)
+                    assert r.status_code == 409 and word in r.json()["detail"], other
+            finally:
+                release.set()
+                worker.join(5)
+        assert done[0].status_code == 200
+        # Terminou: o painel está livre de novo.
+        r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
+        assert r.status_code == 200
+
+    def test_a_refused_request_does_not_leave_the_panel_busy(self, client) -> None:
+        r = client.post("/api/originals/restore", json={"run_id": "nao-existe"})
+        assert r.status_code == 404
+        r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
+        assert r.status_code == 200
 
     def test_from_other_origin_is_refused(self, client, kept: Path) -> None:
         r = client.post(
