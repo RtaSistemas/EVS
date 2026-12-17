@@ -17,6 +17,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Cancelar no painel para o step em andamento:** antes, o pedido só valia entre um step e outro (um upscale de horas ia até o fim). Agora o step recebe o pedido: não começa arquivos novos, os que estão em andamento terminam e ficam como estão, e o step termina como cancelado com as contagens do que terminou.
 - **gamelist.xml sem mudança:** o step 9 regravava o arquivo e guardava uma cópia na pasta de originais a cada execução, mesmo sem nada novo. Agora, se o resultado é igual ao arquivo atual, nada é gravado nem guardado.
 - **`<path>` do gamelist.xml:** era relativo à pasta acima das ROMs (`./roms/sf2.zip`) enquanto o `<image>` era relativo à pasta do gamelist; com o gamelist na pasta das ROMs, o ES não achava os jogos. Agora os dois são relativos à pasta do gamelist (`./sf2.zip`); fora dela, caminho completo. Um jogo gravado com o caminho antigo é reconhecido e mantém favoritos, contagem de partidas etc.
+- **Vídeos: simular e auditar contam como a execução real:** o step 8 só lia o codec atual (ffprobe) no modo normal; simular e auditar contavam como "reencodaria" os vídeos que já estão no codec alvo. A leitura do codec (só leitura) agora acontece em todo modo.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
