@@ -555,6 +555,42 @@ class TestDescriptions:
                     missing.append(f"{name}.{prop}")
         assert missing == []
 
+    def test_every_step_number_in_a_description_names_the_right_step(self) -> None:
+        """
+        "Comparar (step 9)" na tela, mas o Comparar é o step 4: o número tem de ser o do menu.
+
+        Confere cada "step N" (e "steps N e M") das descrições: o step N existe e uma palavra
+        do rótulo ou do id dele (5 primeiras letras) aparece na mesma descrição.
+        """
+        import re
+
+        from emupipeline.core.config_schema import ConfigSchema
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        autodiscover()
+        steps = {c.meta.menu_number: c.meta for c in get_all_steps().values()}
+        generic = {"imagens", "images", "image", "duas", "para", "frontend", "only"}
+
+        def stems(meta: object) -> set[str]:
+            words = re.findall(r"[a-zà-ú0-9]+", f"{meta.label} {meta.id}".lower())
+            return {w[:5] for w in words if len(w) >= 3 and w not in generic}
+
+        schema = ConfigSchema.model_json_schema(by_alias=True)
+        texts = []
+        for model in [schema, *schema["$defs"].values()]:
+            texts.append(model.get("description") or "")
+            texts += [
+                spec.get("description") or "" for spec in model.get("properties", {}).values()
+            ]
+        wrong = []
+        for text in texts:
+            for match in re.finditer(r"\bsteps? (\d+)(?:,? (?:e|ou) (\d+))?", text):
+                for number in filter(None, match.groups()):
+                    meta = steps.get(int(number))
+                    if meta is None or not any(stem in text.lower() for stem in stems(meta)):
+                        wrong.append(f"step {number} em: {text[:80]!r}")
+        assert wrong == []
+
 
 class TestRefusalInPortuguese:
     """A recusa aparece na tela e no terminal em português (EVS-WO-006 T4)."""
