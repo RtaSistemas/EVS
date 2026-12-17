@@ -9,6 +9,7 @@ Programas externos: o único lugar do projeto que inicia um processo
 - `spawn`: inicia e não espera (ex.: abrir uma pasta no gerenciador de arquivos).
 
 `env` é acrescentado ao ambiente atual, nunca o substitui.
+Nenhum programa herda o stdin (é /dev/null): nada pode parar esperando uma resposta.
 """
 
 from __future__ import annotations
@@ -52,6 +53,7 @@ def run(
     _log.debug("exec: %s", _show(args))
     return subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
         args,
+        stdin=subprocess.DEVNULL,  # pedido escondido (senha do 7z) lê fim de arquivo, não espera
         capture_output=True,
         text=text,
         errors="replace" if text else None,
@@ -75,6 +77,7 @@ def lines(
     _log.debug("exec (linhas): %s", _show(args))
     proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
         args,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

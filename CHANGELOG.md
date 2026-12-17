@@ -18,6 +18,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Banco de configurações estragado:** se `settings.db` não for um banco SQLite (ou estiver travado), `emupipeline config` mostrava `cannot rollback - no transaction is active` e um traceback. Agora aparece o erro real e o caminho do banco, com código 2.
 - **`trash` e `--check-env` sem configuração:** `emupipeline trash list|restore|purge` e `emupipeline --check-env` mostravam um traceback quando nada estava configurado. Agora dizem onde configurar (ou quais campos estão inválidos) e saem com código 2.
 - **Catálogo com configuração inválida:** `emupipeline catalog` ignorava em silêncio uma configuração inválida (e um `EMUPIPELINE_CONFIG` apontando para arquivo inexistente) e seguia com os padrões. Agora mostra os campos recusados e sai com código 2. Sem configuração nenhuma continua como antes (`--db` obrigatório). O cache do DAT, com configuração inválida, avisa que vai ler o DAT sem cache.
+- **Programas externos sem stdin:** `catalog scan` podia parar para sempre num `.7z` com cabeçalho criptografado, porque o `7z` pedia a senha no terminal. Nenhum programa externo herda mais o stdin (recebe `/dev/null`).
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
