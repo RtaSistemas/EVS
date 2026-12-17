@@ -164,3 +164,72 @@ class TestDatSplitterEdgeCases:
         root = ET.parse(bios_dat).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         names = [m.get("name") for m in root.findall("game")]
         assert "neogeo" in names
+
+
+class TestOutputIsExactlyThisRun:
+    """A pasta fica só com o que esta execução gerou (o step 2 passa *.dat ao igir)."""
+
+    def _names(self, tmp_project):
+        return sorted(p.name for p in (tmp_project / "output" / "dats").glob("*.dat"))
+
+    def _kept(self, tmp_project):
+        out = tmp_project / "output" / "dats"
+        return sorted(p.name for p in out.glob(".emupipeline-original/*/files/*"))
+
+    def test_driver_without_games_left_loses_its_dat(self, config_factory, sample_dat, tmp_project):
+        """Antes: snk.dat ficava de uma execução anterior e o igir ainda o usava."""
+        config_factory({"roms": {"blacklist": ["mahjong"]}})
+        DatSplitter().run()
+        assert "snk.dat" in self._names(tmp_project)
+        config_factory({"roms": {"blacklist": ["mahjong", "king of fighters"]}})
+        DatSplitter().run()
+        assert "snk.dat" not in self._names(tmp_project)
+        assert self._kept(tmp_project) == ["snk.dat"]
+
+    def test_switching_to_combined_drops_the_per_driver_dats(
+        self, config_factory, sample_dat, tmp_project
+    ):
+        config_factory()
+        DatSplitter().run()
+        config_factory({"roms": {"split_by_driver": False}})
+        DatSplitter().run()
+        assert self._names(tmp_project) == ["FBNeo_Optimized.dat"]
+
+    def test_bios_dat_goes_when_turned_off(self, config_factory, tmp_project):
+        (tmp_project / "dats" / "test.dat").write_text(
+            '<?xml version="1.0"?><datafile>'
+            '<game name="neogeo" isbios="yes" sourcefile="snk/neogeo.cpp">'
+            "<description>Neo-Geo BIOS</description></game>"
+            '<game name="kof97" sourcefile="snk/neogeo.cpp">'
+            "<description>KOF 97</description></game></datafile>",
+            encoding="utf-8",
+        )
+        config_factory({"roms": {"generate_bios_file": True, "blacklist": []}})
+        DatSplitter().run()
+        assert "00_BIOS_Global.dat" in self._names(tmp_project)
+        config_factory({"roms": {"generate_bios_file": False, "blacklist": []}})
+        DatSplitter().run()
+        assert self._names(tmp_project) == ["snk.dat"]
+
+    def test_same_output_keeps_nothing(self, config_factory, sample_dat, tmp_project):
+        config_factory()
+        DatSplitter().run()
+        DatSplitter().run()
+        assert self._kept(tmp_project) == []
+
+    def test_other_files_are_left_alone(self, config_factory, sample_dat, tmp_project):
+        out = tmp_project / "output" / "dats"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "notas.txt").write_text("do usuário")
+        config_factory()
+        DatSplitter().run()
+        assert (out / "notas.txt").read_text() == "do usuário"
+
+    def test_dry_run_and_audit_keep_stale_dats(self, config_factory, sample_dat, tmp_project):
+        out = tmp_project / "output" / "dats"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "velho.dat").write_text("<datafile/>")
+        config_factory()
+        DatSplitter(mode=ExecutionMode.DRY_RUN).run()
+        DatSplitter(mode=ExecutionMode.AUDIT, audit=AuditReport()).run()
+        assert (out / "velho.dat").exists()
