@@ -631,6 +631,69 @@ class TestDoneSurvivesInPlace:
         step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
         assert not done.is_done(tmp_project, "upscale_images", src, None)
 
+    def _output_reads(self, monkeypatch: Any) -> list[str]:
+        """Nomes dos arquivos parciais (a saída) que alguém leu para hashear."""
+        from emupipeline.core import hashing
+        from emupipeline.core.transaction import PARTIAL_PREFIX
+
+        reads: list[str] = []
+        real = hashing.file_digest
+
+        def counting(path: Path, algo: str = "sha256") -> str:
+            if path.name.startswith(PARTIAL_PREFIX):
+                reads.append(path.name)
+            return real(path, algo)
+
+        monkeypatch.setattr(hashing, "file_digest", counting)
+        return reads
+
+    def test_without_records_or_key_the_output_is_not_read(
+        self, config_factory, tmp_project, monkeypatch
+    ) -> None:
+        """
+        Antes: toda gravação no lugar hasheava a saída (um vídeo de GBs lido de novo).
+
+        Sem done_key e sem registro do conteúdo anterior, não há linhagem a levar.
+        """
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        other = self._image(tmp_project, b"outra")
+        done.mark_done(tmp_project, "upscale_images", other, "k1")  # o banco existe
+        src = other.with_name("kof.png")
+        src.write_bytes(b"sem registro")
+        reads = self._output_reads(monkeypatch)
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        assert reads == []
+        assert src.read_bytes() == b"novo"
+
+    def test_records_of_the_old_content_are_still_carried(
+        self, config_factory, tmp_project, monkeypatch
+    ) -> None:
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        done.mark_done(tmp_project, "upscale_images", src, "k1")
+        reads = self._output_reads(monkeypatch)
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"preset"), reason="t")
+        assert len(reads) == 1
+        assert done.is_done(tmp_project, "upscale_images", src, "k1")
+
+    def test_with_done_key_and_no_records_only_the_key_is_recorded(
+        self, config_factory, tmp_project, monkeypatch
+    ) -> None:
+        from emupipeline.core import done
+
+        step = self._step(config_factory)
+        src = self._image(tmp_project)
+        reads = self._output_reads(monkeypatch)
+        step.replace_in_place(
+            src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t", done_key="k"
+        )
+        assert len(reads) == 1
+        assert done.is_done(tmp_project, "outro", src, "k")
+
     def test_done_key_is_recorded_before_the_output_appears(
         self, config_factory, tmp_project
     ) -> None:
