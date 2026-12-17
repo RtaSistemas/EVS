@@ -205,9 +205,12 @@ How the installation works:
 1. EmuPipeline finds the version (the tested version, or the newest with `--latest`) and shows you the plan: version, address, size, destination, and links.
 2. It downloads the file to `~/.cache/emupipeline/downloads`.
 3. It checks the checksum. If the checksum is wrong, it deletes the download and stops. If there is no checksum, it stops, unless you used `--allow-unverified`.
-4. It extracts the file into a new version folder. Then it points the `current` link to that folder. The previous version stays, so you can go back.
-5. It creates the links in the `bin` folder. **It never replaces a file that it did not create.** If `/usr/local/bin/ffmpeg` already exists, EmuPipeline tells you and leaves it.
-6. It runs the program once to read its version.
+4. It extracts the file and runs the program once to read its version (a program without a version option must be a Linux executable or a script). If the program does not work, it stops, and the previous version stays in use.
+5. It moves the files into a new version folder. Then it points the `current` link to that folder. The previous version stays, so you can go back.
+6. It creates the links in the `bin` folder. **It never replaces a file that it did not create.** If `/usr/local/bin/ffmpeg` already exists, EmuPipeline tells you and leaves it.
+7. It records the installation. If this fails, the `current` link goes back to the previous version.
+
+`update` installs again when the version is the same but the file changed (different checksum, or for downloads without a checksum, a different address or size). If you installed a version newer than the tested one with `--latest`, `update` without `--latest` keeps it. To go back to the tested version, use `--force`.
 
 For the `system` destination, run the command with `sudo`, or use the Control Center. The Control Center asks for the administrator password with the system window (`pkexec`).
 

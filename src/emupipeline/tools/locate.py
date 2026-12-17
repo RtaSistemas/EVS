@@ -194,15 +194,21 @@ def binary_or_name(name: str) -> str:
 # Versão
 # ---------------------------------------------------------------------------
 
-_version_cache: dict[tuple[str, int], str | None] = {}
+_version_cache: dict[tuple[str, int, int, int], str | None] = {}
 _version_lock = threading.Lock()
 
 
 def read_version(tool: ToolSpec, path: Path) -> str | None:
-    """Versão lida do próprio executável (com cache por caminho e data). Nunca levanta."""
+    """
+    Versão lida do próprio executável. Nunca levanta.
+
+    Cache pelo arquivo de verdade: caminho resolvido (`current` muda de versão sem
+    mudar o caminho), data em ns, inode e tamanho (o npm dá a todos a mesma data).
+    """
     try:
-        key = (str(path), path.stat().st_mtime_ns)
-    except OSError:
+        st = path.stat()
+        key = (str(path.resolve()), st.st_mtime_ns, st.st_ino, st.st_size)
+    except (OSError, RuntimeError):
         return None
     with _version_lock:
         if key in _version_cache:

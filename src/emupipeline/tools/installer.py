@@ -8,12 +8,13 @@ Passos de uma instalação:
   3. conferir o checksum quando a fonte publica um (SHA-256 ou SHA-512);
   4. extrair numa pasta temporária dentro do destino (tar, zip, .tgz do npm,
      AppImage extraído com --appimage-extract, então não precisa de FUSE);
-  5. mover para <destino>/<ferramenta>/<versão>/ e trocar o link `current`
+  5. rodar o programa extraído (--version; sem isso, conferir que é ELF ou
+     script executável). Falhou: nada muda e a versão anterior continua;
+  6. mover para <destino>/<ferramenta>/<versão>/ e trocar o link `current`
      de uma vez (a versão anterior fica, para voltar atrás);
-  6. criar os links em bin/ (/usr/local/bin ou ~/.local/bin). Um arquivo que
+  7. criar os links em bin/ (/usr/local/bin ou ~/.local/bin). Um arquivo que
      não foi criado pelo EmuPipeline nunca é substituído;
-  7. rodar o programa (--version) para conferir que funciona;
-  8. registrar em installed.json.
+  8. registrar em installed.json. Falhou: `current` volta para a anterior.
 
 Extração segura: caminhos absolutos, "..", e links para fora da pasta são recusados.
 """
@@ -23,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import posixpath
 import shutil
 import stat
 import subprocess
@@ -36,7 +38,13 @@ from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.hashing import file_digest, file_sha256
-from emupipeline.tools.locate import INSTALLED_FILE, LOCK_FILE, read_installed, read_version
+from emupipeline.tools.locate import (
+    INSTALLED_FILE,
+    LOCK_FILE,
+    read_installed,
+    read_version,
+    version_ge,
+)
 from emupipeline.tools.manifest import DataPack, ToolSpec, get_tool
 from emupipeline.tools.sources import (
     Release,
@@ -76,11 +84,43 @@ class Plan:
     links: list[tuple[Path, str]] = field(default_factory=list)  # (link, binário)
     conflicts: list[str] = field(default_factory=list)
     installed_version: str | None = None
+    installed_checksum: str | None = None  # "algo:hex" gravado em installed.json
+    installed_url: str | None = None
+    installed_size: int | None = None
+    pin_version: str | None = None  # versão testada, quando `release` é o pin
+
+    @property
+    def same_build(self) -> bool:
+        """
+        O instalado é este mesmo arquivo: mesma versão e mesmo checksum.
+
+        Sem checksum dos dois lados, mesma URL e mesmo tamanho (quando os dois são
+        conhecidos): builds como o ffmpeg master-latest mudam sem mudar a versão.
+        """
+        rel = self.release
+        if self.installed_version != rel.version:
+            return False
+        if rel.checksum and self.installed_checksum:
+            return self.installed_checksum == f"{rel.checksum[0]}:{rel.checksum[1]}"
+        if self.installed_url is None:
+            return True  # registro antigo, sem a origem: só a versão para comparar
+        sizes_known = self.installed_size is not None and rel.size is not None
+        return self.installed_url == rel.url and (
+            not sizes_known or self.installed_size == rel.size
+        )
+
+    @property
+    def newer_than_pin(self) -> bool:
+        """O instalado é mais novo que a versão testada que seria instalada (fica)."""
+        have, pin = self.installed_version, self.pin_version
+        if not have or not pin or have == pin:
+            return False
+        return version_ge(have, pin) and not version_ge(pin, have)
 
     @property
     def up_to_date(self) -> bool:
-        """A versão instalada pelo EmuPipeline já é a mais nova."""
-        return self.installed_version == self.release.version
+        """Nada a fazer: já é este arquivo, ou o instalado é mais novo que o pin."""
+        return self.same_build or self.newer_than_pin
 
     def to_dict(self) -> dict[str, Any]:
         """Representação para JSON (painel e --json)."""
@@ -93,6 +133,7 @@ class Plan:
             "conflicts": self.conflicts,
             "installed_version": self.installed_version,
             "up_to_date": self.up_to_date,
+            "newer_than_pin": self.newer_than_pin,
         }
 
 
@@ -106,7 +147,7 @@ class InstallResult:
     links: list[str]
     skipped_links: list[str]
     detected_version: str | None
-    status: str = "installed"  # installed | up_to_date
+    status: str = "installed"  # installed | up_to_date | newer_than_pin
 
 
 Event = dict[str, Any]
@@ -167,11 +208,22 @@ class Installer:
             release = pinned_release(tool)
         release = release or latest_release(tool)
         entry = self.installed()["tools"].get(tool.id)
+        entry = entry if isinstance(entry, dict) else {}
+        size = entry.get("size")
+        pin = tool.pinned
         plan = Plan(
             tool=tool,
             release=release,
             dest=self.prefix.root / tool.id / _safe(release.version),
-            installed_version=(entry or {}).get("version") if isinstance(entry, dict) else None,
+            installed_version=entry.get("version"),
+            installed_checksum=entry.get("checksum"),
+            installed_url=entry.get("source_url"),
+            installed_size=size if isinstance(size, int) else None,
+            pin_version=(
+                pin.version
+                if pin is not None and (release.version, release.url) == (pin.version, pin.url)
+                else None
+            ),
         )
         for binary in tool.binaries:
             link = self.prefix.bin_dir / binary.name
@@ -213,16 +265,23 @@ class Installer:
         tool, rel = plan.tool, plan.release
         current = self.prefix.root / tool.id / "current"
         if plan.up_to_date and current.exists() and not force:
-            self._log(tool.id, f"{tool.label} {rel.version} já está instalado.")
             entry = self.installed()["tools"][tool.id]
+            if plan.newer_than_pin:
+                self._log(
+                    tool.id,
+                    f"{tool.label} {plan.installed_version} é mais nova que a testada "
+                    f"({rel.version}); mantida. Use --force para voltar à testada.",
+                )
+            else:
+                self._log(tool.id, f"{tool.label} {rel.version} já está instalado.")
             return InstallResult(
                 tool.id,
-                rel.version,
+                str(plan.installed_version),
                 current,
                 entry.get("links", []),
                 [],
                 entry.get("detected_version"),
-                status="up_to_date",
+                status="newer_than_pin" if plan.newer_than_pin else "up_to_date",
             )
         if self.prefix.needs_root:
             raise InstallError(
@@ -246,31 +305,16 @@ class Installer:
                 self._install_pack(tool, pack, staging)
             if tool.slim:
                 staging, binaries = _slim(staging, binaries, tool_dir)
+            # Antes de trocar `current`: um programa que não roda não substitui o que roda.
+            detected = self._smoke_test(tool, staging / binaries[tool.primary.name])
             final = tool_dir / _safe(rel.version)
             self._replace_dir(staging, final)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
 
-        _switch_symlink(current, final.name)
-        links, skipped = self._link_binaries(tool, binaries)
-        detected = self._smoke_test(tool, current / binaries[tool.primary.name])
+        links, skipped = self._activate(tool, rel, archive, final, binaries, detected)
         self._prune(tool_dir, keep=final.name)
-
-        data = self.installed()
-        data["tools"][tool.id] = {
-            "version": rel.version,
-            "dir": final.name,
-            "binaries": binaries,
-            "links": links,
-            "source_url": rel.url,
-            "checksum": f"{rel.checksum[0]}:{rel.checksum[1]}" if rel.checksum else None,
-            "detected_version": detected,
-            "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "pinned": tool.pinned is not None and rel.version == tool.pinned.version,
-        }
-        self._write_lock(tool.id, rel, archive)
-        self._save_installed(data)
         self._emit(
             "done",
             tool=tool.id,
@@ -280,6 +324,47 @@ class Installer:
             skipped_links=skipped,
         )
         return InstallResult(tool.id, rel.version, final, links, skipped, detected)
+
+    def _activate(
+        self,
+        tool: ToolSpec,
+        rel: Release,
+        archive: Path,
+        final: Path,
+        binaries: dict[str, str],
+        detected: str | None,
+    ) -> tuple[list[str], list[str]]:
+        """Troca `current`, cria os links e registra; falhou, volta para a anterior."""
+        current = self.prefix.root / tool.id / "current"
+        previous = str(current.readlink()) if current.is_symlink() else None
+        old_entry = self.installed()["tools"].get(tool.id)
+        _switch_symlink(current, final.name)
+        try:
+            links, skipped = self._link_binaries(tool, binaries)
+            data = self.installed()
+            data["tools"][tool.id] = {
+                "version": rel.version,
+                "dir": final.name,
+                "binaries": binaries,
+                "links": links,
+                "source_url": rel.url,
+                "size": rel.size,
+                "checksum": f"{rel.checksum[0]}:{rel.checksum[1]}" if rel.checksum else None,
+                "detected_version": detected,
+                "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "pinned": tool.pinned is not None and rel.version == tool.pinned.version,
+            }
+            self._write_lock(tool.id, rel, archive)
+            self._save_installed(data)
+        except BaseException as exc:
+            self._switch_back(tool, current, previous, final, old_entry)
+            if isinstance(exc, OSError):
+                raise InstallError(
+                    f"Não consegui registrar a instalação ({exc}). "
+                    "A versão anterior continua em uso."
+                ) from exc
+            raise
+        return links, skipped
 
     def remove(self, tool_id: str) -> bool:
         """Remove uma ferramenta instalada pelo EmuPipeline neste destino. False se não havia."""
@@ -474,12 +559,56 @@ class Installer:
             links.append(str(link))
         return links, skipped
 
+    def _switch_back(
+        self,
+        tool: ToolSpec,
+        current: Path,
+        previous: str | None,
+        final: Path,
+        old_entry: Any,
+    ) -> None:
+        """Desfaz a troca de `current` (e dos links) depois de uma falha ao registrar."""
+        if previous is None:
+            current.unlink(missing_ok=True)
+        else:
+            _switch_symlink(current, previous)
+        if final.name != previous:
+            shutil.rmtree(final, ignore_errors=True)
+        old_binaries = old_entry.get("binaries") if isinstance(old_entry, dict) else None
+        with contextlib.suppress(Exception):
+            if isinstance(old_binaries, dict):
+                self._link_binaries(tool, old_binaries)
+            else:
+                for binary in tool.binaries:
+                    link = self.prefix.bin_dir / binary.name
+                    if self._owns(link):
+                        link.unlink()
+
     def _smoke_test(self, tool: ToolSpec, path: Path) -> str | None:
+        """
+        Confere que o programa extraído roda, antes de ele virar o `current`.
+
+        Com `version_args`, ele precisa responder a versão. Sem (programas que só
+        mostram a ajuda), basta ser um arquivo executável ELF ou um script.
+
+        Raises:
+            InstallError: o programa não é executável ou não respondeu.
+        """
+        problem = _not_runnable(path)
+        if problem is not None:
+            raise InstallError(
+                f"{tool.label}: o arquivo baixado {problem}. Não instalei; "
+                "a versão anterior continua em uso. Avise o projeto."
+            )
         version = read_version(tool, path)
         if version:
             self._log(tool.id, f"{tool.label} respondeu: versão {version}.")
         elif tool.version_args:
-            self._log(tool.id, f"{tool.label} instalado, mas não informou a versão.", "WARNING")
+            raise InstallError(
+                f"{tool.label}: o programa baixado não respondeu a "
+                f"'{' '.join(tool.version_args)}'. Não instalei; a versão anterior "
+                "continua em uso. Avise o projeto."
+            )
         return version
 
     def _prune(self, tool_dir: Path, keep: str) -> None:
@@ -530,6 +659,25 @@ def _slim(staging: Path, binaries: dict[str, str], tool_dir: Path) -> tuple[Path
     return slim, kept
 
 
+def _not_runnable(path: Path) -> str | None:
+    """Por que `path` não pode ser um executável (None: é ELF ou script executável)."""
+    try:
+        if not path.is_file():
+            return f"não é um arquivo ({path.name})"
+        if not os.access(path, os.X_OK):
+            return f"não é executável ({path.name})"
+        with path.open("rb") as fh:
+            head = fh.read(5)
+    except OSError as exc:
+        return f"não pôde ser lido ({exc})"
+    if head.startswith(b"#!"):
+        return None
+    # ELF: assinatura e classe (1 = 32 bits, 2 = 64 bits).
+    if head[:4] == b"\x7fELF" and head[4:5] in (b"\x01", b"\x02"):
+        return None
+    return f"não é um executável Linux (ELF) nem um script ({path.name})"
+
+
 def _switch_symlink(link: Path, target: str) -> None:
     """Cria ou troca um link simbólico de uma vez (sem janela sem link)."""
     tmp = link.with_name(f".{link.name}.tmp-{os.getpid()}")
@@ -547,13 +695,20 @@ def _inside(base: Path, target: Path) -> bool:
     return True
 
 
-def _safe_untar(archive: Path, dest: Path) -> None:
+def _safe_untar(archive: Path, dest: Path) -> None:  # noqa: C901 — cada recusa é uma regra de segurança com teste próprio
     try:
         with tarfile.open(archive) as tar:
             members = []
             links: set[str] = set()
+            seen: dict[str, bool] = {}  # nome normalizado → é pasta
             for m in tar.getmembers():
                 target = dest / m.name
+                # Dois membros com o mesmo nome: o segundo sobrescreveria o primeiro
+                # (ou o alvo de um link físico). Só pasta repetida é inofensiva.
+                norm = os.path.normpath(m.name)
+                if norm in seen and not (seen[norm] and m.isdir()):
+                    raise InstallError(f"Arquivo recusado: nome repetido ({m.name}).")
+                seen[norm] = m.isdir()
                 # "a -> ." e depois "a/l -> ..": cada link sozinho fica dentro, mas o
                 # segundo passa pelo primeiro e sai. Nada pode ficar dentro de um link.
                 parents = Path(m.name).parents
@@ -563,14 +718,17 @@ def _safe_untar(archive: Path, dest: Path) -> None:
                     links.add(str(Path(m.name)))
                 if m.name.startswith("/") or not _inside(dest, target):
                     raise InstallError(f"Arquivo recusado: caminho fora da pasta ({m.name}).")
-                if (m.issym() or m.islnk()) and not _inside(dest, target.parent / m.linkname):
+                # Link simbólico: relativo à pasta do membro. Link físico: relativo à
+                # raiz do arquivo (é assim que o tarfile o cria).
+                link_target = target.parent / m.linkname if m.issym() else dest / m.linkname
+                if (m.issym() or m.islnk()) and not _inside(dest, link_target):
                     raise InstallError(f"Arquivo recusado: link para fora da pasta ({m.name}).")
                 if m.isdev():
                     continue
                 members.append(m)
             if hasattr(tarfile, "data_filter"):
                 tar.extractall(dest, members=members, filter="data")  # noqa: S202 — membros validados acima (sem .. nem links para fora)
-            else:  # pragma: no cover — Python < 3.12 sem filtros
+            else:  # Python 3.11.0–3.11.3: sem filtros; a validação acima é a proteção
                 tar.extractall(dest, members=members)  # noqa: S202 — membros validados acima (sem .. nem links para fora)
     except tarfile.TarError as exc:
         raise InstallError(f"Arquivo .tar inválido: {exc}") from exc
@@ -580,15 +738,18 @@ def _safe_unzip(archive: Path, dest: Path) -> None:
     try:
         with zipfile.ZipFile(archive) as zf:
             for info in zf.infolist():
-                target = dest / info.filename
-                if info.filename.startswith("/") or not _inside(dest, target):
-                    raise InstallError(
-                        f"Arquivo recusado: caminho fora da pasta ({info.filename})."
-                    )
-                zf.extract(info, dest)
+                name = info.filename
+                if name.startswith("/") or not _inside(dest, dest / name):
+                    raise InstallError(f"Arquivo recusado: caminho fora da pasta ({name}).")
+                # "a/../b" fica dentro, mas o zipfile grava "a/b": o nome conferido
+                # tem que ser o nome gravado.
+                if posixpath.normpath(name) != name.rstrip("/"):
+                    raise InstallError(f"Arquivo recusado: nome não normalizado ({name}).")
+                target = Path(zf.extract(info, dest))
                 mode = (info.external_attr >> 16) & 0o777
                 if mode and not info.is_dir():
-                    # zipfile não guarda as permissões; aplica as do arquivo original.
-                    target.chmod(mode | stat.S_IRUSR | stat.S_IWUSR)
+                    # zipfile não guarda as permissões; aplica as do arquivo original,
+                    # sem escrita para o grupo e os outros (nada gravável por todos em /opt).
+                    target.chmod((mode & 0o755) | stat.S_IRUSR | stat.S_IWUSR)
     except zipfile.BadZipFile as exc:
         raise InstallError(f"Arquivo .zip inválido: {exc}") from exc

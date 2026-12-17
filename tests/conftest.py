@@ -372,7 +372,12 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     def _no_network(*args: object, **kwargs: object) -> None:
         raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
 
+    def _no_network_opener(self: object, *args: object, **kwargs: object) -> None:
+        raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
+
     monkeypatch.setattr(urllib.request, "urlopen", _no_network)
+    # tools.sources abre por um opener próprio (redirecionamento só HTTPS).
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _no_network_opener)
 
     from emupipeline.core.config import reset_config
     from emupipeline.core.logger import reset_loggers

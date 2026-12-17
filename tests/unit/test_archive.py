@@ -263,7 +263,11 @@ class TestVerify:
         manifest["items"].insert(0, {"path": bad, "sha256": hashlib.sha256(b"x").hexdigest()})
         (out / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
         (out / "dats" / "fbneo" / "A.dat").write_bytes(b"mexido")  # depois do item ruim
-        assert pack.verify(out) == [f"fora do pacote: {bad}", "alterado: dats/fbneo/A.dat"]
+        assert pack.verify(out) == [
+            f"fora do pacote: {bad}",
+            "alterado: dats/fbneo/A.dat",
+            "SHA256SUMS não confere com o manifesto",  # o item a mais não está nas somas
+        ]
 
     def test_a_file_not_in_the_manifest_is_reported(
         self, downloads: Path, dats_root: Path, tmp_path: Path
@@ -281,6 +285,197 @@ class TestVerify:
         with pytest.raises(pack.PackError) as info:
             pack.verify(tmp_path)
         assert str(info.value) == f"{tmp_path / 'MANIFEST.json'} não tem o formato esperado."
+
+
+class TestVerifyTampering:
+    """Pacote adulterado: nome oculto, SHA256SUMS mexido e link simbólico não passam."""
+
+    def _built(self, downloads: Path, dats_root: Path, tmp_path: Path) -> Path:
+        _tool(downloads, "ffmpeg", "f.tar.xz", b"abc")
+        out = tmp_path / "out"
+        pack.build(pack.collect(dats_root), out, created="x")
+        return out
+
+    def test_hidden_extra_files_are_reported(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (out / ".payload.sh").write_text("rm -rf ~\n", encoding="utf-8")
+        (out / "dats" / ".hidden").mkdir()
+        (out / "dats" / ".hidden" / "evil.dat").write_bytes(b"x")
+        assert pack.verify(out) == ["a mais: .payload.sh", "a mais: dats/.hidden/evil.dat"]
+
+    @pytest.mark.parametrize(
+        "sums",
+        [
+            "0" * 64 + "  dats/fbneo/A.dat\n",  # só uma linha, com outro hash
+            None,  # uma linha a mais (abaixo)
+        ],
+    )
+    def test_sha256sums_must_match_the_manifest(
+        self, downloads: Path, dats_root: Path, tmp_path: Path, sums: str | None
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        path = out / "SHA256SUMS"
+        if sums is None:
+            sums = path.read_text(encoding="utf-8") + "0" * 64 + "  extra\n"
+        path.write_text(sums, encoding="utf-8")
+        assert pack.verify(out) == ["SHA256SUMS não confere com o manifesto"]
+
+    def test_missing_sha256sums(self, downloads: Path, dats_root: Path, tmp_path: Path) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (out / "SHA256SUMS").unlink()
+        assert pack.verify(out) == ["ausente: SHA256SUMS"]
+
+    def test_a_listed_file_replaced_by_a_link_is_refused(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        target = out / "dats" / "fbneo" / "A.dat"
+        copy = tmp_path / "elsewhere.dat"
+        copy.write_bytes(target.read_bytes())  # mesmo conteúdo, fora do pacote
+        target.unlink()
+        target.symlink_to(copy)
+        assert pack.verify(out) == ["link simbólico: dats/fbneo/A.dat"]
+
+    def test_a_listed_file_inside_a_linked_folder_is_refused(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        import shutil
+
+        out = self._built(downloads, dats_root, tmp_path)
+        moved = tmp_path / "tools-fora"
+        shutil.move(out / "tools", moved)
+        (out / "tools").symlink_to(moved, target_is_directory=True)
+        assert pack.verify(out) == [
+            "link simbólico: tools/ffmpeg/f.tar.xz",
+            "link simbólico: tools",
+        ]
+
+    @pytest.mark.parametrize("name", ["extra-link", "README.txt"])
+    def test_an_unlisted_link_is_refused(
+        self, downloads: Path, dats_root: Path, tmp_path: Path, name: str
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (tmp_path / "alvo").write_text("x", encoding="utf-8")
+        (out / name).unlink(missing_ok=True)
+        (out / name).symlink_to(tmp_path / "alvo")
+        assert pack.verify(out) == [f"link simbólico: {name}"]
+
+    def test_a_broken_link_is_refused(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (out / "dats" / ".quebrado").symlink_to(tmp_path / "nao_existe")
+        assert pack.verify(out) == ["link simbólico: dats/.quebrado"]
+
+
+class TestVerifyTamperingDetails:
+    """Os dois lados de cada condição nova do verify (módulo com teste de mutação)."""
+
+    def _built(self, downloads: Path, dats_root: Path, tmp_path: Path) -> Path:
+        _tool(downloads, "ffmpeg", "f.tar.xz", b"abc")
+        out = tmp_path / "out"
+        pack.build(pack.collect(dats_root), out, created="x")
+        return out
+
+    def test_a_link_to_a_file_inside_the_pack_is_still_a_link(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        target = out / "dats" / "fbneo" / "A.dat"
+        (out / "copia.dat").write_bytes(target.read_bytes())
+        target.unlink()
+        target.symlink_to(out / "copia.dat")
+        assert pack.verify(out) == ["link simbólico: dats/fbneo/A.dat", "a mais: copia.dat"]
+
+    def test_sha256sums_as_a_link_is_reported_once(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (tmp_path / "sums").write_text("outra coisa\n", encoding="utf-8")
+        (out / "SHA256SUMS").unlink()
+        (out / "SHA256SUMS").symlink_to(tmp_path / "sums")
+        assert pack.verify(out) == ["link simbólico: SHA256SUMS"]
+
+    def test_unreadable_sha256sums_does_not_match(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (out / "SHA256SUMS").write_bytes(b"\xff\xfe nao utf-8")
+        assert pack.verify(out) == ["SHA256SUMS não confere com o manifesto"]
+
+    def test_sha256sums_as_a_folder_does_not_match(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        out = self._built(downloads, dats_root, tmp_path)
+        (out / "SHA256SUMS").unlink()
+        (out / "SHA256SUMS").mkdir()
+        assert pack.verify(out) == ["SHA256SUMS não confere com o manifesto"]
+
+    def test_sums_are_sorted_by_path_whatever_the_item_order(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        _tool(downloads, "ffmpeg", "f.tar.xz", b"abc")
+        items = list(reversed(pack.collect(dats_root)))
+        out = tmp_path / "out"
+        pack.build(items, out, created="x")
+        lines = (out / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        assert [line.split("  ", 1)[1] for line in lines] == sorted(i.rel for i in items)
+        assert pack.verify(out) == []
+
+
+class TestLinksAreNotPacked:
+    """Link simbólico na pasta de downloads ou de DATs não leva arquivo de fora ao pacote."""
+
+    def _secret(self, tmp_path: Path) -> Path:
+        secret = tmp_path / "home" / "secret.txt"
+        secret.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text("PRIVATE KEY\n", encoding="utf-8")
+        return secret
+
+    def test_a_linked_dat_is_skipped_and_reported(self, dats_root: Path, tmp_path: Path) -> None:
+        (dats_root / "fbneo" / "notes.dat").symlink_to(self._secret(tmp_path))
+        skipped: list[str] = []
+        rels = [i.rel for i in pack.collect(dats_root, skipped)]
+        assert "dats/fbneo/notes.dat" not in rels and "dats/fbneo/A.dat" in rels
+        assert skipped == ["dats/fbneo/notes.dat (link simbólico)"]
+
+    def test_a_linked_tool_download_is_skipped(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        _tool(downloads, "ffmpeg", "real.tar.xz", b"r")
+        (downloads / "ffmpeg" / "link.tar.xz").symlink_to(self._secret(tmp_path))
+        skipped: list[str] = []
+        tools = [i.rel for i in pack.collect(dats_root, skipped) if i.kind == "tool"]
+        assert tools == ["tools/ffmpeg/real.tar.xz"]
+        assert skipped == ["tools/ffmpeg/link.tar.xz (link simbólico)"]
+
+    def test_a_linked_tool_folder_is_skipped(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        elsewhere = self._secret(tmp_path).parent
+        downloads.mkdir(parents=True, exist_ok=True)
+        (downloads / "ffmpeg").symlink_to(elsewhere, target_is_directory=True)
+        skipped: list[str] = []
+        assert [i for i in pack.collect(dats_root, skipped) if i.kind == "tool"] == []
+        assert skipped == ["tools/ffmpeg (link simbólico)"]
+
+    def test_without_a_list_links_are_still_skipped(self, dats_root: Path, tmp_path: Path) -> None:
+        (dats_root / "fbneo" / "notes.dat").symlink_to(self._secret(tmp_path))
+        assert "dats/fbneo/notes.dat" not in [i.rel for i in pack.collect(dats_root)]
+
+    def test_build_refuses_a_link_given_as_source(
+        self, downloads: Path, dats_root: Path, tmp_path: Path
+    ) -> None:
+        secret = self._secret(tmp_path)
+        link = tmp_path / "link"
+        link.symlink_to(secret)
+        data = secret.read_bytes()
+        item = pack.Item("dat", "dats/x.dat", link, _sha(data), len(data))
+        with pytest.raises(pack.PackError, match="link simbólico"):
+            pack.build([item], tmp_path / "out", created="x")
+        assert not (tmp_path / "out").exists()
 
 
 class TestDefaults:

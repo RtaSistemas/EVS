@@ -55,6 +55,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Compress:** `.img`, `.mdf`, `.pbp` e `.cdi` (que o chdman não lê) são pulados sem erro e sem disparar o disjuntor; ISO de PS2 vira CHD com `createdvd`; faixas de CUE/GDI com espaços (com ou sem aspas) são reconhecidas.
 - **Optimize:** todas as faixas de vídeo, áudio e legenda vão para o MP4 (antes só uma de cada; a 2ª faixa de áudio sumia). A conferência compara quantos streams de cada tipo a saída tem com a origem e reprova se faltar ou sobrar.
 - **Ports:** `.AppImage` passa a ser achado; o `Exec=` do `.desktop` segue a especificação (`100%_Orange_Juice`, `$`, aspas e crase no nome não quebram mais o atalho).
+### 🧰 Ferramentas, DATs e pacotes: auditoria (2026-12-17)
+
+- **Downloads:** só HTTPS também nos redirecionamentos; o token do GitHub não segue para outro endereço. Download menor que o anunciado, conexão cortada ou Ctrl-C não deixam `.part` nem arquivo pela metade.
+- **Instalação:** o programa novo roda antes de virar o `current`; se não funcionar, nada muda e a versão anterior continua. Se o registro falhar, `current` volta para a anterior.
+- **`tools update`:** mesma versão com outro arquivo (ex.: ffmpeg master-latest) é instalada de novo. Uma versão mais nova que a testada (instalada com `--latest`) é mantida; `--force` volta para a testada.
+- **`archive verify`:** acusa arquivos a mais com nome oculto, link simbólico no lugar de um arquivo (ou numa pasta) e `SHA256SUMS` diferente do manifesto.
+- **`archive pack`:** link simbólico nas pastas de downloads ou de DATs não entra no pacote (levaria um arquivo de fora); ele é pulado e aparece no resumo.
+- **Versão mostrada:** depois de atualizar, a versão nova aparece (o cache não confunde arquivos com a mesma data).
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
