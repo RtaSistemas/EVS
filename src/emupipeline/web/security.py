@@ -12,12 +12,20 @@ faltam cabeçalhos que impedem o painel de carregar código de fora.
   seja o próprio painel (mesma origem do `Host`) nem um endereço local na mesma
   porta. Sem `Origin` (terminal, curl) o pedido passa;
 - põe CSP, nosniff e Referrer-Policy em toda resposta, inclusive erros 500.
+
+Na rede (`--host` que não é loopback) o painel tem também um token por execução
+(`token=`): o endereço mostrado no terminal traz `?token=…`, trocado por um cookie
+HttpOnly e SameSite=Strict; sem ele, todo pedido a /api responde 401. Assim nem uma
+página que reaponta o DNS (DNS rebinding) nem outra máquina da rede usam a API sem
+ter visto o terminal.
 """
 
 from __future__ import annotations
 
+import hmac
 import json
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qsl, quote, urlencode
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, MutableMapping
@@ -43,6 +51,8 @@ SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FOREIGN_SITES = frozenset({"cross-site", "same-site"})
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+SESSION_COOKIE = "emupipeline_token"
+LOGIN_HINT = "Abra o painel pelo endereço com o token mostrado no terminal."
 
 
 def _header(scope: Scope, name: bytes) -> str | None:
@@ -62,11 +72,24 @@ def origin_allowed(origin: str | None, host: str | None, port: int | None) -> bo
     return origin in allowed
 
 
-class SecurityMiddleware:
-    """Checagem de Origin e cabeçalhos de segurança, para HTTP."""
+def _same_token(given: str | None, token: str) -> bool:
+    return given is not None and hmac.compare_digest(given.encode(), token.encode())
 
-    def __init__(self, app: ASGIApp) -> None:
+
+def _cookie(scope: Scope, name: str) -> str | None:
+    for part in (_header(scope, b"cookie") or "").split(";"):
+        key, sep, value = part.strip().partition("=")
+        if sep and key == name:
+            return value
+    return None
+
+
+class SecurityMiddleware:
+    """Checagem de Origin, token (só na rede) e cabeçalhos de segurança, para HTTP."""
+
+    def __init__(self, app: ASGIApp, token: str | None = None) -> None:
         self.app = app
+        self.token = token
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http":
@@ -81,12 +104,35 @@ class SecurityMiddleware:
         if site in FOREIGN_SITES and str(scope.get("path", "")).startswith("/api/"):
             await _json(send, 403, {"detail": "Pedido de outro site recusado."})
             return
+        if self.token is not None and await self._token_gate(scope, send, self.token):
+            return
         if method not in SAFE_METHODS:
             server = scope.get("server") or (None, None)
             if not origin_allowed(_header(scope, b"origin"), _header(scope, b"host"), server[1]):
                 await _json(send, 403, {"detail": "Pedido de outra origem recusado."})
                 return
 
+        await self._with_headers(scope, receive, send)
+
+    async def _token_gate(self, scope: Scope, send: Send, token: str) -> bool:
+        """Na rede: troca `?token=` pelo cookie, ou recusa /api sem ele. True se respondeu."""
+        query = parse_qsl(bytes(scope.get("query_string", b"")).decode("latin-1"), True)
+        given = [v for k, v in query if k == "token"]
+        if given and _same_token(given[-1], token):
+            # O token sai da barra de endereço (e do histórico) e vira cookie.
+            rest = urlencode([(k, v) for k, v in query if k != "token"])
+            location = quote(str(scope.get("path", "/")))
+            await _token_cookie(send, f"{location}?{rest}" if rest else location, token)
+            return True
+        if str(scope.get("path", "")).startswith("/api/") and not _same_token(
+            _cookie(scope, SESSION_COOKIE), token
+        ):
+            await _json(send, 401, {"detail": LOGIN_HINT})
+            return True
+        return False
+
+    async def _with_headers(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Repassa o pedido pondo os cabeçalhos de segurança (e 500 limpo se quebrar)."""
         started = False
 
         async def send_with_headers(message: Message) -> None:
@@ -123,3 +169,22 @@ async def _json(send: Send, status: int, body: dict[str, Any]) -> None:
         }
     )
     await send({"type": "http.response.body", "body": payload})
+
+
+async def _token_cookie(send: Send, location: str, token: str) -> None:
+    """303 para `location` (sem o token na URL), com o cookie do token."""
+    cookie = f"{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 303,
+            "headers": [
+                (b"location", location.encode("latin-1")),
+                (b"set-cookie", cookie.encode("latin-1")),
+                (b"cache-control", b"no-store"),
+                (b"content-length", b"0"),
+                *SECURITY_HEADERS,
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": b""})

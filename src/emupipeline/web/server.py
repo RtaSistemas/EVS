@@ -21,6 +21,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
+import socket
 import threading
 import time
 import webbrowser
@@ -247,7 +249,9 @@ class OpenFolderRequest(BaseModel):
 
 
 def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
-    manager: JobManager | None = None, allowed_hosts: list[str] | None = None
+    manager: JobManager | None = None,
+    allowed_hosts: list[str] | None = None,
+    token: str | None = None,
 ) -> FastAPI:
     """
     Cria a aplicação FastAPI.
@@ -255,6 +259,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     Args:
         manager: JobManager a usar (injetável em testes).
         allowed_hosts: valores aceitos no cabeçalho Host. Padrão: só loopback.
+        token: segredo desta execução, exigido em /api (só na rede; None = loopback).
     """
     app = FastAPI(
         title="EmuPipeline Control Center",
@@ -269,7 +274,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost", "[::1]", "testserver"],
     )
     # Por fora de tudo: Origin (CSRF) e CSP/nosniff em toda resposta (WO-001 T15).
-    app.add_middleware(SecurityMiddleware)
+    app.add_middleware(SecurityMiddleware, token=token)
     jobs = manager or JobManager()
     app.state.jobs = jobs
     # Ligado quando o servidor vai parar: fecha os fluxos SSE, que senão
@@ -927,6 +932,45 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     return app
 
 
+def _primary_address() -> str | None:
+    """O IPv4 de saída desta máquina (UDP sem enviar nada), ou None sem rede."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))  # TEST-NET: connect() em UDP não manda pacote
+            return str(probe.getsockname()[0])
+    except OSError:
+        return None
+
+
+def machine_addresses() -> list[str]:
+    """Os endereços desta máquina (como aparecem no cabeçalho Host; IPv6 entre colchetes)."""
+    found: list[str] = []
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None)
+    except OSError:
+        infos = []
+    for family, *_rest, sockaddr in infos:
+        addr = str(sockaddr[0])
+        found.append(f"[{addr}]" if family == socket.AF_INET6 else addr)
+    primary = _primary_address()
+    if primary is not None:
+        found.append(primary)
+    return list(dict.fromkeys(found))
+
+
+def network_hosts(bind: str) -> list[str]:
+    """
+    Hosts aceitos quando o painel escuta na rede: loopback, o endereço pedido e os desta máquina.
+
+    Nunca "*": um site que reaponta o próprio nome para esta máquina (DNS rebinding) manda
+    o nome dele no Host e é recusado.
+    """
+    hosts = ["127.0.0.1", "localhost", "[::1]", socket.gethostname(), *machine_addresses()]
+    if bind not in ("0.0.0.0", "::"):  # noqa: S104 — só compara o texto do host; não abre socket
+        hosts.append(f"[{bind}]" if ":" in bind else bind)
+    return list(dict.fromkeys(hosts))
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
@@ -936,18 +980,29 @@ def serve(
     """Inicia o servidor (bloqueia até Ctrl+C). `announce` mostra o endereço (o cli passa print)."""
     import uvicorn
 
-    allowed = ["127.0.0.1", "localhost", "[::1]"]
-    if host not in LOOPBACK_HOSTS:
-        # Escutar na rede local é escolha explícita do usuário: aceita qualquer Host.
-        allowed = ["*"]
-    app = create_app(allowed_hosts=allowed)
-    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104 — só compara o texto do host; não abre socket
+    wildcard = host in ("0.0.0.0", "::")  # noqa: S104 — só compara o texto do host; não abre socket
+    shown = "127.0.0.1" if wildcard else host
     url = f"http://{shown}:{port}/"
+    if host in LOOPBACK_HOSTS:
+        app = create_app(allowed_hosts=["127.0.0.1", "localhost", "[::1]"], token=None)
+        urls = [url]
+    else:
+        # Na rede: Host só desta máquina e um token novo a cada execução (WO-001 T15).
+        token = secrets.token_urlsafe(32)
+        app = create_app(allowed_hosts=network_hosts(host), token=token)
+        lan = [a for a in machine_addresses() if not a.startswith(("127.", "["))] if wildcard else []  # fmt: skip
+        url = f"{url}?token={token}"
+        urls = [url] + [f"http://{a}:{port}/?token={token}" for a in lan]
     if announce is not None:
-        announce(f"\n  EmuPipeline Control Center: {url}")
+        announce(f"\n  EmuPipeline Control Center: {urls[0]}")
+        for other in urls[1:]:
+            announce(f"                    na rede: {other}")
         announce("  Pare com Ctrl+C.\n")
         if host not in LOOPBACK_HOSTS:
-            announce("  ATENÇÃO: o painel não tem login. Qualquer pessoa na rede pode usá-lo.\n")
+            announce(
+                "  ATENÇÃO: quem tiver o endereço com o token usa o painel (sem outra senha). "
+                "Não o compartilhe; o token muda a cada execução.\n"
+            )
     if open_browser:
         import threading
 

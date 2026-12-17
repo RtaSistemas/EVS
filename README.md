@@ -849,7 +849,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | `--no-browser` | Do not open the browser. Open the address yourself. |
 | `--host ADDRESS` | Listen on a different address. The default is `127.0.0.1` (this computer only). |
 
-> **Warning:** The Control Center has no login. Do not use `--host 0.0.0.0` on a network that you do not trust. With that option, all people on the network can start runs and delete files.
+> **Warning:** With `--host` set to a network address (for example `0.0.0.0`), the Control Center prints an address with a secret token (`http://…/?token=…`). Open that exact address: the token becomes a browser cookie, and without it every `/api` request gets `401`. A new token is made each time you start the panel. The panel also accepts only this computer's own names and addresses in the `Host` header (this blocks DNS rebinding). The token is the only password: anyone who has the address can start runs and delete files. Do not share it, and do not use `--host 0.0.0.0` on a network that you do not trust. The default (`127.0.0.1`) needs no token.
 
 ### The screen
 
