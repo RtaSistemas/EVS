@@ -7,7 +7,6 @@ import io
 import json
 import os
 import tarfile
-import urllib.request
 import zipfile
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
@@ -15,6 +14,7 @@ from unittest.mock import patch
 import pytest
 
 from emupipeline.tools import installer as inst_mod
+from emupipeline.tools import sources as sources_mod
 from emupipeline.tools.installer import Installer, InstallError, _safe
 from emupipeline.tools.prefix import Prefix
 from emupipeline.tools.sources import Release
@@ -79,7 +79,7 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
             allow_unverified=True,
         )
         patcher_open = patch.object(
-            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+            sources_mod, "_urlopen", side_effect=lambda *a, **k: _Resp(payload)
         )
         patcher_rel = patch.object(inst_mod, "latest_release", return_value=release)
         patcher_open.start()
@@ -89,7 +89,7 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
 
     _make.patchers = []  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
     yield _make
-    for p in _make.patchers:  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
+    for p in reversed(_make.patchers):  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
         p.stop()
 
 
@@ -293,7 +293,7 @@ class TestFailures:
         inst = Installer(prefix, downloads=tmp_path / "cache")
         rel = Release("chdman", "1.0", "https://e.org/c.tgz", "c.tgz", "npm")
         with (
-            patch.object(urllib.request, "urlopen", side_effect=OSError("rede caiu")),
+            patch.object(sources_mod, "_urlopen", side_effect=OSError("rede caiu")),
             pytest.raises(InstallError, match="Falha no download"),
         ):
             inst.install("chdman", release=rel)
@@ -332,7 +332,7 @@ class TestPinnedVersions:
     def _installer(self, prefix, tmp_path, payload, **kw):
         installer = Installer(prefix, downloads=tmp_path / "cache", **kw)
         return installer, patch.object(
-            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+            sources_mod, "_urlopen", side_effect=lambda *a, **k: _Resp(payload)
         )
 
     def _pinned_tool(self, payload: bytes):
@@ -445,8 +445,8 @@ class TestDataPacks:
         )
         with (
             patch.object(
-                urllib.request,
-                "urlopen",
+                sources_mod,
+                "_urlopen",
                 side_effect=lambda req, *a, **k: _Resp(payloads[req.full_url]),
             ),
             patch.object(inst_mod, "latest_release", return_value=rel),
