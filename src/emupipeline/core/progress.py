@@ -217,7 +217,11 @@ def write_file_report(
     """Grava o CSV (escrita atômica): uma linha por arquivo, na ordem em que terminaram."""
     from emupipeline.core.transaction import atomic_write
 
-    with atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as fh:
+    # Nome que não é UTF-8 (latin-1 de um HD antigo): os bytes originais vão para o CSV.
+    with (
+        atomic_write(path) as tmp,
+        tmp.open("w", encoding="utf-8", errors="surrogateescape", newline="") as fh,
+    ):
         writer = csv.writer(fh)
         writer.writerow(CSV_COLUMNS)
         for r in records:

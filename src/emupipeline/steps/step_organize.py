@@ -331,7 +331,9 @@ class ImageOrganizer(BaseProcessor):
             for folder in dirty:
                 payload = {"version": 1, "entries": self._sidecars[folder]}
                 with atomic_write(folder / SIDECAR) as tmp:
-                    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), "utf-8")
+                    # ASCII: nome que não é UTF-8 (surrogate \udce3 de um HD antigo) vira
+                    # escape e volta igual; com ensure_ascii=False a gravação levantava.
+                    tmp.write_text(json.dumps(payload, ensure_ascii=True, indent=1), "ascii")
 
     def _save_unmatched_report(self) -> None:
         if not self._unmatched or self._mode != ExecutionMode.NORMAL:
@@ -340,7 +342,10 @@ class ImageOrganizer(BaseProcessor):
         if reports_dir:
             Path(reports_dir).mkdir(parents=True, exist_ok=True)
             report = Path(reports_dir) / "unmatched_images.txt"
-            report.write_text("\n".join(sorted(self._unmatched)), encoding="utf-8")
+            # Nome que não é UTF-8: os bytes originais (não derruba o relatório).
+            report.write_text(
+                "\n".join(sorted(self._unmatched)), encoding="utf-8", errors="surrogateescape"
+            )
             self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
 
 

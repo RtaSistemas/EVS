@@ -689,6 +689,37 @@ class TestRepeatedRuns:
         assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
         assert "sha256" not in json.loads(sidecar.read_text(encoding="utf-8"))["entries"]["sf2.png"]
 
+    def test_latin1_source_name_round_trips_in_the_record(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Antes: nome não UTF-8 derrubava a gravação do registro da pasta inteira."""
+        import json
+        import os
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        latin1 = src / os.fsdecode(b"kof97 (Jap\xe3o).png")
+        latin1.write_bytes(b"PNG kof")
+        self._run(sample_dat)
+        raw = (out / ".emupipeline-placements.json").read_bytes()
+        raw.decode("ascii")  # tudo escapado: \udce3 volta igual no json
+        entries = json.loads(raw)["entries"]
+        assert {e["source"] for e in entries.values()} >= {str(src / "sf2.png")}
+        assert str(latin1) in {e["source"] for e in entries.values()}
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") is None, org.get_stats()
+
+    def test_latin1_unmatched_name_goes_to_the_report(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import os
+
+        src, _out = self._setup(config_factory, tmp_project)
+        (src / os.fsdecode(b"xyzzy (Jap\xe3o).png")).write_bytes(b"PNG")
+        self._run(sample_dat)
+        report = tmp_project / "output" / "reports" / "unmatched_images.txt"
+        assert report.read_bytes().endswith(b"xyzzy (Jap\xe3o).png")
+
     def test_worse_match_does_not_return_after_conversion(
         self, config_factory, tmp_project, sample_dat
     ):
