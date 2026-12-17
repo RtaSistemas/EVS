@@ -41,7 +41,7 @@ def test_chd_round_trip_with_chdman_verify(config_factory, tmp_project: Path) ->
     assert rc.get_stats().get("compressed") == 1, rc.get_stats()
     assert chd.exists()
     assert not iso.exists()  # foi para a lixeira só depois do chdman verify
-    assert not list(chd.parent.glob("*.partial.*"))
+    assert not list(chd.parent.glob(".emupipeline-partial-*"))
 
     (run,) = list_runs(tmp_project)
     restore(tmp_project, run.run_id)

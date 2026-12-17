@@ -325,7 +325,7 @@ class TestNormalMode:
 
         assert rc.get_stats().get("compressed", 0) == 1
         assert (ps1 / "game.chd").read_bytes() == b"COMPRIMIDO" * 10
-        assert not list(ps1.glob("*.partial.*"))
+        assert not list(ps1.glob(".emupipeline-partial-*"))
 
     def test_exit_zero_without_output_is_error(self, config_factory, tmp_project):
         """E4: código 0 sem arquivo de saída é erro, e o original fica (WO-001 T3b).
@@ -372,7 +372,7 @@ class TestNormalMode:
         assert rc.get_stats() == {"error": 1}
         assert (ps1 / "game.iso").exists()
         assert not (ps1 / "game.chd").exists()
-        assert not list(ps1.glob("*.partial.*"))
+        assert not list(ps1.glob(".emupipeline-partial-*"))
 
     def test_tool_writes_partial_with_final_extension(self, config_factory, tmp_project):
         self._setup_ps1(config_factory, tmp_project)
@@ -386,17 +386,20 @@ class TestNormalMode:
         ):
             rc.run()
         cmd = run.call_args[0][0]
-        assert cmd[cmd.index("-o") + 1].endswith("game.partial.chd")
+        assert Path(cmd[cmd.index("-o") + 1]).name == ".emupipeline-partial-game.chd"
 
     def test_stale_partial_from_crash_is_redone(self, config_factory, tmp_project):
         import os
         import time
 
         ps1 = self._setup_ps1(config_factory, tmp_project)
-        stale = ps1 / "game.partial.chd"
+        stale = ps1 / ".emupipeline-partial-game.chd"
         stale.write_bytes(b"pela metade")
+        user = ps1 / "Outro (Disc 1).partial.sav"
+        user.write_bytes(b"do usuario")
         old = time.time() - 7200
         os.utime(stale, (old, old))
+        os.utime(user, (old, old))
         from emupipeline.steps.step_compress import RomCompressor
 
         rc = RomCompressor()
@@ -409,6 +412,7 @@ class TestNormalMode:
         assert rc.get_stats().get("compressed") == 1
         assert (ps1 / "game.chd").read_bytes() == b"COMPRIMIDO" * 10
         assert not stale.exists()
+        assert user.read_bytes() == b"do usuario"
 
     def test_failure_increments_error_stat(self, config_factory, tmp_project):
         self._setup_ps1(config_factory, tmp_project)

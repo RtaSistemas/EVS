@@ -272,24 +272,82 @@ class TestStalePartials:
         return path
 
     def test_removes_only_old_leftovers_of_this_program(self, tmp_path):
-        from emupipeline.core.transaction import remove_stale_partials
+        from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
 
-        stale = self._old(tmp_path / "jogos" / ".tmp_sf2_abc123.chd")
-        partial = self._old(tmp_path / "jogos" / "sf2.partial.chd")
-        fresh = self._old(tmp_path / "jogos" / "kof.partial.chd", age=10)
-        game = self._old(tmp_path / "jogos" / "sf2.chd")
-        assert remove_stale_partials(tmp_path) == 2
-        assert not stale.exists() and not partial.exists()
+        jogos = tmp_path / "jogos"
+        stale = self._old(jogos / f"{PARTIAL_PREFIX}sf2-1a2b3c4d.chd")
+        stale2 = self._old(jogos / f"{PARTIAL_PREFIX}kof.chd")
+        fresh = self._old(jogos / f"{PARTIAL_PREFIX}mk.chd", age=10)
+        game = self._old(jogos / "sf2.chd")
+        assert remove_stale_partials(jogos) == 2
+        assert not stale.exists() and not stale2.exists()
         assert fresh.exists() and game.exists()
 
-    def test_never_touches_the_originals_folder(self, tmp_path):
-        """O que está guardado em .emupipeline-original é do usuário: restaurável, nunca apagado."""
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Game (Disc 1).partial.iso",
+            "sf2.partial.chd",
+            ".tmp_notas.txt",
+            ".tmp_sf2_abc123.chd",
+            "emupipeline-partial-sem-ponto.chd",
+            "x.emupipeline-partial-y.chd",
+        ],
+    )
+    def test_user_files_with_similar_names_are_kept(self, tmp_path, name):
+        """Antes, `*.partial.*` e `.tmp_*` com mais de 1 h eram apagados para sempre."""
         from emupipeline.core.transaction import remove_stale_partials
 
-        kept = self._old(tmp_path / ".emupipeline-original" / "r1" / "files" / "v.partial.mkv")
-        hidden = self._old(tmp_path / "jogos" / ".git" / ".tmp_x_1.bin")
+        kept = self._old(tmp_path / name)
         assert remove_stale_partials(tmp_path) == 0
-        assert kept.exists() and hidden.exists()
+        assert kept.exists()
+
+    def test_subfolders_are_not_entered(self, tmp_path):
+        """Só a pasta em que o step grava: nada de varrer a árvore inteira."""
+        from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
+
+        deep = self._old(tmp_path / "sub" / f"{PARTIAL_PREFIX}a.chd")
+        kept = self._old(tmp_path / ".emupipeline-original" / "r1" / f"{PARTIAL_PREFIX}v.mkv")
+        assert remove_stale_partials(tmp_path) == 0
+        assert deep.exists() and kept.exists()
+
+    def test_links_and_folders_with_the_prefix_are_kept(self, tmp_path):
+        import os
+        import time
+
+        from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
+
+        target = self._old(tmp_path / "jogo.iso")
+        link = tmp_path / f"{PARTIAL_PREFIX}link.iso"
+        link.symlink_to(target)
+        then = time.time() - 7200
+        os.utime(link, (then, then), follow_symlinks=False)
+        folder = tmp_path / f"{PARTIAL_PREFIX}pasta"
+        folder.mkdir()
+        os.utime(folder, (then, then))
+        assert remove_stale_partials(tmp_path) == 0
+        assert link.is_symlink() and target.exists() and folder.is_dir()
+
+    def test_missing_folder_is_zero(self, tmp_path):
+        from emupipeline.core.transaction import remove_stale_partials
+
+        assert remove_stale_partials(tmp_path / "nao-existe") == 0
+
+    def test_atomic_write_temp_uses_the_prefix(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX
+
+        with atomic_write(tmp_path / "capa.png") as tmp:
+            assert tmp.name.startswith(PARTIAL_PREFIX)
+            assert tmp.name.endswith(".png")
+            assert tmp.parent == tmp_path
+            tmp.write_bytes(b"x")
+
+    def test_partial_path_is_hidden_and_keeps_the_extension(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        p = partial_path(tmp_path / "ps1" / "game.chd")
+        assert p == tmp_path / "ps1" / f"{PARTIAL_PREFIX}game.chd"
+        assert PARTIAL_PREFIX == ".emupipeline-partial-"
 
 
 class TestFileMode:

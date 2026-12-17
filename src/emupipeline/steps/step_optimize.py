@@ -96,13 +96,14 @@ class VideoOptimizer(BaseProcessor):
         )
         if videos_dir is None:
             return
+        files = self.scan(videos_dir, extensions=self._extensions)
         if self._mode == ExecutionMode.NORMAL:
-            n = remove_stale_partials(videos_dir)
+            # Só nas pastas em que o step grava (as dos vídeos) e só os do programa.
+            n = sum(remove_stale_partials(d) for d in sorted({f.parent for f in files}))
             if n:
                 self.logger.info(
                     f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s)."
                 )
-        files = self.scan(videos_dir, extensions=self._extensions)
         # intro.avi vira intro.mp4: se já existe outro intro.mp4, um deles fica de fora.
         files = self.unique_outputs(files, lambda p: p.with_suffix(".mp4"))
         self.announce_space(files)

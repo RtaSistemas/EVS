@@ -150,7 +150,6 @@ def test_magick_only_in_core_imaging() -> None:
 ALLOW_RECURSIVE_WALK = {
     "src/emupipeline/core/paths.py": "o varredor único",
     "src/emupipeline/tools/installer.py": "pasta temporária do próprio instalador",
-    "src/emupipeline/core/transaction.py": "pasta de preparo da própria transação",
     "src/emupipeline/catalog/scanner.py": "os.walk com poda própria (pula ocultas e ignoradas)",
 }
 

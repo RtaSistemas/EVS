@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
 
+# Começo do nome de todo arquivo parcial do programa (atomic_write, escrita em duas fases).
+PARTIAL_PREFIX = ".emupipeline-partial-"
+
 # Arquivo que replace_directory deixa na pasta que monta: só uma pasta com ele é trocada.
 DIR_MARKER = ".emupipeline-folder"
 
@@ -109,11 +112,21 @@ class StagingTransaction:
         self._staging = None
 
 
+def partial_path(dest: Path, tag: str = "") -> Path:
+    """
+    Arquivo parcial deste programa para `dest`, na mesma pasta.
+
+    Oculto e com um prefixo que só o programa usa (`PARTIAL_PREFIX`): só esses nomes
+    são apagados por remove_stale_partials. A extensão final fica no fim (as
+    ferramentas escolhem o formato por ela); `tag` entra antes dela.
+    """
+    return dest.with_name(f"{PARTIAL_PREFIX}{dest.stem}{tag}{dest.suffix}")
+
+
 def _create_temp(dest_path: Path) -> Path:
     """Cria o temporário ao lado de `dest_path` com o modo do umask (mkstemp daria 0600)."""
     while True:
-        name = f".tmp_{dest_path.stem}_{secrets.token_hex(4)}{dest_path.suffix}"
-        tmp = dest_path.with_name(name)
+        tmp = partial_path(dest_path, f"-{secrets.token_hex(4)}")
         try:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         except FileExistsError:  # pragma: no cover — 2^32 nomes: só por colisão
@@ -206,30 +219,33 @@ def replace_directory(dest_dir: Path) -> Generator[Path, None, None]:
         shutil.rmtree(old, ignore_errors=True)
 
 
-def remove_stale_partials(root: Path, *, max_age_s: float = 3600.0) -> int:
+def remove_stale_partials(folder: Path, *, max_age_s: float = 3600.0) -> int:
     """
-    Apaga arquivos temporários deste programa que sobraram de um processo morto.
+    Apaga arquivos parciais deste programa que sobraram de um processo morto.
 
-    Só nomes que o próprio programa cria: `.tmp_*` (atomic_write) e
-    `*.partial.*` (escrita em duas fases). Um arquivo modificado há menos de
-    `max_age_s` pode ser de outra execução em andamento e fica. Não entra em pasta
-    oculta (`.emupipeline-original/` guarda arquivos do usuário).
+    Só nomes que começam com `PARTIAL_PREFIX` (atomic_write e escrita em duas
+    fases) e só em `folder`, sem entrar em subpastas: o step passa as pastas em que
+    grava. Um arquivo modificado há menos de `max_age_s` pode ser de outra execução
+    em andamento e fica. Link simbólico e pasta ficam.
     """
     import time
 
-    if not root.is_dir():
+    try:
+        entries = list(os.scandir(folder))
+    except (FileNotFoundError, NotADirectoryError):
         return 0
     now = time.time()
     removed = 0
-    for pattern in (".tmp_*", "*.partial.*"):
-        for p in root.rglob(pattern):
-            # Nunca dentro de pasta oculta (originais guardados, .git): é do usuário.
-            if any(part.startswith(".") for part in p.relative_to(root).parts[:-1]):
-                continue
-            try:
-                if p.is_file() and now - p.stat().st_mtime > max_age_s:
-                    p.unlink()
-                    removed += 1
-            except OSError:
-                continue
+    for entry in entries:
+        if not entry.name.startswith(PARTIAL_PREFIX):
+            continue
+        try:
+            if (
+                entry.is_file(follow_symlinks=False)
+                and now - entry.stat(follow_symlinks=False).st_mtime > max_age_s
+            ):
+                Path(entry.path).unlink()
+                removed += 1
+        except OSError:
+            continue
     return removed
