@@ -72,6 +72,7 @@ class InstallError(RuntimeError):
 # dos membros em _safe_untar é a única proteção. Uma constante, para o teste simular.
 _TAR_FILTERS = hasattr(tarfile, "data_filter")
 
+
 def cache_dir() -> Path:
     """Pasta de downloads (~/.cache/emupipeline/downloads ou $XDG_CACHE_HOME/…)."""
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
