@@ -175,9 +175,11 @@ class DatMaster:
 
     def _index_game(self, game: GameInfo) -> None:
         self.rom_map[game.name] = game
-        is_clone = game.parent != game.name
-        # title_map prioriza o parent
-        if game.clean_title and (game.clean_title not in self.title_map or not is_clone):
+        if not game.clean_title:
+            return
+        # title_map prioriza o parent; entre iguais, vence o primeiro do DAT.
+        current = self.title_map.get(game.clean_title)
+        if current is None or (current.parent != current.name and game.parent == game.name):
             self.title_map[game.clean_title] = game
 
     def _parse_xml(self) -> None:

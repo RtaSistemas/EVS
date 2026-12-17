@@ -14,6 +14,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Catálogo, uma varredura por vez:** duas varreduras do mesmo `catalog.db` ao mesmo tempo (terminal e painel) apagavam as linhas uma da outra. Agora a segunda é recusada com uma mensagem clara (código 2); o lock fica em `<catalog.db>.lock`.
 - **Catálogo, FIFO na pasta:** um FIFO, soquete ou dispositivo no meio das ROMs travava `catalog scan` para sempre. Só arquivos comuns são lidos; o resto conta como ignorado.
 - **Catálogo, pasta vazia:** varrer uma pasta de rede desmontada (raiz vazia) apagava do catálogo todo o volume. Com zero arquivos vistos num volume que já tinha arquivos, nada é removido e aparece um aviso.
+- **DAT com título repetido:** com o cache do DAT, um título limpo (ex.: `Tetris (USA)` e `Tetris (Japan)`) podia apontar para outro jogo do que na primeira leitura do XML. Agora o cache devolve os jogos na ordem do DAT e, entre dois parents com o mesmo título, vence o primeiro do DAT (um parent continua vencendo um clone).
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 

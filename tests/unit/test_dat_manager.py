@@ -228,6 +228,55 @@ class TestDatMasterCache:
             conn.execute("PRAGMA user_version = 99")
         assert len(DatMaster(sample_dat).rom_map) > 0
 
+    def _same_title_dat(self, tmp_path: Path, games: str) -> Path:
+        p = tmp_path / "ord.dat"
+        p.write_text(
+            '<?xml version="1.0"?><datafile><header><name>T</name></header>'
+            + games
+            + "</datafile>",
+            encoding="utf-8",
+        )
+        return p
+
+    def test_cached_load_maps_a_title_to_the_same_game_as_a_fresh_parse(self, tmp_path):
+        """O cache devolvia os jogos pela chave primária (nome), não na ordem do XML."""
+        dat = self._same_title_dat(
+            tmp_path,
+            '<game name="zzz"><description>Tetris (USA)</description></game>'
+            '<game name="aaa"><description>Tetris (Japan)</description></game>',
+        )
+        fresh = DatMaster(dat)
+        cached = DatMaster(dat)
+        assert fresh.title_map["tetris"].name == cached.title_map["tetris"].name
+        assert list(cached.rom_map) == list(fresh.rom_map) == ["zzz", "aaa"]
+
+    def test_first_parent_in_the_dat_wins_a_shared_title(self, tmp_path):
+        dat = self._same_title_dat(
+            tmp_path,
+            '<game name="zzz"><description>Tetris (USA)</description></game>'
+            '<game name="aaa"><description>Tetris (Japan)</description></game>',
+        )
+        assert DatMaster(dat).title_map["tetris"].name == "zzz"
+        assert DatMaster(dat).title_map["tetris"].name == "zzz"
+
+    def test_a_parent_after_its_clone_still_takes_the_title(self, tmp_path):
+        dat = self._same_title_dat(
+            tmp_path,
+            '<game name="b" cloneof="a"><description>Tetris (Japan)</description></game>'
+            '<game name="a"><description>Tetris (USA)</description></game>'
+            '<game name="c" cloneof="a"><description>Tetris (Europe)</description></game>',
+        )
+        assert DatMaster(dat).title_map["tetris"].name == "a"
+        assert DatMaster(dat).title_map["tetris"].name == "a"
+
+    def test_a_later_clone_does_not_take_the_title_from_an_earlier_clone(self, tmp_path):
+        dat = self._same_title_dat(
+            tmp_path,
+            '<game name="b" cloneof="x"><description>Tetris (Japan)</description></game>'
+            '<game name="c" cloneof="x"><description>Tetris (Europe)</description></game>',
+        )
+        assert DatMaster(dat).title_map["tetris"].name == "b"
+
     def test_identity(self, sample_dat):
         from emupipeline.core.hashing import file_sha256
 
