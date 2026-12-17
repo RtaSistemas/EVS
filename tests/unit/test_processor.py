@@ -789,3 +789,39 @@ class TestProcessExecutor:
         assert step.get_stats() == {"processed": 3}
         runs = [p.name for p in (lib / ".emupipeline-original").iterdir() if p.is_dir()]
         assert runs == ["20261216-000000-abcdef"]
+
+
+class _SeesRunConfig(BaseProcessor):
+    """Anota o config que cada thread de trabalho enxerga."""
+
+    seen: list[object]
+
+    def process_file(self, file_path: Path) -> str:
+        from emupipeline.core.run_context import run_config
+
+        self.seen.append(run_config())
+        return "processed"
+
+
+class TestWorkersSeeTheRun:
+    """As threads de run_parallel leem o config da execução, não o do processo."""
+
+    def test_a_save_during_the_run_does_not_reach_the_workers(
+        self, config_factory: Any, tmp_path: Path
+    ) -> None:
+        from emupipeline.core.run_context import RunContext, activate
+
+        config_factory({"global": {"threads": 2}})
+        files = []
+        for i in range(4):
+            f = tmp_path / f"f{i}.bin"
+            f.write_bytes(b"x")
+            files.append(f)
+        run = RunContext.from_current_config()
+        with activate(run):
+            config_factory({"global": {"threads": 3}})  # salvo no meio da execução
+            step = _SeesRunConfig("Ve")
+            step.seen = []
+            step.run_parallel(files, threads=2)
+        assert len(step.seen) == 4
+        assert all(app is run.app for app in step.seen)

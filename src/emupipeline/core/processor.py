@@ -11,6 +11,7 @@ Mudanças em relação à v4:
 
 from __future__ import annotations
 
+import contextvars
 import os
 import subprocess
 import threading
@@ -435,8 +436,17 @@ class BaseProcessor(ABC):
         tracker = self.begin_files(total)
 
         with self._make_executor(n_threads) as executor:
+            # Threads não herdam ContextVars: cada tarefa roda numa cópia do contexto
+            # de quem chamou (a execução ativa: config, run_id). Num processo filho o
+            # contexto vem pelo pickle do step (__setstate__).
+            in_threads = isinstance(executor, ThreadPoolExecutor)
             future_map: dict[Future[tuple[str, float, dict[str, Any]]], Path] = {
-                executor.submit(self._safe_process, f): f for f in files
+                (
+                    executor.submit(contextvars.copy_context().run, self._safe_process, f)
+                    if in_threads
+                    else executor.submit(self._safe_process, f)
+                ): f
+                for f in files
             }
             pending = set(future_map)
             while pending:
