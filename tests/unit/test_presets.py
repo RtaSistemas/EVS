@@ -85,6 +85,18 @@ class TestConfig:
             presets.resolve("fantasma")
 
 
+class TestRunConfig:
+    def test_a_save_during_a_run_does_not_change_its_presets(self, config_factory: Any) -> None:
+        """Salvar as Configurações no meio de uma execução mudava os presets dela."""
+        from emupipeline.core.run_context import RunContext, activate
+
+        config_factory({"imaging": {"presets": {"meu": ["strip"]}}})
+        with activate(RunContext.from_current_config()):
+            config_factory({"imaging": {"presets": {"meu": ["srgb"]}}})  # salvo no painel
+            assert presets.resolve("meu").args() == ["-strip"]
+        assert presets.resolve("meu").args() == ["-colorspace", "sRGB"]  # próximas execuções
+
+
 class TestMoreInvalid:
     def test_bool_param_rejects_numbers(self) -> None:
         with pytest.raises(ValueError, match="true ou false"):

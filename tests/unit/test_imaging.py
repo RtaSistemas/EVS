@@ -71,6 +71,24 @@ class TestSafety:
         env = programs.envs[-1]
         assert (env["MAGICK_MEMORY_LIMIT"], env["MAGICK_TIME_LIMIT"]) == ("512MiB", "30")
 
+    def test_a_save_during_a_run_does_not_change_its_limits(
+        self, tmp_path: Path, config_factory: Any, programs: Any
+    ) -> None:
+        """Salvar as Configurações no meio de uma execução mudava os limites dela."""
+        from emupipeline.core.run_context import RunContext, activate
+
+        exe = tmp_path / "magick"
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+        tools = {"imagemagick": {"path": str(exe)}}
+        config_factory({"tools": tools, "imaging": {"limits": {"memory": "512MiB"}}})
+        with activate(RunContext.from_current_config()):
+            config_factory({"tools": tools, "imaging": {"limits": {"memory": "1GiB"}}})
+            imaging.run_magick(["-version"])
+            assert programs.envs[-1]["MAGICK_MEMORY_LIMIT"] == "512MiB"
+        imaging.run_magick(["-version"])
+        assert programs.envs[-1]["MAGICK_MEMORY_LIMIT"] == "1GiB"  # próximas execuções
+
     @pytest.mark.parametrize("bad", ["relativo.png", "-write.png"])
     def test_file_arguments_must_be_absolute(self, bad: str) -> None:
         with pytest.raises(ValueError, match="absoluto"):

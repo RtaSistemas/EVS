@@ -37,6 +37,18 @@ def active_context() -> RunContext | None:
     return _active.get()
 
 
+def run_config() -> AppConfig:
+    """
+    O config da execução em andamento nesta thread; fora de uma, o do processo.
+
+    Salvar as Configurações no meio de uma execução não muda o que ela lê.
+    """
+    from emupipeline.core.config import get_config
+
+    context = _active.get()
+    return context.app if context is not None else get_config()
+
+
 @contextmanager
 def activate(context: RunContext) -> Iterator[None]:
     """Torna `context` o contexto ativo (steps criados dentro do `with` o recebem)."""
