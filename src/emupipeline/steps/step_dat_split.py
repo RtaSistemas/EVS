@@ -7,6 +7,9 @@ aplicando filtros de blacklist, clones e BIOS.
 Mudanças v5:
   - @register + StepMeta (autodiscovery)
   - StagingTransaction: output limpo e atômico
+  - A pasta fica só com os DATs desta execução: o que sobrou de uma anterior (driver
+    sem jogos, DATs por driver depois de desligar split_by_driver, BIOS desligado)
+    vai para a pasta de originais — o step 2 passa todos os *.dat ao igir.
   - ExecutionMode: suporte a dry_run e audit
   - Herda BaseProcessor (arquitetura consistente)
 """
@@ -36,6 +39,7 @@ class DatSplitter(WholeRunStep):
         pipeline_order=10,
         destructive=True,
     )
+    default_stat_labels = {"stale_dats_removed": "DATs de execuções anteriores guardados"}
 
     def __init__(
         self,
@@ -129,25 +133,35 @@ class DatSplitter(WholeRunStep):
             return
 
         # Escrita atômica via StagingTransaction
+        written: set[str] = set()
         with StagingTransaction(Path(out_dir)) as txn:
             if split:
                 for driver, machines in groups.items():
                     fname = f"{driver}.dat"
                     dest = txn.stage_path(fname)
                     self._write_dat(dest, machines, header_el)
+                    written.add(fname)
                     self.update_stat("dats_created")
             else:
                 all_machines = [m for ms in groups.values() for m in ms]
                 dest = txn.stage_path(combined_name)
                 self._write_dat(dest, all_machines, header_el)
+                written.add(combined_name)
                 self.update_stat("dats_created")
 
             if gen_bios and bios_list:
                 dest = txn.stage_path(bios_name)
                 self._write_dat(dest, bios_list, header_el)
+                written.add(bios_name)
                 self.update_stat("dats_created")
 
             txn.commit()
+
+        # O que esta execução não gerou não pode chegar ao igir (step 2).
+        for stale in sorted(Path(out_dir).glob("*.dat")):
+            if stale.name not in written:
+                self.discard(stale, reason="não faz parte da divisão desta execução")
+                self.update_stat("stale_dats_removed")
 
         self.logger.info(f"DATs gerados em: {out_dir}")
         self._finish_step_metrics()

@@ -685,3 +685,104 @@ class TestFindExecutable:
 
         result = PortsAutomator._find_executable(port_dir, {".exe"})
         assert result is None
+
+
+# ---------------------------------------------------------------------------
+# .desktop: Exec= segundo a Desktop Entry Specification; AppImage
+# ---------------------------------------------------------------------------
+
+
+def _desktop_exec_argv(line: str) -> list[str]:
+    """Lê Exec= como o ambiente gráfico: escape de string, %% e aspas da especificação."""
+    import re
+
+    assert line.startswith("Exec=")
+    value = re.sub(
+        r"\\(.)",
+        lambda m: {"s": " ", "n": "\n", "t": "\t", "r": "\r"}.get(m[1], m[1]),
+        line[len("Exec=") :],
+    )
+    assert "%" not in value.replace("%%", ""), value  # % sozinho é código de campo
+    assert re.search(r"(?<!\\)[$`]", value) is None, value  # a especificação pede \$ e \`
+    return _exec_split(value.replace("%%", "%"))
+
+
+def _exec_split(value: str) -> list[str]:
+    """Separa os argumentos: espaço fora de aspas; dentro, `\\` antes de " ` $ \\."""
+    args: list[str] = []
+    word, quoted, i = "", False, 0
+    while i < len(value):
+        c = value[i]
+        if quoted and c == "\\" and value[i + 1 : i + 2] in ('"', "`", "$", "\\"):
+            word, i = word + value[i + 1], i + 2
+            continue
+        if c == '"':
+            quoted = not quoted
+        elif c == " " and not quoted:
+            args.append(word)
+            word = ""
+        else:
+            word += c
+        i += 1
+    assert not quoted, value
+    return [*args, word]
+
+
+@pytest.fixture
+def out_automator(config_factory, ports_dir, tmp_project):
+    """PortsAutomator com a saída em tmp_project/output/ports_launchers."""
+    out = tmp_project / "output" / "ports_launchers"
+    config_factory({"ports": {"source_dir": str(ports_dir), "output_dir": str(out)}})
+    from emupipeline.steps.step_ports import PortsAutomator
+
+    return PortsAutomator(), out
+
+
+class TestDesktopExec:
+    @pytest.mark.parametrize(
+        "name",
+        ["100%_Orange_Juice", "Jogo $HOME", 'Diga "oi"', "Crase `id`", "Barra \\ n", "Simples"],
+    )
+    def test_exec_opens_the_autorun_of_the_port(self, out_automator, ports_dir, name):
+        """Antes: `%_` virava código de campo e `$`, aspas e crase quebravam a linha."""
+        _make_linux_port(ports_dir, name)
+        automator, out = out_automator
+        automator.run()
+        lines = (out / f"{name}.desktop").read_text(encoding="utf-8").splitlines()
+        (exec_line,) = [ln for ln in lines if ln.startswith("Exec=")]
+        assert _desktop_exec_argv(exec_line) == ["bash", str(out / name / "autorun.sh")]
+
+    def test_percent_is_doubled(self, out_automator, ports_dir):
+        _make_linux_port(ports_dir, "100%_Orange_Juice")
+        automator, out = out_automator
+        automator.run()
+        text = (out / "100%_Orange_Juice.desktop").read_text()
+        assert "100%%_Orange_Juice/autorun.sh" in text
+
+    def test_reserved_characters_are_escaped_inside_quotes(self):
+        from emupipeline.steps.step_ports import _desktop_arg
+
+        assert _desktop_arg("simples") == "simples"
+        assert _desktop_arg("a b") == '"a b"'
+        assert _desktop_arg('x"$`\\') == '"x\\\\"\\\\$\\\\`\\\\\\\\"'
+        assert _desktop_arg("50%") == "50%%"
+        assert _desktop_arg("a'b") == '"a\'b"'
+
+    def test_backslash_in_name_is_escaped(self, out_automator, ports_dir):
+        _make_linux_port(ports_dir, "Barra\\Nome")
+        automator, out = out_automator
+        automator.run()
+        text = (out / "Barra\\Nome.desktop").read_text()
+        assert "Name=Barra\\\\Nome\n" in text
+
+
+class TestAppImage:
+    @pytest.mark.parametrize("filename", ["Game.AppImage", "game.appimage"])
+    def test_appimage_is_found(self, tmp_path, filename):
+        """Antes: suffix.lower() nunca era igual a '.AppImage'."""
+        from emupipeline.steps.step_ports import PortsAutomator
+
+        port_dir = tmp_path / "Game"
+        port_dir.mkdir()
+        (port_dir / filename).write_bytes(b"\x7fELF")
+        assert PortsAutomator._find_executable(port_dir, {".exe"}) == port_dir / filename

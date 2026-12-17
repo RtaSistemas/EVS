@@ -513,12 +513,13 @@ flowchart TD
     C -- No --> D["ffmpeg writes a<br/>temporary file"]
     D --> X{"Temporary file<br/>is empty?"}
     X -- Yes --> ER["Error. Keep the original."]
-    X -- No --> V{"ffprobe: video stream<br/>and same duration?"}
+    X -- No --> V{"ffprobe: same video, audio and<br/>subtitle streams, same duration?"}
     V -- No --> ER
     V -- Yes --> E["The new video takes the place.<br/>The original goes to .emupipeline-original"]
 ```
 
 - `videos.crf` sets quality. Lower is better and larger. `28` is good for retro videos.
+- Every video, audio, and subtitle track goes into the new `.mp4` (text subtitles become `mov_text`). If the new file has a different number of tracks of any of these kinds, it fails the check and the original stays. Attachments (for example fonts in an MKV) are not copied: MP4 cannot hold them. Picture subtitles (PGS, VobSub) do not fit in MP4, so such a video stays as it is (error in the summary).
 - The program writes the new file first and replaces the old file only at the end. A crash cannot leave a broken video.
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
 - Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is larger than the old file, the line is a warning.
@@ -564,6 +565,9 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 - If the program for a format is missing, the step skips that system and writes a warning.
 - If the compressed file exists, the step skips it.
 - A `.bin` or track file that a `.cue` or `.gdi` lists is not compressed alone. It goes into the CHD of its `.cue` or `.gdi`, and with `delete_original` it is removed together with it.
+- `chdman` cannot read `.img`, `.mdf`, `.pbp`, or `.cdi` files alone. The step skips them ("skipped_unsupported" in the summary, not an error). Convert them to CUE/BIN or GDI first. A `.img` that a `.cue` lists goes in through the `.cue`.
+- A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
+- Track names in a `.cue` or `.gdi` can have spaces, with or without quotes.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 
 ### 7.13 Image triage (`image_triage`) — manual

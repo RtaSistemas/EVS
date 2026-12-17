@@ -118,6 +118,19 @@ class TestCommandConstruction:
         opt = VideoOptimizer()
         assert "h264" in opt._target_codec_names or "avc" in opt._target_codec_names
 
+    def test_every_video_audio_and_subtitle_stream_goes_to_the_mp4(
+        self, optimizer, programs, tmp_path
+    ):
+        """Antes: sem -map, o ffmpeg levava 1 vídeo e 1 áudio (2ª faixa e legendas sumiam)."""
+        optimizer._run_ffmpeg(tmp_path / "a.mkv", tmp_path / "a.tmp.mp4")
+        (cmd,) = programs.called("ffmpeg")
+        maps = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-map"]
+        # Anexo (fonte do MKV) e dados ficam de fora: o MP4 não os guarda e o ffmpeg falharia.
+        assert maps == ["0:v", "0:a?", "0:s?"]
+        assert cmd[cmd.index("-c:s") + 1] == "mov_text"  # a única legenda que o MP4 aceita
+        assert cmd[cmd.index("-c:a") + 1] == "copy"
+        assert cmd.index("-map") > cmd.index("-i") and cmd[-1].endswith("a.tmp.mp4")
+
     def test_oversubscription_control(self, config_factory):
         """Workers Python deve ser threads // 2 para não disputar CPU com ffmpeg."""
         config_factory(

@@ -519,3 +519,187 @@ class TestAuditHtml:
         assert "&lt;script&gt;" in html
         assert "1 aproximados" in html
         assert "0.84" in html
+
+
+# ---------------------------------------------------------------------------
+# Execuções repetidas: o registro guarda o conteúdo da origem (SHA-256)
+# ---------------------------------------------------------------------------
+
+
+class TestRepeatedRuns:
+    """Caixa de entrada igual não custa nada; imagem trocada chega à biblioteca."""
+
+    _setup = TestPlanDecidePlace._setup
+    _run = TestPlanDecidePlace._run
+
+    @staticmethod
+    def _convert(out, name="sf2"):
+        """O que o step 6 faz: sf2.png vira sf2.webp (o PNG sai da pasta)."""
+        (out / f"{name}.png").replace(out / f"{name}.webp")
+
+    @staticmethod
+    def _kept(out):
+        return sorted(p.name for p in out.glob(".emupipeline-original/*/files/*"))
+
+    def test_converted_placement_is_not_placed_again(self, config_factory, tmp_project, sample_dat):
+        """Antes: o PNG voltava a cada execução e o step 6 o jogava fora."""
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        self._run(sample_dat)
+        self._convert(out)
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert sorted(p.name for p in out.iterdir() if p.is_file() and p.suffix != ".json") == [
+            "sf2.webp"
+        ]
+        assert self._kept(out) == []
+
+    def test_unchanged_image_is_skipped(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        self._run(sample_dat)
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert self._kept(out) == []
+
+    def test_changed_image_replaces_the_placement(self, config_factory, tmp_project, sample_dat):
+        """Antes: mesma origem = 'já existe', e a arte nova nunca chegava."""
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG velho")
+        self._run(sample_dat)
+        (src / "sf2.png").write_bytes(b"PNG novo")
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+        assert (out / "sf2.png").read_bytes() == b"PNG novo"
+        assert self._kept(out) == ["sf2.png"]
+
+    def test_changed_image_is_placed_again_after_conversion(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG velho")
+        self._run(sample_dat)
+        self._convert(out)
+        (src / "sf2.png").write_bytes(b"PNG novo")
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+        assert (out / "sf2.png").read_bytes() == b"PNG novo"
+
+    def test_record_keeps_the_source_hash(self, config_factory, tmp_project, sample_dat):
+        import json
+
+        from emupipeline.core.hashing import text_sha256
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_text("PNG sf2")
+        self._run(sample_dat)
+        data = json.loads((out / ".emupipeline-placements.json").read_text(encoding="utf-8"))
+        assert data["entries"]["sf2.png"]["sha256"] == text_sha256("PNG sf2")
+
+    @pytest.mark.parametrize(("dest_bytes", "status"), [(b"PNG sf2", "skipped_exists"),
+                                                         (b"outro", "matched")])  # fmt: skip
+    def test_record_without_hash_compares_the_placed_file(
+        self, config_factory, tmp_project, sample_dat, dest_bytes, status
+    ):
+        """Registro de versão antiga (sem sha256): o arquivo colocado decide."""
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sf2.png").write_bytes(dest_bytes)
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        (out / ".emupipeline-placements.json").write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get(status) == 1, org.get_stats()
+        assert (out / "sf2.png").read_bytes() == b"PNG sf2"
+
+    def test_record_without_hash_and_converted_file_places_again(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        (out / ".emupipeline-placements.json").write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+
+    def test_worse_match_does_not_return_after_conversion(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """O exato virou WebP: um aproximado não toma o lugar dele por o PNG ter saído."""
+        src, out = self._setup(config_factory, tmp_project)
+        (src / EXACT).write_bytes(b"exato")
+        self._run(sample_dat)
+        self._convert(out, "kof97")
+        (src / EXACT).unlink()
+        (src / FUZZY_HI).write_bytes(b"aproximado")
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_better_match") == 1, org.get_stats()
+        assert not (out / "kof97.png").exists()
+
+    def test_organize_then_convert_twice_costs_nothing_the_second_time(
+        self, config_factory, tmp_project, sample_dat, fake_magick
+    ):
+        """Pipeline inteiro (5 → 6) duas vezes; depois a arte nova chega à biblioteca."""
+        from pathlib import Path
+
+        from emupipeline.steps.step_convert import WebPConverter
+
+        png = (Path(__file__).resolve().parents[2] / "fixtures" / "valid.png").read_bytes()
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(png + b"velha")
+
+        def both():
+            org = self._run(sample_dat)
+            conv = WebPConverter(mode=ExecutionMode.NORMAL)
+            conv.run()
+            return org.get_stats(), conv.get_stats()
+
+        both()
+        org, conv = both()
+        assert org == {"skipped_exists": 1} and not conv.get("converted"), (org, conv)
+        assert self._kept(out) == ["sf2.png"]  # só o da primeira conversão
+
+        (src / "sf2.png").write_bytes(png + b"nova")
+        org, conv = both()
+        assert org.get("matched") == 1 and conv.get("converted") == 1, (org, conv)
+        assert sorted(self._kept(out)) == ["sf2.png", "sf2.png", "sf2.webp"]
+
+
+class TestImageDestination:
+    """Onde o step 5 coloca a imagem de um jogo (o step 9 procura no mesmo lugar)."""
+
+    def _game(self, dat, name):
+        game = dat.get_game(name)
+        assert game is not None
+        return game
+
+    def test_subfolders_and_clone_use_the_parent(self, dat, tmp_path):
+        from emupipeline.steps.step_organize import image_stem
+
+        game = self._game(dat, "sf2ce")
+        assert image_stem(tmp_path, game, "subfolders") == tmp_path / game.driver / "sf2"
+
+    def test_flat(self, dat, tmp_path):
+        from emupipeline.steps.step_organize import image_stem
+
+        assert image_stem(tmp_path, self._game(dat, "kof97"), "flat") == tmp_path / "kof97"
+
+    def test_unsafe_names_have_no_destination(self, tmp_path):
+        from types import SimpleNamespace
+
+        from emupipeline.steps.step_organize import image_stem
+
+        evil = SimpleNamespace(name="../x", parent="", driver="capcom")
+        assert image_stem(tmp_path, evil, "flat") is None
+        bad_driver = SimpleNamespace(name="ok", parent="", driver="..")
+        assert image_stem(tmp_path, bad_driver, "subfolders") is None
+        assert image_stem(tmp_path, bad_driver, "flat") == tmp_path / "ok"

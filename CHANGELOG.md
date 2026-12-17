@@ -47,6 +47,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Cancelar logo após iniciar** um comando ou instalação para o processo assim que ele nasce; o evento "running" sai antes do fim.
 - **Prévia:** o cache só serve par antes/depois inteiro e poda par a par.
 - **Seletor de pasta:** caminho longo demais ou `~usuario` inexistente dá 400, não 500.
+### 🧰 Revisão dos steps (2026-12-17)
+
+- **Organize + convert:** a mesma imagem não é colocada nem convertida de novo a cada execução; uma imagem trocada na caixa de entrada chega à biblioteca (antes ia para a lixeira).
+- **gamelist.xml:** favoritos, contagem de partidas e campos do scraper do ES-DE são mantidos; o anterior vai para `.emupipeline-original/`. A imagem é achada também com `organization_mode: flat`, em clones e em `.jpeg`/`.gif`.
+- **DAT split:** DATs de execuções anteriores (driver sem jogos, BIOS desligado, split desligado) saem da pasta e não chegam mais ao igir.
+- **Compress:** `.img`, `.mdf`, `.pbp` e `.cdi` (que o chdman não lê) são pulados sem erro e sem disparar o disjuntor; ISO de PS2 vira CHD com `createdvd`; faixas de CUE/GDI com espaços (com ou sem aspas) são reconhecidas.
+- **Optimize:** todas as faixas de vídeo, áudio e legenda vão para o MP4 (antes só uma de cada; a 2ª faixa de áudio sumia). A conferência compara quantos streams de cada tipo a saída tem com a origem e reprova se faltar ou sobrar.
+- **Ports:** `.AppImage` passa a ser achado; o `Exec=` do `.desktop` segue a especificação (`100%_Orange_Juice`, `$`, aspas e crase no nome não quebram mais o atalho).
 
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 

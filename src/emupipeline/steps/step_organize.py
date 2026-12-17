@@ -19,6 +19,10 @@ cada pasta de saída: um exato substitui um aproximado; um aproximado só
 substitui outro aproximado de nota menor; nada substitui um exato nem um
 arquivo que o registro não conhece (este só com `images.overwrite: true` e
 match exato, como antes).
+
+O registro guarda também o SHA-256 da origem: a mesma imagem, sem mudança, não é
+colocada de novo, mesmo que o step 6 já a tenha convertido (sf2.png → sf2.webp);
+a imagem trocada na caixa de entrada substitui a anterior.
 """
 
 from __future__ import annotations
@@ -33,13 +37,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.hashing import file_sha256
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
 
 if TYPE_CHECKING:
-    from emupipeline.core.dat_manager import DatMaster
+    from emupipeline.core.dat_manager import DatMaster, GameInfo
 
 SIDECAR = ".emupipeline-placements.json"
 
@@ -197,26 +202,24 @@ class ImageOrganizer(BaseProcessor):
         if game is None or match_type is None:
             self._unmatched.append(file_path.name)
             return "no_match"
-        # Clones usam o nome do parent para consolidar imagens
-        rom_name = game.parent if game.parent else game.name
-        subfolder = self._org_mode == "subfolders"
-        # Nome e pasta vêm do DAT (baixado da internet): nada de "/", "\\" ou "..".
-        if not _safe_part(rom_name) or (subfolder and not _safe_part(game.driver)):
+        stem = image_stem(out_dir, game, self._org_mode)
+        if stem is None:
             self.logger.warning(
                 f"{file_path.name}: o DAT dá um nome que sairia da pasta de imagens "
-                f"({rom_name!r}); não coloquei."
+                f"({game.parent or game.name!r}); não coloquei."
             )
             return "skipped_unsafe_name"
-        dest_dir = out_dir / game.driver if subfolder else out_dir
-        dest = dest_dir / f"{rom_name}{file_path.suffix.lower()}"
-        return _Candidate(file_path, dest, match_type, score, rom_name)
+        dest = stem.with_name(f"{stem.name}{file_path.suffix.lower()}")
+        return _Candidate(file_path, dest, match_type, score, stem.name)
 
     # ── fase 3: colocar ────────────────────────────────────────────────────
 
     def _place(self, c: _Candidate) -> str:
         existing = c.dest.exists() or c.dest.is_symlink()
-        if existing:
-            refusal = self._refuse_replace(c)
+        rec = self._placement(c.dest)
+        # Com registro, vale mesmo sem o arquivo: o step 6 pode tê-lo convertido.
+        if existing or rec is not None:
+            refusal = self._refuse_replace(c, rec, existing)
             if refusal is not None:
                 return refusal
 
@@ -255,21 +258,35 @@ class ImageOrganizer(BaseProcessor):
                 tmp.unlink()
             self.logger.error(f"Erro ao processar {c.source.name}: {exc}")
             return "error"
-        self._remember(c)
+        self._remember(c, file_sha256(c.source))
         return result
 
-    def _refuse_replace(self, c: _Candidate) -> str | None:
-        """Motivo para não substituir o destino existente, ou None (pode substituir)."""
-        rec = self._placement(c.dest)
+    def _refuse_replace(
+        self, c: _Candidate, rec: dict[str, Any] | None, existing: bool
+    ) -> str | None:
+        """Motivo para não substituir o destino (ou o que foi colocado lá), ou None."""
         if rec is None:  # arquivo que o registro não conhece
             if not self._overwrite:
                 return "skipped_exists"
             return None if c.exact else "skipped_untracked"
         if rec.get("source") == str(c.source) and rec.get("match_type") == c.match_type:
-            return "skipped_exists"
+            # A mesma origem: só volta se o conteúdo mudou.
+            return "skipped_exists" if self._unchanged(c, rec, existing) else None
         if c.beats(str(rec.get("match_type")), float(rec.get("score", 0.0))):
             return None
         return "skipped_better_match"
+
+    def _unchanged(self, c: _Candidate, rec: dict[str, Any], existing: bool) -> bool:
+        """A origem tem o conteúdo que foi colocado da última vez?"""
+        digest = file_sha256(c.source)
+        if "sha256" in rec:
+            return bool(rec["sha256"] == digest)
+        # Registro antigo, sem o hash: compara com o arquivo colocado (e guarda o hash).
+        if not existing or file_sha256(c.dest) != digest:
+            return False
+        if self._mode == ExecutionMode.NORMAL:
+            self._remember(c, digest)
+        return True
 
     # ── registro de colocações (.emupipeline-placements.json) ──────────────
 
@@ -290,11 +307,12 @@ class ImageOrganizer(BaseProcessor):
     def _placement(self, dest: Path) -> dict[str, Any] | None:
         return self._sidecar(dest.parent).get(dest.name)
 
-    def _remember(self, c: _Candidate) -> None:
+    def _remember(self, c: _Candidate, digest: str) -> None:
         entries = self._sidecar(c.dest.parent)
         with self._sidecar_lock:
             entries[c.dest.name] = {
                 "source": str(c.source),
+                "sha256": digest,
                 "match_type": c.match_type,
                 "score": c.score,
                 "run_id": self.context.run_id,
@@ -318,6 +336,21 @@ class ImageOrganizer(BaseProcessor):
             report = Path(reports_dir) / "unmatched_images.txt"
             report.write_text("\n".join(sorted(self._unmatched)), encoding="utf-8")
             self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
+
+
+def image_stem(images_dir: Path, game: GameInfo, organization_mode: str) -> Path | None:
+    """
+    Caminho (sem extensão) da imagem de um jogo em `images_dir`, como o step 5 coloca.
+
+    Clones usam o nome do parent (uma imagem por jogo); com `subfolders`, a pasta é
+    o driver. None se o DAT der um nome que sairia da pasta (o step 9 usa o mesmo).
+    """
+    rom_name = game.parent if game.parent else game.name
+    subfolder = organization_mode == "subfolders"
+    # Nome e pasta vêm do DAT (baixado da internet): nada de "/", "\\" ou "..".
+    if not _safe_part(rom_name) or (subfolder and not _safe_part(game.driver)):
+        return None
+    return (images_dir / game.driver if subfolder else images_dir) / rom_name
 
 
 def _safe_part(name: str) -> bool:
