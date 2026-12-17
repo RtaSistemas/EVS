@@ -17,6 +17,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Redirecionamento do token:** `//outro.site/x?token=…` mandava o navegador para outro site depois de trocar o token pelo cookie. Agora o destino é sempre um caminho do próprio painel.
 - **Painel na rede reiniciado:** a página aberta ficava em "SERVIDOR OFFLINE" para sempre (o token antigo dá 401 e o navegador desiste da conexão). Agora um aviso fixo manda abrir o endereço novo mostrado no terminal, e a página tenta de novo sozinha (com espera crescente); depois de uma resposta de erro do servidor também.
 - **Instalação de ferramenta que falha no fim:** a mensagem dizia "a versão anterior continua em uso", mas reinstalar a mesma versão já tinha apagado a pasta anterior; voltar a uma versão guardada e falhar apagava essa pasta; e o `tools.lock.json` ficava com a versão desfeita. Agora a pasta anterior só é apagada depois de a nova estar ativa (e volta se falhar), e o lock volta ao que era.
+### 🛡️ Regressões do ciclo anterior (2026-12-17)
+
+- **Split de DAT:** o step 1 mandava para a pasta de originais todo `*.dat` de `paths.output_dats` que não tinha gerado, inclusive o DAT mestre e DATs seus. Agora só sai o que ele mesmo gerou antes (lista em `.emupipeline-dat-split.json`); sem a lista, nada sai. O config recusa `paths.dat_file` dentro de `paths.output_dats`.
+- **Biblioteca de versão anterior:** uma imagem já convertida para WebP (e ampliada, com preset) voltava como PNG no step 5 e o step 6 trocava o WebP pronto por uma conversão do original. Agora o registro antigo conta como inalterado quando o arquivo existe em outro formato, e um WebP que decodifica sem registro nenhum fica (o PNG vai para os originais).
+- **Config que deixou de carregar:** `compare.output_dir` era conferida contra as pastas da biblioteca mesmo com `compare.copy_common` desligado; um `paths.output_roms` igual a `<base>/output` fazia todo comando sair com 2 (até `trash restore`). Agora só com `copy_common` ligado.
+- **Pasta de comparação antiga:** a pasta de saída feita pela versão anterior (sem a marca) era recusada para sempre. Agora é assumida se só tem arquivos com os nomes que serão copiados de novo; simular e auditar avisam quando ela seria recusada.
+- **Pasta de originais:** a linha do manifesto agora vem antes de mover o arquivo (um kill no meio deixava um original sem registro); um move que falha cancela a linha.
+- **Vídeos:** gravar no lugar não lê mais o vídeo novo inteiro para calcular hash quando não há registro a herdar.
+- **Temporários da versão anterior:** `game.partial.chd` e `.tmp_<nome>_xxxxxxxx` que sobraram de uma execução interrompida agora saem (com mais de 1 h, só com o nome exato de um arquivo que o step grava, só na pasta dele).
+- **Nomes que não são UTF-8 (latin-1):** não derrubam mais o registro de colocações do step 5, o CSV por arquivo, o `unmatched_images.txt`, nem o terminal (`trash restore` movia os arquivos e quebrava ao imprimir); no terminal os bytes aparecem como `\xe9`.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 

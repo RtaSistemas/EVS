@@ -631,6 +631,95 @@ class TestRepeatedRuns:
         org = self._run(sample_dat)
         assert org.get_stats().get("matched") == 1, org.get_stats()
 
+    @pytest.mark.parametrize("ext", [".webp", ".jpg"])
+    def test_record_without_hash_and_converted_sibling_counts_as_unchanged(
+        self, config_factory, tmp_project, sample_dat, ext
+    ):
+        """Antes: o PNG voltava e o step 6 trocava o WebP pronto (ampliado) por outro."""
+        import json
+
+        from emupipeline.core.hashing import text_sha256
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"sf2{ext}").write_bytes(b"WEBP pronto")
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        sidecar = out / ".emupipeline-placements.json"
+        sidecar.write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert not (out / "sf2.png").exists()
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+        assert data["entries"]["sf2.png"]["sha256"] == text_sha256("PNG sf2")
+
+    def test_record_without_hash_ignores_a_sibling_that_is_not_an_image(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sf2.txt").write_bytes(b"nota")
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        (out / ".emupipeline-placements.json").write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+
+    def test_record_without_hash_and_sibling_in_dry_run_writes_no_record(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sf2.webp").write_bytes(b"WEBP pronto")
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        sidecar = out / ".emupipeline-placements.json"
+        sidecar.write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat, mode=ExecutionMode.DRY_RUN)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert "sha256" not in json.loads(sidecar.read_text(encoding="utf-8"))["entries"]["sf2.png"]
+
+    def test_latin1_source_name_round_trips_in_the_record(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Antes: nome não UTF-8 derrubava a gravação do registro da pasta inteira."""
+        import json
+        import os
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        latin1 = src / os.fsdecode(b"kof97 (Jap\xe3o).png")
+        latin1.write_bytes(b"PNG kof")
+        self._run(sample_dat)
+        raw = (out / ".emupipeline-placements.json").read_bytes()
+        raw.decode("ascii")  # tudo escapado: \udce3 volta igual no json
+        entries = json.loads(raw)["entries"]
+        assert {e["source"] for e in entries.values()} >= {str(src / "sf2.png")}
+        assert str(latin1) in {e["source"] for e in entries.values()}
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") is None, org.get_stats()
+
+    def test_latin1_unmatched_name_goes_to_the_report(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import os
+
+        src, _out = self._setup(config_factory, tmp_project)
+        (src / os.fsdecode(b"xyzzy (Jap\xe3o).png")).write_bytes(b"PNG")
+        self._run(sample_dat)
+        report = tmp_project / "output" / "reports" / "unmatched_images.txt"
+        assert report.read_bytes().endswith(b"xyzzy (Jap\xe3o).png")
+
     def test_worse_match_does_not_return_after_conversion(
         self, config_factory, tmp_project, sample_dat
     ):

@@ -37,6 +37,18 @@ def _kept(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.glob(".emupipeline-original/*/files/*"))
 
 
+def _inherit_from(path: Path, parent: bytes) -> None:
+    """O que um step seguinte (upscale, preset) faz: o conteúdo novo herda os registros."""
+    from emupipeline.core import done
+    from emupipeline.core.config import get_config
+    from emupipeline.core.hashing import file_sha256
+
+    before = path.with_name(".antes")
+    before.write_bytes(parent)
+    done.inherit(Path(get_config().base_dir), file_sha256(before), path)
+    before.unlink()
+
+
 class TestInPlace:
     def test_png_becomes_webp_and_the_png_is_kept(self, config_factory, imgs, fake_magick):
         config_factory()
@@ -64,13 +76,33 @@ class TestInPlace:
     def test_different_png_replaces_the_webp(self, config_factory, imgs, fake_magick):
         """Antes: WebP que decodifica = 'já convertido', e a arte nova ia para a lixeira."""
         config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"velha")
+        WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"do step 6")
+        _inherit_from(imgs / "sf2.webp", _VALID_WEBP)
         (imgs / "sf2.png").write_bytes(_VALID_PNG + b"nova")
-        (imgs / "sf2.webp").write_bytes(b"WEBP de outra imagem")
         assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png") == (
             "converted"
         )
         assert (imgs / "sf2.webp").read_bytes() == _VALID_WEBP
-        assert _kept(imgs) == ["sf2.png", "sf2.webp"]
+        assert _kept(imgs) == ["sf2.png", "sf2.png", "sf2.webp"]
+
+    def test_webp_without_any_record_is_kept(self, config_factory, imgs, fake_magick, programs):
+        """
+        WebP de uma versão anterior (já ampliado, com preset): o PNG voltou, mas o WebP fica.
+
+        Antes: sem registro, o WebP pronto ia para a pasta de originais e o PNG era
+        convertido de novo (o trabalho dos steps seguintes se perdia).
+        """
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"ampliado")
+        programs.calls.clear()
+        result = WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        assert result == "already_converted"
+        assert (imgs / "sf2.webp").read_bytes() == _VALID_WEBP + b"ampliado"
+        assert _visible(imgs) == ["sf2.webp"] and _kept(imgs) == ["sf2.png"]
+        assert not [c for c in programs.called("magick") if c[-1].startswith("webp:")]
 
     def test_quality_change_converts_again(self, config_factory, imgs, fake_magick):
         config_factory()

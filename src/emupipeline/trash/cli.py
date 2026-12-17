@@ -12,7 +12,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from emupipeline.core.progress import human_size
+from emupipeline.core.progress import human_size, printable
+
+
+def _say(line: str = "", *, err: bool = False) -> None:
+    """Imprime uma linha; nome de arquivo que não é UTF-8 sai escapado (\\xe9)."""
+    print(printable(line), file=sys.stderr if err else sys.stdout)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,22 +61,22 @@ def _cmd_list(base: Path) -> int:
 
     runs = list_runs(base)
     if not runs:
-        print("Nenhum original guardado.")
+        _say("Nenhum original guardado.")
         return 0
     total = 0
-    print(f"  {'EXECUÇÃO':<24} {'ARQUIVOS':>8} {'TAMANHO':>10}  PASTAS")
+    _say(f"  {'EXECUÇÃO':<24} {'ARQUIVOS':>8} {'TAMANHO':>10}  PASTAS")
     for r in runs:
         total += r.bytes
         dirs = ", ".join(str(d) for d in r.trash_dirs) or "—"
-        print(f"  {r.run_id:<24} {r.files:>8} {human_size(r.bytes):>10}  {dirs}")
+        _say(f"  {r.run_id:<24} {r.files:>8} {human_size(r.bytes):>10}  {dirs}")
         if r.permanent:
-            print(f"  {'':<24} {r.permanent:>8} apagados de vez (não dá para restaurar)")
+            _say(f"  {'':<24} {r.permanent:>8} apagados de vez (não dá para restaurar)")
         for d in r.missing_dirs:
-            print(f"  {'':<24} {'':>8} {'':>10}  ⚠ não encontrada (disco desligado?): {d}")
+            _say(f"  {'':<24} {'':>8} {'':>10}  ⚠ não encontrada (disco desligado?): {d}")
         if r.damaged_lines:
-            print(f"  {'':<24} {'':>8} {'':>10}  {_damaged(r.damaged_lines)}")
-    print(f"\n  Total guardado: {human_size(total)}")
-    print("  Esvaziar: emupipeline trash purge --older-than <dias>")
+            _say(f"  {'':<24} {'':>8} {'':>10}  {_damaged(r.damaged_lines)}")
+    _say(f"\n  Total guardado: {human_size(total)}")
+    _say("  Esvaziar: emupipeline trash purge --older-than <dias>")
     return 0
 
 
@@ -95,14 +100,14 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
     )
     for paths, template in lines:
         for path in paths:
-            print(template.format(path))
+            _say(template.format(path))
     for failure in res.failed:
-        print(f"  ✗ Não consegui restaurar: {failure['source']} — {failure['reason']}")
+        _say(f"  ✗ Não consegui restaurar: {failure['source']} — {failure['reason']}")
     for d in res.missing_dirs:
-        print(f"  ⚠ Lixeira não encontrada (disco desligado?): {d}")
+        _say(f"  ⚠ Lixeira não encontrada (disco desligado?): {d}")
     if res.damaged_lines:
-        print(f"  {_damaged(res.damaged_lines)}")
-    print(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")
+        _say(f"  {_damaged(res.damaged_lines)}")
+    _say(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")
     return 1 if (res.conflicts or res.corrupt or res.failed) else 0
 
 
@@ -114,12 +119,12 @@ def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
     freed = 0
     for r in runs:
         freed += r.bytes
-        print(f"  {verb}: {r.run_id}  ({r.files} arquivo(s), {human_size(r.bytes)})")
+        _say(f"  {verb}: {r.run_id}  ({r.files} arquivo(s), {human_size(r.bytes)})")
     if not runs:
-        print(f"  Nenhuma execução com mais de {args.older_than:g} dia(s).")
+        _say(f"  Nenhuma execução com mais de {args.older_than:g} dia(s).")
     else:
         what = "a liberar" if args.dry_run else "liberados"
-        print(f"\n  {human_size(freed)} {what}.")
+        _say(f"\n  {human_size(freed)} {what}.")
     return 0
 
 
@@ -140,8 +145,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_restore(base, args)
         return _cmd_purge(base, args)
     except ConfigError as exc:
-        print(f"✗ Configuração inválida.{exc.code}", file=sys.stderr)
+        _say(f"✗ Configuração inválida.{exc.code}", err=True)
         return 2
     except (NotConfigured, TrashError, StateError, RunInProgress) as exc:
-        print(f"✗ {exc}", file=sys.stderr)
+        _say(f"✗ {exc}", err=True)
         return 2

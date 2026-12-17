@@ -282,7 +282,13 @@ class ImageOrganizer(BaseProcessor):
         if "sha256" in rec:
             return bool(rec["sha256"] == digest)
         # Registro antigo, sem o hash: compara com o arquivo colocado (e guarda o hash).
-        if not existing or file_sha256(c.dest) != digest:
+        # Se ele já virou outro formato (sf2.png → sf2.webp, talvez ampliado e com
+        # preset), não há o que comparar: conta como o mesmo — colocar o PNG de novo
+        # faria o step 6 trocar o WebP pronto por uma conversão do original.
+        if existing:
+            if file_sha256(c.dest) != digest:
+                return False
+        elif not any(c.dest.with_suffix(ext).is_file() for ext in _PLACED_IMAGE_EXTS):
             return False
         if self._mode == ExecutionMode.NORMAL:
             self._remember(c, digest)
@@ -325,7 +331,9 @@ class ImageOrganizer(BaseProcessor):
             for folder in dirty:
                 payload = {"version": 1, "entries": self._sidecars[folder]}
                 with atomic_write(folder / SIDECAR) as tmp:
-                    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), "utf-8")
+                    # ASCII: nome que não é UTF-8 (surrogate \udce3 de um HD antigo) vira
+                    # escape e volta igual; com ensure_ascii=False a gravação levantava.
+                    tmp.write_text(json.dumps(payload, ensure_ascii=True, indent=1), "ascii")
 
     def _save_unmatched_report(self) -> None:
         if not self._unmatched or self._mode != ExecutionMode.NORMAL:
@@ -334,8 +342,15 @@ class ImageOrganizer(BaseProcessor):
         if reports_dir:
             Path(reports_dir).mkdir(parents=True, exist_ok=True)
             report = Path(reports_dir) / "unmatched_images.txt"
-            report.write_text("\n".join(sorted(self._unmatched)), encoding="utf-8")
+            # Nome que não é UTF-8: os bytes originais (não derruba o relatório).
+            report.write_text(
+                "\n".join(sorted(self._unmatched)), encoding="utf-8", errors="surrogateescape"
+            )
             self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
+
+
+# Formatos em que uma imagem colocada pode estar depois dos outros steps (WebP do step 6).
+_PLACED_IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".avif")
 
 
 def image_stem(images_dir: Path, game: GameInfo, organization_mode: str) -> Path | None:

@@ -422,3 +422,33 @@ def browser_ready() -> None:
     if os.environ.get("EMUPIPELINE_REQUIRE_BROWSER") == "1":
         pytest.fail(f"{reason}; EMUPIPELINE_REQUIRE_BROWSER=1 exige o navegador")
     pytest.skip(reason)
+
+
+@pytest.fixture
+def strict_stdio() -> Any:
+    """
+    stdout e stderr em UTF-8 estrito (terminal com locale UTF-8): surrogate levanta.
+
+    Uso (o pytest troca sys.stdout entre o preparo e o teste: por isso um `with`):
+        with strict_stdio() as read:
+            main([...])
+        out, err = read()
+    """
+    import contextlib
+    import io
+
+    @contextlib.contextmanager
+    def strict() -> Any:
+        raw = (io.BytesIO(), io.BytesIO())
+        out, err = (io.TextIOWrapper(b, encoding="utf-8", errors="strict") for b in raw)
+
+        def read() -> tuple[str, str]:
+            out.flush()
+            err.flush()
+            return raw[0].getvalue().decode("utf-8"), raw[1].getvalue().decode("utf-8")
+
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            yield read
+        read()
+
+    return strict

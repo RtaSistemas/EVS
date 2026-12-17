@@ -237,6 +237,10 @@ class BaseProcessor(ABC):
         need = int(src.stat().st_size * self.space_factor(src))
         base = Path(self.config.base_dir)
         parent = done.tracked_sha256(base, src)
+        # Linhagem só quando o conteúdo anterior tem registros: hashear a saída custa
+        # uma leitura inteira (um vídeo de GBs no optimize, que não usa core.done).
+        if parent is not None and not done.has_records(base, parent):
+            parent = None
         try:
             # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
             with (

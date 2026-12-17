@@ -105,9 +105,35 @@ class TestCompareOutputOverlap:
     def _errors(config_factory, overrides: dict) -> list[tuple[str, str]]:
         from emupipeline.core.config_schema import ConfigError
 
+        compare = {"copy_common": True, **overrides.get("compare", {})}
         with pytest.raises(ConfigError) as info:
-            config_factory(overrides)
+            config_factory({**overrides, "compare": compare})
         return [(e.field, e.message) for e in info.value.errors]
+
+    def test_without_copying_the_folder_is_not_checked(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        """
+        copy_common desligado: o step não apaga nem cria a pasta, então ela não conflita.
+
+        Antes: output_dir (sempre preenchido) contra paths.output_roms=<base>/output
+        recusava o config inteiro, e todo comando saía com 2 (até trash restore).
+        """
+        cfg = config_factory(
+            {
+                "paths": {"output_roms": str(tmp_project / "output")},
+                "compare": {"copy_common": False},
+            }
+        )
+        assert cfg.get("compare", "copy_common") is False
+
+    def test_copying_into_the_library_is_still_refused(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        errors = self._errors(
+            config_factory, {"paths": {"output_roms": str(tmp_project / "output")}}
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["fica dentro de paths.output_roms"]
 
     @pytest.mark.parametrize(
         ("out", "key", "how"),
@@ -191,6 +217,30 @@ class TestCompareOutputOverlap:
             }
         )
         assert cfg.get("compare", "output_dir") == "output/images_common"
+
+
+class TestMasterDatOutsideOutputDats:
+    """O DAT mestre não mora na pasta que o step 1 regrava (paths.output_dats)."""
+
+    @pytest.mark.parametrize("where", ["output/dats/mestre.dat", "output/dats/sub/mestre.dat"])
+    def test_master_dat_inside_output_dats_is_refused(
+        self, config_factory, tmp_project: Path, where: str
+    ) -> None:
+        from emupipeline.core.config_schema import ConfigError
+
+        with pytest.raises(ConfigError) as info:
+            config_factory({"paths": {"dat_file": where}})
+        out = (tmp_project / "output" / "dats").resolve()
+        assert [(e.field, e.message) for e in info.value.errors] == [
+            (
+                "paths.dat_file",
+                f"fica dentro de paths.output_dats ({out}); o step 1 regrava essa pasta",
+            )
+        ]
+
+    def test_master_dat_beside_output_dats_loads(self, config_factory, tmp_project: Path) -> None:
+        cfg = config_factory({"paths": {"dat_file": "output/dats.dat"}})
+        assert Path(cfg.get("paths", "dat_file")).name == "dats.dat"
 
 
 class TestRefusalMessage:

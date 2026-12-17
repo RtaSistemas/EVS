@@ -129,7 +129,32 @@ class TestTracker:
         assert caplog.records == []
 
 
+class TestPrintable:
+    @pytest.mark.parametrize(
+        ("text", "shown"),
+        [
+            ("Pokémon ✓", "Pokémon ✓"),
+            ("Pok\udce9mon", "Pok\\xe9mon"),
+            ("x\ud800y", "x\\ud800y"),
+            ("", ""),
+        ],
+    )
+    def test_shown_in_a_strict_utf8_terminal(self, text: str, shown: str) -> None:
+        assert pg.printable(text) == shown
+        shown.encode("utf-8")  # não levanta
+
+
 class TestFileReport:
+    def test_non_utf8_name_keeps_its_bytes(self, tmp_path: Path) -> None:
+        """Antes: nome latin-1 (surrogate) derrubava o relatório e o fim do step."""
+        import os
+
+        dest = tmp_path / "r.csv"
+        name = os.fsdecode(b"/img/Jap\xe3o.png")
+        write_file_report(dest, [FileRecord(name, "matched", detail="à")])
+        raw = dest.read_bytes().splitlines()[1]
+        assert raw.startswith(b"/img/Jap\xe3o.png,matched,") and raw.endswith("à".encode())
+
     def test_writes_rows(self, tmp_path: Path) -> None:
         dest = tmp_path / "r.csv"
         write_file_report(

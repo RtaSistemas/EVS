@@ -509,6 +509,7 @@ class TestStalePartials:
         user = self._old(videos / "sf2" / "Game (Disc 1).partial.iso")
         user_tmp = self._old(videos / "sf2" / ".tmp_notas.mkv")
         ours = self._old(videos / "sf2" / ".emupipeline-partial-intro-1a2b3c4d.mp4")
+        legacy = self._old(videos / "sf2" / ".tmp_intro_k3_9zq0a.mp4")  # versão anterior
         elsewhere = self._old(videos / "sem-video" / ".emupipeline-partial-x.mp4")
 
         from emupipeline.steps.step_optimize import VideoOptimizer
@@ -516,7 +517,7 @@ class TestStalePartials:
         with patch.object(VideoOptimizer, "run_parallel"):
             VideoOptimizer().run()
         assert user.exists() and user_tmp.exists()
-        assert not ours.exists()
+        assert not ours.exists() and not legacy.exists()
         assert elsewhere.exists()
 
     def test_dry_run_removes_nothing(self, config_factory, tmp_project):

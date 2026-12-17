@@ -56,6 +56,8 @@ _STATE_ICON = {
 
 def _print_result(result: PipelineResult) -> None:
     """Resumo da execução no terminal."""
+    from emupipeline.core.progress import printable
+
     print("\n" + "─" * 60)
     for step in result.steps:
         duration = step.to_dict()["duration_s"]
@@ -64,13 +66,13 @@ def _print_result(result: PipelineResult) -> None:
             f"  {_STATE_ICON.get(step.state, '?')} {step.menu_number:>3}. {step.label:<42} {took}"
         )
         if step.error:
-            print(f"        {step.error}")
+            print(printable(f"        {step.error}"))
     label = {"done": "concluída", "failed": "terminou com erro", "cancelled": "cancelada"}.get(
         result.status, result.status
     )
     print(f"\n  Execução {label}.")
     if result.reports:
-        print(f"  Relatórios: {', '.join(result.reports)}")
+        print(printable(f"  Relatórios: {', '.join(result.reports)}"))
     from emupipeline.core.pipeline import trash_summary_line
 
     t = result.trash

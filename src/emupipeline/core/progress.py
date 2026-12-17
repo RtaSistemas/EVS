@@ -199,6 +199,20 @@ class FileRecord:
     detail: str = ""
 
 
+def printable(text: str) -> str:
+    """
+    `text` pronto para um terminal UTF-8 estrito (o único lugar que faz isso).
+
+    Nome que não é UTF-8 (latin-1 de um HD antigo) chega como surrogate (\\udce9) e
+    derrubaria o print: os bytes inválidos viram `\\xe9`; o resto fica igual.
+    """
+    try:
+        data = text.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:  # surrogate que não veio de bytes (fora de \\udc80–\\udcff)
+        data = text.encode("utf-8", "backslashreplace")
+    return data.decode("utf-8", "backslashreplace")
+
+
 CSV_COLUMNS = [
     "arquivo",
     "resultado",
@@ -217,7 +231,11 @@ def write_file_report(
     """Grava o CSV (escrita atômica): uma linha por arquivo, na ordem em que terminaram."""
     from emupipeline.core.transaction import atomic_write
 
-    with atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as fh:
+    # Nome que não é UTF-8 (latin-1 de um HD antigo): os bytes originais vão para o CSV.
+    with (
+        atomic_write(path) as tmp,
+        tmp.open("w", encoding="utf-8", errors="surrogateescape", newline="") as fh,
+    ):
         writer = csv.writer(fh)
         writer.writerow(CSV_COLUMNS)
         for r in records:

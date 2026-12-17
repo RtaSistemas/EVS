@@ -85,6 +85,23 @@ class TestCommands:
             os.close(fd)
         assert "outra varredura" in capsys.readouterr().err
 
+    def test_non_utf8_paths_are_printed_escaped(
+        self, tmp_path: Path, library: Path, strict_stdio: Any
+    ) -> None:
+        """Antes: pasta ou DAT com nome latin-1 derrubava o comando no print."""
+        import os
+
+        root = library.rename(library.with_name(os.fsdecode(b"jogos (c\xf3pia)")))
+        bad = tmp_path / os.fsdecode(b"ruim\xe9.dat")
+        bad.write_text("<datafile>", encoding="utf-8")
+        with strict_stdio() as read:
+            db = str(tmp_path / "c.db")
+            assert run("--db", db, "scan", str(root), "--device", "d", "--dry-run") == 0
+            assert run("--db", str(tmp_path / "c.db"), "import-dat", str(bad)) == 1
+        out, err = read()
+        assert "jogos (c\\xf3pia)" in out
+        assert "ruim\\xe9.dat" in err
+
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2
         assert "não encontrado" in capsys.readouterr().err

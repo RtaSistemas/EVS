@@ -9,13 +9,16 @@ Mudanças v5:
   - StagingTransaction: output limpo e atômico
   - A pasta fica só com os DATs desta execução: o que sobrou de uma anterior (driver
     sem jogos, DATs por driver depois de desligar split_by_driver, BIOS desligado)
-    vai para a pasta de originais — o step 2 passa todos os *.dat ao igir.
+    vai para a pasta de originais — o step 2 passa todos os *.dat ao igir. Só sai o
+    que o step gerou antes (manifesto `.emupipeline-dat-split.json` na pasta); sem
+    manifesto nada sai, e o DAT mestre (paths.dat_file) nunca sai.
   - ExecutionMode: suporte a dry_run e audit
   - Herda BaseProcessor (arquitetura consistente)
 """
 
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -25,7 +28,10 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import StagingTransaction
+from emupipeline.core.transaction import StagingTransaction, atomic_write
+
+# Nomes que o step gravou na última execução: só esses podem sair da pasta depois.
+MANIFEST_NAME = ".emupipeline-dat-split.json"
 
 
 @register
@@ -133,6 +139,7 @@ class DatSplitter(WholeRunStep):
             return
 
         # Escrita atômica via StagingTransaction
+        previous = self._read_manifest(Path(out_dir))
         written: set[str] = set()
         with StagingTransaction(Path(out_dir)) as txn:
             if split:
@@ -155,16 +162,53 @@ class DatSplitter(WholeRunStep):
                 written.add(bios_name)
                 self.update_stat("dats_created")
 
+            # Até os antigos saírem, eles continuam sendo nossos (queda no meio).
+            txn.stage_path(MANIFEST_NAME).write_text(
+                self._manifest_text(written | previous), encoding="utf-8"
+            )
             txn.commit()
 
-        # O que esta execução não gerou não pode chegar ao igir (step 2).
-        for stale in sorted(Path(out_dir).glob("*.dat")):
-            if stale.name not in written:
+        # O que esta execução não gerou não pode chegar ao igir (step 2). Só sai o que o
+        # step gerou antes: um DAT do usuário na pasta, e o DAT mestre, ficam.
+        master = Path(dat_path).resolve()
+        for name in sorted(previous - written):
+            stale = Path(out_dir) / name
+            if stale.is_file() and stale.resolve() != master:
                 self.discard(stale, reason="não faz parte da divisão desta execução")
                 self.update_stat("stale_dats_removed")
+        self._write_manifest(Path(out_dir), written)
 
         self.logger.info(f"DATs gerados em: {out_dir}")
         self._finish_step_metrics()
+
+    @staticmethod
+    def _manifest_text(names: set[str]) -> str:
+        """Conteúdo do manifesto: os nomes de DAT que o step gravou."""
+        return json.dumps({"written": sorted(names)}, ensure_ascii=True, indent=1) + "\n"
+
+    @staticmethod
+    def _read_manifest(out_dir: Path) -> set[str]:
+        """Nomes do manifesto anterior; sem manifesto (ou ilegível), nenhum."""
+        try:
+            data = json.loads((out_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return set()
+        names = data.get("written") if isinstance(data, dict) else None
+        if not isinstance(names, list):
+            return set()
+        return {
+            n
+            for n in names
+            if isinstance(n, str)
+            and n.endswith(".dat")
+            and not n.startswith(".")
+            and Path(n).name == n
+        }
+
+    def _write_manifest(self, out_dir: Path, names: set[str]) -> None:
+        """Regrava o manifesto com os nomes desta execução (arquivo do próprio step)."""
+        with atomic_write(out_dir / MANIFEST_NAME) as tmp:
+            tmp.write_text(self._manifest_text(names), encoding="utf-8")
 
     @staticmethod
     def _write_dat(

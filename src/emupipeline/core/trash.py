@@ -26,6 +26,7 @@ import os
 import shutil
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -130,21 +131,27 @@ class Trash:
             "mode": self.delete_mode,
         }
         # Registra antes de mexer: um original que sai do lugar sem linha no manifesto
-        # some de list/restore/purge. O índice (state.db) também vem antes.
+        # some de list/restore/purge (um kill entre mover e registrar o perdia). O índice
+        # (state.db) também vem antes. Linha sem arquivo guardado (kill antes do move) é
+        # inofensiva: restore a conta como `already`.
         self._register(run_dir)
+        try:
+            self._write_manifest(run_dir, entry)
+        except Exception as exc:
+            raise TrashError(
+                f"{path} ficou no lugar: não consegui registrar na pasta de originais: {exc}"
+            ) from exc
 
         if trash_path is None:
-            self._write_manifest(run_dir, entry)  # apagar não tem volta: a linha vem antes
-            path.unlink()
+            path.unlink()  # apagar não tem volta: a linha veio antes
         else:
-            self._move(path, trash_path, root)
             try:
-                self._write_manifest(run_dir, entry)
-            except BaseException as exc:
-                trash_path.replace(path)  # devolve: sem registro, ninguém o acharia
-                raise TrashError(
-                    f"{path} ficou no lugar: não consegui registrar na pasta de originais: {exc}"
-                ) from exc
+                self._move(path, trash_path, root)
+            except TrashError:
+                # Não saiu do lugar: a linha é cancelada (list/restore a ignoram).
+                with suppress(OSError):
+                    self._write_manifest(run_dir, {"cancelled": str(trash_path)})
+                raise
 
         with self._lock:
             self.summary.files += 1
@@ -192,7 +199,7 @@ class Trash:
             end = fh.seek(0, os.SEEK_END)
             if end:
                 fh.seek(end - 1)
-                if fh.read(1) != b"\n":
+                if fh.read() != b"\n":
                     data = b"\n" + data  # linha cortada por uma queda: não grudar nela
             fh.write(data)
             fh.flush()
@@ -241,12 +248,25 @@ def _good_entry(entry: object) -> bool:
     return isinstance(entry.get("sha256", ""), str)
 
 
+def _cancel_of(entry: object) -> str | None:
+    """`trash_path` que a linha cancela (`{"cancelled": …}`: o move falhou), ou None."""
+    if isinstance(entry, dict) and list(entry) == ["cancelled"]:
+        value = entry["cancelled"]
+        return value if isinstance(value, str) else None
+    return None
+
+
 def _read_manifest(run_dir: Path) -> tuple[list[dict[str, Any]], int]:
-    """As linhas boas do manifesto e quantas estavam estragadas (puladas, nunca erro)."""
+    """
+    As linhas boas do manifesto e quantas estavam estragadas (puladas, nunca erro).
+
+    Uma linha cancelada (o move falhou depois de registrar) sai junto com o cancelamento.
+    """
     manifest = run_dir / MANIFEST
     if not manifest.exists():
         return [], 0
     good: list[dict[str, Any]] = []
+    cancelled: set[str] = set()
     damaged = 0
     for raw in manifest.read_bytes().splitlines():
         if not raw.strip():
@@ -254,12 +274,16 @@ def _read_manifest(run_dir: Path) -> tuple[list[dict[str, Any]], int]:
         try:
             entry = json.loads(raw.decode("utf-8"))
         except ValueError:  # UnicodeDecodeError e JSONDecodeError
-            entry = None
-        if _good_entry(entry):
+            damaged += 1
+            continue
+        cancel = _cancel_of(entry)
+        if cancel is not None:
+            cancelled.add(cancel)
+        elif _good_entry(entry) and "cancelled" not in entry:
             good.append(entry)
         else:
             damaged += 1
-    return good, damaged
+    return [e for e in good if e.get("trash_path") not in cancelled], damaged
 
 
 def list_runs(base_dir: Path) -> list[RunInfo]:

@@ -182,3 +182,24 @@ class TestInherit:
         assert done.tracked_sha256(tmp_path, f) is None
         done.mark_done(tmp_path, "s", _file(tmp_path / "b.png", b"x"), "k")
         assert done.tracked_sha256(tmp_path, f) == done.file_sha256(f)
+
+
+class TestHasRecords:
+    """Um conteúdo tem algum registro (de qualquer step)? Sem hashear e sem criar o banco."""
+
+    def test_any_step_counts(self, tmp_path: Path) -> None:
+        f = _file(tmp_path / "a.webp", b"ampliada")
+        done.mark_done(tmp_path, "upscale_images", f, "k")
+        assert done.has_records(tmp_path, done.file_sha256(f)) is True
+
+    def test_other_content_has_none(self, tmp_path: Path) -> None:
+        done.mark_done(tmp_path, "s", _file(tmp_path / "a.webp", b"x"), "k")
+        assert done.has_records(tmp_path, "0" * 64) is False
+
+    def test_without_a_database_nothing_is_created(self, tmp_path: Path) -> None:
+        assert done.has_records(tmp_path, "0" * 64) is False
+        assert not state.state_path(tmp_path).exists()
+
+    def test_an_older_database_has_none(self, tmp_path: Path) -> None:
+        TestReadingChangesNothing()._old_database(tmp_path, 2)
+        assert done.has_records(tmp_path, "0" * 64) is False

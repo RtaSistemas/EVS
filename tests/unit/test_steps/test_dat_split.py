@@ -233,3 +233,82 @@ class TestOutputIsExactlyThisRun:
         DatSplitter(mode=ExecutionMode.DRY_RUN).run()
         DatSplitter(mode=ExecutionMode.AUDIT, audit=AuditReport()).run()
         assert (out / "velho.dat").exists()
+
+
+class TestOnlyOwnDatsAreDiscarded:
+    """Só sai da pasta o DAT que o step gerou numa execução anterior (manifesto)."""
+
+    MANIFEST = ".emupipeline-dat-split.json"
+
+    def _out(self, tmp_project):
+        return tmp_project / "output" / "dats"
+
+    def test_user_dat_in_the_folder_stays(self, config_factory, sample_dat, tmp_project):
+        """Antes: todo *.dat que esta execução não gerou ia para a pasta de originais."""
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "meu.dat").write_text("<datafile/>")
+        config_factory()
+        DatSplitter().run()
+        DatSplitter().run()
+        assert (out / "meu.dat").read_text() == "<datafile/>"
+
+    def test_without_manifest_nothing_is_discarded(self, config_factory, sample_dat, tmp_project):
+        """Pasta de uma versão anterior (sem manifesto): não dá para saber o que é nosso."""
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "cps1.dat").write_text("<datafile/>")
+        config_factory()
+        DatSplitter().run()
+        assert (out / "cps1.dat").exists()
+
+    def test_manifest_lists_what_this_run_wrote(self, config_factory, sample_dat, tmp_project):
+        import json
+
+        config_factory()
+        DatSplitter().run()
+        data = json.loads((self._out(tmp_project) / self.MANIFEST).read_text())
+        assert sorted(data["written"]) == ["capcom.dat", "snk.dat"]
+
+    def test_unreadable_manifest_discards_nothing(self, config_factory, sample_dat, tmp_project):
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "velho.dat").write_text("<datafile/>")
+        (out / self.MANIFEST).write_text("{não é json")
+        config_factory()
+        DatSplitter().run()
+        assert (out / "velho.dat").exists()
+
+    def test_manifest_with_odd_names_is_ignored(self, config_factory, sample_dat, tmp_project):
+        """Só nomes simples de *.dat da própria pasta: nada de subpasta nem caminho."""
+        out = self._out(tmp_project)
+        (out / "sub").mkdir(parents=True)
+        (out / "sub" / "x.dat").write_text("<datafile/>")
+        (out / "notas.txt").write_text("do usuário")
+        (out / self.MANIFEST).write_text('{"written": ["sub/x.dat", "notas.txt", 3]}')
+        config_factory()
+        DatSplitter().run()
+        assert (out / "sub" / "x.dat").exists()
+        assert (out / "notas.txt").exists()
+
+    def test_manifest_not_a_list_is_ignored(self, config_factory, sample_dat, tmp_project):
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "velho.dat").write_text("<datafile/>")
+        (out / self.MANIFEST).write_text('{"written": "velho.dat"}')
+        config_factory()
+        DatSplitter().run()
+        assert (out / "velho.dat").exists()
+
+    def test_master_dat_is_never_discarded(
+        self, config_factory, sample_dat, tmp_project, monkeypatch
+    ):
+        """Mesmo listado no manifesto (o config recusa essa pasta; aqui a guarda do step)."""
+        monkeypatch.setattr("emupipeline.core.config._check_safe_paths", lambda *a: None)
+        dats = tmp_project / "dats"
+        (dats / self.MANIFEST).write_text('{"written": ["test.dat", "velho.dat"]}')
+        (dats / "velho.dat").write_text("<datafile/>")
+        config_factory({"paths": {"output_dats": str(dats)}})
+        DatSplitter().run()
+        assert (dats / "test.dat").exists()
+        assert not (dats / "velho.dat").exists()

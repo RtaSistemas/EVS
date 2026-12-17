@@ -78,6 +78,17 @@ def tracked_sha256(base_dir: Path, path: Path) -> str | None:
     return file_sha256(path)
 
 
+def has_records(base_dir: Path, sha256: str) -> bool:
+    """O conteúdo `sha256` tem registro de algum step? Não lê arquivo nem cria o banco."""
+    if not state.state_path(base_dir).exists():
+        return False
+    with state.peek(base_dir) as conn:
+        if conn is None:
+            return False
+        row = conn.execute("SELECT 1 FROM produced WHERE sha256 = ? LIMIT 1", (sha256,)).fetchone()
+    return row is not None
+
+
 def inherit(base_dir: Path, parent_sha256: str, child: Path) -> None:
     """
     `child` (o conteúdo novo de um arquivo gravado no lugar) herda os registros do anterior.

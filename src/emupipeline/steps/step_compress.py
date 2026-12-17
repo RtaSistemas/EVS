@@ -179,8 +179,9 @@ class RomCompressor(WholeRunStep):
             self._metrics.files_total = len(work)
         if self._mode == ExecutionMode.NORMAL:
             # Parciais de um processo morto (só os deste programa e com mais de 1 h).
-            for folder in sorted({d.parent for _, d, _, _ in work}):
-                n = remove_stale_partials(folder)
+            dests = [d for _, d, _, _ in work]
+            for folder in sorted({d.parent for d in dests}):
+                n = remove_stale_partials(folder, legacy_dests=dests)
                 if n:
                     self.logger.info(
                         f"{n} arquivo(s) parcial(is) antigo(s) removido(s) de {folder}"

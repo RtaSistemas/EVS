@@ -24,6 +24,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.core.progress import printable
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -85,7 +87,7 @@ def _parse_value(text: str) -> Any:
 def _saved(rev: Any) -> int:
     from emupipeline.core import settings
 
-    print(f"✓ Gravada a versão {rev.id} em {settings.settings_path()}")
+    print(printable(f"✓ Gravada a versão {rev.id} em {settings.settings_path()}"))
     for note in rev.notes:
         print(f"  · {note}")
     return 0
@@ -99,7 +101,9 @@ def _cmd_show(args: argparse.Namespace) -> int:
     if args.json:
         print(text)
         return 0
-    print(f"{settings.settings_path()} — versão {rev.id} ({rev.saved_at}, {rev.source})\n")
+    print(
+        printable(f"{settings.settings_path()} — versão {rev.id} ({rev.saved_at}, {rev.source})\n")
+    )
     print(text)
     return 0
 
@@ -170,7 +174,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
         raise _Refused(f"{dest} já existe; escolha outro nome")
     _current()
     settings.export_json(dest)
-    print(f"✓ Exportada para {dest}")
+    print(printable(f"✓ Exportada para {dest}"))
     return 0
 
 
@@ -205,11 +209,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"✗ {exc.args[0]}", file=sys.stderr)
         return 2
     except (_Refused, settings.SettingsError, OSError) as exc:
-        print(f"✗ {exc}", file=sys.stderr)
+        print(printable(f"✗ {exc}"), file=sys.stderr)
         return 2
     except sqlite3.DatabaseError as exc:
         print(
-            f"✗ Banco de configurações ilegível ({settings.settings_path()}): {exc}",
+            printable(f"✗ Banco de configurações ilegível ({settings.settings_path()}): {exc}"),
             file=sys.stderr,
         )
         return 2
