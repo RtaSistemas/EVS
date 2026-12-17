@@ -236,3 +236,30 @@ def test_kept_originals_are_not_compared(config_factory, tmp_project):
     step = FolderComparator()
     step.run(dir_a=str(a), dir_b=str(b))
     assert step.get_stats()["common"] == 1
+
+
+class TestWalksOnce:
+    def test_folder_a_is_walked_once_when_copying(self, config_factory, tmp_project):
+        """Antes: A era percorrida de novo para achar o caminho de cada nome em comum."""
+        from unittest.mock import patch
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        dir_a, dir_b = tmp_project / "wa", tmp_project / "wb"
+        (dir_a / "sub").mkdir(parents=True)
+        dir_b.mkdir()
+        (dir_a / "sub" / "sf2.png").write_bytes(b"A")
+        (dir_b / "sf2.png").write_bytes(b"B")
+        comparator = FolderComparator()
+        real = comparator.walk
+        walked: list[str] = []
+
+        def counting(path, *a, **kw):
+            walked.append(str(path))
+            return real(path, *a, **kw)
+
+        with patch.object(comparator, "walk", side_effect=counting):
+            comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
+        assert sorted(walked) == sorted([str(dir_a), str(dir_b)])
+        assert (tmp_project / "output" / "common" / "sf2.png").read_bytes() == b"A"

@@ -52,7 +52,12 @@ class FolderComparator(WholeRunStep):
             self.logger.error("Um ou ambos os diretórios não existem.")
             return
 
-        names_a = {p.name for p in self.walk(pa)}
+        # Primeiro caminho de cada nome em A (a cópia dos em comum usa este; A é
+        # percorrida uma vez só).
+        first_in_a: dict[str, Path] = {}
+        for p in self.walk(pa):
+            first_in_a.setdefault(p.name, p)
+        names_a = set(first_in_a)
         names_b = {p.name for p in self.walk(pb)}
 
         only_a = sorted(names_a - names_b)
@@ -92,9 +97,6 @@ class FolderComparator(WholeRunStep):
             out_dir = ensure_within(
                 base, resolve_user_path(base, out_raw), key="compare.output_dir"
             )
-            first_in_a: dict[str, Path] = {}
-            for p in self.walk(pa):
-                first_in_a.setdefault(p.name, p)
             with replace_directory(out_dir) as staging:
                 for name in common:
                     shutil.copy2(first_in_a[name], staging / name)

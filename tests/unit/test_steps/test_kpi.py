@@ -153,6 +153,29 @@ class TestAuditMode:
         csv_path = tmp_project / "output" / "reports" / "kpi.csv"
         assert not csv_path.exists()
 
+    def test_audit_walks_each_folder_once(self, config_factory, tmp_project):
+        """Antes: o AUDIT percorria cada pasta duas vezes (uma para a tabela, outra no registro)."""
+        from unittest.mock import patch
+
+        from emupipeline.core.paths import walk_files
+
+        config_factory()
+        (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
+        walked: list[str] = []
+
+        def counting(path, *a, **kw):
+            walked.append(str(path))
+            return walk_files(path, *a, **kw)
+
+        audit = AuditReport()
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        with patch("emupipeline.steps.step_kpi.walk_files", side_effect=counting):
+            KpiReporter(mode=ExecutionMode.AUDIT, audit=audit).run()
+        assert walked and len(walked) == len(set(walked)), walked
+        roms = [e for e in audit.entries() if e.source == str(tmp_project / "source" / "roms")]
+        assert [e.reason for e in roms] == ["ROMs (entrada): 1 arqs, 0.0MB"]
+
     def test_audit_without_report_object_logs_error_and_returns(self, config_factory, tmp_project):
         """AUDIT mode sem AuditReport injetado: não deve levantar exceção."""
         config_factory()

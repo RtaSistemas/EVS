@@ -58,24 +58,24 @@ class KpiReporter(WholeRunStep):
             "Vídeos": self.config.get("paths", "videos"),
         }
 
-        rows: list[tuple[str, int, float]] = []
+        # Cada pasta é percorrida uma vez; a tabela, o CSV e a auditoria usam o resultado.
+        scanned: list[tuple[str, str, int, int]] = []  # rótulo, pasta, arquivos, bytes
         for label, path in targets.items():
             if path and Path(str(path)).exists():
                 count, size = _dir_stats(Path(str(path)))
-                rows.append((label, count, size / 1024 / 1024))
+                scanned.append((label, str(path), count, size))
+        rows = [(label, count, size / 1024 / 1024) for label, _, count, size in scanned]
 
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():
                 return
-            for label, path in targets.items():
-                if path and Path(str(path)).exists():
-                    count, size = _dir_stats(Path(str(path)))
-                    self.audit.record(
-                        step=self.name,
-                        action="analyze_dir",
-                        source=str(path),
-                        reason=f"{label}: {count} arqs, {size / 1024 / 1024:.1f}MB",
-                    )
+            for label, path, count, size in scanned:
+                self.audit.record(
+                    step=self.name,
+                    action="analyze_dir",
+                    source=path,
+                    reason=f"{label}: {count} arqs, {size / 1024 / 1024:.1f}MB",
+                )
             return
 
         if self._mode == ExecutionMode.DRY_RUN:
