@@ -613,10 +613,35 @@ function filterLog() {
 
 /* ── eventos do servidor ────────────────────────────────────────── */
 
-function setServerStatus(online) {
+function setServerStatus(online, text = null) {
   const b = $("#server-status");
   b.className = `badge ${online ? "badge-ok" : "badge-error"}`;
-  b.textContent = online ? "● SERVIDOR ONLINE" : "● SERVIDOR OFFLINE";
+  b.textContent = text || (online ? "● SERVIDOR ONLINE" : "● SERVIDOR OFFLINE");
+}
+
+// Uma resposta de erro (401, 5xx) fecha o EventSource de vez: o navegador não tenta de
+// novo. A página tenta, com espera crescente, e diz o que fazer quando o token mudou.
+const RECONNECT_FIRST_MS = 1000;
+const RECONNECT_MAX_MS = 30000;
+let reconnectDelay = RECONNECT_FIRST_MS;
+let reconnectTimer = null;
+
+function showSessionAlert(show) {
+  $("#session-alert").classList.toggle("hidden", !show);
+}
+
+async function onEventsClosed(src) {
+  let status = 0;
+  try {
+    status = (await fetch("/api/info", { cache: "no-store" })).status;
+  } catch { /* sem resposta: servidor fora do ar */ }
+  if (src !== state.source || reconnectTimer) return;  // já reconectou ou já agendou
+  const lostToken = status === 401;
+  showSessionAlert(lostToken);
+  setServerStatus(false, lostToken ? "● SEM ACESSO" : null);
+  // Mesmo sem token, tenta de novo: o endereço novo aberto noutra aba vale para esta.
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; connectEvents(); }, reconnectDelay);
+  reconnectDelay = Math.min(reconnectDelay * 2, RECONNECT_MAX_MS);
 }
 
 function connectEvents() {
@@ -624,8 +649,18 @@ function connectEvents() {
   const src = new EventSource(
     `/api/events?since=${state.lastSeq}&instance=${encodeURIComponent(state.instance)}`);
   state.source = src;
-  src.onopen = () => setServerStatus(true);
-  src.onerror = () => setServerStatus(false);
+  src.onopen = () => {
+    reconnectDelay = RECONNECT_FIRST_MS;
+    showSessionAlert(false);
+    setServerStatus(true);
+  };
+  src.onerror = () => {
+    if (src.readyState === EventSource.CLOSED) {
+      onEventsClosed(src);
+    } else {
+      setServerStatus(false);  // CONNECTING: o próprio navegador tenta de novo
+    }
+  };
   const track = (handler) => (msg) => {
     const ev = JSON.parse(msg.data);
     state.lastSeq = Math.max(state.lastSeq, ev.seq);

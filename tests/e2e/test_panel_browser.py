@@ -27,6 +27,7 @@ PICKER_SCRIPT = Path(__file__).with_name("browser") / "picker_check.js"
 DATS_SCRIPT = Path(__file__).with_name("browser") / "dats_check.js"
 DIALOGS_SCRIPT = Path(__file__).with_name("browser") / "dialogs_check.js"
 FIXES_SCRIPT = Path(__file__).with_name("browser") / "fixes_check.js"
+RECONNECT_SCRIPT = Path(__file__).with_name("browser") / "reconnect_check.js"
 PC_WINDOWS = [("1366", "768"), ("1920", "1080")]  # D27: só tamanhos de janela de PC
 
 
@@ -284,3 +285,35 @@ def test_reports_open_sandboxed_with_their_styles(
     assert triage_page["background"] == "rgb(18, 52, 86)" and triage_page["images"] == [1]
     assert report["evil.html"]["dialogs"] == []  # nenhum script rodou
     assert report["jsStatus"] == 404
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_events_closed_by_a_new_token_show_how_to_get_back(
+    config_factory, width: str, height: str
+) -> None:
+    """Painel na rede reiniciado: /api/events dá 401, a conexão fecha de vez e a tela dizia
+    "SERVIDOR OFFLINE" para sempre. Agora um aviso fixo manda abrir o endereço novo."""
+    config_factory()
+    report = _run_with_panel(RECONNECT_SCRIPT, "token", width, height)
+    assert report["problems"] == [], report
+    assert report["bannerVisible"] is True, report
+    assert "endereço" in report["bannerText"] and "terminal" in report["bannerText"]
+    assert "ONLINE" not in report["badgeWhileRefused"]
+    # Aberto o endereço novo (mesmo cookie, outra aba), a tela volta sozinha.
+    assert "ONLINE" in report["badgeAfter"] and report["bannerVisibleAfter"] is False
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_events_closed_by_a_server_error_retry_until_it_is_back(
+    config_factory, width: str, height: str
+) -> None:
+    """Uma resposta de erro fechava o EventSource para sempre; agora tenta de novo com espera."""
+    config_factory()
+    report = _run_with_panel(RECONNECT_SCRIPT, "down", width, height)
+    assert report["problems"] == [], report
+    assert report["bannerVisible"] is False  # não é caso de token: só tenta de novo
+    assert "OFFLINE" in report["badgeWhileRefused"]
+    assert report["triesWhileRefused"] >= 2, report  # a primeira recusa e pelo menos uma nova
+    assert "ONLINE" in report["badgeAfter"], report

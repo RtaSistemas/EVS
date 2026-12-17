@@ -15,6 +15,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Painel na rede pelo nome:** `http://Gaming-PC:8765` dava 400 (o navegador manda o nome em minúsculas e a lista guardava `Gaming-PC`); `<nome>.local` não era aceito; só o IP da rota padrão entrava (a VPN, o segundo cabo e os IPv6 não). Agora os nomes ficam em minúsculas, com `<nome>.local`, e entram os endereços de todas as interfaces.
 - **Dois painéis na rede no mesmo computador:** o cookie do token tinha o mesmo nome em todas as portas e só a primeira cópia era lida; abrir o segundo painel derrubava o primeiro com 401. Agora o cookie é `emupipeline_token_<porta>` e vale qualquer cópia certa. Quem estava com o painel aberto precisa abrir de novo o endereço com o token.
 - **Redirecionamento do token:** `//outro.site/x?token=…` mandava o navegador para outro site depois de trocar o token pelo cookie. Agora o destino é sempre um caminho do próprio painel.
+- **Painel na rede reiniciado:** a página aberta ficava em "SERVIDOR OFFLINE" para sempre (o token antigo dá 401 e o navegador desiste da conexão). Agora um aviso fixo manda abrir o endereço novo mostrado no terminal, e a página tenta de novo sozinha (com espera crescente); depois de uma resposta de erro do servidor também.
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
