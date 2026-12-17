@@ -292,7 +292,7 @@ class UpscaleConfig(Section):
 
 
 class CompareConfig(Section):
-    """Comparar duas pastas de ROMs (step 9)."""
+    """Comparar duas pastas de ROMs (step 4)."""
 
     source_a: str = Field(default="", json_schema_extra={"format": "path"})
     """Primeira pasta."""
@@ -381,7 +381,7 @@ class SafetyConfig(Section):
 
 
 class PortsConfig(Section):
-    """Ports (step 10): gera lançadores .desktop."""
+    """Ports (step 11): gera lançadores .desktop."""
 
     source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))
     """Pasta com uma pasta por port."""
@@ -547,7 +547,7 @@ class ConfigSchema(Section):
     scan: ScanConfig = Field(default_factory=ScanConfig)
     """Leitura das pastas."""
     roms: RomsConfig = Field(default_factory=RomsConfig)
-    """ROMs (steps 1 e 2)."""
+    """ROMs: dividir o DAT (step 1) e IGIR (step 2)."""
     images: ImagesConfig = Field(default_factory=ImagesConfig)
     """Organizar imagens (step 5)."""
     webp: WebpConfig = Field(default_factory=WebpConfig)
@@ -559,9 +559,9 @@ class ConfigSchema(Section):
     imaging: ImagingConfig = Field(default_factory=ImagingConfig)
     """Imagem (ImageMagick): presets, triagem, normalizar."""
     compare: CompareConfig = Field(default_factory=CompareConfig)
-    """Comparar (step 9)."""
+    """Comparar (step 4)."""
     ports: PortsConfig = Field(default_factory=PortsConfig)
-    """Ports (step 10)."""
+    """Ports (step 11)."""
     compress: CompressConfig = Field(default_factory=CompressConfig)
     """Comprimir (step 12)."""
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)

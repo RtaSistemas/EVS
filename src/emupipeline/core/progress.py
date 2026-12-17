@@ -386,6 +386,18 @@ class ProgressTracker:
                 self.tripped = f"{reason}; último: {PurePath(name).name}"
             return self.tripped
 
+    @property
+    def attempted(self) -> int:
+        """Arquivos tentados até agora (pulados, simulados e auditados não contam)."""
+        with self._lock:
+            return self._attempted
+
+    @property
+    def errors(self) -> int:
+        """Arquivos com erro até agora."""
+        with self._lock:
+            return self._errors
+
     def stop(self, reason: str) -> None:
         """Para o lote por um motivo que não é erro de arquivo (ex.: sem espaço). A 1ª razão vale."""
         with self._lock:

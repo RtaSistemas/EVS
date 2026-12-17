@@ -792,3 +792,29 @@ class TestImageDestination:
         bad_driver = SimpleNamespace(name="ok", parent="", driver="..")
         assert image_stem(tmp_path, bad_driver, "subfolders") is None
         assert image_stem(tmp_path, bad_driver, "flat") == tmp_path / "ok"
+
+
+class TestCancel:
+    """Cancelar no painel: o laço de colocar para entre uma imagem e outra."""
+
+    def test_cancel_stops_before_the_next_image(self, config_factory, tmp_project, sample_dat):
+        from unittest.mock import patch
+
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.steps.step_organize import ImageOrganizer
+
+        src, out = TestPlanDecidePlace._setup(None, config_factory, tmp_project)
+        for name in ("sf2", "kof97", "sf2ce"):
+            (src / f"{name}.png").write_bytes(name.encode())
+        org = ImageOrganizer(mode=ExecutionMode.NORMAL)
+        real = org.record_file
+
+        def record_then_cancel(*a, **kw):
+            real(*a, **kw)
+            org.context.cancel.set()
+
+        with patch.object(org, "record_file", side_effect=record_then_cancel):
+            org.run(dat=DatMaster(sample_dat))
+        assert sum(v for k, v in org.get_stats().items() if not k.startswith("bytes")) == 1
+        assert org.stopped_by_cancel is True
+        assert len([p for p in out.iterdir() if p.suffix == ".png"]) <= 1

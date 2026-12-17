@@ -109,12 +109,17 @@ def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[
     from emupipeline.tools.manifest import TOOLS
 
     needed = [t for t in TOOLS if step_id in t.needed_by]
-    if step_id == "upscale_images" and cfg is not None:
-        engine = cfg.get("upscale", "engine")
-        needed += [t for t in TOOLS if t.id == engine]
     if step_id == "rom_manager" and cfg is not None and not cfg.get("roms", "enable_igir", True):
         needed = [t for t in needed if t.id != "igir"]
     return [{"id": t.id, "label": t.label} for t in needed if not found.get(t.id, False)]
+
+
+# /api/open-folder sem o xdg-open: o que instalar, e a pasta para abrir à mão.
+_NO_XDG_OPEN = (
+    "Não achei o xdg-open, que abre a pasta no gerenciador de arquivos. Ele vem no pacote "
+    "xdg-utils: sudo dnf install xdg-utils (Fedora), sudo apt install xdg-utils "
+    "(Debian/Ubuntu) ou sudo pacman -S xdg-utils (Arch). A pasta é: {path}"
+)
 
 
 # Steps que trabalham no lugar (EVS-WO-005): o anterior vai para a pasta de originais.
@@ -940,8 +945,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         try:
             # Só Linux (escopo do projeto): xdg-open, sem alternativa (D13).
             spawn([binary_or_name("xdg-open"), str(target)])
+        except FileNotFoundError:
+            return JSONResponse({"opened": False, "detail": _NO_XDG_OPEN.format(path=target)})
         except OSError as exc:
-            return JSONResponse({"opened": False, "detail": str(exc)})
+            detail = f"Não foi possível abrir a pasta {target}: {exc.strerror or exc}"
+            return JSONResponse({"opened": False, "detail": detail})
         return JSONResponse({"opened": True, "path": str(target)})
 
     # Interface: montada por último para as rotas /api/* terem prioridade.

@@ -21,6 +21,21 @@ class TestFolderComparatorBasic:
         comparator.run()  # não deve levantar exceção
         assert comparator.get_stats() == {}
 
+    def test_no_dirs_says_where_to_configure(self, config_factory, tmp_project):
+        """Só o config passa as pastas (painel e terminal): a mensagem não fala em parâmetros."""
+        from unittest.mock import patch
+
+        config_factory()
+        from emupipeline.steps.step_compare import FolderComparator
+
+        comparator = FolderComparator()
+        with patch.object(comparator.logger, "error") as error:
+            comparator.run()
+        msg = error.call_args.args[0]
+        assert "dir_a" not in msg and "parâmetro" not in msg
+        assert "compare.source_a" in msg and "compare.source_b" in msg
+        assert "Configurações" in msg and "emupipeline config set compare.source_a=" in msg
+
     def test_nonexistent_dirs_returns_early(self, config_factory, tmp_project):
         """Diretórios inexistentes retornam sem crash."""
         config_factory()

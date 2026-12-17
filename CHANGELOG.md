@@ -27,6 +27,22 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Vídeos:** gravar no lugar não lê mais o vídeo novo inteiro para calcular hash quando não há registro a herdar.
 - **Temporários da versão anterior:** `game.partial.chd` e `.tmp_<nome>_xxxxxxxx` que sobraram de uma execução interrompida agora saem (com mais de 1 h, só com o nome exato de um arquivo que o step grava, só na pasta dele).
 - **Nomes que não são UTF-8 (latin-1):** não derrubam mais o registro de colocações do step 5, o CSV por arquivo, o `unmatched_images.txt`, nem o terminal (`trash restore` movia os arquivos e quebrava ao imprimir); no terminal os bytes aparecem como `\xe9`.
+### 🧪 Fluxos com o programa de verdade (2026-12-17)
+
+- **Normalizar com imagens em link:** com `images.mode: symlink` (step 5), o step 16 quebrava com `ValueError` em todos os modos. Agora a pasta de mídia é a do link (o alvo não é seguido nem alterado).
+- **ImageMagick e upscayl obrigatórios (D13):** sem o `magick`, os steps de imagem (6, 7, 13, 15, 16) param no início, em todo modo, com uma linha de erro e a instrução de instalação; antes a simulação dizia sucesso e a execução real tentava cada arquivo até o disjuntor. `--check-env`, o painel (ferramentas que faltam) e `/api/steps` agora contam os dois como obrigatórios. A mensagem não tem mais espaço duplo.
+- **Comprimir sem a ferramenta:** sem o `chdman` (ou `dolphin-tool`, `maxcso`), o step 12 avisava "Pulando sistema", dizia "Nenhuma ROM para comprimir." e terminava com sucesso. Agora, se há ROMs que precisam da ferramenta que falta, o step para antes de qualquer arquivo com erro e a instrução de instalação.
+- **Cancelar no painel para o step em andamento:** antes, o pedido só valia entre um step e outro (um upscale de horas ia até o fim). Agora o step recebe o pedido: não começa arquivos novos, os que estão em andamento terminam e ficam como estão, e o step termina como cancelado com as contagens do que terminou.
+- **gamelist.xml sem mudança:** o step 9 regravava o arquivo e guardava uma cópia na pasta de originais a cada execução, mesmo sem nada novo. Agora, se o resultado é igual ao arquivo atual, nada é gravado nem guardado.
+- **`<path>` do gamelist.xml:** era relativo à pasta acima das ROMs (`./roms/sf2.zip`) enquanto o `<image>` era relativo à pasta do gamelist; com o gamelist na pasta das ROMs, o ES não achava os jogos. Agora os dois são relativos à pasta do gamelist (`./sf2.zip`); fora dela, caminho completo. Um jogo gravado com o caminho antigo é reconhecido e mantém favoritos, contagem de partidas etc.
+- **Vídeos: simular e auditar contam como a execução real:** o step 8 só lia o codec atual (ffprobe) no modo normal; simular e auditar contavam como "reencodaria" os vídeos que já estão no codec alvo. A leitura do codec (só leitura) agora acontece em todo modo.
+- **Ctrl+C no terminal:** `emupipeline` (menu, `--pipeline`, `--step`) saía com código 0, como se tivesse dado certo. Agora sai com 130, como `catalog` e `tools`.
+- **Opções do terminal conferidas:** `--skip abc` dava traceback, `--skip 99` era ignorado, `--skip` sem `--pipeline` abria o menu e `--step 1 --pipeline` rodava o pipeline inteiro. Agora cada caso para com uma mensagem clara e código 2: `--skip` só com `--pipeline` e só com números de steps do pipeline; `--step` só com um step que existe; `--pipeline`, `--step` e `--web` não se misturam.
+- **Configurações com o número certo de cada step:** a tela dizia "Comparar (step 9)" (é o 4) e "Ports (step 10)" (é o 11). Um teste confere cada "step N" das descrições contra o menu.
+- **Mensagem do disjuntor:** contava no momento do disparo ("3 erros em 3 arquivos tentados … 0 não processados") enquanto o resumo mostrava 4 erros. Agora diz quando parou e as contagens do fim: "parou depois de …. No fim: 4 erro(s) em 4 arquivo(s) tentados; nenhum arquivo ficou sem começar".
+- **Abrir pasta sem o xdg-open:** o painel mostrava `[Errno 2] No such file or directory: 'xdg-open'`. Agora diz que falta o `xdg-open` (pacote `xdg-utils`), o comando para instalar e o caminho da pasta.
+- **Comparar sem pastas:** a mensagem pedia para "passar dir_a/dir_b como parâmetros", o que nenhuma interface faz. Agora diz para configurar `compare.source_a` e `compare.source_b` (Configurações ou `emupipeline config set`).
+- **`catalog` sem nada configurado:** `catalog status` (e init, devices…) sem `--db` nem configuração saía com código 1; agora sai com 2, como os outros casos de "nada configurado".
 
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 

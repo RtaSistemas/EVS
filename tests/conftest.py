@@ -290,6 +290,17 @@ class FakeMagick:
 def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> FakeMagick:
     """ImageMagick simulado no core.exec (ver FakeMagick)."""
     monkeypatch.setattr("emupipeline.core.imaging._binary", lambda: "/usr/bin/magick")
+    from emupipeline.tools import locate as _locate
+
+    real_locate = _locate.locate
+
+    def locate(binary: Any, tool: Any) -> Any:
+        # O step confere o magick no início (D13, BaseProcessor.require_tools).
+        if binary.name == "magick":
+            return _locate.Located("magick", Path("/usr/bin/magick"), "path")
+        return real_locate(binary, tool)
+
+    monkeypatch.setattr(_locate, "locate", locate)
     fake = FakeMagick()
     programs.on("magick", fake)
     return fake

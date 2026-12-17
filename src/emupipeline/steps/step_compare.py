@@ -42,8 +42,9 @@ class FolderComparator(WholeRunStep):
             dir_b = dir_b or getattr(cmp_cfg, "source_b", "") or ""
         if not dir_a or not dir_b:
             self.logger.error(
-                "Diretórios não fornecidos. "
-                "Passe dir_a/dir_b como parâmetros ou configure compare.source_a e compare.source_b."
+                "Faltam as duas pastas a comparar: configure compare.source_a e "
+                "compare.source_b (painel: Configurações; terminal: emupipeline config set "
+                "compare.source_a=<pasta> compare.source_b=<pasta>)."
             )
             return
 

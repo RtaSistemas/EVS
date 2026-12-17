@@ -97,10 +97,11 @@ def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = N
 
 
 def _open(settings: _Settings, *, create: bool = True) -> Any:
-    from emupipeline.catalog.db import connect
+    from emupipeline.catalog.db import CatalogError, connect
 
     if settings.db is None:
-        raise SystemExit("Nada configurado. Informe o arquivo do catálogo com --db.")
+        # CatalogError: main() mostra a mensagem e sai com 2 (como os outros "nada configurado").
+        raise CatalogError("Nada configurado. Informe o arquivo do catálogo com --db.")
     return connect(settings.db, create=create)
 
 

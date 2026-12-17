@@ -24,3 +24,22 @@ class TestSection:
         assert ctx.section("paths") is ctx.config.paths
         assert ctx.section("global") is ctx.config.global_
         assert ctx.section("nao_existe") is None
+
+
+class TestCancel:
+    """O pedido de cancelamento da execução chega aos steps pelo contexto."""
+
+    def test_the_given_event_is_the_one_steps_see(self, config_factory: Any) -> None:
+        import threading
+
+        event = threading.Event()
+        ctx = RunContext.from_current_config("r1", app=config_factory(), cancel=event)
+        assert ctx.cancel is event
+
+    def test_without_an_event_each_run_has_its_own_unset_one(self, config_factory: Any) -> None:
+        app = config_factory()
+        a = RunContext.from_current_config("r1", app=app)
+        b = RunContext.from_current_config("r2", app=app)
+        assert not a.cancel.is_set() and not b.cancel.is_set()
+        a.cancel.set()
+        assert not b.cancel.is_set()

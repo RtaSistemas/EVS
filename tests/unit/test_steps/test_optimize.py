@@ -26,6 +26,12 @@ from tests.conftest import FakePrograms
 _OK = Verified("simulado")
 
 
+@pytest.fixture(autouse=True)
+def _no_real_programs(programs):
+    """O smart-skip lê o codec em todo modo: nenhum teste daqui roda o ffprobe de verdade."""
+    return programs
+
+
 @pytest.fixture
 def optimizer(config_factory):
     config_factory()
@@ -200,7 +206,8 @@ class TestAtomicWrite:
 
 
 class TestExecutionModes:
-    def test_dry_run_skips_io(self, config_factory, tmp_path):
+    def test_dry_run_skips_io(self, config_factory, tmp_path, programs):
+        """Simular só lê o codec (ffprobe); nunca roda o ffmpeg nem grava."""
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
@@ -208,12 +215,32 @@ class TestExecutionModes:
 
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
+        programs.on("ffprobe", out="mpeg4\n")
 
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            result = opt.process_file(video)
+        result = opt.process_file(video)
 
         assert result == "dry_run"
-        mock_run.assert_not_called()
+        assert programs.called("ffmpeg") == []
+        assert video.read_bytes() == b"X" * 100
+        assert [p.name for p in tmp_path.glob("*game*")] == ["game.mp4"]
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.DRY_RUN, ExecutionMode.AUDIT])
+    def test_simulation_skips_videos_already_in_the_codec(
+        self, config_factory, tmp_path, programs, mode
+    ):
+        """Antes: simular/auditar contavam como "reencodaria" o que a execução real pula."""
+        config_factory()
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        report = AuditReport()
+        opt = VideoOptimizer(mode=mode, audit=report)
+        video = tmp_path / "game.mp4"
+        video.write_bytes(b"X" * 100)
+        programs.on("ffprobe", out="hevc\n")
+
+        assert opt.process_file(video) == "skipped_codec"
+        assert report.total == 0
+        assert programs.called("ffmpeg") == []
 
     def test_audit_records_operation(self, optimizer_audit, tmp_path):
         opt, report = optimizer_audit

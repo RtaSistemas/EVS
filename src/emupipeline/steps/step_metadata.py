@@ -1,16 +1,20 @@
 """Step 9 — Geração de gamelist.xml para EmulationStation.
 
+- `<path>` e `<image>` são relativos à pasta do gamelist (`./sf2.zip`, como o ES lê);
+  fora dela, o caminho completo.
 - A imagem de cada jogo é procurada onde o step 5 a coloca (`step_organize.image_stem`:
   `images.organization_mode`, clone com o nome do parent), em qualquer extensão de imagem.
 - gamelist.xml que já existe: o ES-DE grava nele favoritos, contagem de partidas,
   descrições do scraper… Cada jogo (casado por `<path>`) mantém os campos que este
   step não gera; os que ele gera ficam com o valor novo. Jogos que o step não gera
   (CHD, outros sistemas) continuam no arquivo. O anterior vai para a pasta de
-  originais e o novo é gravado de forma atômica.
+  originais e o novo é gravado de forma atômica; se o resultado é igual ao que já
+  está lá, nada é gravado nem guardado.
 """
 
 from __future__ import annotations
 
+import io
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -69,6 +73,8 @@ class MetadataGenerator(WholeRunStep):
 
         root = ET.Element("gameList")
         count = 0
+        # <path> como versões antigas gravavam (relativo à pasta acima das ROMs) → o novo.
+        legacy: dict[str, str] = {}
 
         for rom_path in (p for p in self.walk(roms_dir) if p.suffix.lower() == ".zip"):
             rom_name = rom_path.stem.lower()
@@ -79,7 +85,12 @@ class MetadataGenerator(WholeRunStep):
             img_path = _find_image(image_stem(imgs_dir, game, org_mode))
 
             game_el = ET.SubElement(root, "game")
-            ET.SubElement(game_el, "path").text = f"./{rom_path.relative_to(roms_dir.parent)}"
+            # Relativo à pasta do gamelist (o ES lê "./jogo.zip"), como o <image>.
+            entry = _gamelist_path(rom_path, xml_out.parent)
+            old_entry = f"./{rom_path.relative_to(roms_dir.parent)}"
+            if old_entry != entry:
+                legacy[old_entry] = entry
+            ET.SubElement(game_el, "path").text = entry
             ET.SubElement(game_el, "name").text = game.description
             ET.SubElement(game_el, "desc").text = f"Driver: {game.driver}"
             ET.SubElement(game_el, "genre").text = genres.get(rom_name, "")
@@ -105,19 +116,30 @@ class MetadataGenerator(WholeRunStep):
 
         # NORMAL
         if xml_out.exists():
-            self._merge_existing(root, xml_out)
+            self._merge_existing(root, xml_out, legacy)
         tree = ET.ElementTree(root)
         ET.indent(tree, space="  ")
+        buffer = io.BytesIO()
+        tree.write(buffer, encoding="UTF-8", xml_declaration=True)
+        data = buffer.getvalue()
+        self.update_stat("entries", count)
+        if xml_out.is_file() and xml_out.read_bytes() == data:
+            # Nada mudou: não regrava nem guarda outra cópia igual nos originais.
+            self.logger.info(f"gamelist.xml já atualizado: {count} jogos ({xml_out})")
+            return
         with atomic_write(
             xml_out,
             discard_existing=lambda old: self.discard(old, reason="gamelist.xml gerado de novo"),
         ) as tmp:
-            tree.write(tmp, encoding="UTF-8", xml_declaration=True)
-        self.update_stat("entries", count)
+            tmp.write_bytes(data)
         self.logger.info(f"gamelist.xml gerado: {count} jogos → {xml_out}")
 
-    def _merge_existing(self, root: ET.Element, xml_out: Path) -> None:
-        """Traz do gamelist anterior o que o usuário (ou o ES-DE) gravou nele."""
+    def _merge_existing(self, root: ET.Element, xml_out: Path, legacy: dict[str, str]) -> None:
+        """
+        Traz do gamelist anterior o que o usuário (ou o ES-DE) gravou nele.
+
+        `legacy`: <path> antigo → novo; o jogo gravado com o caminho antigo é o mesmo jogo.
+        """
         try:
             old_root = ET.parse(xml_out).getroot()  # noqa: S314 — arquivo local do usuário; o expat não resolve entidades externas (Python >= 3.7.1)
         except (ET.ParseError, OSError) as exc:
@@ -127,7 +149,8 @@ class MetadataGenerator(WholeRunStep):
             return
         generated = {_entry_path(g): g for g in root.findall("game")}
         for old in old_root:
-            new = generated.get(_entry_path(old)) if old.tag == "game" else None
+            key = _entry_path(old)
+            new = generated.get(legacy.get(key, key)) if old.tag == "game" else None
             if new is None:
                 root.append(old)  # jogo (ou elemento) que este step não gera
                 continue

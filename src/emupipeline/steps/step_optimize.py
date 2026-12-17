@@ -116,6 +116,15 @@ class VideoOptimizer(BaseProcessor):
     def process_file(self, file_path: Path) -> str:  # noqa: C901, PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
         final_out = file_path.with_suffix(".mp4")
 
+        # Smart-skip: lê o codec atual (ffprobe, só leitura) em todo modo, para simular
+        # e auditar contarem o mesmo que a execução real.
+        current: str | None = None
+        if self.smart_skip:
+            current = self._probe_codec(file_path)
+            if current and current.lower() in self._target_codecs:
+                self.note(detail=f"codec atual: {current}")
+                return "skipped_codec"
+
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="optimize_video",
@@ -128,14 +137,6 @@ class VideoOptimizer(BaseProcessor):
         if self._mode == ExecutionMode.DRY_RUN:
             self.logger.debug(f"[DRY] Reencodaria: {file_path.name}")
             return "dry_run"
-
-        # Smart-skip: verifica codec atual via ffprobe (apenas em modo NORMAL)
-        current: str | None = None
-        if self.smart_skip:
-            current = self._probe_codec(file_path)
-            if current and current.lower() in self._target_codecs:
-                self.note(detail=f"codec atual: {current}")
-                return "skipped_codec"
 
         try:
             before = file_path.stat().st_size

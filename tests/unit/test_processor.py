@@ -437,6 +437,38 @@ class TestBreaker:
         assert step.stats["error"] == 3  # 3 de 3 tentados
 
 
+class TestBreakerMessage:
+    """A mensagem do disjuntor usa as contagens do fim, não as do momento do disparo."""
+
+    def _run(self, config_factory, tmp_project, finished_after_trip: list[str], total: int):
+        from unittest.mock import patch
+
+        config_factory()
+        proc = ConcreteProcessor("X")
+        proc.begin_files(total)
+        for i in range(3):
+            proc.record_file(tmp_project / f"e{i}.png", "error")
+        assert proc.breaker_tripped  # 3 de 3 tentados
+        # Os que já estavam em andamento terminam depois do disparo (run_parallel).
+        for i, status in enumerate(finished_after_trip):
+            proc.record_file(tmp_project / f"late{i}.png", status)
+        with patch.object(proc.logger, "error") as error:
+            proc.end_files()
+        return str(error.call_args.args[0])
+
+    def test_in_flight_error_after_the_trip_is_counted(self, config_factory, tmp_project):
+        """Antes: "3 erros em 3 arquivos tentados … 0 não processados" e o resumo com 4 erros."""
+        msg = self._run(config_factory, tmp_project, ["error"], total=4)
+        assert msg.startswith("aborted_by_breaker: parou depois de 3 erros em 3 arquivos")
+        assert "No fim: 4 erro(s) em 4 arquivo(s) tentados" in msg
+        assert "nenhum arquivo ficou sem começar" in msg
+
+    def test_files_that_never_started_are_counted(self, config_factory, tmp_project):
+        msg = self._run(config_factory, tmp_project, ["processed"], total=10)
+        assert "No fim: 3 erro(s) em 4 arquivo(s) tentados" in msg
+        assert "6 arquivo(s) não começaram" in msg
+
+
 def test_scan_works_inside_a_hidden_parent(config_factory, tmp_path):
     """EVS-WO-004 T0: ~/.var/app/… (Flatpak) era varrido como vazio."""
     from emupipeline.core.processor import BaseProcessor
@@ -888,3 +920,145 @@ class TestWorkersSeeTheRun:
             step.run_parallel(files, threads=2)
         assert len(step.seen) == 4
         assert all(app is run.app for app in step.seen)
+
+
+class TestRequiredTools:
+    """
+    D13: step que precisa de uma ferramenta confere no início do run(), em todo modo.
+
+    Faltou: uma linha ERROR com a instrução de instalação e nenhum arquivo tocado
+    (antes: simulação e auditoria diziam sucesso; a execução real tentava cada
+    arquivo e parava no disjuntor).
+    """
+
+    IMAGE_STEPS = (
+        "convert_webp", "upscale_images", "image_presets", "image_triage", "image_normalize",
+    )  # fmt: skip
+
+    @pytest.fixture
+    def setup(self, tmp_project: Path, config_factory: Any, programs: Any) -> Any:
+        exe = tmp_project / "bin" / "upscayl-bin"
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+        for folder in ("output/images/snes/covers", "source/images"):
+            (tmp_project / folder).mkdir(parents=True, exist_ok=True)
+            (tmp_project / folder / "mario.png").write_bytes(b"\x89PNG" + folder.encode())
+
+        def make(step_id: str, mode: ExecutionMode, **tools: str) -> Any:
+            config_factory(
+                {
+                    "tools": {
+                        "imagemagick": {"path": tools.get("magick", "/nao/existe/magick")},
+                        "upscayl": {"path": tools.get("upscayl", str(exe))},
+                    }
+                }
+            )
+            from emupipeline.core.registry import autodiscover, get_step
+
+            autodiscover()
+            return get_step(step_id)(mode=mode, audit=AuditReport())
+
+        return make
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    @pytest.mark.parametrize("step_id", IMAGE_STEPS)
+    def test_missing_imagemagick_stops_before_any_file(
+        self, setup: Any, programs: Any, step_id: str, mode: ExecutionMode
+    ) -> None:
+        from unittest.mock import patch
+
+        step = setup(step_id, mode)
+        with (
+            patch.object(step.logger, "error") as error,
+            patch.object(type(step), "scan", side_effect=AssertionError("varreu")),
+            patch.object(type(step), "run_parallel", side_effect=AssertionError("rodou")),
+        ):
+            step.run()
+        messages = [c.args[0] for c in error.call_args_list]
+        assert len(messages) == 1, messages
+        assert "magick" in messages[0]
+        assert "emupipeline tools install imagemagick" in messages[0]
+        assert programs.calls == []
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_missing_upscayl_stops_the_upscale(
+        self, setup: Any, programs: Any, tmp_project: Path, mode: ExecutionMode
+    ) -> None:
+        from unittest.mock import patch
+
+        magick = tmp_project / "bin" / "magick"
+        magick.write_text("#!/bin/sh\n", encoding="utf-8")
+        magick.chmod(0o755)
+        step = setup("upscale_images", mode, magick=str(magick), upscayl="/nao/existe/up")
+        with (
+            patch.object(step.logger, "error") as error,
+            patch.object(type(step), "scan", side_effect=AssertionError("varreu")),
+        ):
+            step.run()
+        messages = [c.args[0] for c in error.call_args_list]
+        assert len(messages) == 1, messages
+        assert "emupipeline tools install upscayl" in messages[0]
+
+    def test_step_with_its_tools_goes_on(self, setup: Any, tmp_project: Path) -> None:
+        from unittest.mock import patch
+
+        magick = tmp_project / "bin" / "magick"
+        magick.write_text("#!/bin/sh\n", encoding="utf-8")
+        magick.chmod(0o755)
+        step = setup("image_presets", ExecutionMode.DRY_RUN, magick=str(magick))
+        assert step.require_tools() is True
+        with patch.object(type(step), "run_parallel") as batch:
+            step.run()
+        batch.assert_called_once()
+
+    def test_step_that_needs_nothing_never_fails_the_check(self, config_factory: Any) -> None:
+        config_factory()
+        assert ConcreteProcessor("x").require_tools() is True
+
+
+class CancelOnFirst(BaseProcessor):
+    """Pede o cancelamento (como o botão do painel) durante o primeiro arquivo."""
+
+    def process_file(self, file_path: Path) -> str:
+        self.context.cancel.set()
+        time.sleep(0.05)
+        return "processed"
+
+
+class TestCancel:
+    """Cancelar no painel para o step em andamento: os que não começaram ficam de fora."""
+
+    def test_run_parallel_stops_submitting_and_in_flight_files_finish(
+        self, config_factory: Any, tmp_project: Path
+    ) -> None:
+        from unittest.mock import patch
+
+        config_factory()
+        files = _files(tmp_project, [f"f{i}.png" for i in range(8)])
+        p = CancelOnFirst("Cancel")
+        with (
+            patch.object(p.logger, "warning") as warning,
+            patch.object(p.logger, "error") as error,
+        ):
+            p.run_parallel(files, threads=1)
+        assert p.get_stats() == {"processed": 1}
+        assert p.stopped_by_cancel is True
+        error.assert_not_called()  # cancelar não é erro
+        lines = [str(c.args[0]) for c in warning.call_args_list]
+        assert any("Cancelado" in line and "7 arquivo(s) não começaram" in line for line in lines)
+
+    def test_without_cancel_every_file_runs(self, config_factory: Any, tmp_project: Path) -> None:
+        config_factory()
+        files = _files(tmp_project, [f"f{i}.png" for i in range(4)])
+        p = ConcreteProcessor("x")
+        p.run_parallel(files, threads=2)
+        assert p.get_stats() == {"processed": 4}
+        assert p.stopped_by_cancel is False
+
+    def test_cancelled_property_follows_the_run_event(self, config_factory: Any) -> None:
+        config_factory()
+        p = ConcreteProcessor("x")
+        assert p.cancelled is False
+        p.context.cancel.set()
+        assert p.cancelled is True

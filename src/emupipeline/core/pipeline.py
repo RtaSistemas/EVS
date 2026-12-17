@@ -10,7 +10,8 @@ Regras, iguais em todo lugar:
     estatísticas, ou se gravar uma linha ERROR no log.
   - Depois de um erro, `decide_continue(step)` decide se segue (o menu pergunta
     ao usuário). Sem essa função, vale `stop_on_error`.
-  - Cancelamento (`cancel.set()`) para antes do próximo step; o atual termina.
+  - Cancelamento (`cancel.set()`): o step em andamento recebe o pedido (RunContext.cancel),
+    não começa arquivos novos e termina como "cancelled"; os seguintes não começam.
   - Steps que precisam do DAT recebem o mesmo DatMaster (carregado uma vez).
   - No fim, grava metrics.json (e o relatório de auditoria) em paths.output_reports.
   - Andamento por arquivo: `on_progress(step)` recebe o step com `progress`
@@ -227,7 +228,7 @@ class Pipeline:
         Raises:
             RunInProgress: modo normal, e outra execução já muda os arquivos desta biblioteca.
         """
-        self.context = RunContext.from_current_config(app=self.app_config)
+        self.context = RunContext.from_current_config(app=self.app_config, cancel=self.cancel)
         if self.mode != ExecutionMode.NORMAL:
             return self._run_locked()  # simular e auditar não mudam arquivos
         with runlock.hold(self.context.base_dir, "execução de steps"):
@@ -311,6 +312,8 @@ class Pipeline:
                 step.state = "error"
                 if logged_error:
                     step.error = counter.last
+            elif getattr(instance, "stopped_by_cancel", False) is True:
+                step.state = "cancelled"  # parou no meio, a pedido (o que terminou fica)
             else:
                 step.state = "done"
             metrics = getattr(instance, "last_metrics", None)

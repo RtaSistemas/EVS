@@ -37,7 +37,7 @@ from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import partial_path, remove_stale_partials
 from emupipeline.core.trash import TrashError
-from emupipeline.tools.locate import binary_path
+from emupipeline.tools.locate import binary_path, missing_tool
 
 # Sistema → (formato_saída, extensões_de_entrada_aceitas)
 _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
@@ -91,6 +91,32 @@ class RomCompressor(WholeRunStep):
     ) -> None:
         super().__init__("RomCompressor", mode=mode, audit=audit)
 
+    def _missing_tools(
+        self,
+        work: list[tuple[Path, Path, str, str]],
+        available: dict[str, str | None],
+        bin_names: dict[str, str],
+        reverify: bool,
+    ) -> bool:
+        """
+        D13: há ROM que precisa de uma ferramenta que falta? Então o step para, com a instrução.
+
+        Uma linha ERROR por ferramenta, antes de qualquer arquivo (em todo modo); a ROM
+        já comprimida só precisa da ferramenta para ser conferida de novo (--reverify).
+        """
+        recheck = reverify and self._mode == ExecutionMode.NORMAL
+        blocked: dict[str, list[str]] = {}
+        for _, dest, fmt, system_name in work:
+            if available[fmt] is None and (recheck or not dest.exists()):
+                blocked.setdefault(fmt, []).append(system_name)
+        for fmt, systems in sorted(blocked.items()):
+            self.update_stat("skipped_no_bin", len(systems))
+            self.logger.error(
+                f"{len(systems)} ROM(s) em {', '.join(sorted(set(systems)))} precisam do "
+                f"{bin_names[fmt]}; nada foi comprimido. {missing_tool(bin_names[fmt])}"
+            )
+        return bool(blocked)
+
     def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         self._start_step_metrics()
         compress_cfg = self.config.get("compress")
@@ -125,15 +151,6 @@ class RomCompressor(WholeRunStep):
                 continue
 
             fmt, src_exts = _SYSTEM_MAP[system_name]
-
-            if not available[fmt]:
-                self.logger.warning(
-                    f"Binário para {fmt.upper()} não encontrado ({bin_names[fmt]}). "
-                    f"Pulando sistema: {system_name}"
-                )
-                self.update_stat("skipped_no_bin")
-                continue
-
             out_base: Path = Path(output_dir_raw) / sys_dir.name if output_dir_raw else sys_dir
 
             files = list(self.walk(sys_dir))
@@ -169,6 +186,10 @@ class RomCompressor(WholeRunStep):
                     "ou GDI."
                 )
 
+        if self._missing_tools(work, available, bin_names, reverify):
+            self._finish_step_metrics()
+            return
+
         if not work:
             self.logger.info("Nenhuma ROM para comprimir.")
             self._finish_step_metrics()
@@ -188,8 +209,8 @@ class RomCompressor(WholeRunStep):
                     )
         tracker = self.begin_files(len(work))
         for rom_file, dest, fmt, system_name in work:
-            if tracker.tripped is not None:
-                break  # disjuntor (WO-001 T8): o motivo vai para o log em end_files()
+            if tracker.tripped is not None or self.cancelled:
+                break  # disjuntor (WO-001 T8) ou Cancelar: o motivo vai para o log em end_files()
             if dest.exists():
                 if not (reverify and self._mode == ExecutionMode.NORMAL):
                     self.record_file(rom_file, "skipped_exists", detail=str(dest))

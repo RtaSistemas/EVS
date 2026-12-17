@@ -537,6 +537,9 @@ flowchart TD
 
 **Output:** `paths.output_xml`
 
+- The game path and the picture path are relative to the folder of `gamelist.xml` (`./sf2.zip`, as EmulationStation reads them). A file outside that folder gets its full path. Put `gamelist.xml` in the ROM folder of the system.
+- If nothing changed, the file is not written again.
+
 ### 7.10 KPI report (`kpi_report`)
 
 **Goal:** Show how many files each folder has and how much disk space it uses. It writes `kpi.csv` to `paths.output_reports`.
@@ -768,7 +771,7 @@ emupipeline [options]
 | `--pipeline` | Run the 8 automatic steps. |
 | `--step N` | Run one step. `N` is the menu number. |
 | `--list-steps` | Show all steps and exit. |
-| `--skip N[,N...]` | With `--pipeline`: skip these steps. Example: `--skip 6,8`. |
+| `--skip N[,N...]` | With `--pipeline` only: skip these steps. Example: `--skip 6,8`. Each number must be a step of the pipeline. |
 | `--stop-on-error` | With `--pipeline`: stop at the first error. This is the default. |
 | `--continue-on-error` | With `--pipeline`: run the next step after an error. |
 | `--dry-run` | Do not change files. |
@@ -777,6 +780,8 @@ emupipeline [options]
 | `--reverify` | Step 12 only (compress ROMs): check the CHD, RVZ, and CSO files that exist already, and make again each one that fails the check. The other steps do not read this option. (Step 6 always checks the picture that it made before.) |
 | `--check-env` | Check the external programs, then exit. |
 | `--web` | Open the Control Center in the browser. See [section 10](#10-control-center-web-interface). |
+
+Use only one of `--pipeline`, `--step`, and `--web`. A wrong option or step number stops with a message and exit code 2. `Ctrl+C` stops with exit code 130.
 | `--version` | Show the version. |
 
 Other commands:
@@ -894,7 +899,7 @@ A step is marked as an error when it raises an error, counts an error, or writes
 
 - The page always opens in **Simulate** mode. You must choose **Execute** yourself each time.
 - Before a real run, a window lists every step that can delete files with the current config.
-- **Cancel** stops a run after the current step. A step that is running is not stopped in the middle.
+- **Cancel** stops the step that is running: files in work finish, and no other file starts. The step shows as cancelled, with the counts of the files that finished. The next steps do not start. (A step that works on the whole folder at once, not file by file, finishes first.)
 - A command from a card (catalog scan, DAT import, DAT download, pack, benchmark) and a tool install run as a separate program. **Cancel** stops it: first gently (like `Ctrl+C`), then by force. An install that runs as administrator (`pkexec`, destination `system`) cannot be stopped from the page; close the password window, or wait.
 - A command that writes no output for 60 minutes (a tool install: 20 minutes) is stopped, and the log says why.
 - Only one run can be active at a time.
@@ -1195,11 +1200,13 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | "Outra janela gravou a versão N enquanto você editava" | Somebody saved a version (another tab, the terminal) after you opened Settings. | Settings reads the new version and keeps your changes on top of it. Check them and save again. |
 | `igir não encontrado` | igir is not installed. | `npm install -g igir`. Or set `roms.enable_igir: false`. |
 | ffmpeg errors | ffmpeg is missing or old. | Install ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
-| `ImageMagick (magick) não encontrado` | ImageMagick 7 is missing. The picture steps do not work without it. | `emupipeline tools install imagemagick` |
+| `ImageMagick 7 (magick) não encontrado` | ImageMagick 7 is missing. The picture steps (Convert to WebP, Upscale, Image presets, Image triage, Normalize pictures) stop at the start, in every mode, before any file. | `emupipeline tools install imagemagick` |
+| `upscayl-bin (Real-ESRGAN NCNN) (upscayl-bin) não encontrado` | The Upscale step stops at the start. | `emupipeline tools install upscayl` |
 | A step: program not found | The path in `tools.<id>.path` is wrong. | Correct the path. Make the file executable. Or remove the line, to use the program that `emupipeline tools install` installed. |
 | Many pictures have no match | `fuzzy_threshold` is too high, or names are very different. | Try `0.70`. Read `unmatched_images.txt`. |
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |
-| Compress step skips a system | The tool for that format is missing, or the folder name is not in the list. | Install `chdman`, `DolphinTool`, or `maxcso`. Rename the folder. |
+| Compress step: `ROM(s) em … precisam do chdman` | The tool for that format is missing. The step stops before it compresses anything, in every mode. | `emupipeline tools install chdman` (or `dolphin-tool`, `maxcso`). |
+| Compress step skips a system | The folder name is not in the list. | Rename the folder. |
 | `--web` says that packages are missing | Installed from the source code without the `[web]` extra. | `pip install -e ".[web]"`, or use the binary. |
 | `catalog status` shows 0% identified | No DAT is imported, or the DAT is for a different system or version. | Run `catalog import-dat` with the correct DAT. |
 | `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan with `--rescan`. |

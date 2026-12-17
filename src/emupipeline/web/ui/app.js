@@ -411,7 +411,7 @@ async function startRun(payload) {
 async function cancelRun() {
   try {
     const r = await api("/api/cancel", { method: "POST" });
-    if (r.cancelled) toast("Cancelamento pedido. O step atual vai terminar antes.");
+    if (r.cancelled) toast("Cancelamento pedido. Os arquivos em andamento terminam; nenhum outro começa.");
   } catch (e) { toast(e.message, true); }
 }
 
