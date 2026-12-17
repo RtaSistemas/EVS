@@ -8,6 +8,7 @@ o que o terminal recusa, o painel recusa igual, campo a campo.
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -105,7 +106,11 @@ def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
         if not path.is_absolute():
             return None, (400, {"detail": "use um caminho absoluto"})
         path = path.resolve()
-        found = path.is_dir()
+        # stat() e não is_dir(): no Python 3.14 is_dir() engole o ENAMETOOLONG.
+        try:
+            found = stat.S_ISDIR(path.stat().st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            found = False
     except (OSError, RuntimeError) as exc:
         return None, (400, {"detail": f"caminho inválido: {exc}"})
     if not found:
