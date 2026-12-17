@@ -366,6 +366,8 @@ Run `emupipeline --list-steps` to see this table from your installed version.
 
 **Input:** `paths.dat_file` · **Output:** `paths.output_dats`
 
+DATs that the step wrote in an earlier run and did not write again go to the originals folder (a hidden `.emupipeline-dat-split.json` file lists what the step wrote). Other `*.dat` files in the folder stay. The master DAT cannot be inside `paths.output_dats`: the configuration refuses it.
+
 ```mermaid
 flowchart TD
     A["Read each game<br/>in the master DAT"] --> B{"Does the title contain<br/>a blacklist word?"}
@@ -407,7 +409,7 @@ It compares the names of the `.zip` files in `paths.input_roms` with the names i
 
 If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`.
 
-> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. The configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file) or an empty folder; otherwise it stops and deletes nothing.
+> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. When `copy_common` is `true`, the configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file), an empty folder, or a folder from an older version that only has files with the names it will copy again; otherwise it stops and deletes nothing. Simulate and audit say when the folder would be refused.
 
 ### 7.5 Organize pictures (`organize_images`)
 

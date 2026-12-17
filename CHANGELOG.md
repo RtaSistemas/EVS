@@ -9,6 +9,17 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Regressões do ciclo anterior (2026-12-17)
+
+- **Split de DAT:** o step 1 mandava para a pasta de originais todo `*.dat` de `paths.output_dats` que não tinha gerado, inclusive o DAT mestre e DATs seus. Agora só sai o que ele mesmo gerou antes (lista em `.emupipeline-dat-split.json`); sem a lista, nada sai. O config recusa `paths.dat_file` dentro de `paths.output_dats`.
+- **Biblioteca de versão anterior:** uma imagem já convertida para WebP (e ampliada, com preset) voltava como PNG no step 5 e o step 6 trocava o WebP pronto por uma conversão do original. Agora o registro antigo conta como inalterado quando o arquivo existe em outro formato, e um WebP que decodifica sem registro nenhum fica (o PNG vai para os originais).
+- **Config que deixou de carregar:** `compare.output_dir` era conferida contra as pastas da biblioteca mesmo com `compare.copy_common` desligado; um `paths.output_roms` igual a `<base>/output` fazia todo comando sair com 2 (até `trash restore`). Agora só com `copy_common` ligado.
+- **Pasta de comparação antiga:** a pasta de saída feita pela versão anterior (sem a marca) era recusada para sempre. Agora é assumida se só tem arquivos com os nomes que serão copiados de novo; simular e auditar avisam quando ela seria recusada.
+- **Pasta de originais:** a linha do manifesto agora vem antes de mover o arquivo (um kill no meio deixava um original sem registro); um move que falha cancela a linha.
+- **Vídeos:** gravar no lugar não lê mais o vídeo novo inteiro para calcular hash quando não há registro a herdar.
+- **Temporários da versão anterior:** `game.partial.chd` e `.tmp_<nome>_xxxxxxxx` que sobraram de uma execução interrompida agora saem (com mais de 1 h, só com o nome exato de um arquivo que o step grava, só na pasta dele).
+- **Nomes que não são UTF-8 (latin-1):** não derrubam mais o registro de colocações do step 5, o CSV por arquivo, o `unmatched_images.txt`, nem o terminal (`trash restore` movia os arquivos e quebrava ao imprimir); no terminal os bytes aparecem como `\xe9`.
+
 ### 🔁 Não processar duas vezes, de verdade (2026-12-16)
 
 - **Upscale depois de outro step:** o registro do que já foi feito era pelo conteúdo; um preset, o normalize ou o convert mudavam a imagem ampliada e o próximo upscale a ampliava de novo. Agora o conteúdo novo herda os registros do anterior (linhagem). O upscale também não amplia de novo o que já ampliou com outra escala ou modelo: para isso, restaure o original.
