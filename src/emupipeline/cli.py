@@ -220,6 +220,17 @@ def _menu_numbers(text: str) -> set[int]:
     return {int(p) for p in parts}
 
 
+def _thread_count(text: str) -> int:
+    """`--threads N`: um número inteiro de 1 para cima; senão, erro do argparse (código 2)."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"'{text}' não serve: use um número de 1 para cima")
+    return value
+
+
 def _check_step_numbers(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """--step e --skip só com números de steps que existem (o registro); senão, código 2."""
     if args.skip is not None and not args.pipeline:
@@ -248,8 +259,10 @@ def parse_args() -> argparse.Namespace:
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--pipeline", action="store_true", help="Executa pipeline completo sem menu")
     what.add_argument("--step", metavar="NUM", type=int, help="Executa step pelo número do menu")
-    parser.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
-    parser.add_argument(
+    # Simular ou auditar: um só (antes, os dois juntos rodavam só a auditoria, calado).
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
+    how.add_argument(
         "--audit", action="store_true", help="Gera relatório de operações sem modificar disco"
     )
     what.add_argument(
@@ -276,7 +289,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--threads",
         metavar="N",
-        type=int,
+        type=_thread_count,
         help="Sobrescreve global.threads do config em tempo de execução",
     )
     parser.add_argument(

@@ -430,6 +430,33 @@ class TestArgumentValidation:
         err = self._error(capsys, "--pipeline", "--skip", text)
         assert "--skip" in err
 
+    def test_dry_run_and_audit_together(self, config_factory, capsys) -> None:
+        """Antes: rodava só a auditoria, sem avisar."""
+        config_factory()
+        with patch.object(cli, "_run_pipeline") as run:
+            err = self._error(capsys, "--dry-run", "--audit", "--pipeline")
+        run.assert_not_called()
+        assert "--dry-run" in err and "--audit" in err
+
+    @pytest.mark.parametrize("value", ["0", "-1", "dois"])
+    def test_threads_must_be_at_least_one(self, config_factory, capsys, value) -> None:
+        config_factory()
+        with patch.object(cli, "_run_pipeline") as run:
+            err = self._error(capsys, "--dry-run", "--pipeline", "--threads", value)
+        run.assert_not_called()
+        assert "--threads" in err
+
+    def test_threads_one_is_accepted(self, config_factory) -> None:
+        config_factory()
+        fake = type("R", (), {"status": "done"})()
+        with (
+            patch.object(cli, "_run_pipeline", return_value=fake),
+            patch.object(cli, "_print_result"),
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main("--dry-run", "--pipeline", "--threads", "1")
+        assert exc.value.code == 0
+
     def test_valid_skip_reaches_the_pipeline(self, config_factory) -> None:
         config_factory()
         fake = type("R", (), {"status": "done"})()
