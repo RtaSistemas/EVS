@@ -324,7 +324,9 @@ class TestStepsUseTrash:
         assert opt.get_stats().get("optimized") == 1
         return src, digest
 
-    def test_optimize_other_container(self, config_factory, tmp_project: Path) -> None:
+    def test_optimize_other_container(
+        self, config_factory, tmp_project: Path, fake_ffmpeg: None
+    ) -> None:
         src, digest = self._optimize(config_factory, tmp_project, "intro.mkv")
         assert not src.exists()
         assert src.with_suffix(".mp4").read_bytes() == b"NOVO" * 50
@@ -334,7 +336,7 @@ class TestStepsUseTrash:
         assert not src.with_suffix(".mp4").exists()
 
     def test_optimize_mp4_in_place_keeps_original_in_trash(
-        self, config_factory, tmp_project: Path
+        self, config_factory, tmp_project: Path, fake_ffmpeg: None
     ) -> None:
         src, digest = self._optimize(config_factory, tmp_project, "intro.mp4")
         assert src.read_bytes() == b"NOVO" * 50  # substituído no lugar

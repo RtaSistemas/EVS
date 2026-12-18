@@ -27,8 +27,9 @@ _OK = Verified("simulado")
 
 
 @pytest.fixture(autouse=True)
-def _no_real_programs(programs):
-    """O smart-skip lê o codec em todo modo: nenhum teste daqui roda o ffprobe de verdade."""
+def _no_real_programs(programs, fake_ffmpeg):
+    """O smart-skip lê o codec em todo modo: nenhum teste daqui roda o ffprobe de verdade.
+    O ffmpeg conta como instalado (D13), a não ser com tools.ffmpeg.path no config."""
     return programs
 
 
@@ -559,3 +560,41 @@ class TestStalePartials:
         with patch.object(VideoOptimizer, "run_parallel"):
             VideoOptimizer(mode=ExecutionMode.DRY_RUN).run()
         assert ours.exists()
+
+
+class TestRequiresFfmpeg:
+    """D13: sem o ffmpeg, o step para no início do run(), em todo modo (nada de um erro
+    por arquivo até o disjuntor)."""
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_missing_ffmpeg_stops_before_any_file(
+        self, config_factory, tmp_project, programs, mode
+    ):
+        config_factory({"tools": {"ffmpeg": {"path": "/nao/existe/ffmpeg"}}})
+        (tmp_project / "source" / "videos" / "intro.avi").write_bytes(b"AVI")
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        opt = VideoOptimizer(mode=mode, audit=AuditReport())
+        with (
+            patch.object(opt.logger, "error") as error,
+            patch.object(VideoOptimizer, "scan", side_effect=AssertionError("varreu")),
+        ):
+            opt.run()
+        messages = [c.args[0] for c in error.call_args_list]
+        assert len(messages) == 1, messages
+        assert "emupipeline tools install ffmpeg" in messages[0]
+        assert programs.calls == []
+        assert opt.get_stats() == {}
+
+    def test_found_ffmpeg_goes_on(self, config_factory, tmp_project, programs, tmp_path):
+        exe = tmp_path / "bin" / "ffmpeg"
+        exe.parent.mkdir()
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+        config_factory({"tools": {"ffmpeg": {"path": str(exe)}}})
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        opt = VideoOptimizer(mode=ExecutionMode.DRY_RUN)
+        with patch.object(VideoOptimizer, "scan", return_value=[]) as scan:
+            opt.run()
+        scan.assert_called_once()

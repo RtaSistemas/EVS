@@ -91,6 +91,8 @@ class VideoOptimizer(BaseProcessor):
         return max(1, global_threads // 2)
 
     def run(self, **kwargs: Any) -> None:
+        if not self.require_tools():  # D13: sem o ffmpeg, para aqui (todo modo)
+            return
         videos_dir = self._resolve_dir(
             self.config.get("paths", "videos"), "Pasta de vídeos (paths.videos)"
         )

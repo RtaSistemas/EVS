@@ -306,6 +306,22 @@ def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> Fake
     return fake
 
 
+@pytest.fixture
+def fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ffmpeg e ffprobe "achados" (o step 8 confere no início, D13); rodar continua
+    simulado pelo fixture `programs`. O CI de unidade não tem ffmpeg."""
+    from emupipeline.tools import locate as _locate
+
+    real_locate = _locate.locate
+
+    def locate(binary: Any, tool: Any) -> Any:
+        if binary.name in ("ffmpeg", "ffprobe") and _locate._config_value(tool) is None:
+            return _locate.Located(binary.name, Path(f"/usr/bin/{binary.name}"), "path")
+        return real_locate(binary, tool)
+
+    monkeypatch.setattr(_locate, "locate", locate)
+
+
 def _fake_machine(root: Path) -> dict[str, str]:
     """Cria home, XDG, pasta atual e config mínimo em `root`; devolve o ambiente."""
     for sub in ("home", "cwd", "base", "xdg/config", "xdg/data", "xdg/cache", "xdg/state"):
