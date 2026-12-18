@@ -17,6 +17,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Log com nome latin-1:** o terminal e o `pipeline.log` mostravam `--- Logging error ---` com um traceback e perdiam a linha. Agora o nome aparece como `\xe9` no terminal, no log de texto e no log JSON.
 - **`roms.filter_regions`:** o texto era dividido por vírgula direto em argumentos do igir (`USA,--output,/` virava opção). Agora só aceita códigos de região com 2 a 5 letras separados por vírgula; espaços, vírgulas sobrando e minúsculas são arrumados (`WORLD, usa,` → `WORLD,USA`).
 - **Catálogo com bind mount ou subvolume btrfs:** a chave do volume era UUID + caminho relativo ao ponto de montagem; `/mnt/sd` e um bind de `/mnt/sd/roms`, ou `/home/x` e `/x` num btrfs do Fedora, tinham a mesma chave, e a varredura de um apagava as linhas do outro. Agora a chave inclui a pasta montada do sistema de arquivos (FSROOT do `findmnt`). Volumes já catalogados passam para a chave nova na próxima varredura sem perder as linhas (montagem na raiz do sistema de arquivos, ou a mesma pasta da última varredura).
+- **Relatório KPI (step 10):** os originais guardados em `.emupipeline-original/` não entravam na conta de disco, e um arquivo apagado durante a contagem derrubava o step. Agora há uma linha "Originais (.emupipeline-original)" (a mesma contagem do `emupipeline trash list`), e arquivo que some ou não abre fica de fora.
 
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 
