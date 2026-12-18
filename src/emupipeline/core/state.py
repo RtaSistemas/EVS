@@ -109,6 +109,20 @@ def peek(base_dir: Path) -> Iterator[sqlite3.Connection | None]:
         yield conn if _version(conn, path) == SCHEMA_VERSION else None
 
 
+@contextmanager
+def read_only(base_dir: Path) -> Iterator[sqlite3.Connection]:
+    """
+    Conexão só de leitura em qualquer esquema conhecido: não migra nem liga o WAL.
+
+    Para quem só lê o que já existe (auditar e simular não gravam nada). Banco mais
+    novo que o programa: `StateError`. Quem lê confere se a tabela existe na versão.
+    """
+    path = state_path(base_dir)
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)) as conn:
+        _version(conn, path)
+        yield conn
+
+
 def _use_wal(conn: sqlite3.Connection, *, wait_s: float = 30.0) -> None:
     """
     Liga o modo WAL (fica gravado no arquivo).
