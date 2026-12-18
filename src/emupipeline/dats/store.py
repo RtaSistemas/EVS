@@ -282,8 +282,11 @@ class DatStore:
             DatError: nome inválido, falha de rede, arquivo que não é DAT. Nada é alterado.
             NotEnoughSpace: a pasta dos DATs não tem espaço (com a reserva do sistema).
         """
-        url, stored, version = self._resolve(source, name)
+        url, stored, version, announced = self._resolve(source, name)
         self.root.mkdir(parents=True, exist_ok=True)
+        # Antes de baixar: o tamanho anunciado pela release (arquivo do repositório: só a
+        # reserva; o tamanho dele é conferido depois de baixar, em _store).
+        space.require(self.root, announced)
         with tempfile.TemporaryDirectory(dir=self.root, prefix=".download-") as tmp:
             downloaded = Path(tmp) / "download"
             try:
@@ -298,8 +301,8 @@ class DatStore:
             size = payload.stat().st_size
             return self._store(source, stored, url, payload, sha, size, games, header, version)
 
-    def _resolve(self, source: DatSource, name: str | None) -> tuple[str, str, str]:
-        """(URL, nome guardado, versão) do que vai ser baixado."""
+    def _resolve(self, source: DatSource, name: str | None) -> tuple[str, str, str, int]:
+        """(URL, nome guardado, versão, tamanho anunciado ou 0) do que vai ser baixado."""
         if source.kind == "release-asset":
             found = _latest(source)
             if found is None:
@@ -312,7 +315,9 @@ class DatStore:
             version = (match.groupdict().get("version") if match else None) or str(
                 release.get("tag_name")
             )
-            return str(asset["browser_download_url"]), source.id, version
+            size = asset.get("size")
+            announced = max(size, 0) if type(size) is int else 0
+            return str(asset["browser_download_url"]), source.id, version, announced
         chosen = (
             name if name is not None else (source.default_names[0] if source.default_names else "")
         )
@@ -323,7 +328,7 @@ class DatStore:
         _valid_name(chosen)
         folder = f"{source.folder}/" if source.folder else ""
         url = f"https://raw.githubusercontent.com/{source.location}/{source.ref}/{folder}{quote(chosen)}"
-        return url, chosen, ""
+        return url, chosen, "", 0
 
     def _unzip(self, archive: Path, into: Path, stem: str) -> tuple[Path, str]:
         """O primeiro .xml/.dat do zip, extraído com limite de tamanho; e o nome guardado."""
@@ -339,6 +344,9 @@ class DatStore:
                 )
                 if member is None:
                     raise DatError("o zip não tem .xml nem .dat")
+                if member.file_size > MAX_UNZIPPED:
+                    raise DatError("o arquivo dentro do zip é grande demais para um DAT")
+                space.require(self.root, member.file_size)  # antes de descompactar
                 out = into / "member"  # pragma: no mutate — o nome do temporário não aparece  # fmt: skip
                 written = 0
                 with zf.open(member) as src, out.open("wb") as dst:
