@@ -97,9 +97,22 @@ class TestNormalMode:
         assert list(reports.iterdir())  # o relatório está lá
         assert not [p.name for p in tmp_project.iterdir() if p.is_file()]  # nada no base_dir
 
+    def test_latin1_zip_name_goes_to_the_report(self, dat, config_factory, tmp_project):
+        """Um zip com nome latin-1 derrubava o step com UnicodeEncodeError."""
+        import os
 
-# ---------------------------------------------------------------------------
-# Modo DRY_RUN
+        config_factory()
+        roms = tmp_project / "source" / "roms"
+        (roms / os.fsdecode(b"caf\xe9.zip")).write_bytes(b"PK")
+        from emupipeline.steps.step_validate import RomValidator
+
+        v = RomValidator(dat=dat)
+        v.run()
+        data = (tmp_project / "output" / "reports" / "validation_report.txt").read_bytes()
+        assert b"\ncaf\xe9" in data  # os bytes do nome, como no disco
+        assert v.get_stats()["extras"] >= 1
+
+
 # ---------------------------------------------------------------------------
 
 

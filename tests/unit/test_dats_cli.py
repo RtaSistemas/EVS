@@ -191,3 +191,21 @@ class TestStatusAndCheck:
         net.fail = "sem rede"
         code, out, _ = _run(capsys, "check", "fbneo")
         assert code == 1 and "✗ fbneo" in out and "sem rede" in out and "libretro" not in out
+
+
+def test_status_with_a_bad_lock_entry(
+    config_factory: Any, tmp_project: Path, capsys: Any, net: Net
+) -> None:
+    import json
+
+    config_factory()
+    net.files[_url()] = _dat("9.9")
+    _run(capsys, "fetch", "fbneo")
+    lock = tmp_project / "dats" / "dats.lock.json"
+    data = json.loads(lock.read_text(encoding="utf-8"))
+    data["entries"]["estragado"] = {"name": "x"}
+    lock.write_text(json.dumps(data), encoding="utf-8")
+    code, out, err = _run(capsys, "status")
+    assert code == 1 and err == ""
+    assert NAME in out and "inválido" in out
+    assert "estragado: registro inválido em dats.lock.json (falta source)" in out

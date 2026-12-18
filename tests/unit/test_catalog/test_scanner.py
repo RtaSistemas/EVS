@@ -478,3 +478,99 @@ class TestFiltersAndSystems:
         report = _scan(conn, library, threads=4)
         assert report.new == 4
         assert conn.execute("SELECT count(*) FROM member").fetchone()[0] == 1
+
+
+class TestVolumeKeyMigration:
+    """Chave antiga `uuid:U:<relativo>` vira `uuid:U:<fsroot>/<relativo>` sem perder linhas."""
+
+    @staticmethod
+    def _scan_as(conn: Any, root: Path, info: VolumeInfo) -> Any:
+        with patch.object(scanner_mod, "volume_info", return_value=info):
+            return _scan(conn, root, detect_root=False)
+
+    @staticmethod
+    def _old_catalog(conn: Any, root: Path, info: VolumeInfo, legacy: str) -> int:
+        report = TestVolumeKeyMigration._scan_as(conn, root, info)
+        with conn:
+            conn.execute("UPDATE volume SET key = ?", (legacy,))
+        return report.new
+
+    def test_fsroot_slash_keeps_the_rows(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "sd"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, None, tmp_path, "/")
+        assert self._old_catalog(conn, root, info, "uuid:U:sd") == 1
+        (vol_id,) = conn.execute("SELECT id FROM volume").fetchone()
+        again = self._scan_as(conn, root, info)
+        assert (again.new, again.unchanged, again.removed) == (0, 1, 0)
+        assert [tuple(r) for r in conn.execute("SELECT id, key FROM volume")] == [
+            (vol_id, "uuid:U:/sd")
+        ]
+
+    def test_disk_mounted_elsewhere_keeps_the_rows(self, conn, tmp_path: Path) -> None:
+        """O caso comum: o SD montado em outro caminho (FSROOT "/") acha o volume antigo."""
+        a, b = tmp_path / "mnt-a", tmp_path / "mnt-b"
+        for m in (a, b):
+            (m / "roms" / "snes").mkdir(parents=True)
+            (m / "roms" / "snes" / "x.sfc").write_bytes(b"x")
+            os.utime(m / "roms" / "snes" / "x.sfc", ns=(10**18, 10**18))
+        self._old_catalog(conn, a / "roms", VolumeInfo("U", None, None, a, "/"), "uuid:U:roms")
+        again = self._scan_as(conn, b / "roms", VolumeInfo("U", None, None, b, "/"))
+        assert (again.new, again.unchanged, again.removed) == (0, 1, 0)
+        assert [r[0] for r in conn.execute("SELECT key FROM volume")] == ["uuid:U:/roms"]
+
+    def test_other_fsroot_with_the_same_root_keeps_the_rows(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "x"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, "btrfs", tmp_path, "/home")
+        self._old_catalog(conn, root, info, "uuid:U:x")
+        again = self._scan_as(conn, root, info)
+        assert (again.new, again.unchanged) == (0, 1)
+        assert [r[0] for r in conn.execute("SELECT key FROM volume")] == ["uuid:U:/home/x"]
+
+    def test_other_fsroot_elsewhere_gets_its_own_volume(self, conn, tmp_path: Path) -> None:
+        """A chave antiga de outra pasta (bind mount) não é tomada: suas linhas ficam."""
+        sd, bind = tmp_path / "sd", tmp_path / "r"
+        for d in (sd, bind):
+            (d / "snes").mkdir(parents=True)
+            (d / "snes" / f"{d.name}.sfc").write_bytes(d.name.encode())
+        self._old_catalog(conn, sd, VolumeInfo("U", None, None, sd, "/"), "uuid:U:.")
+        report = self._scan_as(conn, bind, VolumeInfo("U", None, None, bind, "/roms"))
+        assert (report.new, report.removed) == (1, 0)
+        keys = sorted(r[0] for r in conn.execute("SELECT key FROM volume"))
+        assert keys == ["uuid:U:.", "uuid:U:/roms"]
+        assert conn.execute("SELECT count(*) FROM file").fetchone()[0] == 2
+
+    def test_new_key_already_there_wins(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "sd"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, None, tmp_path, "/")
+        self._scan_as(conn, root, info)  # já com a chave nova
+        with conn:
+            conn.execute(
+                "INSERT INTO volume (device_id, key, root) SELECT device_id, 'uuid:U:sd', root"
+                " FROM volume"
+            )
+        again = self._scan_as(conn, root, info)
+        assert again.unchanged == 1
+        keys = sorted(r[0] for r in conn.execute("SELECT key FROM volume"))
+        assert keys == ["uuid:U:/sd", "uuid:U:sd"]
+
+    def test_other_device_is_not_touched(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "sd"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, None, tmp_path, "/")
+        self._old_catalog(conn, root, info, "uuid:U:sd")
+        with patch.object(scanner_mod, "volume_info", return_value=info):
+            _scan(conn, root, device="pc", detect_root=False)
+        rows = sorted(
+            tuple(r)
+            for r in conn.execute(
+                "SELECT d.name, v.key FROM volume v JOIN device d ON d.id = v.device_id"
+            )
+        )
+        assert rows == [("deck", "uuid:U:sd"), ("pc", "uuid:U:/sd")]

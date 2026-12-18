@@ -21,6 +21,8 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Any
 
+from emupipeline.core.progress import printable
+
 
 class ExecutionMode(Enum):
     NORMAL = auto()
@@ -40,6 +42,17 @@ class AuditEntry:
     # Organize: tipo de match ("exact_rom", "exact_title", "fuzzy") e nota (0–1).
     match_type: str | None = None
     score: float | None = None
+
+
+def _printable_tree(value: Any) -> Any:
+    """`value` com todo texto (chaves também) passado por `printable` (nome latin-1)."""
+    if isinstance(value, str):
+        return printable(value)
+    if isinstance(value, dict):
+        return {_printable_tree(k): _printable_tree(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_printable_tree(v) for v in value]
+    return value
 
 
 class AuditReport:
@@ -119,13 +132,15 @@ class AuditReport:
             ],
         }
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        # Nome que não é UTF-8 aparece como `\xe9` (o arquivo continua UTF-8 válido).
+        text = json.dumps(_printable_tree(data), indent=2, ensure_ascii=False)
+        path.write_text(text, encoding="utf-8")
 
     def export_html(self, path: Path) -> None:
         from html import escape as esc
 
         def cell(text: object) -> str:
-            return esc(str(text), quote=True)
+            return esc(printable(str(text)), quote=True)  # nome latin-1 aparece como \xe9
 
         rows = "\n".join(
             f'<tr class="{"destructive" if e.would_delete else ""}">'

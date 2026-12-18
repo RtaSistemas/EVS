@@ -218,3 +218,101 @@ def test_kept_originals_are_not_counted(tmp_path):
     (tmp_path / ".emupipeline-original" / "velho.zip").write_bytes(b"x" * 100)
     (tmp_path / "sf2.zip").write_bytes(b"x" * 10)
     assert _dir_stats(tmp_path) == (1, 10)
+
+
+class TestOriginals:
+    """Os originais em `.emupipeline-original/` ocupam disco e não apareciam no relatório."""
+
+    @staticmethod
+    def _discard(tmp_project, data: bytes) -> None:
+        from emupipeline.core.trash import Trash
+
+        src = tmp_project / "output" / "images" / "a.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(data)
+        Trash(tmp_project, "20261218-010101-aaaaaa").discard(src, step="t", reason="teste")
+
+    def test_originals_row_in_csv(self, config_factory, tmp_project):
+        config_factory()
+        self._discard(tmp_project, b"x" * 2048)
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        kpi = KpiReporter()
+        kpi.run()
+        rows = (tmp_project / "output" / "reports" / "kpi.csv").read_text().splitlines()
+        assert rows[-1] == "Originais (.emupipeline-original),1,0.00"
+        assert kpi.get_stats()["directories_analyzed"] == len(rows) - 1
+
+    def test_originals_row_counts_size(self, config_factory, tmp_project):
+        config_factory()
+        self._discard(tmp_project, b"x" * (3 * 1024 * 1024))
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        KpiReporter().run()
+        rows = (tmp_project / "output" / "reports" / "kpi.csv").read_text().splitlines()
+        assert rows[-1] == "Originais (.emupipeline-original),1,3.00"
+
+    def test_no_originals_no_row_and_no_state_created(self, config_factory, tmp_project):
+        from emupipeline.core import state
+
+        config_factory()
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        audit = AuditReport()
+        KpiReporter(mode=ExecutionMode.AUDIT, audit=audit).run()
+        assert not state.state_path(tmp_project).exists()  # auditar não cria o banco
+        KpiReporter().run()
+        text = (tmp_project / "output" / "reports" / "kpi.csv").read_text()
+        assert "Originais" not in text
+
+    def test_audit_records_originals(self, config_factory, tmp_project):
+        config_factory()
+        self._discard(tmp_project, b"x" * 10)
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        audit = AuditReport()
+        KpiReporter(mode=ExecutionMode.AUDIT, audit=audit).run()
+        (entry,) = [e for e in audit.entries() if e.reason.startswith("Originais")]
+        assert entry.reason == "Originais (.emupipeline-original): 1 arqs, 0.0MB"
+
+    def test_unreadable_state_is_a_warning(self, config_factory, tmp_project, monkeypatch):
+        config_factory()
+        self._discard(tmp_project, b"x")
+        from emupipeline.core import trash
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        def boom(base):
+            raise trash.state.StateError("banco mais novo")
+
+        monkeypatch.setattr(trash, "list_runs", boom)
+        kpi = KpiReporter()
+        warnings: list[str] = []
+        monkeypatch.setattr(kpi.logger, "warning", warnings.append)
+        kpi.run()
+        assert warnings == ["Não consegui ler os originais guardados: banco mais novo"]
+        text = (tmp_project / "output" / "reports" / "kpi.csv").read_text()
+        assert "Originais" not in text
+
+
+class TestVanishingFiles:
+    def test_file_gone_mid_walk_is_skipped(self, tmp_path, monkeypatch):
+        """Um arquivo apagado durante a contagem dava FileNotFoundError e derrubava o step."""
+        from emupipeline.steps import step_kpi
+
+        (tmp_path / "a.bin").write_bytes(b"aa")
+        (tmp_path / "c.bin").write_bytes(b"c")
+        listed = [tmp_path / "a.bin", tmp_path / "b.bin", tmp_path / "c.bin"]  # b sumiu
+        monkeypatch.setattr(step_kpi, "walk_files", lambda root: iter(listed))
+        assert step_kpi._dir_stats(tmp_path) == (2, 3)
+
+    def test_walk_error_keeps_what_was_counted(self, tmp_path, monkeypatch):
+        from emupipeline.steps import step_kpi
+
+        (tmp_path / "a.bin").write_bytes(b"aa")
+
+        def walk(root):
+            yield tmp_path / "a.bin"
+            raise OSError(5, "Input/output error")
+
+        monkeypatch.setattr(step_kpi, "walk_files", walk)
+        assert step_kpi._dir_stats(tmp_path) == (1, 2)

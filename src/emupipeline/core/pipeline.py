@@ -371,6 +371,6 @@ class Pipeline:
                 self.audit.export_json(reports / "audit_report.json")
                 self.audit.export_html(reports / "audit_report.html")
                 written += ["audit_report.json", "audit_report.html"]
-        except OSError as exc:
+        except (OSError, ValueError) as exc:  # ValueError: texto que não codifica
             self.log.warning(f"Não foi possível gravar relatórios em {reports}: {exc}")
         return written

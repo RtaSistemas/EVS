@@ -1117,7 +1117,7 @@ mindmap
 | `global` | `threads` | `4` | Number of parallel workers. Use your CPU core count. |
 | `global` | `structured_logging` | `false` | `true` writes the log file as JSON. |
 | `roms` | `merge_mode` | `nonmerged` | `nonmerged`, `split`, or `merged`. |
-| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference. |
+| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference: comma-separated codes of 2–5 letters (normalized to upper case). |
 | `roms` | `exclude_clones` | `true` | Remove clone games. |
 | `roms` | `blacklist` | empty | Remove games with these words in the title. |
 | `roms` | `threads_io` | `4` | IGIR threads. Use 2–4 for an HDD, up to 8 for an SSD. |
