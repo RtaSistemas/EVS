@@ -213,7 +213,9 @@ class TestNonUtf8Names:
         assert out.buffer.getvalue().decode("utf-8").endswith("Processando caf\\xe9.png\n")
         fh = self._file(logger)
         assert fh.errors == "backslashreplace"
-        data = open(fh.baseFilename, "rb").read()  # noqa: PTH123 — leitura de teste
+        from pathlib import Path
+
+        data = Path(fh.baseFilename).read_bytes()
         assert data.endswith(b"Processando caf\\xe9.png\n")
 
     def test_json_file(self, monkeypatch, config_factory):
@@ -222,7 +224,9 @@ class TestNonUtf8Names:
         )
         logger.info("Processando " + self.NAME)
         fh = self._file(logger)
-        line = open(fh.baseFilename, encoding="utf-8").read().splitlines()[-1]  # noqa: PTH123 — teste
+        from pathlib import Path
+
+        line = Path(fh.baseFilename).read_text(encoding="utf-8").splitlines()[-1]
         assert json.loads(line)["msg"] == "Processando caf\\xe9.png"
         assert err.getvalue() == ""
 
