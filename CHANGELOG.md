@@ -12,6 +12,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### 🛡️ Correções achadas rodando o programa (lote M, 2026-12-18)
 
 - **Disjuntor por step:** `safety.breaker.steps` aceitava qualquer JSON e o step quebrava ao rodar (`int("x")`). Agora só aceita ids de step conhecidos e as chaves do disjuntor (`enabled`, `max_consecutive_errors`, `max_error_ratio`, `min_errors`), com os mesmos limites; o resto é recusado campo a campo (422 no painel).
+- **Painel numa porta ocupada:** `--web` mostrava o endereço com o token e abria o navegador antes de abrir a porta, e depois saía com `[Errno 98] address already in use` (código 3); a página aberta caía no OUTRO painel. Agora a porta é aberta primeiro (o mesmo socket vai para o uvicorn, sem janela de corrida); ocupada, sai com 2 e `porta N em uso; use --port N+1`, sem endereço nem navegador.
 
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 

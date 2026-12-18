@@ -872,6 +872,7 @@ class TestNetworkMode:
         with (
             patch.object(server, "create_app", wraps=server.create_app) as made,
             patch.object(server, "_make_server") as srv,
+            patch.object(server, "_bind", **_BOUND_8765),
             patch.object(server, "machine_addresses", return_value=["192.168.0.10"]),
         ):
             server.serve("0.0.0.0", 8765, open_browser=False, announce=lines.append)  # noqa: S104 — servidor simulado
@@ -892,11 +893,71 @@ class TestNetworkMode:
         with (
             patch.object(server, "create_app", wraps=server.create_app) as made,
             patch.object(server, "_make_server"),
+            patch.object(server, "_bind", **_BOUND_8765),
         ):
             server.serve("127.0.0.1", 8765, open_browser=False, announce=lines.append)
         assert made.call_args.kwargs["token"] is None
         assert "http://127.0.0.1:8765/\n" in "\n".join(lines) + "\n"
         assert "token" not in "\n".join(lines)
+
+
+_BOUND_8765 = {"return_value.getsockname.return_value": ("127.0.0.1", 8765)}
+
+
+class TestPortInUse:
+    """Porta ocupada: recusa antes de mostrar token ou abrir o navegador (o outro painel)."""
+
+    @pytest.fixture
+    def busy_port(self):
+        import socket
+
+        other = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        other.bind(("127.0.0.1", 0))
+        other.listen(1)
+        yield other.getsockname()[1]
+        other.close()
+
+    @pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])  # noqa: S104 — porta ocupada
+    def test_refused_without_token_or_browser(self, busy_port: int, host: str) -> None:
+        from emupipeline.web import server
+
+        lines: list[str] = []
+        with (
+            patch.object(server, "_make_server") as srv,
+            patch.object(server.webbrowser, "open") as browser,
+            patch.object(server, "machine_addresses", return_value=[]),
+            pytest.raises(SystemExit) as info,
+        ):
+            server.serve(host, busy_port, open_browser=True, announce=lines.append)
+        assert info.value.code == 2
+        text = "\n".join(lines)
+        assert f"porta {busy_port} em uso; use --port {busy_port + 1}" in text
+        assert "token" not in text and "http" not in text
+        browser.assert_not_called()
+        srv.assert_not_called()
+
+    def test_free_port_is_bound_once_and_handed_to_uvicorn(self) -> None:
+        from emupipeline.web import server
+
+        with patch.object(server, "_make_server") as srv:
+            server.serve("127.0.0.1", 0, open_browser=False, announce=None)
+        (sockets,) = srv.return_value.run.call_args.kwargs.values()
+        assert len(sockets) == 1 and sockets[0].getsockname()[0] == "127.0.0.1"
+        sockets[0].close()
+
+    def test_ipv6_host_binds_an_ipv6_socket(self) -> None:
+        import socket
+
+        from emupipeline.web import server
+
+        if not socket.has_ipv6:
+            pytest.skip("sem IPv6")
+        try:
+            sock = server._bind("::1", 0)
+        except OSError:
+            pytest.skip("sem ::1 nesta máquina")
+        assert sock.family == socket.AF_INET6
+        sock.close()
 
 
 # ---------------------------------------------------------------------------

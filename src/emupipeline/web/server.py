@@ -19,6 +19,7 @@ Segurança: o servidor é feito para uso local. Por padrão escuta só em
 from __future__ import annotations
 
 import asyncio
+import errno
 import fcntl
 import ipaddress
 import json
@@ -1035,6 +1036,39 @@ def network_hosts(bind: str) -> list[str]:
     return list(dict.fromkeys(h.lower() for h in hosts))
 
 
+def _bind(host: str, port: int) -> socket.socket:
+    """
+    Abre a porta do painel (como o uvicorn faria), antes de mostrar o endereço.
+
+    O socket vai pronto para o uvicorn: entre conferir e escutar não há janela para
+    outro programa pegar a porta.
+    """
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+    except OSError:
+        sock.close()
+        raise
+    sock.set_inheritable(True)
+    return sock
+
+
+def _bind_or_exit(host: str, port: int, announce: Callable[[str], object] | None) -> socket.socket:
+    """`_bind`, ou sai com 2 e uma frase (sem endereço, sem token, sem abrir o navegador)."""
+    try:
+        return _bind(host, port)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            message = f"porta {port} em uso; use --port {port + 1} (ou outra porta livre)"
+        else:
+            message = f"não foi possível abrir a porta {port} em {host}: {exc.strerror or exc}"
+        if announce is not None:
+            announce(f"❌  {message}")
+        raise SystemExit(2) from None
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
@@ -1044,6 +1078,8 @@ def serve(
     """Inicia o servidor (bloqueia até Ctrl+C). `announce` mostra o endereço (o cli passa print)."""
     import uvicorn
 
+    sock = _bind_or_exit(host, port, announce)
+    port = sock.getsockname()[1]  # a porta de verdade (0 = o sistema escolhe)
     wildcard = host in ("0.0.0.0", "::")  # noqa: S104 — só compara o texto do host; não abre socket
     shown = "127.0.0.1" if wildcard else host
     url = f"http://{shown}:{port}/"
@@ -1074,7 +1110,7 @@ def serve(
     config = uvicorn.Config(
         app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3
     )
-    _make_server(config, app.state.stopping).run()
+    _make_server(config, app.state.stopping).run(sockets=[sock])
 
 
 def _make_server(config: Any, stopping: threading.Event) -> Any:
