@@ -14,6 +14,10 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Organizar imagens:** o nome da ROM de um clone (`sf2ce.png`) vencia a capa do próprio jogo por título e até trocava a capa certa já colocada. Agora a imagem do próprio jogo sempre vence a de um clone; a do clone só fica sem imagem própria. Registro antigo (sem a marca de clone): o DAT diz, pela origem registrada, se era clone.
 - **Restaurar uma gravação no mesmo nome:** `mslug.mp4` recodificado no lugar (e imagens do normalize/presets) dava "Já existe, não sobrescrevi" mesmo sendo a saída intocada da execução. O manifesto agora guarda tamanho e data da saída nova; restaurar a guarda numa execução `restore-…` e devolve o original. Saída mudada depois continua conflito.
 - **Restaurar uma cadeia na mesma execução:** `a.png` → `a.webp` e depois o `a.webp` ampliado no lugar: sem `--replace-existing` nada voltava; com ele voltavam `a.png` e o `a.webp` intermediário. Agora volta só o `a.png` (o `a.webp` atual vai para os originais `restore-…`).
+- **Otimizar vídeos sem ffmpeg:** cada vídeo dava erro até o disjuntor parar o lote. Agora o step para no início, em todo modo, com a instrução de instalação.
+- **Otimizar vídeos, Ctrl+C:** aparecia como `ERROR … ffmpeg falhou (255): … received signal 2`. Agora é "interrompido (Ctrl+C); o original ficou". O motivo de uma falha de verdade traz as últimas linhas inteiras do ffmpeg (antes, 300 caracteres cortados no meio da palavra).
+- **Otimizar vídeos, desempenho:** a origem não é mais lida inteira só para procurar registros de outros steps enquanto o banco não tem nenhum.
+- **Linha de comando:** `--skip 3,` (vírgula sobrando) é aceito; `--dry-run` com `--audit` e `--threads 0` saem com código 2 em vez de rodar calados. "chdman (chdman) não encontrado" virou "chdman não encontrado".
 
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 
