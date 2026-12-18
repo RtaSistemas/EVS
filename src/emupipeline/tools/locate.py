@@ -270,7 +270,9 @@ def missing_tool(tool_id: str) -> str | None:
         hint = f"Instale com: emupipeline tools install {tool.id}"
     else:
         hint = "Instale pelo sistema: " + "; ".join(tool.packages.values())
-    return " ".join([f"{tool.label} ({missing}) não encontrado.", *notes, hint])
+    # "chdman (chdman)" repetiria o nome: o binário só entre parênteses quando é outro.
+    name = tool.label if missing == tool.label else f"{tool.label} ({missing})"
+    return " ".join([f"{name} não encontrado.", *notes, hint])
 
 
 def all_status(*, with_version: bool = True) -> list[ToolStatus]:

@@ -252,6 +252,12 @@ class TestMissingTool:
             "Instale com: emupipeline tools install imagemagick"
         )
 
+    def test_label_equal_to_the_binary_is_not_repeated(self, root: Path) -> None:
+        """Antes: "chdman (chdman) não encontrado"."""
+        with patch("shutil.which", return_value=None):
+            msg = loc.missing_tool("chdman")
+        assert msg is not None and msg.startswith("chdman não encontrado. ")
+
     def test_only_the_missing_binaries_are_named(self, root: Path) -> None:
         with patch(
             "shutil.which", side_effect=lambda n: "/usr/bin/ffmpeg" if n == "ffmpeg" else None
