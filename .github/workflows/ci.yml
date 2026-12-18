@@ -159,7 +159,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Build do executável standalone (PyInstaller — Linux x86_64)
-  # Incluído na release para usuários sem Python instalado (Steam Deck, etc.)
+  # Incluído na release para quem não quer instalar Python (Linux PC, D27).
   # ---------------------------------------------------------------------------
   build-binary:
     name: Build Standalone Binary (Linux x86_64)
@@ -170,7 +170,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: ${{ env.UV_VERSION }}
-          python-version: "3.12"
+          python-version: "3.13"   # D28: a versão mais estável vai dentro do binário
       - name: Install (frozen; PyInstaller vem do extra dev)
         run: uv sync --frozen --extra dev
 
