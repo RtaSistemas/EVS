@@ -339,9 +339,11 @@ class TestStepsUseTrash:
         src, digest = self._optimize(config_factory, tmp_project, "intro.mp4")
         assert src.read_bytes() == b"NOVO" * 50  # substituído no lugar
         (info,) = list_runs(tmp_project)
+        # A saída intocada da própria execução sai (guardada) e o original volta.
+        res = restore(tmp_project, info.run_id, dry_run=True)
+        assert res.conflicts == [] and res.restored == [str(src)]
         res = restore(tmp_project, info.run_id)
-        assert res.conflicts == [str(src)]  # não sobrescreve sem pedir
-        res = restore(tmp_project, info.run_id, replace_existing=True)
+        assert res.conflicts == [] and res.removed_outputs == [str(src)]
         assert file_sha256(src) == digest
 
     def test_organize_overwrite(self, config_factory, tmp_project: Path, sample_dat: Path) -> None:
@@ -1418,8 +1420,8 @@ class TestReplacedByOtherName:
         (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
         assert swap.files == 2
 
-    def test_output_with_the_same_path_is_not_an_output(self, tmp_path: Path) -> None:
-        """replaced_by igual ao próprio arquivo: o mesmo que png → png (conflito)."""
+    def test_output_with_the_same_path_is_the_runs_own_output(self, tmp_path: Path) -> None:
+        """replaced_by igual ao próprio arquivo, ainda o gravado: sai e o original volta."""
         base = tmp_path / "base"
         src = _file(base / "a.png", b"antigo")
         Trash(base, "r1").discard(src, step="s", reason="x", replaced_by=src)
@@ -1430,8 +1432,8 @@ class TestReplacedByOtherName:
         entry["replaced_by"].update(size=st.st_size, mtime_ns=st.st_mtime_ns)
         manifest.write_text(json.dumps(entry) + "\n", encoding="utf-8")
         res = restore(base, "r1")
-        assert res.conflicts == [str(src)] and res.removed_outputs == []
-        assert src.read_bytes() == b"novo"
+        assert res.conflicts == [] and res.removed_outputs == [str(src)]
+        assert res.restored == [str(src)] and src.read_bytes() == b"antigo"
 
     def test_output_is_kept_when_the_original_is_corrupt(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
@@ -1553,6 +1555,163 @@ class TestReplacedByOtherName:
             res = restore(base, "r1")
         assert res.failed == [{"source": str(src), "reason": "ilegível"}]
         assert res.restored == [] and res.superseded == [str(src)] and not src.exists()
+
+
+def _rewrite(trash: Trash, path: Path, data: bytes, *, record: bool = True) -> None:
+    """Grava `path` de novo no lugar como `replace_in_place`: o anterior vai para os
+    originais (com a identidade da saída nova, se `record`) e o novo toma o lugar."""
+    tmp = _file(path.with_name(f".tmp-{path.name}"), data)
+    extra = {"written": tmp} if record else {}
+    trash.discard(path, step="s", reason="x", **extra)
+    tmp.replace(path)
+
+
+class TestSameNameRewrite:
+    """mslug.mp4 regravado no lugar: restaurar tira a saída da execução e devolve o original."""
+
+    def _run(self, tmp_path: Path) -> tuple[Path, Path]:
+        base = tmp_path / "base"
+        mp4 = _file(base / "videos" / "mslug.mp4", b"mp4 original")
+        _rewrite(Trash(base, "r1"), mp4, b"mp4 recodificado")
+        return base, mp4
+
+    def test_manifest_records_the_new_output_under_the_same_path(self, tmp_path: Path) -> None:
+        base, mp4 = self._run(tmp_path)
+        (entry,) = _manifest(base / "videos" / ".emupipeline-original" / "r1")
+        st = mp4.stat()
+        assert entry["replaced_by"] == {
+            "path": str(mp4),
+            "size": st.st_size,
+            "mtime_ns": st.st_mtime_ns,
+        }
+
+    def test_written_and_replaced_by_together_are_refused(self, tmp_path: Path) -> None:
+        src = _file(tmp_path / "a.png")
+        other = _file(tmp_path / "a.webp")
+        with pytest.raises(ValueError, match="written"):
+            Trash(tmp_path, "r1").discard(
+                src, step="s", reason="x", replaced_by=other, written=other
+            )
+        assert src.exists()
+
+    def test_untouched_output_is_put_aside_and_the_original_comes_back(
+        self, tmp_path: Path
+    ) -> None:
+        """Antes: "Já existe, não sobrescrevi" mesmo sendo a saída da própria execução."""
+        base, mp4 = self._run(tmp_path)
+        res = restore(base, "r1")
+        assert res.conflicts == [] and res.restored == [str(mp4)]
+        assert res.removed_outputs == [str(mp4)]
+        assert mp4.read_bytes() == b"mp4 original"
+        (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
+        assert swap.files == 1
+
+    def test_dry_run_shows_the_same_and_touches_nothing(self, tmp_path: Path) -> None:
+        base, mp4 = self._run(tmp_path)
+        res = restore(base, "r1", dry_run=True)
+        assert res.conflicts == [] and res.restored == [str(mp4)]
+        assert res.removed_outputs == [str(mp4)]
+        assert mp4.read_bytes() == b"mp4 recodificado"
+        assert [r.run_id for r in list_runs(base)] == ["r1"]
+
+    def test_output_edited_by_the_user_is_a_conflict(self, tmp_path: Path) -> None:
+        base, mp4 = self._run(tmp_path)
+        mp4.write_bytes(b"editado pelo usuario")
+        res = restore(base, "r1")
+        assert res.changed_outputs == [{"source": str(mp4), "output": str(mp4)}]
+        assert res.restored == [] and res.removed_outputs == []
+        assert mp4.read_bytes() == b"editado pelo usuario"
+        res = restore(base, "r1", replace_existing=True)
+        assert mp4.read_bytes() == b"mp4 original" and res.restored == [str(mp4)]
+
+    def test_output_is_kept_when_the_original_is_corrupt(self, tmp_path: Path) -> None:
+        base, mp4 = self._run(tmp_path)
+        held = base / "videos" / ".emupipeline-original" / "r1" / "files" / "mslug.mp4"
+        held.write_bytes(b"adulterado")
+        res = restore(base, "r1")
+        assert res.corrupt == [str(mp4)] and res.removed_outputs == []
+        assert mp4.read_bytes() == b"mp4 recodificado"
+
+    def test_two_rewrites_compare_with_the_last(self, tmp_path: Path) -> None:
+        """Preset e depois upscale no mesmo PNG: confere com a última gravação."""
+        base = tmp_path / "base"
+        png = _file(base / "a.png", b"original")
+        t = Trash(base, "r1")
+        _rewrite(t, png, b"preset")
+        _rewrite(t, png, b"preset e upscale")
+        res = restore(base, "r1")
+        assert png.read_bytes() == b"original" and res.conflicts == []
+        assert res.superseded == [str(png)] and res.removed_outputs == [str(png)]
+
+
+class TestChainInOneRun:
+    """a.png → a.webp (convert) e a.webp regravado no lugar (upscale) na mesma execução."""
+
+    def _run(self, tmp_path: Path, *, record: bool) -> tuple[Path, Path, Path]:
+        base = tmp_path / "base"
+        png = _file(base / "img" / "a.png", b"png original")
+        webp = _file(base / "img" / "a.webp", b"webp v1")
+        t = Trash(base, "r1")
+        t.discard(png, step="convert", reason="x", replaced_by=webp)
+        _rewrite(t, webp, b"webp v2 ampliado", record=record)
+        return base, png, webp
+
+    def _only_the_png(self, base: Path, png: Path) -> None:
+        names = sorted(p.name for p in png.parent.iterdir())
+        assert names == [".emupipeline-original", "a.png"]
+        assert png.read_bytes() == b"png original"
+
+    @pytest.mark.parametrize("record", [True, False])
+    @pytest.mark.parametrize("replace", [True, False])
+    def test_restore_leaves_only_the_original(
+        self, tmp_path: Path, record: bool, replace: bool
+    ) -> None:
+        """Antes: sem --replace-existing nada voltava; com ele voltavam a.png e a.webp v1."""
+        base, png, webp = self._run(tmp_path, record=record)
+        res = restore(base, "r1", replace_existing=replace)
+        self._only_the_png(base, png)
+        assert res.restored == [str(png)] and res.removed_outputs == [str(webp)]
+        assert res.superseded == [str(webp)] and res.conflicts == []
+        assert res.changed_outputs == []
+        (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
+        assert swap.files == 1  # o a.webp v2 guardado, não apagado
+
+    @pytest.mark.parametrize("record", [True, False])
+    def test_dry_run_matches(self, tmp_path: Path, record: bool) -> None:
+        base, png, webp = self._run(tmp_path, record=record)
+        planned = restore(base, "r1", dry_run=True)
+        assert not png.exists() and webp.read_bytes() == b"webp v2 ampliado"
+        res = restore(base, "r1")
+        assert planned == res
+
+    def test_user_edit_after_the_run_blocks(self, tmp_path: Path) -> None:
+        base, png, webp = self._run(tmp_path, record=True)
+        webp.write_bytes(b"editado pelo usuario")
+        res = restore(base, "r1")
+        assert res.changed_outputs == [{"source": str(png), "output": str(webp)}]
+        assert res.restored == [] and res.removed_outputs == []
+        assert not png.exists() and webp.read_bytes() == b"editado pelo usuario"
+
+    def test_intermediate_renamed_again_follows_the_chain(self, tmp_path: Path) -> None:
+        """a.png → a.webp → a.avif: sai o a.avif; nem o a.webp intermediário volta."""
+        base, png, webp = self._run(tmp_path, record=True)
+        avif = _file(png.with_suffix(".avif"), b"avif")
+        Trash(base, "r1").discard(webp, step="s", reason="x", replaced_by=avif)
+        res = restore(base, "r1")
+        self._only_the_png(base, png)
+        assert res.removed_outputs == [str(avif)]
+
+    def test_user_file_replaced_by_the_output_still_comes_back(self, tmp_path: Path) -> None:
+        """Já havia um a.webp do usuário, guardado antes do convert: ele volta também."""
+        base = tmp_path / "base"
+        png = _file(base / "a.png", b"png")
+        webp = _file(base / "a.webp", b"webp do usuario")
+        t = Trash(base, "r1")
+        _rewrite(t, webp, b"webp convertido")
+        t.discard(png, step="convert", reason="x", replaced_by=webp)
+        res = restore(base, "r1")
+        assert res.conflicts == [] and sorted(res.restored) == sorted([str(png), str(webp)])
+        assert png.read_bytes() == b"png" and webp.read_bytes() == b"webp do usuario"
 
 
 class TestOutputsAsideKeepsGoing:

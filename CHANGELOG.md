@@ -9,6 +9,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Correções do lote K (2026-12-18)
+
+- **Organizar imagens:** o nome da ROM de um clone (`sf2ce.png`) vencia a capa do próprio jogo por título e até trocava a capa certa já colocada. Agora a imagem do próprio jogo sempre vence a de um clone; a do clone só fica sem imagem própria. Registro antigo (sem a marca de clone): o DAT diz, pela origem registrada, se era clone.
+- **Restaurar uma gravação no mesmo nome:** `mslug.mp4` recodificado no lugar (e imagens do normalize/presets) dava "Já existe, não sobrescrevi" mesmo sendo a saída intocada da execução. O manifesto agora guarda tamanho e data da saída nova; restaurar a guarda numa execução `restore-…` e devolve o original. Saída mudada depois continua conflito.
+- **Restaurar uma cadeia na mesma execução:** `a.png` → `a.webp` e depois o `a.webp` ampliado no lugar: sem `--replace-existing` nada voltava; com ele voltavam `a.png` e o `a.webp` intermediário. Agora volta só o `a.png` (o `a.webp` atual vai para os originais `restore-…`).
+
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 
 - **Organizar imagens:** com `sf2.png` e a capa do clone `Street Fighter II' - Champion Edition.png` na caixa de entrada, `sf2.png` na biblioteca ficava com a capa do clone (todo exato empatava e decidia a ordem alfabética do caminho). Agora o nome da ROM vence o título, o título vence o aproximado, e a imagem do próprio jogo vence a de um clone; uma capa de clone já colocada é trocada pela do jogo na próxima execução.

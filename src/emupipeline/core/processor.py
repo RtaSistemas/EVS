@@ -193,17 +193,25 @@ class BaseProcessor(ABC):
             self._context = RunContext.from_current_config()
         return self._context
 
-    def discard(self, path: Path, reason: str, *, replaced_by: Path | None = None) -> Path | None:
+    def discard(
+        self,
+        path: Path,
+        reason: str,
+        *,
+        replaced_by: Path | None = None,
+        written: Path | None = None,
+    ) -> Path | None:
         """
         Descarta um arquivo do usuário: vai para a pasta de originais (WO-001 T2, WO-004).
 
         Único jeito de um step apagar ou substituir um arquivo do usuário.
         Arquivos temporários criados pelo próprio step não passam por aqui.
-        `replaced_by`: a saída com outro nome que tomou o lugar (ver `Trash.discard`).
+        `replaced_by`: a saída com outro nome que tomou o lugar; `written`: o temporário
+        que toma o lugar com o mesmo nome (ver `Trash.discard`).
         """
         size = Path(path).lstat().st_size
         held = self.context.trash.discard(
-            path, step=self.name, reason=reason, replaced_by=replaced_by
+            path, step=self.name, reason=reason, replaced_by=replaced_by, written=written
         )
         if held is not None:
             with self._stats_lock:
@@ -250,9 +258,12 @@ class BaseProcessor(ABC):
             parent = None
         try:
             # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
+            # O anterior sai com a identidade da saída nova (tamanho e data do temporário,
+            # que o rename mantém): restaurar reconhece a saída intocada da execução.
             with (
                 atomic_write(
-                    dest, discard_existing=lambda old: self.discard(old, reason=reason)
+                    dest,
+                    discard_existing=lambda old: self.discard(old, reason=reason, written=tmp),
                 ) as tmp,
                 space.reserve(dest.parent, need, writing=tmp),
             ):

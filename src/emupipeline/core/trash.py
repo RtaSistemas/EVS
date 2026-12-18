@@ -10,7 +10,9 @@ Pasta de originais: o único lugar que descarta arquivos do usuário
 - Dentro dela: `<run_id>/files/<nome>` e `<run_id>/manifest.jsonl`, uma linha
   por arquivo: source, trash_path, step, reason, sha256, size, time; e `replaced_by`
   (caminho, tamanho e data da saída) quando outro arquivo tomou o lugar dele
-  (kof97.avi → kof97.mp4): restaurar guarda essa saída antes de devolver o original.
+  (kof97.avi → kof97.mp4), ou, na gravação no lugar (mslug.mp4 recodificado), o
+  próprio caminho com o tamanho e a data da saída nova: restaurar guarda essa saída
+  (se ainda for a gravada) antes de devolver o original.
 - Execuções antigas (`.emupipeline-trash/`, `$XDG_DATA_HOME/emupipeline/trash/`)
   continuam listáveis, restauráveis e apagáveis.
 - O banco local (`core/state.py`) guarda onde ficou cada pasta de originais, para
@@ -102,7 +104,13 @@ class Trash:
     # ── descarte ──────────────────────────────────────────────────────────
 
     def discard(
-        self, path: Path, *, step: str, reason: str, replaced_by: Path | None = None
+        self,
+        path: Path,
+        *,
+        step: str,
+        reason: str,
+        replaced_by: Path | None = None,
+        written: Path | None = None,
     ) -> Path | None:
         """
         Move `path` para a pasta de originais (ou apaga, em modo permanente) e registra.
@@ -111,11 +119,17 @@ class Trash:
         kof97.mp4). O manifesto guarda o caminho, o tamanho e a data dela; restaurar a
         guarda antes de devolver o original, se ela ainda for o arquivo gravado.
 
+        `written`: o arquivo (ainda temporário) que vai tomar o lugar de `path` com o
+        mesmo nome (gravação no lugar). O manifesto guarda em `replaced_by` o próprio
+        caminho com o tamanho e a data dele; não vale junto com `replaced_by`.
+
         Devolve o caminho na pasta de originais (None em modo permanente).
 
         Raises:
             TrashError: o arquivo não pôde ser movido no mesmo disco; nada mudou.
         """
+        if replaced_by is not None and written is not None:
+            raise ValueError("discard: use replaced_by ou written, não os dois")
         path = Path(path).absolute()
         if not path.is_file() and not path.is_symlink():
             raise TrashError(f"Não é um arquivo: {path}")
@@ -138,9 +152,11 @@ class Trash:
             "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "mode": self.delete_mode,
         }
-        if replaced_by is not None:
-            out = Path(replaced_by).absolute()
-            st = out.lstat()  # tamanho e data: conferir sem ler um vídeo de GBs de novo
+        if replaced_by is not None or written is not None:
+            out = Path(replaced_by).absolute() if replaced_by is not None else path
+            # Tamanho e data: conferir sem ler um vídeo de GBs de novo. A troca por
+            # rename (atomic_write) mantém os do temporário.
+            st = (out if written is None else Path(written)).lstat()
             entry["replaced_by"] = {
                 "path": str(out),
                 "size": st.st_size,
@@ -408,12 +424,19 @@ def _restore(
     só a primeira entrada é o original. As outras são versões intermediárias; ficam
     guardadas e vão para `superseded`, senão sobrescreveriam o original recém-voltado.
 
-    Um arquivo que deu lugar a uma saída com outro nome (kof97.avi → kof97.mp4,
-    `replaced_by`): antes de ele voltar, a saída vai para os originais da execução
-    `restore-…` (`removed_outputs`), se ainda for o arquivo gravado (tamanho e data) e o
-    original for mesmo voltar. Saída mudada depois vai para `changed_outputs` e fica,
-    com o original guardado (com `replace_existing`, é guardada e ele volta). Vale
-    também para a saída de uma versão intermediária (preset no PNG e depois WebP).
+    Um arquivo que deu lugar a uma saída (`replaced_by`: com outro nome, kof97.avi →
+    kof97.mp4, ou com o mesmo, mslug.mp4 recodificado no lugar): antes de ele voltar,
+    a saída vai para os originais da execução `restore-…` (`removed_outputs`), se
+    ainda for o arquivo gravado (tamanho e data) e o original for mesmo voltar. Saída
+    mudada depois vai para `changed_outputs` e fica, com o original guardado (com
+    `replace_existing`, é guardada e ele volta). Vale também para a saída de uma
+    versão intermediária (preset no PNG e depois WebP).
+
+    Cadeia na mesma execução (a.png → a.webp no convert e a.webp regravado no
+    upscale): a linha cujo arquivo é uma saída anterior da execução é dela mesma
+    (intermediária): não volta (`superseded`), e a saída atual é conferida com a
+    última gravação. Sem a identidade dessa gravação (manifesto antigo), a cadeia é
+    da execução: a saída vai para os originais `restore-…` (nunca é apagada).
 
     Um arquivo que dá erro (disco, permissão) vai para `failed` com o motivo; os outros
     seguem, e o resultado parcial volta (não se perde o que já foi restaurado).
@@ -437,9 +460,10 @@ def _restore(
         swap.discard(source, step="trash restore", reason=f"restaurar {run_id}")
 
     entries = [e for run_dir in info.trash_dirs for e in _read_manifest(run_dir)[0]]
-    states = _held_states(entries, result)
+    outputs, intermediate = _run_outputs(entries)
+    states = _held_states([e for i, e in enumerate(entries) if i not in intermediate], result)
     blocked, freed = _put_outputs_aside(
-        entries,
+        outputs,
         states,
         result,
         dry_run=dry_run,
@@ -448,9 +472,9 @@ def _restore(
     )
 
     seen: set[str] = set()
-    for e in entries:
+    for i, e in enumerate(entries):
         source = Path(e["source"])
-        if str(source) in seen:
+        if i in intermediate or str(source) in seen:
             result.superseded.append(str(source))
             continue
         seen.add(str(source))
@@ -504,8 +528,36 @@ def _held_state(e: dict[str, Any]) -> str:
     return "ok"
 
 
-def _put_outputs_aside(
+def _run_outputs(
     entries: list[dict[str, Any]],
+) -> tuple[dict[str, tuple[dict[str, Any] | None, str]], set[int]]:
+    """
+    As saídas que a execução deixou e as linhas intermediárias (índices em `entries`).
+
+    Saída: caminho → (identidade da última gravação, ou None se não registrada; o
+    original que ela substitui). Uma linha cujo arquivo é uma saída anterior da
+    execução é intermediária: o original dela é o da saída.
+    """
+    owner: dict[str, str] = {}  # saída da execução → original que ela substitui
+    last: dict[str, dict[str, Any] | None] = {}  # saída → identidade da última gravação
+    intermediate: set[int] = set()
+    for i, e in enumerate(entries):
+        source = e["source"]
+        root = owner.get(source)
+        if root is not None:
+            intermediate.add(i)
+            last[source] = None  # gravada de novo: só a identidade nova vale
+        else:
+            root = source
+        out = _output_of(e)
+        if out is not None:
+            owner[out["path"]] = root
+            last[out["path"]] = out
+    return {path: (last[path], root) for path, root in owner.items()}, intermediate
+
+
+def _put_outputs_aside(
+    outputs: dict[str, tuple[dict[str, Any] | None, str]],
     states: dict[str, str],
     result: RestoreResult,
     *,
@@ -518,19 +570,16 @@ def _put_outputs_aside(
 
     Devolve (originais que não voltam porque a saída não saiu, saídas que saíram).
     """
-    outputs: dict[str, tuple[dict[str, Any], str]] = {}
-    for e in entries:
-        out = _output_of(e)
-        if out is not None and out["path"] != e["source"]:
-            outputs[out["path"]] = (out, e["source"])
     blocked: set[str] = set()
     freed: set[str] = set()
     for path, (out, source) in outputs.items():
-        if states.get(source) != "ok" or (os.path.lexists(source) and not replace_existing):
+        if states.get(source) != "ok":
             continue  # o original não volta: a saída fica
+        if path != source and os.path.lexists(source) and not replace_existing:
+            continue  # outro arquivo no lugar do original: ele não volta
         if not os.path.lexists(path):
             continue
-        if not replace_existing and not _same_output(Path(path), out):
+        if out is not None and not replace_existing and not _same_output(Path(path), out):
             result.changed_outputs.append({"source": source, "output": path})
             blocked.add(source)
             continue

@@ -558,17 +558,38 @@ class TestInPlace:
         assert entry["replaced_by"]["path"] == str(dest.absolute())
         assert entry["replaced_by"]["size"] == 4
 
-    def test_same_name_records_no_replacement(self, config_factory, tmp_path, tmp_project):
+    def test_same_name_records_the_new_output(self, config_factory, tmp_path, tmp_project):
+        """Gravação no lugar: o manifesto guarda tamanho e data da saída nova."""
         import json
 
         step = self._step(config_factory, tmp_path)
         src = tmp_project / "output" / "images" / "sf2.png"
         src.parent.mkdir(parents=True, exist_ok=True)
         src.write_bytes(b"velho")
-        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="teste")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo!"), reason="teste")
         (manifest,) = (src.parent / ".emupipeline-original").rglob("manifest.jsonl")
         (entry,) = [json.loads(x) for x in manifest.read_text(encoding="utf-8").splitlines()]
-        assert "replaced_by" not in entry
+        st = src.stat()
+        assert entry["replaced_by"] == {
+            "path": str(src.absolute()),
+            "size": 5,
+            "mtime_ns": st.st_mtime_ns,
+        }
+
+    def test_same_name_restore_brings_the_original_back(
+        self, config_factory, tmp_path, tmp_project
+    ):
+        """Antes: "Já existe, não sobrescrevi" para a saída intocada da própria execução."""
+        from emupipeline.core.trash import restore
+
+        step = self._step(config_factory, tmp_path)
+        src = tmp_project / "output" / "videos" / "mslug.mp4"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"original")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"recodificado"), reason="t")
+        res = restore(tmp_project, step.context.run_id)
+        assert res.conflicts == [] and res.restored == [str(src.absolute())]
+        assert src.read_bytes() == b"original"
 
     def test_failure_changes_nothing(self, config_factory, tmp_path, tmp_project):
         step = self._step(config_factory, tmp_path)
