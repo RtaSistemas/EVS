@@ -152,6 +152,17 @@ def human_size(n: float) -> str:
     return f"{value:.1f} TB"  # pragma: no cover — o laço sempre retorna
 
 
+def freed_size(path: Path) -> int:
+    """
+    Bytes que saem do disco quando `path` é trocado por outro arquivo (o "antes" da economia).
+
+    Link simbólico conta 0: o conteúdo é de outro arquivo (ex.: o PNG da caixa de entrada,
+    ligado pelo step 5), que continua no disco. Seguir o link mostraria uma economia que
+    não existe.
+    """
+    return 0 if path.is_symlink() else path.stat().st_size
+
+
 def human_duration(seconds: float) -> str:
     """75 → '1 min 15 s'; 3700 → '1 h 1 min'."""
     s = max(0, round(seconds))
@@ -403,6 +414,15 @@ class ProgressTracker:
         with self._lock:
             if self.tripped is None:
                 self.tripped = reason
+
+    def close(self) -> None:
+        """
+        Fim do lote: o painel recebe as contagens finais, mesmo dentro do intervalo.
+
+        Sem isto, o arquivo que termina depois de um Cancelar (ou de um disparo) some do
+        último andamento: `finish()` só força o aviso quando todos terminaram.
+        """
+        self.tick(force=True)
 
     def tick(self, force: bool = False) -> None:
         """Avisa o painel e escreve no log, se já passou tempo suficiente."""

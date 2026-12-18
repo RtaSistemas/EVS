@@ -68,7 +68,33 @@ class TestFormatting:
         assert grew.startswith("Aumento: 1.0 KB")
 
 
+class TestFreedSize:
+    """O "antes" da economia: bytes que saem do disco quando o arquivo é trocado."""
+
+    def test_real_file_is_its_size(self, tmp_path) -> None:
+        from emupipeline.core.progress import freed_size
+
+        (tmp_path / "a.png").write_bytes(b"x" * 300)
+        assert freed_size(tmp_path / "a.png") == 300
+
+    def test_symlink_frees_nothing(self, tmp_path) -> None:
+        from emupipeline.core.progress import freed_size
+
+        (tmp_path / "a.png").write_bytes(b"x" * 300)
+        (tmp_path / "link.png").symlink_to(tmp_path / "a.png")
+        assert freed_size(tmp_path / "link.png") == 0
+
+
 class TestTracker:
+    def test_close_publishes_the_last_counts_even_inside_the_interval(self) -> None:
+        snaps: list[dict] = []
+        t = ProgressTracker("S", 5, sink=snaps.append, sink_interval=3600)
+        t.finish("/a/x.mp4", "ok")  # o primeiro sai na hora
+        t.finish("/a/y.mp4", "ok")  # dentro do intervalo: não sai
+        assert snaps[-1]["counts"] == {"ok": 1}
+        t.close()
+        assert snaps[-1]["counts"] == {"ok": 2} and len(snaps) == 2
+
     def test_snapshot_counts_and_current(self) -> None:
         t = ProgressTracker("S", 3, labels={"ok": "feitos"})
         t.start("/a/x.mp4")

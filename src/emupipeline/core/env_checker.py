@@ -40,6 +40,9 @@ class DepStatus:
     origin: str | None = None  # config | managed | legacy | path
     installable: bool = False
     used_by: tuple[str, ...] = ()
+    # Steps que não rodam sem ela (ToolSpec.needed_by, a mesma fonte do painel).
+    needed_by: tuple[str, ...] = ()
+    needed_for: str = ""  # os mesmos, legíveis: "step 7", "steps 6, 13"
 
 
 def _pipeline_step_ids() -> set[str]:
@@ -49,6 +52,21 @@ def _pipeline_step_ids() -> set[str]:
         return {cls.meta.id for cls in get_pipeline_steps()}
     except Exception:  # noqa: BLE001 — sem registry, nada é obrigatório
         return set()
+
+
+def _step_numbers(step_ids: tuple[str, ...]) -> str:
+    """("convert_webp", "image_presets") → "steps 6, 13"; id sem step registrado fica o id."""
+    try:
+        from emupipeline.core.registry import get_all_steps
+
+        steps = get_all_steps()
+    except Exception:  # noqa: BLE001 — sem registry, mostra os ids
+        steps = {}
+    numbers = sorted(steps[i].meta.menu_number for i in step_ids if i in steps)
+    names = [str(n) for n in numbers] + sorted(i for i in step_ids if i not in steps)
+    if not names:
+        return ""
+    return ("step " if len(names) == 1 else "steps ") + ", ".join(names)
 
 
 def _hint(tool: ToolSpec) -> str:
@@ -88,9 +106,10 @@ class EnvironmentChecker:
         for tool in TOOLS:
             if selected is not None and not selected.intersection(tool.used_by):
                 continue
-            required = bool(needed_steps.intersection(tool.needed_by))
+            needed_by = tool.needed_by
             if tool.id == "igir" and not self._igir_enabled():
-                required = False
+                needed_by = ()  # roms.enable_igir = false: o step 2 roda sem ele
+            required = bool(needed_steps.intersection(needed_by))
             status = tool_status(tool.id)
             self._results.append(
                 DepStatus(
@@ -106,6 +125,8 @@ class EnvironmentChecker:
                     origin=status.origin,
                     installable=tool.installable,
                     used_by=tool.used_by,
+                    needed_by=needed_by,
+                    needed_for=_step_numbers(needed_by),
                 )
             )
         return self._results
@@ -120,7 +141,15 @@ class EnvironmentChecker:
         for s in self._results:
             if not s.found:
                 icon = "❌" if s.required else "⚠️ "
-                lines.append(f"  {icon} {s.name:<18} NÃO ENCONTRADO")
+                if s.needed_for:
+                    plural = s.needed_for.startswith("steps")
+                    why = f"os {s.needed_for} não rodam" if plural else f"o {s.needed_for} não roda"
+                    why += " sem ele"
+                    if not s.required:
+                        why += "; fora do pipeline automático"
+                else:
+                    why = "opcional"
+                lines.append(f"  {icon} {s.name:<18} NÃO ENCONTRADO ({why})")
                 if s.hint:
                     for line in s.hint.splitlines():
                         lines.append(f"       {line}")

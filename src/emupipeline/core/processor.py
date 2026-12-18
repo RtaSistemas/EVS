@@ -601,13 +601,10 @@ class BaseProcessor(ABC):
             "min_errors": cfg.min_errors,
         }
         meta = getattr(type(self), "meta", None)
-        values.update(cfg.steps.get(getattr(meta, "id", ""), {}))
-        return BreakerLimits(
-            max_consecutive_errors=int(values["max_consecutive_errors"]),
-            max_error_ratio=float(values["max_error_ratio"]),
-            min_errors=int(values["min_errors"]),
-            enabled=bool(values["enabled"]),
-        )
+        override = cfg.steps.get(getattr(meta, "id", ""))
+        if override is not None:
+            values.update(override.model_dump(exclude_none=True))
+        return BreakerLimits(**values)
 
     @property
     def breaker_tripped(self) -> bool:
@@ -654,6 +651,8 @@ class BaseProcessor(ABC):
     def end_files(self) -> None:
         """Fecha a contagem: métricas, resumo no log e relatório por arquivo."""
         elapsed = time.monotonic() - self._files_started
+        if self._tracker is not None:
+            self._tracker.close()  # o painel fica com as contagens do resumo
         tripped = self._tracker.tripped if self._tracker is not None else None
         if tripped is not None:
             done = self._tracker.snapshot()["done"] if self._tracker is not None else 0

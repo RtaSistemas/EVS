@@ -149,6 +149,35 @@ class TestInPlace:
         assert all(env.get("MAGICK_THREAD_LIMIT") == "1" for env in programs.envs)
 
 
+class TestSizesOfLinks:
+    """Step 5 em modo symlink: trocar o link pelo WebP não libera os bytes da caixa de entrada."""
+
+    def test_a_link_counts_zero_bytes_before(
+        self, config_factory, imgs, tmp_project, fake_magick
+    ) -> None:
+        config_factory()
+        inbox = tmp_project / "source" / "images"
+        inbox.mkdir(parents=True, exist_ok=True)
+        (inbox / "sf2.png").write_bytes(_VALID_PNG + b"x" * 50_000)
+        (imgs / "sf2.png").symlink_to(inbox / "sf2.png")
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        conv.run_parallel([imgs / "sf2.png"], threads=1)
+        stats = conv.get_stats()
+        assert stats["converted"] == 1
+        assert stats["bytes_before"] == 0  # nada saiu do disco: o PNG da caixa continua lá
+        assert stats["bytes_after"] == len(_VALID_WEBP)
+        (record,) = conv._records
+        assert record.before == 0 and "link" in record.detail
+
+    def test_a_real_file_counts_its_size(self, config_factory, imgs, fake_magick) -> None:
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        conv.run_parallel([imgs / "sf2.png"], threads=1)
+        assert conv.get_stats()["bytes_before"] == len(_VALID_PNG)
+        assert "link" not in conv._records[0].detail
+
+
 class TestFailures:
     def test_missing_magick_returns_error(self, config_factory, imgs):
         config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})

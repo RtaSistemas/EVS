@@ -1143,7 +1143,7 @@ mindmap
 | `safety` | `breaker.max_consecutive_errors` | `10` | Stop the step after this number of errors in sequence. |
 | `safety` | `breaker.max_error_ratio` | `0.20` | Stop the step when this part of the attempted files fails… |
 | `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
-| `safety` | `breaker.steps` | `{}` | Different limits for one step. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. |
+| `safety` | `breaker.steps` | `{}` | Different limits for one step, by step id. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. Only the four `breaker` keys above; an unknown step id or key is refused. |
 | `safety` | `breaker.enabled` | `true` | `false`: never stop a step for errors. |
 | `paths` | `images` | must be set | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
 | `paths` | `images_inbox` | not set | Loose pictures that step 5 puts into `paths.images`. Not set: step 5 does not run. |

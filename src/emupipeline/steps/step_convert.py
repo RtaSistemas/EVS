@@ -20,7 +20,7 @@ from emupipeline.core import done, imaging, verify
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.hashing import file_sha256
 from emupipeline.core.processor import BaseProcessor, ExecutorType
-from emupipeline.core.progress import size_change
+from emupipeline.core.progress import freed_size, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 
@@ -111,7 +111,8 @@ class WebPConverter(BaseProcessor):
             if not checked:
                 raise imaging.ImagingError(f"saída não decodifica: {checked}")
 
-        before = file_path.stat().st_size
+        before = freed_size(file_path)  # link do step 5: 0 (o PNG da caixa continua lá)
+        was_link = file_path.is_symlink()
         try:
             self.replace_in_place(
                 file_path, dest, write, reason=f"convertido para WebP q={self.quality}"
@@ -122,6 +123,7 @@ class WebPConverter(BaseProcessor):
             return "error"
         self.mark_done(dest, key)
         after = dest.stat().st_size
-        self.note(before=before, after=after, detail=f"→ {dest.name}")
+        link = " (era link: nada liberado)" if was_link else ""
+        self.note(before=before, after=after, detail=f"→ {dest.name}{link}")
         self.logger.debug(f"{file_path.name}: {size_change(before, after)}")
         return "converted"
