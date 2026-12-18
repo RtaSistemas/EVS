@@ -424,6 +424,40 @@ class TestPlanDecidePlace:
         self._run(sample_dat)
         assert (out / "sf2.png").read_bytes() == own.encode()
 
+    OWN_TITLE = "Street Fighter II_ The World Warrior.png"  # exact_title do próprio sf2
+
+    def test_own_title_beats_clone_rom_in_the_same_run(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """A capa do próprio jogo (título) vence o nome da ROM de um clone."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_TITLE, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_own_title_placed_earlier_is_kept_against_clone_rom(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        self._images(src, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_clone_rom_placed_earlier_is_replaced_by_own_title(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"  # sem imagem própria: o clone
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+
     def test_own_rom_beats_clone_rom(self, config_factory, tmp_project, sample_dat):
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "SF2CE.png", "sf2.png")

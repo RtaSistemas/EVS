@@ -7,18 +7,19 @@ criando symlinks relativos ou cópias na pasta de saída organizada.
 Três fases (EVS-WO-001, T4 / decisão D3):
 
 1. **Planejar**: casa cada imagem com o DAT (sem escrever nada).
-2. **Decidir**: por destino fica um candidato — o nome da ROM vence o título
-   exato, que vence o aproximado (fuzzy); entre aproximados vence a maior nota;
-   depois, a imagem do próprio jogo vence a de um clone levada ao parent. Só no
-   empate total decide o caminho de origem. O resultado não depende da ordem das
+2. **Decidir**: por destino fica um candidato — a imagem do próprio jogo vence
+   qualquer imagem de um clone levada ao parent (o clone só fica sem imagem
+   própria); depois o nome da ROM vence o título exato, que vence o aproximado
+   (fuzzy); entre aproximados vence a maior nota. Só no empate total decide o
+   caminho de origem. O resultado não depende da ordem das
    threads (antes, duas imagens para o mesmo destino corriam uma contra a outra).
 3. **Colocar**: um escritor por destino; cria a cópia/link num temporário e
    troca por rename. O que estava lá vai para a pasta de originais.
 
 Contra execuções anteriores vale o registro `.emupipeline-placements.json` de
 cada pasta de saída, com a mesma ordem: só um match estritamente melhor
-substitui o colocado (o nome da ROM substitui a capa de um clone colocada por
-título; um aproximado só substitui outro de nota menor); nada substitui um
+substitui o colocado (a imagem do próprio jogo substitui a de um clone; um
+aproximado só substitui outro de nota menor); nada substitui um
 arquivo que o registro não conhece (este só com `images.overwrite: true` e
 match exato, como antes).
 
@@ -59,10 +60,13 @@ _STAT = {"copied": "matched", "linked": "matched", "no_match": "unmatched"}
 _KIND_ORDER = {"exact_rom": 0, "exact_title": 1, "fuzzy": 2}
 
 
-def _quality(match_type: str, score: float, clone: bool) -> tuple[int, float, bool]:
-    """Chave de qualidade (menor = melhor): tipo do match, maior nota, o próprio jogo
-    antes de um clone levado ao parent."""
-    return (_KIND_ORDER.get(match_type, len(_KIND_ORDER)), -score, clone)
+def _quality(match_type: str, score: float, clone: bool) -> tuple[bool, int, float]:
+    """Chave de qualidade (menor = melhor): a imagem do próprio jogo antes de qualquer
+    imagem de um clone levada ao parent; depois o tipo do match e a maior nota.
+
+    A imagem de um clone só fica quando não há nenhuma do próprio jogo.
+    """
+    return (clone, _KIND_ORDER.get(match_type, len(_KIND_ORDER)), -score)
 
 
 @dataclass(frozen=True)
@@ -80,7 +84,7 @@ class _Candidate:
     def exact(self) -> bool:
         return self.match_type != "fuzzy"
 
-    def quality(self) -> tuple[int, float, bool]:
+    def quality(self) -> tuple[bool, int, float]:
         """Chave de qualidade deste candidato (menor = melhor)."""
         return _quality(self.match_type, self.score, self.clone)
 
@@ -93,7 +97,7 @@ class _Candidate:
             str(rec.get("match_type")), float(rec.get("score", 0.0)), bool(rec.get("clone"))
         )
 
-    def rank(self) -> tuple[int, float, bool, str]:
+    def rank(self) -> tuple[bool, int, float, str]:
         """Menor = melhor: a qualidade; só em empate total, o caminho (determinístico)."""
         return (*self.quality(), str(self.source))
 
