@@ -605,6 +605,41 @@ class TestPercentInNames:
         imaging.identify(src)
         assert inodes == [src.stat().st_ino]
 
+    def test_relative_symlink_is_linked_to_its_target(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """O step 5 cria links simbólicos relativos: o link físico tem de ser do alvo."""
+        import tempfile
+
+        private = tmp_path / "privado"
+        private.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(private))  # mesmo disco: link físico
+        (tmp_path / "a").mkdir()
+        real = tmp_path / "a" / "real.png"
+        real.write_bytes(b"imagem do alvo")
+        (private / "a").mkdir()  # o ../a/real.png visto da pasta temporária: outro arquivo
+        (private / "a" / "real.png").write_bytes(b"outro arquivo")
+        (tmp_path / "b 50%d").mkdir()
+        src = tmp_path / "b 50%d" / "x%d.png"
+        src.symlink_to(Path("..") / "a" / "real.png")
+        staged: list[Path] = []
+
+        def copy_input(cmd: list[str]) -> Any:
+            # Lê a entrada como o magick: um link quebrado ou errado aparece aqui.
+            given = Path(cmd[1].removesuffix("[0]"))
+            staged.append(given)
+            Path(cmd[-1].split(":", 1)[1]).write_bytes(given.read_bytes())
+            return (0, "", "")
+
+        programs.on("magick", copy_input)
+        dest = tmp_path / "out" / "x%d.webp"
+        dest.parent.mkdir()
+        imaging.to_webp(src, dest, quality=80)
+        assert dest.read_bytes() == b"imagem do alvo"
+        assert staged[0].parent.parent == private and "%" not in str(staged[0])
+        assert src.is_symlink() and src.readlink() == Path("..") / "a" / "real.png"
+        assert real.read_bytes() == b"imagem do alvo"
+
     def test_neither_link_nor_copy_is_a_clear_refusal(
         self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
