@@ -12,6 +12,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### 🛡️ Correções achadas rodando o programa (lote L, 2026-12-18)
 
 - **Imagem com `%` no nome:** o ImageMagick troca `%d`/`%o`/`%x` pelo número da cena; `50%d off.png` fazia ele ler `500 off.png` (a imagem errada substituía a do usuário) e gravar num nome perdido. Agora nenhum caminho com `%` chega ao `magick`: a entrada vai por um link físico (ou cópia) com nome seguro numa pasta temporária, e a saída é gravada lá e movida para o destino. O temporário ao lado do arquivo troca `%` por `_`.
+- **Auditoria com nome latin-1:** `--audit` com um arquivo cujo nome não é UTF-8 fazia a execução terminar com `UnicodeEncodeError` ao gravar `audit_report.json`/`.html`. Agora o nome aparece como `\xe9` nos relatórios, e uma falha ao gravar relatório vira aviso no log.
 
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 

@@ -222,6 +222,47 @@ class TestAuditReportExportHtml:
         assert "</html>" in content
 
 
+class TestNonUtf8Names:
+    """Nome latin-1 (surrogate) derrubava a gravação do relatório (UnicodeEncodeError)."""
+
+    @staticmethod
+    def _report() -> AuditReport:
+        import os
+
+        report = AuditReport()
+        report.meta["origem"] = os.fsdecode(b"/m\xeata")
+        report.record(
+            step="S",
+            action="a",
+            source=os.fsdecode(b"/x/caf\xe9.png"),
+            dest=os.fsdecode(b"/y/caf\xe9.webp"),
+            reason="r\ud800",
+            pasta=os.fsdecode(b"/x\xe9"),
+            lista=[os.fsdecode(b"\xe9")],
+            **{os.fsdecode(b"chave\xe9"): 1},
+        )
+        report.record(step="S", action="b", source="/ok/sem acento é.png")
+        return report
+
+    def test_json_is_utf8_with_the_bytes_shown(self, tmp_path):
+        out = tmp_path / "audit.json"
+        self._report().export_json(out)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        assert data["origem"] == "/m\\xeata"
+        op = data["operations"][0]
+        assert (op["source"], op["dest"]) == ("/x/caf\\xe9.png", "/y/caf\\xe9.webp")
+        assert op["reason"] == "r\\ud800"
+        assert (op["pasta"], op["lista"], op["chave\\xe9"]) == ("/x\\xe9", ["\\xe9"], 1)
+        assert data["operations"][1]["source"] == "/ok/sem acento é.png"
+        assert (op["would_delete"], op["score"], data["total_operations"]) == (False, None, 2)
+
+    def test_html_is_utf8_with_the_bytes_shown(self, tmp_path):
+        out = tmp_path / "audit.html"
+        self._report().export_html(out)
+        content = out.read_text(encoding="utf-8")
+        assert "caf\\xe9.png" in content and "sem acento é.png" in content
+
+
 # ---------------------------------------------------------------------------
 # summary_text (o cli.py imprime; sem print em core/)
 # ---------------------------------------------------------------------------
