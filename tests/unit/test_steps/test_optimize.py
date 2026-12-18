@@ -598,3 +598,51 @@ class TestRequiresFfmpeg:
         with patch.object(VideoOptimizer, "scan", return_value=[]) as scan:
             opt.run()
         scan.assert_called_once()
+
+
+class TestFfmpegFailureText:
+    """O motivo do ffmpeg: as últimas linhas com texto, inteiras (antes: os últimos 300
+    caracteres, cortados no meio da palavra: "rsing failed")."""
+
+    def _fail(self, programs, optimizer, tmp_path, rc, stderr):
+        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffmpeg", lambda cmd: (rc, "", stderr))
+        video = tmp_path / "long.mkv"
+        video.write_bytes(b"data")
+        with (
+            patch.object(optimizer.logger, "error") as error,
+            patch.object(optimizer.logger, "warning") as warning,
+        ):
+            result = optimizer.process_file(video)
+        assert video.read_bytes() == b"data"
+        return result, [c.args[0] for c in error.call_args_list], warning
+
+    def test_last_meaningful_lines(self, programs, optimizer, tmp_path):
+        noise = "\n".join(
+            f"  Stream #0:{i}: Video: h264 (High), yuv420p, 1920x1080" for i in range(9)
+        )
+        stderr = (
+            f"{noise}\n[matroska @ 0x55] EBML header parsing failed\n"
+            "Error opening input file long.mkv.\n"
+            "Error opening input files: Invalid data found when processing input\n\n"
+        )
+        result, errors, _ = self._fail(programs, optimizer, tmp_path, 1, stderr)
+        assert result == "error"
+        (msg,) = errors
+        assert msg.endswith(
+            "ffmpeg falhou (1): Error opening input file long.mkv. — "
+            "Error opening input files: Invalid data found when processing input"
+        )
+        assert "Stream #0" not in msg
+
+    def test_long_line_is_cut_at_the_end(self, programs, optimizer, tmp_path):
+        line = "Erro " + "x" * 500
+        result, errors, _ = self._fail(programs, optimizer, tmp_path, 1, f"{line}\n")
+        (msg,) = errors
+        assert "ffmpeg falhou (1): Erro xxx" in msg and msg.endswith("…")
+        assert len(msg.split("ffmpeg falhou (1): ")[1]) == 300
+
+    def test_empty_stderr(self, programs, optimizer, tmp_path):
+        result, errors, _ = self._fail(programs, optimizer, tmp_path, 1, "\n  \n")
+        (msg,) = errors
+        assert msg.endswith("ffmpeg falhou (1): (sem mensagem)")

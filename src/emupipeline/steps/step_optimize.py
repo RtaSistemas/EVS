@@ -169,7 +169,7 @@ class VideoOptimizer(BaseProcessor):
             return "error"
         except RuntimeError as exc:
             self.logger.error(f"{file_path.name}: {exc}")
-            self.note(detail=str(exc)[-200:])
+            self.note(detail=str(exc)[:200])
             return "error"
         except Exception as exc:
             self.logger.error(f"Erro inesperado em {file_path.name}: {exc}", exc_info=True)
@@ -244,5 +244,19 @@ class VideoOptimizer(BaseProcessor):
         # No timeout o ffmpeg é morto e TimeoutExpired sobe (core.exec).
         result = run_program(cmd, timeout=3600, text=False)
         if result.returncode != 0:
-            err_msg = (result.stderr or b"").decode(errors="replace")[-300:]
-            raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {err_msg}")
+            stderr = (result.stderr or b"").decode(errors="replace")
+            raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {_ffmpeg_reason(stderr)}")
+
+
+_REASON_LINES = 2  # o ffmpeg termina com o motivo; a linha antes dá o contexto
+_REASON_CHARS = 300
+
+
+def _ffmpeg_reason(stderr: str) -> str:
+    """As últimas linhas com texto do stderr do ffmpeg, inteiras e no máximo 300 caracteres
+    (cortado no fim, com "…"); o andamento e a lista de faixas antes delas ficam de fora."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    text = " — ".join(lines[-_REASON_LINES:]) or "(sem mensagem)"
+    if len(text) > _REASON_CHARS:
+        text = text[: _REASON_CHARS - 1] + "…"
+    return text
