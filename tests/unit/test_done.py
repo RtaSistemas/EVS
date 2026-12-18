@@ -183,6 +183,22 @@ class TestInherit:
         done.mark_done(tmp_path, "s", _file(tmp_path / "b.png", b"x"), "k")
         assert done.tracked_sha256(tmp_path, f) == done.file_sha256(f)
 
+    def test_no_digest_while_nothing_was_ever_recorded(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Banco existe (a lixeira o cria), mas sem nenhum registro: não lê o arquivo
+        (um vídeo de GBs no optimize)."""
+        f = _file(tmp_path / "a.mkv", b"video")
+        with state.connect(tmp_path):
+            pass
+        assert state.state_path(tmp_path).exists()
+        monkeypatch.setattr(done, "file_sha256", lambda p: pytest.fail(f"leu {p}"))
+        assert done.tracked_sha256(tmp_path, f) is None
+
+    def test_an_older_database_gives_no_digest(self, tmp_path: Path) -> None:
+        TestReadingChangesNothing()._old_database(tmp_path, 2)
+        assert done.tracked_sha256(tmp_path, _file(tmp_path / "a.png")) is None
+
 
 class TestHasRecords:
     """Um conteúdo tem algum registro (de qualquer step)? Sem hashear e sem criar o banco."""

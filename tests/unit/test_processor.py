@@ -688,6 +688,24 @@ class TestDoneSurvivesInPlace:
         f.write_bytes(data)
         return f
 
+    def test_nothing_recorded_reads_neither_source_nor_output(
+        self, config_factory, tmp_project, monkeypatch
+    ) -> None:
+        """Step sem done_key (optimize) e banco sem registro: core.done não hasheia nada."""
+        from emupipeline.core import done, state
+
+        step = self._step(config_factory)
+        with state.connect(tmp_project):
+            pass  # o banco existe (a lixeira o cria no primeiro descarte)
+        reads: list[str] = []
+        real = done.file_sha256
+        monkeypatch.setattr(done, "file_sha256", lambda p: reads.append(p.name) or real(p))
+        src = self._image(tmp_project, b"video")
+        step.replace_in_place(
+            src, src.with_suffix(".mp4"), lambda t: t.write_bytes(b"n"), reason="t"
+        )
+        assert reads == []
+
     def test_records_are_carried_to_the_new_content(self, config_factory, tmp_project) -> None:
         """upscale → preset: o conteúdo novo continua 'ampliado' (não amplia de novo)."""
         from emupipeline.core import done

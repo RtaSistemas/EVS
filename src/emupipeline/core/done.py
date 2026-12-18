@@ -72,9 +72,17 @@ def mark_done(base_dir: Path, step: str, path: Path, key: str) -> None:
 
 
 def tracked_sha256(base_dir: Path, path: Path) -> str | None:
-    """SHA-256 de `path` se pode haver registros dele (o banco existe); senão None, sem ler."""
+    """SHA-256 de `path` se pode haver registros dele; senão None, sem ler.
+
+    Sem banco, ou com um banco sem registro nenhum (a lixeira o cria no primeiro
+    descarte; o optimize nunca registra), não há o que herdar: um vídeo de GBs não é
+    lido só para não achar nada. A consulta é um `SELECT 1 … LIMIT 1`.
+    """
     if not state.state_path(base_dir).exists():
         return None
+    with state.peek(base_dir) as conn:
+        if conn is None or conn.execute("SELECT 1 FROM produced LIMIT 1").fetchone() is None:
+            return None
     return file_sha256(path)
 
 
