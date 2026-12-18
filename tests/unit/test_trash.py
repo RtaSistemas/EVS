@@ -1716,6 +1716,46 @@ class TestChainInOneRun:
         assert png.read_bytes() == b"png" and webp.read_bytes() == b"webp do usuario"
 
 
+class TestIntermediateRenamedAway:
+    """r1: a.png → a.webp (convert) e a.webp → a.png (upscale com saída PNG).
+
+    O a.webp deixou de ser saída de r1 quando o upscale o trocou pelo a.png: o que
+    estiver no nome a.webp depois é de outro (r2 ou o usuário) e não sai do lugar.
+    """
+
+    def _r1(self, tmp_path: Path) -> tuple[Path, Path, Path]:
+        base = tmp_path / "base"
+        png = _file(base / "img" / "a.png", b"png original")
+        webp = _file(base / "img" / "a.webp", b"webp do convert")
+        t = Trash(base, "r1")
+        t.discard(png, step="convert", reason="x", replaced_by=webp)
+        _file(png, b"png ampliado")
+        t.discard(webp, step="upscale", reason="x", replaced_by=png)
+        return base, png, webp
+
+    def test_later_run_output_with_the_intermediate_name_stays(self, tmp_path: Path) -> None:
+        """Antes: o a.webp de r2 ia para os originais `restore-…` sem --replace-existing."""
+        base, png, webp = self._r1(tmp_path)
+        _file(webp, b"webp de r2")
+        Trash(base, "r2").discard(png, step="convert", reason="x", replaced_by=webp)
+        res = restore(base, "r1")
+        assert webp.read_bytes() == b"webp de r2"
+        assert res.removed_outputs == [] and res.changed_outputs == []
+        assert res.restored == [str(png)] and png.read_bytes() == b"png original"
+        assert res.superseded == [str(webp)]
+        assert [r.run_id for r in list_runs(base) if r.run_id.startswith("restore-")] == []
+
+    def test_user_file_with_the_intermediate_name_stays(self, tmp_path: Path) -> None:
+        """O usuário apagou o a.png ampliado e pôs um a.webp dele."""
+        base, png, webp = self._r1(tmp_path)
+        png.unlink()
+        _file(webp, b"do usuario")
+        res = restore(base, "r1")
+        assert webp.read_bytes() == b"do usuario"
+        assert res.removed_outputs == [] and res.changed_outputs == []
+        assert res.restored == [str(png)] and png.read_bytes() == b"png original"
+
+
 class TestOutputsAsideKeepsGoing:
     """Uma saída que fica não impede as seguintes da mesma execução de saírem."""
 

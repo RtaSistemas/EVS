@@ -543,12 +543,17 @@ def _run_outputs(
     for i, e in enumerate(entries):
         source = e["source"]
         root = owner.get(source)
+        out = _output_of(e)
         if root is not None:
             intermediate.add(i)
-            last[source] = None  # gravada de novo: só a identidade nova vale
+            if out is None:
+                last[source] = None  # gravada de novo sem registro (manifesto antigo)
+            else:
+                # A saída nova (abaixo) toma o lugar: se tem outro nome, o que houver
+                # neste nome depois não é da execução; se é o mesmo, volta registrada.
+                del owner[source], last[source]
         else:
             root = source
-        out = _output_of(e)
         if out is not None:
             owner[out["path"]] = root
             last[out["path"]] = out
