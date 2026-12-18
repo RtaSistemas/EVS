@@ -410,6 +410,26 @@ class TestArgumentValidation:
         err = self._error(capsys, "--step", "99")
         assert "99" in err
 
+    @pytest.mark.parametrize(("text", "expected"), [("1,", {1}), ("1,,2", {1, 2})])
+    def test_skip_with_empty_parts_ignores_them(self, config_factory, text, expected) -> None:
+        """`--skip 3,` (vírgula sobrando): antes saía com 2."""
+        config_factory()
+        fake = type("R", (), {"status": "done"})()
+        with (
+            patch.object(cli, "_run_pipeline", return_value=fake) as run,
+            patch.object(cli, "_print_result"),
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main("--dry-run", "--pipeline", "--skip", text)
+        assert exc.value.code == 0
+        assert run.call_args.kwargs["skip_steps"] == expected
+
+    @pytest.mark.parametrize("text", [",", " , ", "1,a,", ""])
+    def test_skip_without_any_number_is_still_an_error(self, config_factory, capsys, text) -> None:
+        config_factory()
+        err = self._error(capsys, "--pipeline", "--skip", text)
+        assert "--skip" in err
+
     def test_valid_skip_reaches_the_pipeline(self, config_factory) -> None:
         config_factory()
         fake = type("R", (), {"status": "done"})()

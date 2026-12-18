@@ -208,9 +208,12 @@ def _launch_web(host: str, port: int, open_browser: bool = True) -> None:
 
 
 def _menu_numbers(text: str) -> set[int]:
-    """`--skip 3,7` → {3, 7}; texto que não é lista de números é erro do argparse (código 2)."""
-    parts = [p.strip() for p in text.split(",")]
-    if not all(p.isdigit() for p in parts):
+    """`--skip 3,7` → {3, 7}; texto que não é lista de números é erro do argparse (código 2).
+
+    Parte vazia (`3,` ou `3,,7`) é ignorada; sem número nenhum, é erro.
+    """
+    parts = [p for p in (p.strip() for p in text.split(",")) if p]
+    if not parts or not all(p.isdigit() for p in parts):
         raise argparse.ArgumentTypeError(
             f"'{text}' não é uma lista de números de step (ex.: 3,7; veja --list-steps)"
         )
