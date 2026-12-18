@@ -20,6 +20,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Relatório KPI (step 10):** os originais guardados em `.emupipeline-original/` não entravam na conta de disco, e um arquivo apagado durante a contagem derrubava o step. Agora há uma linha "Originais (.emupipeline-original)" (a mesma contagem do `emupipeline trash list`), e arquivo que some ou não abre fica de fora.
 - **`dats status` com registro estragado:** uma linha do `dats.lock.json` sem `path` (ou que não é um registro) fazia o comando imprimir só `✗ path` e sair com 2. Agora a linha aparece como `inválido`, com o motivo e como resolver (`emupipeline dats fetch` a substitui), e as outras continuam conferidas.
 - **`dats fetch` sem espaço:** o espaço só era conferido depois de baixar e de descompactar (até 2 GB, no caso do MAME) na pasta dos DATs. Agora confere antes de baixar (tamanho anunciado pela release; arquivo do repositório: a reserva de 1 GB) e antes de descompactar (tamanho declarado no zip).
+- **`upscale-bench`:** ignorava `upscale.gpu_id` e `upscale.threads` (media outra GPU e outras threads que o step 7 usa) e, quando o upscayl-bin falhava, mostrava o stdout (só andamento) em vez do erro, que vai no stderr. Agora monta o comando com as mesmas opções do step e mostra o stderr.
 
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 

@@ -27,6 +27,7 @@ from emupipeline.steps.step_upscale import (
     IMAGE_EXTS,
     INSTALL_HINT,
     available_models,
+    device_options,
     model_problem,
     upscayl_command,
 )
@@ -48,6 +49,7 @@ class _Bench:
     models_dir: Path
     scale: int
     work: Path
+    device: dict[str, str]  # gpu e jobs de upscale (os mesmos do step)
 
 
 def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]:
@@ -59,13 +61,23 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
     imaging.resize(img.resolve(), small, f"{100 / scale:.4f}%")
     out = run_dir / "up.png"
     cmd = upscayl_command(
-        binary, small, out, model=model, models_dir=models_dir, scale=scale, fmt="png", tile=tile
+        binary,
+        small,
+        out,
+        model=model,
+        models_dir=models_dir,
+        scale=scale,
+        fmt="png",
+        tile=tile,
+        **bench.device,
     )
     started = time.monotonic()
     result = run_program(cmd, timeout=1800)
     seconds = time.monotonic() - started
     if result.returncode != 0 or not out.is_file():
-        raise imaging.ImagingError(f"upscayl-bin falhou em {img.name}: {result.stdout[-200:]}")
+        # O upscayl-bin escreve o erro no stderr (o stdout é só o andamento).
+        why = (result.stderr or "").strip() or (result.stdout or "").strip()
+        raise imaging.ImagingError(f"upscayl-bin falhou em {img.name}: {why[-200:]}")
     same = run_dir / "same.png"
     imaging.resize(out, same, f"{info.width}x{info.height}!")
     return seconds, imaging.rmse(same, img.resolve())
@@ -101,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
     rows: list[dict[str, str]] = []
     print(f"\n{'Modelo':<30} {'tile':>5} {'s/imagem':>9} {'RMSE':>8}")
     with tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp:
-        bench = _Bench(binary, models_dir, scale, Path(tmp))
+        bench = _Bench(binary, models_dir, scale, Path(tmp), device_options(up))
         for model in models:
             for tile in tiles:
                 try:

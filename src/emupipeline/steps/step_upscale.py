@@ -80,6 +80,11 @@ def upscayl_command(  # noqa: PLR0913 — cada opção do upscayl-bin, nomeada
     return cmd
 
 
+def device_options(up: Any) -> dict[str, str]:
+    """`gpu` e `jobs` do upscayl_command a partir de `upscale` (step e benchmark)."""
+    return {"gpu": str(getattr(up, "gpu_id", "auto")), "jobs": str(getattr(up, "threads", "1:2:2"))}
+
+
 def available_models(folder: Path) -> list[str]:
     """Modelos NCNN completos (.param + .bin) numa pasta."""
     return sorted(p.stem for p in folder.glob("*.param") if p.with_suffix(".bin").is_file())
@@ -128,8 +133,7 @@ class Upscaler(BaseProcessor):
         self._scale = int(getattr(up, "scale", 2))
         self._fmt = str(getattr(up, "output_format", "webp"))
         self._tile = int(getattr(up, "tile", 0))
-        self._gpu = str(getattr(up, "gpu_id", "auto"))
-        self._jobs = str(getattr(up, "threads", "1:2:2"))
+        self._device = device_options(up)
         self._post_name = getattr(up, "post_preset", None)
         self._route = bool(getattr(up, "route", False))
         self._post: presets.Chain | None = None
@@ -222,8 +226,7 @@ class Upscaler(BaseProcessor):
             scale=self._scale,
             fmt=self._fmt,
             tile=self._tile,
-            gpu=self._gpu,
-            jobs=self._jobs,
+            **self._device,
         )
 
     def _route_for(self, file_path: Path) -> str:

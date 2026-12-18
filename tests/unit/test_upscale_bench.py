@@ -99,3 +99,45 @@ def test_image_name_with_percent(bench_env: Any, tmp_project: Path, capsys: Any)
     assert "falhou" not in capsys.readouterr().out
     paths = [a for c in bench_env.called("magick") for a in c[1:] if "/" in a]
     assert paths and all("%" not in a for a in paths), paths
+
+
+def test_gpu_and_threads_come_from_the_config(
+    bench_env: Any, config_factory: Any, tmp_project: Path
+) -> None:
+    """O benchmark ignorava upscale.gpu_id e upscale.threads (media outra configuração)."""
+    from emupipeline.core.config import get_config
+    from emupipeline.upscale_bench import main
+
+    current = get_config().schema.model_dump(mode="json", by_alias=True)
+    current["upscale"].update({"gpu_id": "1", "threads": "2:4:4"})
+    config_factory(current)
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 0
+    (cmd,) = bench_env.called("upscayl-bin")
+    assert cmd[cmd.index("-g") + 1] == "1"
+    assert cmd[cmd.index("-j") + 1] == "2:4:4"
+
+
+def test_default_gpu_is_not_passed(bench_env: Any) -> None:
+    from emupipeline.upscale_bench import main
+
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 0
+    (cmd,) = bench_env.called("upscayl-bin")
+    assert "-g" not in cmd and cmd[cmd.index("-j") + 1] == "1:2:2"
+
+
+def test_failure_shows_stderr(bench_env: Any, capsys: Any) -> None:
+    """O upscayl-bin escreve o erro no stderr; o benchmark mostrava o stdout (vazio)."""
+    from emupipeline.upscale_bench import main
+
+    bench_env.on("upscayl-bin", lambda cmd: (255, "progresso 0%", "vkCreateInstance failed -9"))
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 0
+    out = capsys.readouterr().out
+    assert "falhou: upscayl-bin falhou em a.png: vkCreateInstance failed -9" in out
+
+
+def test_failure_without_stderr_shows_stdout(bench_env: Any, capsys: Any) -> None:
+    from emupipeline.upscale_bench import main
+
+    bench_env.on("upscayl-bin", lambda cmd: (1, "so no stdout", ""))
+    main(["--images", "1", "--models", "realesrgan-x4plus"])
+    assert "upscayl-bin falhou em a.png: so no stdout" in capsys.readouterr().out
