@@ -640,6 +640,8 @@ class BaseProcessor(ABC):
     def end_files(self) -> None:
         """Fecha a contagem: métricas, resumo no log e relatório por arquivo."""
         elapsed = time.monotonic() - self._files_started
+        if self._tracker is not None:
+            self._tracker.close()  # o painel fica com as contagens do resumo
         tripped = self._tracker.tripped if self._tracker is not None else None
         if tripped is not None:
             done = self._tracker.snapshot()["done"] if self._tracker is not None else 0

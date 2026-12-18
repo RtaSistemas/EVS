@@ -6,6 +6,7 @@ Prioridade P1.
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -1053,6 +1054,18 @@ class CancelOnFirst(BaseProcessor):
         return "processed"
 
 
+class CancelTwoInFlight(BaseProcessor):
+    """Dois arquivos em andamento quando o cancelamento chega; o segundo termina depois."""
+
+    both_started = threading.Barrier(2)
+
+    def process_file(self, file_path: Path) -> str:
+        self.both_started.wait(timeout=5)
+        self.context.cancel.set()
+        time.sleep(0.2 if file_path.name == "f1.png" else 0.05)
+        return "processed"
+
+
 class TestCancel:
     """Cancelar no painel para o step em andamento: os que não começaram ficam de fora."""
 
@@ -1074,6 +1087,19 @@ class TestCancel:
         error.assert_not_called()  # cancelar não é erro
         lines = [str(c.args[0]) for c in warning.call_args_list]
         assert any("Cancelado" in line and "7 arquivo(s) não começaram" in line for line in lines)
+
+    def test_the_panel_gets_the_final_counts(self, config_factory: Any, tmp_project: Path) -> None:
+        """O arquivo que termina depois do Cancelar entra no último andamento do painel."""
+        from emupipeline.core.progress import progress_sink
+
+        config_factory()
+        files = _files(tmp_project, [f"f{i}.png" for i in range(6)])
+        snaps: list[dict[str, Any]] = []
+        p = CancelTwoInFlight("Cancel")
+        with progress_sink(snaps.append):
+            p.run_parallel(files, threads=2)
+        assert p.get_stats() == {"processed": 2}
+        assert snaps[-1]["counts"] == {"processed": 2} and snaps[-1]["done"] == 2
 
     def test_without_cancel_every_file_runs(self, config_factory: Any, tmp_project: Path) -> None:
         config_factory()

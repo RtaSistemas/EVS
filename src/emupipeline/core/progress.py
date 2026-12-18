@@ -415,6 +415,15 @@ class ProgressTracker:
             if self.tripped is None:
                 self.tripped = reason
 
+    def close(self) -> None:
+        """
+        Fim do lote: o painel recebe as contagens finais, mesmo dentro do intervalo.
+
+        Sem isto, o arquivo que termina depois de um Cancelar (ou de um disparo) some do
+        último andamento: `finish()` só força o aviso quando todos terminaram.
+        """
+        self.tick(force=True)
+
     def tick(self, force: bool = False) -> None:
         """Avisa o painel e escreve no log, se já passou tempo suficiente."""
         now = time.monotonic()
