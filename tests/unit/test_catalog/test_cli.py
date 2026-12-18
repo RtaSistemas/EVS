@@ -120,7 +120,7 @@ class TestCommands:
             assert run("--db", db, "status") == 0
         out, _err = read()
         assert "jogos (c\\xf3pia)" in out  # devices: a pasta, escapada
-        assert "gbjap\\xe3o" in out  # status: o sistema (nome normalizado, escapado)
+        assert "gbjapão" in out  # status: o sistema (Latin-1 lido como texto)
 
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2

@@ -65,6 +65,32 @@ class TestSystemForFolder:
         assert "psx" in known_systems()
 
 
+class TestNonUtf8FolderNames:
+    """Pasta com nome Latin-1/cp1252 (bytes que não são UTF-8): o sistema é texto legível."""
+
+    def test_latin1_bytes_become_the_letter(self) -> None:
+        folder = b"Jogos Pok\xe9mon".decode("utf-8", "surrogateescape")  # como o os.listdir dá
+        assert system_for_folder(folder) == "jogospokémon"
+
+    def test_cp1252_only_bytes_too(self) -> None:
+        folder = b"Rock\x92n Roll".decode("utf-8", "surrogateescape")  # 0x92 = ’ no cp1252
+        assert normalize_key(folder) == "rock’nroll"
+
+    def test_byte_undefined_in_cp1252_falls_back_to_latin1(self) -> None:
+        folder = b"X\x81Y".decode("utf-8", "surrogateescape")
+        assert normalize_key(folder) == "x\x81y"
+
+    def test_utf8_names_are_unchanged(self) -> None:
+        assert system_for_folder("Jogos Pokémon") == "jogospokémon"
+
+    def test_lone_surrogate_that_is_not_a_byte_is_kept(self) -> None:
+        assert normalize_key("a\ud800b") == "a\ud800b"
+
+    def test_config_alias_matches_the_latin1_folder(self) -> None:
+        folder = b"Jogos Pok\xe9mon".decode("utf-8", "surrogateescape")
+        assert system_for_folder(folder, {"Jogos Pokémon": "gb"}) == "gb"
+
+
 class TestDetectRomsRoot:
     def test_finds_emudeck_layout(self, tmp_path: Path) -> None:
         (tmp_path / "Emulation" / "roms" / "snes").mkdir(parents=True)

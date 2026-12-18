@@ -151,7 +151,7 @@ class TestOddFolders:
         report = _scan(conn, root, detect_root=False)
         assert report.new == 1
         (system,) = conn.execute("SELECT system FROM file").fetchone()
-        assert system == "jap\\xe3o"
+        assert system == "japão"  # Latin-1 lido como texto, não "\\xe3"
 
     def test_a_cue_with_a_non_utf8_track_links_it(self, conn, tmp_path: Path) -> None:
         from emupipeline.catalog.db import path_from_db

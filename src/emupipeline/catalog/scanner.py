@@ -184,7 +184,7 @@ class Scanner:
     # ── percurso ──────────────────────────────────────────────────────────
 
     def _system_for(self, relpath: str) -> str | None:
-        """Sistema da pasta; pasta com nome que não é UTF-8 vira um rótulo legível (\\xe3)."""
+        """Sistema da pasta; nome que não é UTF-8 é lido como cp1252/Latin-1 (systems)."""
         if self.opts.system:
             system = system_for_folder(self.opts.system, self.opts.aliases)
         else:
