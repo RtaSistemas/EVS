@@ -29,6 +29,7 @@ from emupipeline.core import done, imaging, presets, triage
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
+from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.tools.locate import binary_path, installed_data_dir
@@ -238,7 +239,7 @@ class Upscaler(BaseProcessor):
 
     def _nearest(self, file_path: Path, dest: Path) -> str:
         """Pixel art: ampliação inteira por vizinho mais próximo (a rede neural borra sprites)."""
-        before = file_path.stat().st_size
+        before = freed_size(file_path)
 
         def write(tmp: Path) -> None:
             imaging.apply(
@@ -284,7 +285,7 @@ class Upscaler(BaseProcessor):
 
     def _neural(self, file_path: Path, dest: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
         """upscayl-bin → preset (opcional) → decodifica → no lugar (o anterior é guardado)."""
-        before = file_path.stat().st_size
+        before = freed_size(file_path)
         raw = dest.with_name(f".{dest.stem}.raw.{self._fmt}")
         try:
             result = run_program(self._command(file_path, raw), timeout=TIMEOUT_S)

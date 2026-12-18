@@ -17,6 +17,7 @@ from typing import Any
 from emupipeline.core import done, imaging, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
+from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 
@@ -122,7 +123,7 @@ class ImageNormalize(BaseProcessor):
             if not checked:
                 raise imaging.ImagingError(f"saída não decodifica: {checked}")
 
-        before = file_path.stat().st_size
+        before = freed_size(file_path)
         try:
             self.replace_in_place(file_path, dest, write, reason=f"normalizar {name}", done_key=key)
         except (imaging.ImagingError, OSError) as exc:
