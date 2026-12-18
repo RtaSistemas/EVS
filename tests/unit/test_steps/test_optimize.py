@@ -646,3 +646,31 @@ class TestFfmpegFailureText:
         result, errors, _ = self._fail(programs, optimizer, tmp_path, 1, "\n  \n")
         (msg,) = errors
         assert msg.endswith("ffmpeg falhou (1): (sem mensagem)")
+
+
+class TestInterrupted:
+    """Ctrl+C no meio do ffmpeg: "interrompido", não um erro do arquivo."""
+
+    @pytest.mark.parametrize(
+        ("rc", "stderr"),
+        [
+            (255, "frame= 10 fps=1\nExiting normally, received signal 2.\n"),
+            (255, "Exiting normally, received signal 15.\n"),
+            (-2, ""),
+            (-15, ""),
+        ],
+    )
+    def test_interrupt_is_not_a_file_error(self, programs, optimizer, tmp_path, rc, stderr):
+        result, errors, warning = TestFfmpegFailureText()._fail(
+            programs, optimizer, tmp_path, rc, stderr
+        )
+        assert result == "interrupted"
+        assert errors == []
+        assert "interrompido" in warning.call_args.args[0]
+
+    @pytest.mark.parametrize(
+        ("rc", "stderr"), [(255, "received signal 9.\n"), (-9, ""), (1, "received signal 2.\n")]
+    )
+    def test_other_endings_are_errors(self, programs, optimizer, tmp_path, rc, stderr):
+        result, errors, _ = TestFfmpegFailureText()._fail(programs, optimizer, tmp_path, rc, stderr)
+        assert result == "error" and len(errors) == 1

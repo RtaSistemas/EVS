@@ -13,6 +13,8 @@ Mudanças v5:
 
 from __future__ import annotations
 
+import re
+import signal
 import subprocess
 import time
 from typing import TYPE_CHECKING, Any
@@ -73,6 +75,7 @@ class VideoOptimizer(BaseProcessor):
             {
                 "skipped_codec": f"pulados — já estão em {pretty}",
                 "optimized": f"reencodados para {pretty}",
+                "interrupted": "interrompidos (Ctrl+C)",
             }
         )
 
@@ -163,6 +166,11 @@ class VideoOptimizer(BaseProcessor):
             self._report_done(file_path, before, after, current, time.monotonic() - start)
             return "optimized"
 
+        except _Interrupted:
+            # Ctrl+C (ou SIGTERM) chega também ao ffmpeg: não é um defeito do arquivo.
+            self.logger.warning(f"{file_path.name}: interrompido (Ctrl+C); o original ficou")
+            self.note(detail="interrompido")
+            return "interrupted"
         except subprocess.TimeoutExpired:
             self.logger.error(f"Timeout ao processar: {file_path.name}")
             self.note(detail="timeout do ffmpeg")
@@ -245,7 +253,26 @@ class VideoOptimizer(BaseProcessor):
         result = run_program(cmd, timeout=3600, text=False)
         if result.returncode != 0:
             stderr = (result.stderr or b"").decode(errors="replace")
+            if _interrupted(result.returncode, stderr):
+                raise _Interrupted
             raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {_ffmpeg_reason(stderr)}")
+
+
+_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+_SIGNAL_LINE = re.compile(r"received signal (\d+)")
+
+
+class _Interrupted(Exception):  # noqa: N818 — é um estado, não um erro do arquivo
+    """O ffmpeg parou por Ctrl+C (SIGINT) ou SIGTERM."""
+
+
+def _interrupted(returncode: int, stderr: str) -> bool:
+    """O ffmpeg saiu por Ctrl+C/SIGTERM? Morto pelo sinal (código negativo) ou saindo
+    com 255 e "received signal 2" (ele trata o sinal e sai sozinho)."""
+    if returncode in tuple(-s for s in _STOP_SIGNALS):
+        return True
+    found = _SIGNAL_LINE.search(stderr)
+    return returncode == 255 and found is not None and int(found.group(1)) in _STOP_SIGNALS
 
 
 _REASON_LINES = 2  # o ffmpeg termina com o motivo; a linha antes dá o contexto
