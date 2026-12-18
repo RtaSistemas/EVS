@@ -125,11 +125,13 @@ def partial_path(dest: Path, tag: str = "") -> Path:
 
     O nome cabe em NAME_MAX bytes: se preciso, o começo do nome original é cortado
     (em bytes, sem partir um caractere). Extensão com mais de `_MAX_SUFFIX` bytes
-    não é extensão: vira parte do nome.
+    não é extensão: vira parte do nome. `%` vira `_` (o ImageMagick expande `%d`
+    num nome: o parcial de `50%d off.png` iria para `500 off.png`).
     """
     stem, suffix = dest.stem, dest.suffix
     if len(os.fsencode(suffix)) > _MAX_SUFFIX:
         stem, suffix = dest.name, ""
+    stem, suffix = stem.replace("%", "_"), suffix.replace("%", "_")
     budget = NAME_MAX - len(os.fsencode(f"{PARTIAL_PREFIX}{tag}{suffix}"))
     while len(os.fsencode(stem)) > budget:
         stem = stem[:-1]

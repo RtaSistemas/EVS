@@ -86,3 +86,16 @@ def test_dispatched_by_the_main_cli(bench_env: Any, monkeypatch: Any) -> None:
     with pytest.raises(SystemExit) as exc:
         cli.main()
     assert exc.value.code == 0
+
+
+def test_image_name_with_percent(bench_env: Any, tmp_project: Path, capsys: Any) -> None:
+    """`50%d.png`: o magick não pode ver o `%` (leria `500.png`)."""
+    from emupipeline.upscale_bench import main
+
+    imgs = tmp_project / "source" / "images"
+    for p in imgs.iterdir():
+        p.rename(imgs / f"50%d {p.name}")
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 0
+    assert "falhou" not in capsys.readouterr().out
+    paths = [a for c in bench_env.called("magick") for a in c[1:] if "/" in a]
+    assert paths and all("%" not in a for a in paths), paths

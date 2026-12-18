@@ -10,14 +10,19 @@ Todo `magick` passa por `run_magick`, que:
   os núcleos com vários arquivos ao mesmo tempo).
 
 Arquivos vão sempre como caminho absoluto (`file_arg`): um nome como
-`msl:x` ou `-write` nunca vira opção ou formato.
+`msl:x` ou `-write` nunca vira opção ou formato. Nome com `%` nunca chega ao
+magick (ele troca `%d`/`%o`/`%x` pelo número da cena: `50%d off.png` vira
+`500 off.png`): `_SafeNames` dá a ele um nome sem `%` numa pasta temporária.
 """
 
 from __future__ import annotations
 
 import functools
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -27,6 +32,7 @@ from emupipeline.core.verify import Failed, Result, Verified
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from types import TracebackType
 
     from emupipeline.core.presets import Chain
 
@@ -99,10 +105,88 @@ def run_magick(
 
 
 def file_arg(path: Path, *, fmt: str | None = None) -> str:
-    """Caminho absoluto para o `magick`; com `fmt`, o formato vai explícito (webp:/x)."""
+    """
+    Caminho absoluto para o `magick`; com `fmt`, o formato vai explícito (webp:/x).
+
+    Recusa `%` no caminho: o magick o expandiria (use `_SafeNames`).
+    """
     if not path.is_absolute():
         raise ValueError(f"caminho de imagem precisa ser absoluto: {path}")
+    if "%" in str(path):
+        raise ValueError(f"caminho com % não vai para o magick: {path}")
     return f"{fmt}:{path}" if fmt else str(path)
+
+
+class _SafeNames:
+    """
+    Nomes sem `%` para o magick (ele expande `%d`, `%o`, `%x` nos nomes).
+
+    `src(p)`: um link físico de `p` (cópia, se o link não é possível) numa pasta
+    temporária própria. `dest(p)`: um nome na mesma pasta; ao sair sem erro, o
+    arquivo gravado vai para `p`. Caminho sem `%` passa como está. A pasta
+    temporária some ao sair, com ou sem erro.
+    """
+
+    def __init__(self) -> None:
+        self._tmp: tempfile.TemporaryDirectory[str] | None = None
+        self._outputs: list[tuple[Path, Path]] = []
+        self._count = 0
+
+    def __enter__(self) -> _SafeNames:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        try:
+            if exc_type is None:
+                for staged, final in self._outputs:
+                    try:
+                        shutil.move(staged, final)
+                    except OSError as err:
+                        raise ImagingError(f"não consegui gravar {final}: {err}") from None
+        finally:
+            if self._tmp is not None:
+                self._tmp.cleanup()
+
+    def _private(self, path: Path) -> Path:
+        """Um nome novo, sem `%`, na pasta temporária (criada na primeira vez)."""
+        if self._tmp is None:
+            self._tmp = tempfile.TemporaryDirectory(prefix="emupipeline-magick-")
+        if "%" in self._tmp.name:
+            raise ImagingError(
+                f"a pasta temporária {self._tmp.name} tem %: o magick não lê nomes com %"
+                f" ({path.name}); escolha outra em TMPDIR"
+            )
+        self._count += 1
+        return Path(self._tmp.name) / f"{self._count}{path.suffix.replace('%', '')}"
+
+    def src(self, path: Path) -> Path:
+        """Caminho que o magick pode ler com o conteúdo de `path`."""
+        if "%" not in str(path):
+            return path
+        safe = self._private(path)
+        try:
+            os.link(path, safe)
+        except OSError:
+            try:
+                shutil.copyfile(path, safe)
+            except OSError as err:
+                raise ImagingError(
+                    f"o magick não lê nome com % e não consegui ligar nem copiar {path}: {err}"
+                ) from None
+        return safe
+
+    def dest(self, path: Path) -> Path:
+        """Caminho onde o magick grava; vai para `path` ao sair sem erro."""
+        if "%" not in str(path):
+            return path
+        safe = self._private(path)
+        self._outputs.append((safe, path))
+        return safe
 
 
 def _error(result: subprocess.CompletedProcess[str]) -> str:
@@ -112,9 +196,11 @@ def _error(result: subprocess.CompletedProcess[str]) -> str:
 
 def identify(path: Path, *, parallel: bool = False) -> ImageInfo:
     """Formato, largura e altura (primeiro quadro)."""
-    result = run_magick(
-        ["identify", "-format", "%m %w %h\n", file_arg(path) + "[0]"], parallel=parallel
-    )
+    with _SafeNames() as names:
+        result = run_magick(
+            ["identify", "-format", "%m %w %h\n", file_arg(names.src(path)) + "[0]"],
+            parallel=parallel,
+        )
     if result.returncode != 0:
         raise ImagingError(_error(result))
     fmt, width, height = result.stdout.split()[:3]
@@ -129,18 +215,19 @@ def decode_check(path: Path, *, parallel: bool = False) -> Result:
     Sem ImageMagick, o resultado é Failed (nunca "aprovado sem conferir").
     """
     try:
-        result = run_magick(
-            [
-                "-regard-warnings",
-                file_arg(path),
-                "-format",
-                "%m %w %h\n",
-                "-write",
-                "info:-",
-                "null:",
-            ],
-            parallel=parallel,
-        )
+        with _SafeNames() as names:
+            result = run_magick(
+                [
+                    "-regard-warnings",
+                    file_arg(names.src(path)),
+                    "-format",
+                    "%m %w %h\n",
+                    "-write",
+                    "info:-",
+                    "null:",
+                ],
+                parallel=parallel,
+            )
     except ImagingError as exc:
         return Failed(str(exc))
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -169,17 +256,27 @@ def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> N
 
     A transparência é mantida (o WebP guarda canal alfa): um logo continua sem fundo.
     """
-    _run_or_fail(
-        [
-            file_arg(src) + "[0]",
-            "-quality",
-            str(int(quality)),
-            "-define",
-            "webp:method=4",
-            file_arg(dest, fmt="webp"),
-        ],
-        parallel=parallel,
-    )
+    with _SafeNames() as names:
+        _run_or_fail(
+            [
+                file_arg(names.src(src)) + "[0]",
+                "-quality",
+                str(int(quality)),
+                "-define",
+                "webp:method=4",
+                file_arg(names.dest(dest), fmt="webp"),
+            ],
+            parallel=parallel,
+        )
+
+
+def resize(
+    src: Path, dest: Path, geometry: str, *, fmt: str = "png", parallel: bool = False
+) -> None:
+    """Grava em `dest` (formato `fmt`) o primeiro quadro de `src` no tamanho `geometry`."""
+    with _SafeNames() as names:
+        args = [file_arg(names.src(src)) + "[0]", "-resize", geometry]
+        _run_or_fail([*args, file_arg(names.dest(dest), fmt=fmt)], parallel=parallel)
 
 
 def rmse(a: Path, b: Path) -> float:
@@ -188,7 +285,9 @@ def rmse(a: Path, b: Path) -> float:
 
     O `magick compare` sai com 1 quando as imagens diferem; só 2 é erro.
     """
-    result = run_magick(["compare", "-metric", "RMSE", file_arg(a), file_arg(b), "null:"])
+    with _SafeNames() as names:
+        args = ["compare", "-metric", "RMSE", file_arg(names.src(a)), file_arg(names.src(b))]
+        result = run_magick([*args, "null:"])
     match = re.search(r"\(([0-9.eE+-]+)\)", result.stderr)
     if result.returncode > 1 or match is None:
         raise ImagingError(_error(result))
@@ -202,7 +301,12 @@ def measure(path: Path, *, parallel: bool = False) -> ImageStats:
     Nitidez = RMSE entre a imagem (em cinza, até 512 px) e ela mesma borrada
     (0x2): imagem nítida muda muito, imagem já borrada quase nada.
     """
-    first = file_arg(path) + "[0]"
+    with _SafeNames() as names:
+        return _measure(file_arg(names.src(path)) + "[0]", parallel=parallel)
+
+
+def _measure(first: str, *, parallel: bool) -> ImageStats:
+    """As duas chamadas de `measure` (`first` já é o argumento do magick)."""
     r = run_magick(
         ["identify", "-format", "%m %w %h %k %[fx:mean] %[fx:standard_deviation]\n", first],
         parallel=parallel,
@@ -241,11 +345,13 @@ def dhash(path: Path, *, parallel: bool = False) -> int:
     Hash perceptual de 64 bits (dHash): cinza 9x8, cada bit diz se um pixel é
     mais claro que o vizinho da direita. Imagens parecidas têm hashes próximos.
     """
-    r = run_magick(
-        [file_arg(path) + "[0]", "-colorspace", "gray", "-resize", "9x8!", "-depth", "8", "gray:-"],
-        parallel=parallel,
-        text=False,
-    )
+    with _SafeNames() as names:
+        first = file_arg(names.src(path)) + "[0]"
+        r = run_magick(
+            [first, "-colorspace", "gray", "-resize", "9x8!", "-depth", "8", "gray:-"],
+            parallel=parallel,
+            text=False,
+        )
     px = bytes(r.stdout)
     if r.returncode != 0 or len(px) != 72:
         err = bytes(r.stderr).decode(errors="replace")[-200:]
@@ -268,4 +374,10 @@ def version() -> str:
 
 def apply(src: Path, dest: Path, chain: Chain, *, fmt: str, parallel: bool = False) -> None:
     """Grava em `dest` (formato `fmt`) a imagem `src` com as operações do preset validado."""
-    _run_or_fail([file_arg(src) + "[0]", *chain.args(), file_arg(dest, fmt=fmt)], parallel=parallel)
+    with _SafeNames() as names:
+        args = [
+            file_arg(names.src(src)) + "[0]",
+            *chain.args(),
+            file_arg(names.dest(dest), fmt=fmt),
+        ]
+        _run_or_fail(args, parallel=parallel)

@@ -9,6 +9,10 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Correções achadas rodando o programa (lote L, 2026-12-18)
+
+- **Imagem com `%` no nome:** o ImageMagick troca `%d`/`%o`/`%x` pelo número da cena; `50%d off.png` fazia ele ler `500 off.png` (a imagem errada substituía a do usuário) e gravar num nome perdido. Agora nenhum caminho com `%` chega ao `magick`: a entrada vai por um link físico (ou cópia) com nome seguro numa pasta temporária, e a saída é gravada lá e movida para o destino. O temporário ao lado do arquivo troca `%` por `_`.
+
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 
 - **Organizar imagens:** com `sf2.png` e a capa do clone `Street Fighter II' - Champion Edition.png` na caixa de entrada, `sf2.png` na biblioteca ficava com a capa do clone (todo exato empatava e decidia a ordem alfabética do caminho). Agora o nome da ROM vence o título, o título vence o aproximado, e a imagem do próprio jogo vence a de um clone; uma capa de clone já colocada é trocada pela do jogo na próxima execução.

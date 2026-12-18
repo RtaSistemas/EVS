@@ -541,3 +541,29 @@ class TestLongNames:
         assert partial_path(tmp_path / f"a{ok}", "-t").name == f"{PARTIAL_PREFIX}a-t{ok}"
         long = "." + "e" * 32
         assert partial_path(tmp_path / f"a{long}", "-t").name == f"{PARTIAL_PREFIX}a{long}-t"
+
+
+class TestPercentInPartialNames:
+    """O magick expande `%d` no nome: o parcial de `50%d off.png` ia para `500 off`."""
+
+    def test_partial_name_has_no_percent(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        p = partial_path(tmp_path / "50%d off.p%ng", "-t")
+        assert p.name == f"{PARTIAL_PREFIX}50_d off-t.p_ng"
+        assert p.parent == tmp_path
+
+    def test_long_extension_with_percent(self, tmp_path):
+        from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
+
+        long = "." + "%" * 32
+        assert partial_path(tmp_path / f"a{long}").name == f"{PARTIAL_PREFIX}a.{'_' * 32}"
+
+    def test_atomic_write_temp_has_no_percent(self, tmp_path):
+        from emupipeline.core.transaction import atomic_write
+
+        dest = tmp_path / "50%d off.webp"
+        with atomic_write(dest) as tmp:
+            assert "%" not in tmp.name
+            tmp.write_bytes(b"x")
+        assert dest.read_bytes() == b"x"

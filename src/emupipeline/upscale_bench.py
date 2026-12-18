@@ -56,9 +56,7 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
     info = imaging.identify(img)
     run_dir = Path(tempfile.mkdtemp(prefix=f"{model}-{tile}-", dir=work))  # nomes únicos
     small = run_dir / "small.png"
-    imaging.run_magick(
-        [imaging.file_arg(img) + "[0]", "-resize", f"{100 / scale:.4f}%", f"png:{small}"]
-    )
+    imaging.resize(img.resolve(), small, f"{100 / scale:.4f}%")
     out = run_dir / "up.png"
     cmd = upscayl_command(
         binary, small, out, model=model, models_dir=models_dir, scale=scale, fmt="png", tile=tile
@@ -69,9 +67,7 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
     if result.returncode != 0 or not out.is_file():
         raise imaging.ImagingError(f"upscayl-bin falhou em {img.name}: {result.stdout[-200:]}")
     same = run_dir / "same.png"
-    imaging.run_magick(
-        [imaging.file_arg(out), "-resize", f"{info.width}x{info.height}!", f"png:{same}"]
-    )
+    imaging.resize(out, same, f"{info.width}x{info.height}!")
     return seconds, imaging.rmse(same, img.resolve())
 
 

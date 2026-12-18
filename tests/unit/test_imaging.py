@@ -437,3 +437,293 @@ class TestProgramFailures:
             imaging.to_webp(tmp_path / "a.png", tmp_path / "o", quality=80)
         with pytest.raises(imaging.ImagingError, match="magick não rodou"):
             imaging.apply(tmp_path / "a.png", tmp_path / "o", presets.parse(["strip"]), fmt="png")
+
+
+def _expand_like_magick(arg: str) -> str:
+    """O que o ImageMagick faz com um nome: `%d`/`%o`/`%x` viram número da cena."""
+    import re as _re
+
+    return _re.sub(r"%(\d*)[dox]", lambda m: "0".zfill(int(m.group(1) or 1)), arg)
+
+
+class TestPercentInNames:
+    """`50%d off.png`: o magick lia `500 off.png` e gravava num nome errado."""
+
+    @staticmethod
+    def _paths_in(calls: list[list[str]]) -> list[str]:
+        return [a for c in calls for a in c[1:] if "/" in a]
+
+    def test_file_arg_refuses_a_percent(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="%"):
+            imaging.file_arg(tmp_path / "50%d off.png")
+        with pytest.raises(ValueError, match="%"):
+            imaging.file_arg(tmp_path / "50%d off.png", fmt="png")
+        assert imaging.file_arg(tmp_path / "50d off.png") == str(tmp_path / "50d off.png")
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda p, o: imaging.identify(p),
+            lambda p, o: imaging.decode_check(p),
+            lambda p, o: imaging.dhash(p),
+            lambda p, o: imaging.measure(p),
+            lambda p, o: imaging.rmse(p, p),
+            lambda p, o: imaging.to_webp(p, o, quality=80),
+            lambda p, o: imaging.apply(
+                p, o, __import__("emupipeline.core.presets").core.presets.parse(["strip"]),
+                fmt="png"),
+        ],
+    )  # fmt: skip
+    @pytest.mark.parametrize("where", ["50%d off", "pasta 100%x/50%o off"])
+    def test_no_path_argument_has_a_percent(
+        self, magick: Path, programs: Any, tmp_path: Path, call: Any, where: str
+    ) -> None:
+        src = tmp_path / "imgs" / f"{where}.png"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"conteudo do usuario")
+        seen: list[bytes] = []
+
+        def answer(cmd: list[str]) -> Any:
+            for a in cmd[1:]:
+                if "/" in a and ":" not in a.split("/")[0]:
+                    seen.append(Path(a.split("[")[0]).read_bytes())
+            if cmd[-1] == "gray:-":
+                return (0, bytes(72), b"")
+            if cmd[1] == "compare":
+                return (0, "", "0 (0)")
+            if cmd[-1].startswith(("webp:", "png:")):
+                Path(cmd[-1].split(":", 1)[1]).write_bytes(b"saida")
+            return (0, "PNG 8 6 40 0.5 0.2\n" if cmd[1] == "identify" else "0.1", "")
+
+        programs.on("magick", answer)
+        out = src.with_suffix(".out")
+        call(src, out)
+        paths = self._paths_in(programs.called("magick"))
+        assert paths and all("%" not in a for a in paths), paths
+        assert seen and set(seen) == {b"conteudo do usuario"}  # leu o arquivo certo
+        assert src.read_bytes() == b"conteudo do usuario"
+        if out.exists():
+            assert out.read_bytes() == b"saida"
+            assert sorted(p.name for p in out.parent.iterdir()) == sorted([src.name, out.name])
+
+    def test_end_to_end_with_fake_magick(
+        self, fake_magick: Any, programs: Any, tmp_path: Path, config_factory: Any
+    ) -> None:
+        """O magick falso expande `%d` como o real: a imagem certa vai para o destino."""
+        from emupipeline.core.transaction import atomic_write
+
+        config_factory()
+
+        def expanding(cmd: list[str]) -> Any:
+            return fake_magick([cmd[0], *(_expand_like_magick(a) for a in cmd[1:])])
+
+        programs.on("magick", expanding)
+        tmp_path = tmp_path / "imgs"
+        tmp_path.mkdir()
+        src = tmp_path / "50%d off.png"
+        src.write_bytes(b"PNG certo")
+        (tmp_path / "500 off.png").write_bytes(b"PNG errado")
+        dest = tmp_path / "50%d off.out.png"
+        from emupipeline.core import presets
+
+        with atomic_write(dest) as tmp:
+            imaging.apply(src, tmp, presets.parse(["strip"]), fmt="png")
+        assert dest.read_bytes() == b"PNG certo"
+        assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+            ["50%d off.png", "500 off.png", "50%d off.out.png"]
+        )
+        assert imaging.decode_check(src) == Verified("WEBP 10x10")
+
+    def test_failure_leaves_no_output_and_cleans_the_private_folder(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import tempfile
+
+        private = tmp_path / "privado"
+        private.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(private))
+        tmp_path = tmp_path / "imgs"
+        tmp_path.mkdir()
+        src = tmp_path / "50%d.png"
+        src.write_bytes(b"x")
+
+        def fail(cmd: list[str]) -> Any:
+            Path(cmd[-1].split(":", 1)[1]).write_bytes(b"meio")
+            return (1, "", "quebrou")
+
+        programs.on("magick", fail)
+        with pytest.raises(imaging.ImagingError, match="quebrou"):
+            imaging.to_webp(src, tmp_path / "50%d.webp", quality=80)
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["50%d.png"]
+        assert list(private.iterdir()) == []
+
+    def test_link_impossible_falls_back_to_a_copy(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import os
+
+        def no_link(a: Any, b: Any) -> None:
+            raise OSError(18, "Invalid cross-device link")
+
+        monkeypatch.setattr(os, "link", no_link)
+        src = tmp_path / "50%d.png"
+        src.write_bytes(b"original")
+        seen: list[bytes] = []
+        programs.on(
+            "magick",
+            lambda cmd: (
+                seen.append(Path(cmd[-1].removesuffix("[0]")).read_bytes()) or (0, "PNG 1 2\n", "")
+            ),
+        )
+        assert imaging.identify(src) == imaging.ImageInfo("PNG", 1, 2)
+        assert seen == [b"original"]
+
+    def test_hard_link_is_preferred(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import shutil
+
+        def no_copy(*a: Any, **k: Any) -> None:
+            raise AssertionError("copiou em vez de criar o link")
+
+        monkeypatch.setattr(shutil, "copyfile", no_copy)
+        monkeypatch.setattr(shutil, "copy2", no_copy)
+        monkeypatch.setattr(shutil, "copy", no_copy)
+        import tempfile
+
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))  # mesmo disco: link possível
+        src = tmp_path / "50%d.png"
+        src.write_bytes(b"original")
+        inodes: list[int] = []
+        programs.on(
+            "magick",
+            lambda cmd: (
+                inodes.append(Path(cmd[-1].removesuffix("[0]")).stat().st_ino)
+                or (0, "PNG 1 2\n", "")
+            ),
+        )
+        imaging.identify(src)
+        assert inodes == [src.stat().st_ino]
+
+    def test_neither_link_nor_copy_is_a_clear_refusal(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import os
+
+        def boom(*a: Any, **k: Any) -> None:
+            raise OSError(13, "Permission denied")
+
+        monkeypatch.setattr(os, "link", boom)
+        monkeypatch.setattr("shutil.copyfile", boom)
+        src = tmp_path / "50%d.png"
+        src.write_bytes(b"x")
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.identify(src)
+        assert str(info.value) == (
+            f"o magick não lê nome com % e não consegui ligar nem copiar {src}:"
+            " [Errno 13] Permission denied"
+        )
+        assert programs.called("magick") == []
+        result = imaging.decode_check(src)
+        assert isinstance(result, Failed) and "nome com %" in result.reason
+
+    def test_private_folder_with_a_percent_is_refused(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import tempfile
+
+        bad = tmp_path / "tmp%d"
+        bad.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(bad))
+        src = tmp_path / "50%d.png"
+        src.write_bytes(b"x")
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.identify(src)
+        (private,) = info.value.args[0].split(" ")[3:4]
+        assert private.startswith(f"{bad}/emupipeline-magick-")
+        assert str(info.value) == (
+            f"a pasta temporária {private} tem %: o magick não lê nomes com %"
+            " (50%d.png); escolha outra em TMPDIR"
+        )
+        assert programs.called("magick") == []
+        assert list(bad.iterdir()) == []
+
+    def test_names_without_percent_are_used_as_they_are(
+        self, magick: Path, programs: Any, tmp_path: Path
+    ) -> None:
+        src = tmp_path / "a.png"
+        imaging.to_webp(src, tmp_path / "a.webp", quality=80)
+        assert programs.called("magick")[-1][1] == f"{src}[0]"
+        assert programs.called("magick")[-1][-1] == f"webp:{tmp_path / 'a.webp'}"
+
+    def test_each_file_gets_its_own_private_name(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import tempfile
+
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        a, b = tmp_path / "a%d.p%ng", tmp_path / "b%d.p%ng"
+        a.write_bytes(b"A")
+        b.write_bytes(b"B")
+        seen: list[tuple[str, bytes]] = []
+
+        def answer(cmd: list[str]) -> Any:
+            for arg in cmd[2:-1]:
+                if "/" in arg:
+                    seen.append((Path(arg).name, Path(arg).read_bytes()))
+            return (0, "", "0 (0)")
+
+        programs.on("magick", answer)
+        imaging.rmse(a, b)
+        assert [c for _, c in seen[-2:]] == [b"A", b"B"]
+        assert [n for n, _ in seen[-2:]] == ["1.png", "2.png"]  # sem o % da extensão
+        assert (a.read_bytes(), b.read_bytes()) == (b"A", b"B")
+        parent = Path([x for x in programs.calls[-1] if "1.png" in x][0]).parent
+        assert parent.parent == tmp_path and parent.name.startswith("emupipeline-magick-")
+        assert not parent.exists()
+
+    def test_output_that_cannot_be_moved_is_an_imaging_error(
+        self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import shutil
+
+        def no_move(a: Any, b: Any) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(shutil, "move", no_move)
+        dest = tmp_path / "50%d.webp"
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.to_webp(tmp_path / "a.png", dest, quality=80)
+        assert str(info.value) == (
+            f"não consegui gravar {dest}: [Errno 28] No space left on device"
+        )
+
+
+class TestResize:
+    @pytest.mark.parametrize("parallel", [False, True])
+    def test_command(self, magick: Path, programs: Any, tmp_path: Path, parallel: bool) -> None:
+        src, out = tmp_path / "a.png", tmp_path / "b.png"
+        imaging.resize(src, out, "50%", parallel=parallel)
+        assert programs.calls[-1][1:] == [f"{src}[0]", "-resize", "50%", f"png:{out}"]
+        assert ("MAGICK_THREAD_LIMIT" in programs.envs[-1]) is parallel
+        imaging.resize(src, out, "10x10!", fmt="webp")
+        assert programs.calls[-1][1:] == [f"{src}[0]", "-resize", "10x10!", f"webp:{out}"]
+        assert "MAGICK_THREAD_LIMIT" not in programs.envs[-1]
+
+    def test_failure_raises(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        programs.on("magick", lambda cmd: (1, "", "ruim"))
+        with pytest.raises(imaging.ImagingError, match="ruim"):
+            imaging.resize(tmp_path / "a.png", tmp_path / "b.png", "50%")
+
+    def test_percent_names(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        src, out = tmp_path / "x" / "50%d.png", tmp_path / "x" / "50%d.out"
+        src.parent.mkdir()
+        src.write_bytes(b"a")
+
+        def answer(cmd: list[str]) -> None:
+            Path(cmd[-1].split(":", 1)[1]).write_bytes(b"b")
+
+        programs.on("magick", answer)
+        imaging.resize(src, out, "50%")
+        assert all("%" not in a for a in programs.calls[-1][1:] if "/" in a)
+        assert out.read_bytes() == b"b"
