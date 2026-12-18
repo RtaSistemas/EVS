@@ -806,3 +806,52 @@ class TestParseRobustness:
         }
         schema, _data, _notes = parse(raw, "teste")
         assert Path(schema.paths.images) == base.resolve() / "media"
+
+
+class TestFilterRegions:
+    """roms.filter_regions virava argumentos do igir: "USA,--output,/" passava."""
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "USA,--threads,1,clean,--output,/",
+            "USA,-x",
+            "U",  # 1 letra
+            "WORLDS",  # 6 letras
+            "US1",
+            "USA EUR",
+            "",
+            " , ",
+        ],
+    )
+    def test_refused(self, config_factory, bad: str) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"roms": {"filter_regions": bad}})
+        (error,) = info.value.errors
+        assert error.field == "roms.filter_regions"
+        assert error.message == (
+            "regiões separadas por vírgula, cada uma com 2 a 5 letras (ex.: WORLD,USA,EUR,JPN)"
+        )
+
+    @pytest.mark.parametrize(
+        ("given", "kept"),
+        [
+            ("WORLD,USA", "WORLD,USA"),
+            ("WORLD, usa,", "WORLD,USA"),
+            (" bra ,Eur ", "BRA,EUR"),
+            ("EU", "EU"),
+            ("WORLD,BRA,USA,EUR,JPN", "WORLD,BRA,USA,EUR,JPN"),
+            ("ASIAX", "ASIAX"),
+            ("USA,,EUR", "USA,EUR"),
+        ],
+    )
+    def test_accepted_and_normalized(self, config_factory, given: str, kept: str) -> None:
+        cfg = config_factory({"roms": {"filter_regions": given}})
+        assert cfg.get("roms", "filter_regions") == kept
+
+    def test_default_is_valid(self) -> None:
+        from emupipeline.core.config_schema import RomsConfig
+
+        assert RomsConfig().filter_regions == "WORLD,USA"

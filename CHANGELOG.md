@@ -15,6 +15,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Auditoria com nome latin-1:** `--audit` com um arquivo cujo nome não é UTF-8 fazia a execução terminar com `UnicodeEncodeError` ao gravar `audit_report.json`/`.html`. Agora o nome aparece como `\xe9` nos relatórios, e uma falha ao gravar relatório vira aviso no log.
 - **Validar ROMs com nome latin-1:** um zip com nome que não é UTF-8 derrubava o step 2 ao gravar `validation_report.txt`. Agora o nome vai com os bytes do disco.
 - **Log com nome latin-1:** o terminal e o `pipeline.log` mostravam `--- Logging error ---` com um traceback e perdiam a linha. Agora o nome aparece como `\xe9` no terminal, no log de texto e no log JSON.
+- **`roms.filter_regions`:** o texto era dividido por vírgula direto em argumentos do igir (`USA,--output,/` virava opção). Agora só aceita códigos de região com 2 a 5 letras separados por vírgula; espaços, vírgulas sobrando e minúsculas são arrumados (`WORLD, usa,` → `WORLD,USA`).
 
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 

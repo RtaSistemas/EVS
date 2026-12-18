@@ -22,6 +22,8 @@ from pydantic import (
 )
 from pydantic.functional_validators import AfterValidator, BeforeValidator
 
+_REGION = re.compile(r"[A-Z]{2,5}")
+
 
 def _refuse_blank(v: Any) -> Any:
     # Path("") é a pasta atual: um campo "vazio" apontaria para onde o comando rodou.
@@ -188,6 +190,17 @@ class RomsConfig(Section):
     """Tira do DAT gerado os jogos que são clones."""
     blacklist: list[str] = Field(default_factory=list)
     """Palavras no título que excluem o jogo (sem diferenciar maiúsculas): mahjong, quiz…"""
+
+    @field_validator("filter_regions")
+    @classmethod
+    def _regions(cls, v: str) -> str:
+        # Cada região vira um argumento do igir: nada que pareça opção ("--output") passa.
+        codes = [c.strip().upper() for c in v.split(",") if c.strip()]
+        if not codes or not all(_REGION.fullmatch(c) for c in codes):
+            raise ValueError(
+                "regiões separadas por vírgula, cada uma com 2 a 5 letras (ex.: WORLD,USA,EUR,JPN)"
+            )
+        return ",".join(codes)
 
 
 class ImagesConfig(Section):
