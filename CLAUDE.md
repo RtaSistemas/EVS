@@ -129,6 +129,20 @@ Nos testes, programas externos são simulados num ponto só: o fixture `programs
 O programa e o painel rodam no PC (Linux desktop). Não teste, não otimize e não escreva
 código para Steam Deck nem para celular. Checagem de layout: tamanhos de janela de PC.
 
+## Eficiência: trabalhar com memória, sem desperdício (regra do dono)
+
+Ineficiência não é aceitável. Paralelismo não ganha tempo: os tokens acabam e o trabalho
+para. Um agente sem memória relê o projeto do zero e repete o que já se sabe.
+
+- Faça o trabalho na própria sessão, com o que já está no contexto. Não delegue a
+  subagentes o que dá para fazer direto (correção, teste, revisão de um arquivo).
+- Subagente só quando for indispensável, com escopo estreito e um alvo conhecido; nunca
+  vários em paralelo "para cobrir tudo", nem auditorias amplas repetidas.
+- Antes de um trabalho grande, estime o custo e avise o dono; ele decide.
+- Foque no risco: perda de arquivo do usuário e segurança primeiro. Pare quando o retorno
+  cair (achados só moderados/pequenos) e entregue.
+- Leia só o trecho necessário (`grep`, `offset`/`limit`), não arquivos inteiros sem motivo.
+
 ## Regras de arquitetura (fase A)
 
 - **Programas externos:** nunca `shutil.which("x")` nem `"ffmpeg"` fixo num step.

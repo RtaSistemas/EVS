@@ -48,11 +48,18 @@ def _summary(items: list[pack.Item]) -> None:
             print(f"  ⚠ sem registro de origem (tools.lock.json): {item.rel}")
 
 
+def _print_skipped(skipped: list[str]) -> None:
+    for line in skipped:
+        print(f"  ⚠ pulado: {line}")
+
+
 def _cmd_pack(args: argparse.Namespace) -> int:
     from emupipeline.core.config import get_config
 
     cfg = get_config()
-    items = pack.collect(dats_root(cfg))
+    skipped: list[str] = []
+    items = pack.collect(dats_root(cfg), skipped)
+    _print_skipped(skipped)
     if not items:
         print("Nada baixado ainda (nem ferramentas, nem DATs).")
         return 0

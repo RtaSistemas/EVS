@@ -36,6 +36,18 @@ class CommandError(ValueError):
     """Pedido inválido (parâmetro fora das regras)."""
 
 
+def self_command(*args: str) -> list[str]:
+    """
+    `emupipeline <args>` como subprocesso, com o mesmo programa que roda o painel.
+
+    No binário do PyInstaller (`sys.frozen`) o próprio binário é o comando; instalado
+    como pacote, é o interpretador com `-m emupipeline`.
+    """
+    if getattr(sys, "frozen", False):  # pragma: no mutate — None e False são falsos
+        return [sys.executable, *args]
+    return [sys.executable, "-m", "emupipeline", *args]
+
+
 def _int(value: Any, name: str, low: int, high: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise CommandError(f"{name} deve ser um número inteiro entre {low} e {high}.")
@@ -131,6 +143,8 @@ class CommandJobs:
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
+        # Entre o start() e o Popen: um Cancelar aqui é cumprido logo que o processo existir.
+        self._launching = False  # pragma: no mutate — None e False dão no mesmo (falso)
         self._cancelled = False  # pragma: no mutate — None e False dão no mesmo (falso)
         self.last: dict[str, Any] | None = None
 
@@ -146,17 +160,18 @@ class CommandJobs:
         Raises:
             CommandError: comando desconhecido ou parâmetro inválido.
         """
-        base = [sys.executable, "-m", "emupipeline"]
         if kind == "upscale-bench":
-            return [*base, "upscale-bench", *_bench_args(params)]
+            return self_command("upscale-bench", *_bench_args(params))
         if kind == "catalog-scan":
-            return [*base, "catalog", "scan", *_scan_args(params)]
+            return self_command("catalog", "scan", *_scan_args(params))
         if kind == "catalog-import-dat":
-            return [*base, "catalog", "import-dat", *_dat_args(params)]
+            return self_command("catalog", "import-dat", *_dat_args(params))
         if kind == "dats-fetch":
-            return [*base, "dats", "fetch", *_dats_args(params)]
+            return self_command("dats", "fetch", *_dats_args(params))
         if kind == "archive-pack":
-            return [*base, "archive", "pack", *(["--dry-run"] if params.get("dry_run") else [])]
+            return self_command(
+                "archive", "pack", *(["--dry-run"] if params.get("dry_run") else [])
+            )
         raise CommandError(f"Comando desconhecido: {kind}")
 
     def start(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -182,6 +197,7 @@ class CommandJobs:
             self.last = job
             started = dict(job)  # antes da thread: ela pode terminar e mudar o job
             self.events.publish("cmdjob", job=started)
+            self._launching = True
             self._thread = threading.Thread(
                 target=self._run, args=(job, cmd), name="emupipeline-command", daemon=True
             )
@@ -193,13 +209,20 @@ class CommandJobs:
         Encerra o comando em andamento (senha esquecida, download parado).
 
         Returns:
-            True se havia um processo e ele foi avisado para terminar.
+            True se havia um processo e ele foi avisado para terminar (ou, se ele ainda
+            está nascendo, se vai ser parado assim que existir).
         """
         with self._lock:
+            if self._launching:
+                self._cancelled = True  # o processo ainda não existe: _run para ele ao nascer
+                return True
             proc = self._proc
             if proc is None or proc.poll() is not None:
                 return False
             self._cancelled = True
+        return self._stop(proc)
+
+    def _stop(self, proc: Any) -> bool:
         if stop_gently(proc):
             return True
         # Não deu para mandar o sinal (instalação em /opt já roda como root).
@@ -223,6 +246,10 @@ class CommandJobs:
             ):
                 with self._lock:
                     self._proc = proc
+                    self._launching = False  # pragma: no mutate — só lido como booleano
+                    stop_now = self._cancelled
+                if stop_now:
+                    self._stop(proc)
                 if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo
                     raise RuntimeError("estado interno inválido: proc.stdout é None")  # pragma: no mutate — inalcançável  # fmt: skip
                 for line in proc.stdout:
@@ -237,6 +264,7 @@ class CommandJobs:
             self.events.publish("cmd", job=job["id"], line=f"Não foi possível iniciar: {exc}")
         with self._lock:
             self._proc = None
+            self._launching = False  # pragma: no mutate — só lido como booleano
             cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
         job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"

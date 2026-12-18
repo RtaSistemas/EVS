@@ -103,6 +103,52 @@ class TestNormalMode:
         game = ET.parse(tmp_project / "output" / "gamelist.xml").getroot().find("game")  # noqa: S314 — XML gerado pelo próprio teste
         assert game is not None and game.findtext("image") == str(images / "capcom" / "sf2.webp")
 
+    def test_rom_path_is_relative_to_the_gamelist_folder(self, dat, config_factory, tmp_project):
+        """gamelist.xml dentro da pasta das ROMs (como o ES lê): <path> é ./sf2.zip.
+
+        Antes era relativo à pasta acima das ROMs (./roms/sf2.zip), e o ES não achava o jogo.
+        """
+        roms = tmp_project / "output" / "roms"
+        config_factory({"paths": {"output_xml": str(roms / "gamelist.xml")}})
+        (roms / "sf2.zip").write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        game = _parse(roms / "gamelist.xml").find("game")
+        assert game is not None and game.findtext("path") == "./sf2.zip"
+
+    def test_rom_outside_the_gamelist_folder_uses_the_full_path(
+        self, dat, config_factory, tmp_project, tmp_path
+    ):
+        xml = tmp_path / "gamelists" / "mame" / "gamelist.xml"
+        xml.parent.mkdir(parents=True)
+        config_factory({"paths": {"output_xml": str(xml)}})
+        rom = tmp_project / "output" / "roms" / "sf2.zip"
+        rom.write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        game = _parse(xml).find("game")
+        assert game is not None and game.findtext("path") == str(rom)
+
+    def test_entry_written_with_the_old_path_is_merged(self, dat, config_factory, tmp_project):
+        """Gamelist gravado antes da correção (./roms/sf2.zip): os campos do usuário vêm junto."""
+        roms = tmp_project / "output" / "roms"
+        xml = roms / "gamelist.xml"
+        config_factory({"paths": {"output_xml": str(xml)}})
+        xml.write_text(
+            "<gameList><game><path>./roms/sf2.zip</path><favorite>true</favorite></game>"
+            "</gameList>",
+            encoding="utf-8",
+        )
+        (roms / "sf2.zip").write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        games = _parse(xml).findall("game")
+        assert [g.findtext("path") for g in games] == ["./sf2.zip"]
+        assert games[0].findtext("favorite") == "true"
+
     def test_entries_stat_set(self, generator, tmp_project):
         (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
         generator.run()
@@ -280,3 +326,129 @@ def test_kept_originals_are_not_in_the_gamelist(config_factory, tmp_project, sam
     step = MetadataGenerator()
     step.run(dat=DatMaster(sample_dat))
     assert step.get_stats()["entries"] == 1
+
+
+# ---------------------------------------------------------------------------
+# gamelist.xml que já existe (ES-DE grava favoritos, contagem de partidas…)
+# ---------------------------------------------------------------------------
+
+
+def _parse(path):
+    import xml.etree.ElementTree as ET
+
+    return ET.parse(path).getroot()  # noqa: S314 — XML gerado pelo próprio teste
+
+
+class TestExistingGamelist:
+    OLD = (
+        "<gameList>"
+        "<game><path>./roms/sf2.zip</path><name>Nome do usuário</name>"
+        "<favorite>true</favorite><playcount>42</playcount></game>"
+        "<game><path>./roms/ff7.chd</path><name>FF7</name><favorite>true</favorite></game>"
+        "</gameList>"
+    )
+
+    def _run(self, dat, config_factory, tmp_project, old: str):
+        config_factory()
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
+        xml = tmp_project / "output" / "gamelist.xml"
+        xml.write_text(old, encoding="utf-8")
+        MetadataGenerator(dat=dat).run()
+        return xml
+
+    def test_user_fields_are_kept_and_the_step_fields_win(self, dat, config_factory, tmp_project):
+        """Antes: tree.write apagava favorite/playcount de todos os jogos."""
+        xml = self._run(dat, config_factory, tmp_project, self.OLD)
+        games = {g.findtext("path"): g for g in _parse(xml).findall("game")}
+        sf2 = games["./roms/sf2.zip"]
+        assert sf2.findtext("favorite") == "true" and sf2.findtext("playcount") == "42"
+        assert sf2.findtext("name").startswith("Street Fighter")
+        assert len(sf2.findall("name")) == 1
+
+    def test_entries_the_step_does_not_generate_are_kept(self, dat, config_factory, tmp_project):
+        xml = self._run(dat, config_factory, tmp_project, self.OLD)
+        games = {g.findtext("path"): g for g in _parse(xml).findall("game")}
+        assert games["./roms/ff7.chd"].findtext("favorite") == "true"
+
+    def test_old_gamelist_goes_to_the_originals_folder(self, dat, config_factory, tmp_project):
+        xml = self._run(dat, config_factory, tmp_project, self.OLD)
+        (kept,) = xml.parent.glob(".emupipeline-original/*/files/gamelist.xml")
+        assert kept.read_text(encoding="utf-8") == self.OLD
+
+    def test_unreadable_gamelist_is_kept_and_replaced(self, dat, config_factory, tmp_project):
+        xml = self._run(dat, config_factory, tmp_project, "<gameList><game>")
+        assert [g.findtext("path") for g in _parse(xml).findall("game")] == ["./roms/sf2.zip"]
+        (kept,) = xml.parent.glob(".emupipeline-original/*/files/gamelist.xml")
+        assert kept.read_text(encoding="utf-8") == "<gameList><game>"
+
+    def test_second_run_with_nothing_new_does_not_rewrite(self, dat, config_factory, tmp_project):
+        """Antes: cada execução regravava o gamelist e guardava uma cópia nos originais."""
+        xml = self._run(dat, config_factory, tmp_project, self.OLD)
+        written = xml.read_bytes()
+        inode = xml.stat().st_ino
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        step = MetadataGenerator(dat=dat)
+        step.run()
+        assert xml.read_bytes() == written
+        assert xml.stat().st_ino == inode  # não foi trocado
+        assert len(list(xml.parent.glob(".emupipeline-original/*/files/gamelist.xml"))) == 1
+        assert step.get_stats().get("entries") == 1
+
+    def test_a_change_is_written(self, dat, config_factory, tmp_project):
+        xml = self._run(dat, config_factory, tmp_project, self.OLD)
+        (tmp_project / "output" / "roms" / "kof97.zip").write_bytes(b"ROM")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        assert "./roms/kof97.zip" in {g.findtext("path") for g in _parse(xml).findall("game")}
+        assert len(list(xml.parent.glob(".emupipeline-original/*/files/gamelist.xml"))) == 2
+
+    def test_no_previous_gamelist_keeps_nothing(self, generator, tmp_project):
+        (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
+        generator.run()
+        assert not list((tmp_project / "output").glob(".emupipeline-original/*/files/*"))
+
+
+# ---------------------------------------------------------------------------
+# Imagem: o mesmo lugar onde o step 5 colocou
+# ---------------------------------------------------------------------------
+
+
+class TestImageLookup:
+    def _image(self, dat, config_factory, tmp_project, rom: str, image: str, **images):
+        config_factory({"images": images} if images else None)
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        (tmp_project / "output" / "roms" / f"{rom}.zip").write_bytes(b"ROM")
+        img = tmp_project / "output" / "images" / image
+        img.parent.mkdir(parents=True, exist_ok=True)
+        img.write_bytes(b"IMG")
+        MetadataGenerator(dat=dat).run()
+        game = _parse(tmp_project / "output" / "gamelist.xml").find("game")
+        assert game is not None
+        return game.findtext("image")
+
+    def test_flat_organization(self, dat, config_factory, tmp_project):
+        """Antes: só procurava em images/<driver>/ e o flat ficava sem imagem."""
+        found = self._image(
+            dat, config_factory, tmp_project, "sf2", "sf2.webp", organization_mode="flat"
+        )
+        assert found == "./images/sf2.webp"
+
+    def test_clone_uses_the_parent_image(self, dat, config_factory, tmp_project):
+        found = self._image(dat, config_factory, tmp_project, "sf2ce", "capcom/sf2.png")
+        assert found == "./images/capcom/sf2.png"
+
+    @pytest.mark.parametrize("ext", [".jpeg", ".gif"])
+    def test_other_image_extensions(self, dat, config_factory, tmp_project, ext):
+        found = self._image(dat, config_factory, tmp_project, "sf2", f"capcom/sf2{ext}")
+        assert found == f"./images/capcom/sf2{ext}"
+
+    def test_webp_comes_first(self, dat, config_factory, tmp_project):
+        (tmp_project / "output" / "images" / "capcom").mkdir(parents=True, exist_ok=True)
+        (tmp_project / "output" / "images" / "capcom" / "sf2.png").write_bytes(b"P")
+        found = self._image(dat, config_factory, tmp_project, "sf2", "capcom/sf2.webp")
+        assert found == "./images/capcom/sf2.webp"

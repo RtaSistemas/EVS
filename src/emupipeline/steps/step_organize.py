@@ -7,18 +7,25 @@ criando symlinks relativos ou cópias na pasta de saída organizada.
 Três fases (EVS-WO-001, T4 / decisão D3):
 
 1. **Planejar**: casa cada imagem com o DAT (sem escrever nada).
-2. **Decidir**: por destino fica um candidato — exato vence aproximado
-   (fuzzy); entre aproximados vence a maior nota; empate vai para o caminho
-   de origem em ordem alfabética. O resultado não depende da ordem das
+2. **Decidir**: por destino fica um candidato — a imagem do próprio jogo vence
+   qualquer imagem de um clone levada ao parent (o clone só fica sem imagem
+   própria); depois o nome da ROM vence o título exato, que vence o aproximado
+   (fuzzy); entre aproximados vence a maior nota. Só no empate total decide o
+   caminho de origem. O resultado não depende da ordem das
    threads (antes, duas imagens para o mesmo destino corriam uma contra a outra).
 3. **Colocar**: um escritor por destino; cria a cópia/link num temporário e
    troca por rename. O que estava lá vai para a pasta de originais.
 
 Contra execuções anteriores vale o registro `.emupipeline-placements.json` de
-cada pasta de saída: um exato substitui um aproximado; um aproximado só
-substitui outro aproximado de nota menor; nada substitui um exato nem um
+cada pasta de saída, com a mesma ordem: só um match estritamente melhor
+substitui o colocado (a imagem do próprio jogo substitui a de um clone; um
+aproximado só substitui outro de nota menor); nada substitui um
 arquivo que o registro não conhece (este só com `images.overwrite: true` e
 match exato, como antes).
+
+O registro guarda também o SHA-256 da origem: a mesma imagem, sem mudança, não é
+colocada de novo, mesmo que o step 6 já a tenha convertido (sf2.png → sf2.webp);
+a imagem trocada na caixa de entrada substitui a anterior.
 """
 
 from __future__ import annotations
@@ -33,18 +40,36 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.hashing import file_sha256
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
 
 if TYPE_CHECKING:
-    from emupipeline.core.dat_manager import DatMaster
+    from emupipeline.core.dat_manager import DatMaster, GameInfo
 
 SIDECAR = ".emupipeline-placements.json"
 
 # Resultado de _place → estatística do step
 _STAT = {"copied": "matched", "linked": "matched", "no_match": "unmatched"}
+
+
+# Qualidade do tipo de match: menor = melhor. O nome da ROM é o mais forte; o título
+# limpo pode coincidir entre jogos; o aproximado é o mais fraco.
+_KIND_ORDER = {"exact_rom": 0, "exact_title": 1, "fuzzy": 2}
+
+
+def _quality(match_type: str, score: float, clone: bool) -> tuple[bool, bool, int, float]:
+    """Chave de qualidade (menor = melhor): exato vence aproximado, sempre; depois a
+    imagem do próprio jogo antes de uma de um clone levada ao parent; depois o tipo
+    do match e a maior nota.
+
+    A imagem de um clone só fica quando não há nenhuma do próprio jogo do mesmo grau
+    (exata ou aproximada). Tipo desconhecido conta como o mais fraco.
+    """
+    kind = _KIND_ORDER.get(match_type, len(_KIND_ORDER))
+    return (kind >= _KIND_ORDER["fuzzy"], clone, kind, -score)
 
 
 @dataclass(frozen=True)
@@ -56,20 +81,32 @@ class _Candidate:
     match_type: str  # exact_rom | exact_title | fuzzy
     score: float
     rom_name: str
+    clone: bool = False  # casou com um clone, levado ao nome do parent
 
     @property
     def exact(self) -> bool:
         return self.match_type != "fuzzy"
 
-    def beats(self, match_type: str, score: float) -> bool:
-        """True se este candidato deve substituir uma colocação (match_type, score)."""
-        if self.exact:
-            return match_type == "fuzzy"
-        return match_type == "fuzzy" and self.score > score
+    def quality(self) -> tuple[bool, bool, int, float]:
+        """Chave de qualidade deste candidato (menor = melhor)."""
+        return _quality(self.match_type, self.score, self.clone)
 
-    def rank(self) -> tuple[int, float, str]:
-        """Menor = melhor: exato primeiro, maior nota, depois o caminho."""
-        return (0 if self.exact else 1, -self.score, str(self.source))
+    def beats(self, rec: dict[str, Any], rec_clone: bool | None) -> bool:
+        """True se este candidato deve substituir a colocação registrada em `rec`.
+
+        Só um match estritamente melhor substitui: nunca oscila entre execuções.
+        `rec_clone` None (não se sabe se a colocada era de um clone): a imagem do
+        próprio jogo vence; a de um clone compara como se a colocada fosse própria.
+        """
+        if rec_clone is None:
+            rec_clone = not self.clone
+        return self.quality() < _quality(
+            str(rec.get("match_type")), float(rec.get("score", 0.0)), rec_clone
+        )
+
+    def rank(self) -> tuple[bool, bool, int, float, str]:
+        """Menor = melhor: a qualidade; só em empate total, o caminho (determinístico)."""
+        return (*self.quality(), str(self.source))
 
     def describe(self) -> str:
         return f"{self.match_type} {self.score:.2f} → {self.dest.name}"
@@ -135,10 +172,11 @@ class ImageOrganizer(BaseProcessor):
         with ThreadPoolExecutor(max_workers=self.threads) as pool:
             plans = list(pool.map(lambda f: (f, self._plan(f, out_dir)), files))
 
-        # 2) Decidir: um candidato por destino
+        # 2) Decidir: um candidato por destino. O que só será relatado não disputa:
+        # cada aproximado em report_only é relatado e não tira a vez de quem coloca.
         best: dict[Path, _Candidate] = {}
         for _, plan in plans:
-            if isinstance(plan, _Candidate):
+            if isinstance(plan, _Candidate) and not self._report_only(plan):
                 current = best.get(plan.dest)
                 if current is None or plan.rank() < current.rank():
                     best[plan.dest] = plan
@@ -147,13 +185,13 @@ class ImageOrganizer(BaseProcessor):
         self._start_step_metrics(len(files))
         tracker = self.begin_files(len(files))
         for f, plan in plans:
-            if tracker.tripped is not None:
-                break  # disjuntor (WO-001 T8)
+            if tracker.tripped is not None or self.cancelled:
+                break  # disjuntor (WO-001 T8) ou Cancelar no painel
             if not isinstance(plan, _Candidate):
                 self.record_file(f, _STAT.get(plan, plan))
                 continue
-            winner = best[plan.dest]
-            if winner is not plan:
+            winner = best.get(plan.dest, plan)
+            if winner is not plan and not self._report_only(plan):
                 self.record_file(
                     f, "skipped_better_match", detail=f"{winner.source.name}: {winner.describe()}"
                 )
@@ -197,30 +235,29 @@ class ImageOrganizer(BaseProcessor):
         if game is None or match_type is None:
             self._unmatched.append(file_path.name)
             return "no_match"
-        # Clones usam o nome do parent para consolidar imagens
-        rom_name = game.parent if game.parent else game.name
-        subfolder = self._org_mode == "subfolders"
-        # Nome e pasta vêm do DAT (baixado da internet): nada de "/", "\\" ou "..".
-        if not _safe_part(rom_name) or (subfolder and not _safe_part(game.driver)):
+        stem = image_stem(out_dir, game, self._org_mode)
+        if stem is None:
             self.logger.warning(
                 f"{file_path.name}: o DAT dá um nome que sairia da pasta de imagens "
-                f"({rom_name!r}); não coloquei."
+                f"({game.parent or game.name!r}); não coloquei."
             )
             return "skipped_unsafe_name"
-        dest_dir = out_dir / game.driver if subfolder else out_dir
-        dest = dest_dir / f"{rom_name}{file_path.suffix.lower()}"
-        return _Candidate(file_path, dest, match_type, score, rom_name)
+        dest = stem.with_name(f"{stem.name}{file_path.suffix.lower()}")
+        clone = game.parent not in ("", game.name)
+        return _Candidate(file_path, dest, match_type, score, stem.name, clone)
 
     # ── fase 3: colocar ────────────────────────────────────────────────────
 
     def _place(self, c: _Candidate) -> str:
         existing = c.dest.exists() or c.dest.is_symlink()
-        if existing:
-            refusal = self._refuse_replace(c)
+        rec = self._placement(c.dest)
+        # Com registro, vale mesmo sem o arquivo: o step 6 pode tê-lo convertido.
+        if existing or rec is not None:
+            refusal = self._refuse_replace(c, rec, existing)
             if refusal is not None:
                 return refusal
 
-        report_only = not c.exact and self._fuzzy_action == "report_only"
+        report_only = self._report_only(c)
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="report_fuzzy" if report_only else f"create_{self._mode_img}",
@@ -255,21 +292,60 @@ class ImageOrganizer(BaseProcessor):
                 tmp.unlink()
             self.logger.error(f"Erro ao processar {c.source.name}: {exc}")
             return "error"
-        self._remember(c)
+        self._remember(c, file_sha256(c.source))
         return result
 
-    def _refuse_replace(self, c: _Candidate) -> str | None:
-        """Motivo para não substituir o destino existente, ou None (pode substituir)."""
-        rec = self._placement(c.dest)
+    def _report_only(self, c: _Candidate) -> bool:
+        """True se o candidato só é relatado (aproximado com fuzzy_action report_only)."""
+        return not c.exact and self._fuzzy_action == "report_only"
+
+    def _refuse_replace(
+        self, c: _Candidate, rec: dict[str, Any] | None, existing: bool
+    ) -> str | None:
+        """Motivo para não substituir o destino (ou o que foi colocado lá), ou None."""
         if rec is None:  # arquivo que o registro não conhece
             if not self._overwrite:
                 return "skipped_exists"
             return None if c.exact else "skipped_untracked"
         if rec.get("source") == str(c.source) and rec.get("match_type") == c.match_type:
-            return "skipped_exists"
-        if c.beats(str(rec.get("match_type")), float(rec.get("score", 0.0))):
+            # A mesma origem: só volta se o conteúdo mudou.
+            return "skipped_exists" if self._unchanged(c, rec, existing) else None
+        if c.beats(rec, self._recorded_clone(c, rec)):
             return None
         return "skipped_better_match"
+
+    def _recorded_clone(self, c: _Candidate, rec: dict[str, Any]) -> bool | None:
+        """A colocação registrada era de um clone? None se não dá para saber.
+
+        A versão anterior não gravava `clone`: o DAT responde pela origem registrada,
+        se ela ainda casa com um jogo que vai para este mesmo destino.
+        """
+        if "clone" in rec:
+            return bool(rec["clone"])
+        game, match_type, _ = self.dat.search_scored(
+            Path(str(rec.get("source", ""))).name, self._fuzzy_threshold
+        )
+        if game is None or match_type is None or (game.parent or game.name) != c.rom_name:
+            return None
+        return game.parent not in ("", game.name)
+
+    def _unchanged(self, c: _Candidate, rec: dict[str, Any], existing: bool) -> bool:
+        """A origem tem o conteúdo que foi colocado da última vez?"""
+        digest = file_sha256(c.source)
+        if "sha256" in rec:
+            return bool(rec["sha256"] == digest)
+        # Registro antigo, sem o hash: compara com o arquivo colocado (e guarda o hash).
+        # Se ele já virou outro formato (sf2.png → sf2.webp, talvez ampliado e com
+        # preset), não há o que comparar: conta como o mesmo — colocar o PNG de novo
+        # faria o step 6 trocar o WebP pronto por uma conversão do original.
+        if existing:
+            if file_sha256(c.dest) != digest:
+                return False
+        elif not any(c.dest.with_suffix(ext).is_file() for ext in _PLACED_IMAGE_EXTS):
+            return False
+        if self._mode == ExecutionMode.NORMAL:
+            self._remember(c, digest)
+        return True
 
     # ── registro de colocações (.emupipeline-placements.json) ──────────────
 
@@ -290,13 +366,15 @@ class ImageOrganizer(BaseProcessor):
     def _placement(self, dest: Path) -> dict[str, Any] | None:
         return self._sidecar(dest.parent).get(dest.name)
 
-    def _remember(self, c: _Candidate) -> None:
+    def _remember(self, c: _Candidate, digest: str) -> None:
         entries = self._sidecar(c.dest.parent)
         with self._sidecar_lock:
             entries[c.dest.name] = {
                 "source": str(c.source),
+                "sha256": digest,
                 "match_type": c.match_type,
                 "score": c.score,
+                "clone": c.clone,
                 "run_id": self.context.run_id,
             }
             self._dirty.add(c.dest.parent)
@@ -307,7 +385,9 @@ class ImageOrganizer(BaseProcessor):
             for folder in dirty:
                 payload = {"version": 1, "entries": self._sidecars[folder]}
                 with atomic_write(folder / SIDECAR) as tmp:
-                    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), "utf-8")
+                    # ASCII: nome que não é UTF-8 (surrogate \udce3 de um HD antigo) vira
+                    # escape e volta igual; com ensure_ascii=False a gravação levantava.
+                    tmp.write_text(json.dumps(payload, ensure_ascii=True, indent=1), "ascii")
 
     def _save_unmatched_report(self) -> None:
         if not self._unmatched or self._mode != ExecutionMode.NORMAL:
@@ -316,8 +396,30 @@ class ImageOrganizer(BaseProcessor):
         if reports_dir:
             Path(reports_dir).mkdir(parents=True, exist_ok=True)
             report = Path(reports_dir) / "unmatched_images.txt"
-            report.write_text("\n".join(sorted(self._unmatched)), encoding="utf-8")
+            # Nome que não é UTF-8: os bytes originais (não derruba o relatório).
+            report.write_text(
+                "\n".join(sorted(self._unmatched)), encoding="utf-8", errors="surrogateescape"
+            )
             self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
+
+
+# Formatos em que uma imagem colocada pode estar depois dos outros steps (WebP do step 6).
+_PLACED_IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".avif")
+
+
+def image_stem(images_dir: Path, game: GameInfo, organization_mode: str) -> Path | None:
+    """
+    Caminho (sem extensão) da imagem de um jogo em `images_dir`, como o step 5 coloca.
+
+    Clones usam o nome do parent (uma imagem por jogo); com `subfolders`, a pasta é
+    o driver. None se o DAT der um nome que sairia da pasta (o step 9 usa o mesmo).
+    """
+    rom_name = game.parent if game.parent else game.name
+    subfolder = organization_mode == "subfolders"
+    # Nome e pasta vêm do DAT (baixado da internet): nada de "/", "\\" ou "..".
+    if not _safe_part(rom_name) or (subfolder and not _safe_part(game.driver)):
+        return None
+    return (images_dir / game.driver if subfolder else images_dir) / rom_name
 
 
 def _safe_part(name: str) -> bool:

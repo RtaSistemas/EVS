@@ -121,6 +121,25 @@ class TestNotTwice:
         assert step.get_stats()["up_to_date"] == 3
         assert len(norm_env.programs.called("magick")) == calls
 
+    def test_convert_to_webp_does_not_make_the_logo_new(self, norm_env: Any) -> None:
+        """normalize grava PNG (transparência), convert faz WebP: o próximo normalize pula.
+
+        Antes, o WebP era um arquivo "novo" e voltava a PNG a cada execução (perda sem fim).
+        """
+        from emupipeline.steps.step_convert import WebPConverter
+
+        marquees = norm_env.src / "snes" / "marquees"
+        norm_env.make()().run()
+        WebPConverter(mode=ExecutionMode.NORMAL).run()
+        assert (marquees / "mario.webp").is_file()
+        kept = _kept(norm_env)
+        step = norm_env.make()()
+        step.run()
+        assert step.get_stats()["up_to_date"] == 3
+        assert "normalized" not in step.get_stats()
+        assert sorted(p.name for p in marquees.iterdir() if p.is_file()) == ["mario.webp"]
+        assert _kept(norm_env) == kept
+
     def test_other_device_runs_again(self, norm_env: Any) -> None:
         norm_env.make(device="deck")().run()
         step = norm_env.make(device="tv")()
@@ -160,3 +179,40 @@ class TestModes:
     def test_normal_mode_writes(self, norm_env: Any) -> None:
         norm_env.make()(mode=ExecutionMode.NORMAL).run()
         assert _kept(norm_env)
+
+
+class TestSymlinkedPictures:
+    """O step 5 (images.mode=symlink) deixa links em paths.images: o caminho não é seguido."""
+
+    @pytest.fixture
+    def linked(self, norm_env: Any, tmp_project: Path) -> Any:
+        store = tmp_project / "store"
+        for rel in FILES:
+            real = store / rel.replace("/", "_")
+            real.parent.mkdir(parents=True, exist_ok=True)
+            link = norm_env.src / rel
+            real.write_bytes(link.read_bytes())
+            link.unlink()
+            link.symlink_to(real)
+        norm_env.store = store
+        return norm_env
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_every_mode_sees_the_media_folder_of_the_link(
+        self, linked: Any, mode: ExecutionMode
+    ) -> None:
+        store = {p.name: p.read_bytes() for p in linked.store.iterdir()}
+        report = AuditReport()
+        step = linked.make()(mode=mode, audit=report)
+        step.run()
+        stats = step.get_stats()
+        assert "error" not in stats
+        assert stats["no_profile"] == 1
+        if mode == ExecutionMode.NORMAL:
+            assert stats["normalized"] == 3
+        elif mode == ExecutionMode.AUDIT:
+            assert len(report.entries()) == 3
+        else:
+            assert stats["dry_run"] == 3
+        # O alvo do link (fora de paths.images) nunca é alterado.
+        assert {p.name: p.read_bytes() for p in linked.store.iterdir()} == store

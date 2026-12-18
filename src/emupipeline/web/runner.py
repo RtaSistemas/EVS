@@ -275,7 +275,7 @@ class JobManager:
         return job
 
     def cancel(self) -> bool:
-        """Pede o cancelamento. O step atual termina; os seguintes não começam."""
+        """Pede o cancelamento: o step atual não começa arquivos novos; os seguintes não começam."""
         if not self.running:
             return False
         self._cancel.set()
@@ -284,7 +284,7 @@ class JobManager:
             job=self._job.id if self._job else None,
             level="WARNING",
             logger="Web",
-            msg="Cancelamento pedido. O step atual vai terminar antes.",
+            msg="Cancelamento pedido. Os arquivos em andamento terminam; nenhum outro começa.",
         )
         return True
 

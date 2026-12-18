@@ -12,7 +12,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from emupipeline.core.progress import human_size
+from emupipeline.core.progress import human_size, printable
+
+
+def _say(line: str = "", *, err: bool = False) -> None:
+    """Imprime uma linha; nome de arquivo que não é UTF-8 sai escapado (\\xe9)."""
+    print(printable(line), file=sys.stderr if err else sys.stdout)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,21 +61,27 @@ def _cmd_list(base: Path) -> int:
 
     runs = list_runs(base)
     if not runs:
-        print("Nenhum original guardado.")
+        _say("Nenhum original guardado.")
         return 0
     total = 0
-    print(f"  {'EXECUÇÃO':<24} {'ARQUIVOS':>8} {'TAMANHO':>10}  PASTAS")
+    _say(f"  {'EXECUÇÃO':<24} {'ARQUIVOS':>8} {'TAMANHO':>10}  PASTAS")
     for r in runs:
         total += r.bytes
         dirs = ", ".join(str(d) for d in r.trash_dirs) or "—"
-        print(f"  {r.run_id:<24} {r.files:>8} {human_size(r.bytes):>10}  {dirs}")
+        _say(f"  {r.run_id:<24} {r.files:>8} {human_size(r.bytes):>10}  {dirs}")
         if r.permanent:
-            print(f"  {'':<24} {r.permanent:>8} apagados de vez (não dá para restaurar)")
+            _say(f"  {'':<24} {r.permanent:>8} apagados de vez (não dá para restaurar)")
         for d in r.missing_dirs:
-            print(f"  {'':<24} {'':>8} {'':>10}  ⚠ não encontrada (disco desligado?): {d}")
-    print(f"\n  Total guardado: {human_size(total)}")
-    print("  Esvaziar: emupipeline trash purge --older-than <dias>")
+            _say(f"  {'':<24} {'':>8} {'':>10}  ⚠ não encontrada (disco desligado?): {d}")
+        if r.damaged_lines:
+            _say(f"  {'':<24} {'':>8} {'':>10}  {_damaged(r.damaged_lines)}")
+    _say(f"\n  Total guardado: {human_size(total)}")
+    _say("  Esvaziar: emupipeline trash purge --older-than <dias>")
     return 0
+
+
+def _damaged(n: int) -> str:
+    return f"⚠ {n} linha(s) do registro estragada(s) (manifest.jsonl), pulada(s)"
 
 
 def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
@@ -78,24 +89,37 @@ def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
 
     res = restore(base, args.run_id, dry_run=args.dry_run, replace_existing=args.replace_existing)
     verb = "Restauraria" if args.dry_run else "Restaurado"
-    for path in res.restored:
-        print(f"  ✓ {verb}: {path}")
-    for path in res.replaced:
-        print(f"    (o arquivo atual foi guardado antes): {path}")
-    for path in res.conflicts:
-        print(f"  ✗ Já existe, não sobrescrevi: {path}  (use --replace-existing)")
-    for path in res.corrupt:
-        print(f"  ✗ O original guardado não confere com o registrado (SHA-256): {path}")
-    for path in res.permanent:
-        print(f"  – Apagado de vez, não dá para restaurar: {path}")
-    for path in res.already:
-        print(f"  – Já restaurado antes: {path}")
-    for path in res.superseded:
-        print(f"  – Versão intermediária, continua guardada (voltou a primeira): {path}")
+    removed = (
+        "  – Removeria a saída da execução: {}"
+        if args.dry_run
+        else "  – Saída da execução guardada nos originais: {}"
+    )
+    lines = (
+        (res.removed_outputs, removed),
+        (res.restored, f"  ✓ {verb}: {{}}"),
+        (res.replaced, "    (o arquivo atual foi guardado antes): {}"),
+        (res.conflicts, "  ✗ Já existe, não sobrescrevi: {}  (use --replace-existing)"),
+        (res.corrupt, "  ✗ O original guardado não confere com o registrado (SHA-256): {}"),
+        (res.permanent, "  – Apagado de vez, não dá para restaurar: {}"),
+        (res.already, "  – Já restaurado antes: {}"),
+        (res.superseded, "  – Versão intermediária, continua guardada (voltou a primeira): {}"),
+    )
+    for paths, template in lines:
+        for path in paths:
+            _say(template.format(path))
+    for changed in res.changed_outputs:
+        _say(
+            f"  ✗ {changed['output']} mudou depois da execução; não removi e "
+            f"{changed['source']} não voltou  (use --replace-existing: a saída é guardada)"
+        )
+    for failure in res.failed:
+        _say(f"  ✗ Não consegui restaurar: {failure['source']} — {failure['reason']}")
     for d in res.missing_dirs:
-        print(f"  ⚠ Lixeira não encontrada (disco desligado?): {d}")
-    print(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")
-    return 1 if (res.conflicts or res.corrupt) else 0
+        _say(f"  ⚠ Lixeira não encontrada (disco desligado?): {d}")
+    if res.damaged_lines:
+        _say(f"  {_damaged(res.damaged_lines)}")
+    _say(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")
+    return 1 if (res.conflicts or res.corrupt or res.failed or res.changed_outputs) else 0
 
 
 def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
@@ -106,17 +130,19 @@ def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
     freed = 0
     for r in runs:
         freed += r.bytes
-        print(f"  {verb}: {r.run_id}  ({r.files} arquivo(s), {human_size(r.bytes)})")
+        _say(f"  {verb}: {r.run_id}  ({r.files} arquivo(s), {human_size(r.bytes)})")
     if not runs:
-        print(f"  Nenhuma execução com mais de {args.older_than:g} dia(s).")
+        _say(f"  Nenhuma execução com mais de {args.older_than:g} dia(s).")
     else:
         what = "a liberar" if args.dry_run else "liberados"
-        print(f"\n  {human_size(freed)} {what}.")
+        _say(f"\n  {human_size(freed)} {what}.")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """Executa `emupipeline trash …`. Devolve o código de saída."""
+    from emupipeline.core.config import NotConfigured
+    from emupipeline.core.config_schema import ConfigError
     from emupipeline.core.runlock import RunInProgress
     from emupipeline.core.state import StateError
     from emupipeline.core.trash import TrashError
@@ -129,6 +155,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "restore":
             return _cmd_restore(base, args)
         return _cmd_purge(base, args)
-    except (TrashError, StateError, RunInProgress) as exc:
-        print(f"✗ {exc}", file=sys.stderr)
+    except ConfigError as exc:
+        _say(f"✗ Configuração inválida.{exc.code}", err=True)
+        return 2
+    except (NotConfigured, TrashError, StateError, RunInProgress) as exc:
+        _say(f"✗ {exc}", err=True)
         return 2

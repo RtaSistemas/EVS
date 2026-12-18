@@ -22,6 +22,8 @@ from pydantic import (
 )
 from pydantic.functional_validators import AfterValidator, BeforeValidator
 
+_REGION = re.compile(r"[A-Z]{2,5}")
+
 
 def _refuse_blank(v: Any) -> Any:
     # Path("") é a pasta atual: um campo "vazio" apontaria para onde o comando rodou.
@@ -189,6 +191,17 @@ class RomsConfig(Section):
     blacklist: list[str] = Field(default_factory=list)
     """Palavras no título que excluem o jogo (sem diferenciar maiúsculas): mahjong, quiz…"""
 
+    @field_validator("filter_regions")
+    @classmethod
+    def _regions(cls, v: str) -> str:
+        # Cada região vira um argumento do igir: nada que pareça opção ("--output") passa.
+        codes = [c.strip().upper() for c in v.split(",") if c.strip()]
+        if not codes or not all(_REGION.fullmatch(c) for c in codes):
+            raise ValueError(
+                "regiões separadas por vírgula, cada uma com 2 a 5 letras (ex.: WORLD,USA,EUR,JPN)"
+            )
+        return ",".join(codes)
+
 
 class ImagesConfig(Section):
     """Organizar imagens (step 5): da caixa de entrada para a biblioteca."""
@@ -292,7 +305,7 @@ class UpscaleConfig(Section):
 
 
 class CompareConfig(Section):
-    """Comparar duas pastas de ROMs (step 9)."""
+    """Comparar duas pastas de ROMs (step 4)."""
 
     source_a: str = Field(default="", json_schema_extra={"format": "path"})
     """Primeira pasta."""
@@ -355,6 +368,19 @@ class CatalogConfig(Section):
         return [(e if e.startswith(".") else f".{e}").lower() for e in v]
 
 
+class BreakerOverride(Section):
+    """safety.breaker.steps.<id>: o disjuntor de um step; vazio = o valor geral."""
+
+    enabled: bool | None = None
+    """Liga o disjuntor deste step."""
+    max_consecutive_errors: int | None = Field(default=None, ge=1)
+    """Erros seguidos que param o lote."""
+    max_error_ratio: float | None = Field(default=None, gt=0.0, le=1.0)
+    """Fração de erros que para o lote."""
+    min_errors: int | None = Field(default=None, ge=1)
+    """Mínimo de erros para a fração valer."""
+
+
 class BreakerConfig(Section):
     """Disjuntor: para o lote quando tudo está falhando (codec ausente, programa errado…)."""
 
@@ -366,8 +392,25 @@ class BreakerConfig(Section):
     """Fração de erros entre os arquivos tentados que para o lote…"""
     min_errors: int = Field(default=3, ge=1)
     """…desde que haja pelo menos estes erros."""
-    steps: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    """Ajuste por step, pelo id: {"optimize_videos": {"max_consecutive_errors": 5}}."""
+    steps: dict[str, BreakerOverride] = Field(default_factory=dict)
+    """Ajuste por step, pelo id: {"optimize_videos": {"max_consecutive_errors": 5}}. Só as
+    chaves acima; o que ficar de fora vem do disjuntor geral."""
+
+    @field_validator("steps")
+    @classmethod
+    def _known_steps(cls, v: dict[str, BreakerOverride]) -> dict[str, BreakerOverride]:
+        if not v:
+            return v
+        # Importado aqui: o registro importa os steps, que importam o config.
+        from emupipeline.core.registry import get_all_steps
+
+        known = sorted(get_all_steps())
+        unknown = sorted(set(v) - set(known))
+        if unknown:
+            raise ValueError(
+                f"step desconhecido: {', '.join(unknown)}. Conhecidos: {', '.join(known)}"
+            )
+        return v
 
 
 class SafetyConfig(Section):
@@ -381,7 +424,7 @@ class SafetyConfig(Section):
 
 
 class PortsConfig(Section):
-    """Ports (step 10): gera lançadores .desktop."""
+    """Ports (step 11): gera lançadores .desktop."""
 
     source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))
     """Pasta com uma pasta por port."""
@@ -547,7 +590,7 @@ class ConfigSchema(Section):
     scan: ScanConfig = Field(default_factory=ScanConfig)
     """Leitura das pastas."""
     roms: RomsConfig = Field(default_factory=RomsConfig)
-    """ROMs (steps 1 e 2)."""
+    """ROMs: dividir o DAT (step 1) e IGIR (step 2)."""
     images: ImagesConfig = Field(default_factory=ImagesConfig)
     """Organizar imagens (step 5)."""
     webp: WebpConfig = Field(default_factory=WebpConfig)
@@ -559,9 +602,9 @@ class ConfigSchema(Section):
     imaging: ImagingConfig = Field(default_factory=ImagingConfig)
     """Imagem (ImageMagick): presets, triagem, normalizar."""
     compare: CompareConfig = Field(default_factory=CompareConfig)
-    """Comparar (step 9)."""
+    """Comparar (step 4)."""
     ports: PortsConfig = Field(default_factory=PortsConfig)
-    """Ports (step 10)."""
+    """Ports (step 11)."""
     compress: CompressConfig = Field(default_factory=CompressConfig)
     """Comprimir (step 12)."""
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)

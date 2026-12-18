@@ -290,9 +290,36 @@ class FakeMagick:
 def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> FakeMagick:
     """ImageMagick simulado no core.exec (ver FakeMagick)."""
     monkeypatch.setattr("emupipeline.core.imaging._binary", lambda: "/usr/bin/magick")
+    from emupipeline.tools import locate as _locate
+
+    real_locate = _locate.locate
+
+    def locate(binary: Any, tool: Any) -> Any:
+        # O step confere o magick no início (D13, BaseProcessor.require_tools).
+        if binary.name == "magick":
+            return _locate.Located("magick", Path("/usr/bin/magick"), "path")
+        return real_locate(binary, tool)
+
+    monkeypatch.setattr(_locate, "locate", locate)
     fake = FakeMagick()
     programs.on("magick", fake)
     return fake
+
+
+@pytest.fixture
+def fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ffmpeg e ffprobe "achados" (o step 8 confere no início, D13); rodar continua
+    simulado pelo fixture `programs`. O CI de unidade não tem ffmpeg."""
+    from emupipeline.tools import locate as _locate
+
+    real_locate = _locate.locate
+
+    def locate(binary: Any, tool: Any) -> Any:
+        if binary.name in ("ffmpeg", "ffprobe") and _locate._config_value(tool) is None:
+            return _locate.Located(binary.name, Path(f"/usr/bin/{binary.name}"), "path")
+        return real_locate(binary, tool)
+
+    monkeypatch.setattr(_locate, "locate", locate)
 
 
 def _fake_machine(root: Path) -> dict[str, str]:
@@ -372,7 +399,12 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     def _no_network(*args: object, **kwargs: object) -> None:
         raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
 
+    def _no_network_opener(self: object, *args: object, **kwargs: object) -> None:
+        raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
+
     monkeypatch.setattr(urllib.request, "urlopen", _no_network)
+    # tools.sources abre por um opener próprio (redirecionamento só HTTPS).
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _no_network_opener)
 
     from emupipeline.core.config import reset_config
     from emupipeline.core.logger import reset_loggers
@@ -417,3 +449,33 @@ def browser_ready() -> None:
     if os.environ.get("EMUPIPELINE_REQUIRE_BROWSER") == "1":
         pytest.fail(f"{reason}; EMUPIPELINE_REQUIRE_BROWSER=1 exige o navegador")
     pytest.skip(reason)
+
+
+@pytest.fixture
+def strict_stdio() -> Any:
+    """
+    stdout e stderr em UTF-8 estrito (terminal com locale UTF-8): surrogate levanta.
+
+    Uso (o pytest troca sys.stdout entre o preparo e o teste: por isso um `with`):
+        with strict_stdio() as read:
+            main([...])
+        out, err = read()
+    """
+    import contextlib
+    import io
+
+    @contextlib.contextmanager
+    def strict() -> Any:
+        raw = (io.BytesIO(), io.BytesIO())
+        out, err = (io.TextIOWrapper(b, encoding="utf-8", errors="strict") for b in raw)
+
+        def read() -> tuple[str, str]:
+            out.flush()
+            err.flush()
+            return raw[0].getvalue().decode("utf-8"), raw[1].getvalue().decode("utf-8")
+
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            yield read
+        read()
+
+    return strict

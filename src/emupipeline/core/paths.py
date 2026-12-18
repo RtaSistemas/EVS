@@ -66,7 +66,12 @@ def ensure_within(base: Path, target: Path, *, key: str = "caminho") -> Path:
 
 
 def walk_files(
-    root: Path, *, recursive: bool = True, max_depth: int | None = None
+    root: Path,
+    *,
+    recursive: bool = True,
+    max_depth: int | None = None,
+    include_hidden: bool = False,
+    include_links: bool = False,
 ) -> Iterator[Path]:
     """
     Arquivos de uma pasta do usuário, em ordem (o varredor único, EVS-WO-004 T0).
@@ -77,14 +82,22 @@ def walk_files(
 
     `max_depth`: quantos níveis de subpasta abaixo de `root` (0 = só a pasta;
     None = sem limite). `recursive=False` é o mesmo que 0.
+
+    Para conferir uma pasta inteira (ex.: um pacote): `include_hidden=True` não
+    pula os nomes com `.`; `include_links=True` devolve também todo link simbólico
+    (para arquivo, para pasta ou quebrado), sem segui-lo, para quem vai recusá-lo.
     """
     limit = 0 if not recursive else max_depth
     base_depth = len(Path(root).parts)
     for dirpath, dirnames, filenames in os.walk(root):
-        depth = len(Path(dirpath).parts) - base_depth
+        here = Path(dirpath)
+        depth = len(here.parts) - base_depth
         keep = limit is None or depth < limit
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".")) if keep else []
-        for name in sorted(filenames):
-            path = Path(dirpath) / name
-            if not name.startswith(".") and path.is_file():
+        names = sorted([*filenames, *dirnames])  # link para pasta vem em dirnames
+        shown = [d for d in dirnames if include_hidden or not d.startswith(".")]
+        dirnames[:] = sorted(shown) if keep else []
+        for name in names:
+            path = here / name
+            visible = include_hidden or not name.startswith(".")
+            if visible and (path.is_file() or (include_links and path.is_symlink())):
                 yield path

@@ -21,6 +21,21 @@ class TestFolderComparatorBasic:
         comparator.run()  # não deve levantar exceção
         assert comparator.get_stats() == {}
 
+    def test_no_dirs_says_where_to_configure(self, config_factory, tmp_project):
+        """Só o config passa as pastas (painel e terminal): a mensagem não fala em parâmetros."""
+        from unittest.mock import patch
+
+        config_factory()
+        from emupipeline.steps.step_compare import FolderComparator
+
+        comparator = FolderComparator()
+        with patch.object(comparator.logger, "error") as error:
+            comparator.run()
+        msg = error.call_args.args[0]
+        assert "dir_a" not in msg and "parâmetro" not in msg
+        assert "compare.source_a" in msg and "compare.source_b" in msg
+        assert "Configurações" in msg and "emupipeline config set compare.source_a=" in msg
+
     def test_nonexistent_dirs_returns_early(self, config_factory, tmp_project):
         """Diretórios inexistentes retornam sem crash."""
         config_factory()
@@ -124,9 +139,9 @@ class TestFolderComparatorBasic:
         (dir_a / "sf2.png").write_bytes(b"fresh")
         (dir_b / "sf2.png").write_bytes(b"fresh")
 
-        # Cria o output_dir com arquivo antigo antes de rodar
+        # Uma execução anterior criou o output_dir; depois apareceu um arquivo antigo nele
         out_dir = tmp_project / "output" / "common_existing"
-        out_dir.mkdir(parents=True)
+        FolderComparator(mode=ExecutionMode.NORMAL).run(dir_a=str(dir_a), dir_b=str(dir_b))
         (out_dir / "old_file.txt").write_bytes(b"old")
 
         comparator = FolderComparator(mode=ExecutionMode.NORMAL)
@@ -182,7 +197,7 @@ class TestSafeOutputDir:
 
         a, b = self._dirs(tmp_project)
         out = tmp_project / "output" / "common"
-        out.mkdir(parents=True)
+        FolderComparator().run(dir_a=str(a), dir_b=str(b))
         (out / "old.txt").write_text("antigo", encoding="utf-8")
         with (
             patch("emupipeline.steps.step_compare.shutil.copy2", side_effect=OSError("disco")),
@@ -191,6 +206,72 @@ class TestSafeOutputDir:
             FolderComparator().run(dir_a=str(a), dir_b=str(b))
         assert (out / "old.txt").read_text(encoding="utf-8") == "antigo"
         assert not [p for p in out.parent.iterdir() if p.name.startswith((".txn_", ".old_"))]
+
+    def test_folder_it_did_not_create_is_kept(self, config_factory, tmp_project):
+        """Uma pasta que já tinha arquivos do usuário não é apagada: o step para com erro."""
+        from emupipeline.core.transaction import ForeignDirectoryError
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/minhas"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "minhas"
+        out.mkdir(parents=True)
+        (out / "foto.png").write_bytes(b"do usuario")
+        with pytest.raises(ForeignDirectoryError):
+            FolderComparator().run(dir_a=str(a), dir_b=str(b))
+        assert sorted(p.name for p in out.iterdir()) == ["foto.png"]
+
+    def test_folder_of_the_previous_version_is_taken_over(self, config_factory, tmp_project):
+        """Antes: a pasta feita pela versão anterior (sem a marca) era recusada para sempre."""
+        from emupipeline.core.transaction import DIR_MARKER
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "common"
+        out.mkdir(parents=True)
+        (out / "deep.bin").write_bytes(b"velho")
+        FolderComparator().run(dir_a=str(a), dir_b=str(b))
+        assert sorted(p.name for p in out.iterdir()) == sorted([DIR_MARKER, "deep.bin"])
+        assert (out / "deep.bin").read_bytes() == b"deep"
+
+    @pytest.mark.parametrize("refused", [True, False])
+    def test_dry_run_says_the_folder_would_be_refused(self, config_factory, tmp_project, refused):
+        from unittest.mock import patch
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/minhas"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "minhas"
+        out.mkdir(parents=True)
+        (out / ("foto.png" if refused else "deep.bin")).write_bytes(b"do usuario")
+        step = FolderComparator(mode=ExecutionMode.DRY_RUN)
+        with patch.object(step.logger, "warning") as warning:
+            step.run(dir_a=str(a), dir_b=str(b))
+        said = " ".join(str(c) for c in warning.call_args_list)
+        assert ("seria recusada" in said) is refused
+        assert sorted(p.name for p in out.iterdir()) == ["foto.png" if refused else "deep.bin"]
+
+    @pytest.mark.parametrize("refused", [True, False])
+    def test_audit_says_the_folder_would_be_refused(self, config_factory, tmp_project, refused):
+        from emupipeline.core.execution_mode import AuditReport
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/minhas"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        a, b = self._dirs(tmp_project)
+        out = tmp_project / "output" / "minhas"
+        out.mkdir(parents=True)
+        (out / ("foto.png" if refused else "deep.bin")).write_bytes(b"do usuario")
+        report = AuditReport()
+        FolderComparator(mode=ExecutionMode.AUDIT, audit=report).run(dir_a=str(a), dir_b=str(b))
+        (entry,) = report.entries()
+        assert entry.action == ("refuse_dir" if refused else "replace_dir")
+        assert ("seria recusada" in entry.reason) is refused
+        assert entry.would_delete is not refused
 
     def test_second_run_does_not_accumulate_stats(self, config_factory, tmp_project):
         config_factory({"compare": {"copy_common": False}})
@@ -236,3 +317,30 @@ def test_kept_originals_are_not_compared(config_factory, tmp_project):
     step = FolderComparator()
     step.run(dir_a=str(a), dir_b=str(b))
     assert step.get_stats()["common"] == 1
+
+
+class TestWalksOnce:
+    def test_folder_a_is_walked_once_when_copying(self, config_factory, tmp_project):
+        """Antes: A era percorrida de novo para achar o caminho de cada nome em comum."""
+        from unittest.mock import patch
+
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        dir_a, dir_b = tmp_project / "wa", tmp_project / "wb"
+        (dir_a / "sub").mkdir(parents=True)
+        dir_b.mkdir()
+        (dir_a / "sub" / "sf2.png").write_bytes(b"A")
+        (dir_b / "sf2.png").write_bytes(b"B")
+        comparator = FolderComparator()
+        real = comparator.walk
+        walked: list[str] = []
+
+        def counting(path, *a, **kw):
+            walked.append(str(path))
+            return real(path, *a, **kw)
+
+        with patch.object(comparator, "walk", side_effect=counting):
+            comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
+        assert sorted(walked) == sorted([str(dir_a), str(dir_b)])
+        assert (tmp_project / "output" / "common" / "sf2.png").read_bytes() == b"A"

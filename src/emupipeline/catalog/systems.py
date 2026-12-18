@@ -92,9 +92,28 @@ _ALIASES: dict[str, str] = {alias: sys for sys, names in _SYSTEMS.items() for al
 _STRIP = re.compile(r"[\s\-_.]+")
 
 
+def _readable(name: str) -> str:
+    """
+    Nome de pasta com bytes que não são UTF-8 (surrogateescape, como o os.listdir dá) →
+    texto: cp1252, ou Latin-1 se algum byte não existe no cp1252. UTF-8 não muda.
+    """
+    try:
+        raw = name.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return name  # surrogate que não veio de um byte: fica como está
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
 def normalize_key(name: str) -> str:
-    """'Sony - PlayStation' → 'sonyplaystation'."""
-    return _STRIP.sub("", name.strip().lower())
+    """'Sony - PlayStation' → 'sonyplaystation'; 'Jogos Pok\\xe9mon' (Latin-1) → 'jogospokémon'."""
+    return _STRIP.sub("", _readable(name).strip().lower())
 
 
 def system_for_folder(folder: str, extra_aliases: dict[str, str] | None = None) -> str:

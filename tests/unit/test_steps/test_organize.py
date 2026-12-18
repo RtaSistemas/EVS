@@ -404,6 +404,181 @@ class TestPlanDecidePlace:
             assert org.get_stats()["matched"] == 1
             assert org.get_stats()["skipped_better_match"] == 2
 
+    CLONE_TITLE = "Street Fighter II' - Champion Edition.png"  # exact_title do clone sf2ce
+
+    def test_parent_rom_beats_clone_title_in_the_same_run(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """sf2.png e a capa do clone sf2ce: sf2.png fica com a do próprio jogo."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2.png", self.CLONE_TITLE)
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_own_title_beats_clone_title(self, config_factory, tmp_project, sample_dat):
+        """Dois exact_title: o do próprio jogo vence o do clone (não a ordem alfabética)."""
+        src, out = self._setup(config_factory, tmp_project)
+        own = "Street Fighter II_ The World Warrior.png"  # "_" vem depois de "'" no caminho
+        self._images(src, self.CLONE_TITLE, own)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == own.encode()
+
+    OWN_TITLE = "Street Fighter II_ The World Warrior.png"  # exact_title do próprio sf2
+
+    def test_own_title_beats_clone_rom_in_the_same_run(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """A capa do próprio jogo (título) vence o nome da ROM de um clone."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_TITLE, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_own_title_placed_earlier_is_kept_against_clone_rom(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        self._images(src, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_clone_rom_placed_earlier_is_replaced_by_own_title(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"  # sem imagem própria: o clone
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+
+    def _old_sidecar(self, out, source=None):
+        """Reescreve o registro como a versão anterior gravava: sem a chave `clone`."""
+        import json
+
+        sidecar = out / ".emupipeline-placements.json"
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+        for entry in data["entries"].values():
+            entry.pop("clone", None)
+            if source is not None:
+                entry["source"] = source
+        sidecar.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_old_sidecar_clone_is_replaced_by_own_image(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Registro sem `clone`: o DAT diz, pela origem, que era um clone."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._old_sidecar(out)
+        self._images(src, "sf2.png")
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+
+    def test_old_sidecar_own_image_is_kept_against_clone(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        self._old_sidecar(out)
+        self._images(src, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_old_sidecar_unknown_origin_gives_way_to_own_image(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Origem que o DAT não reconhece: a imagem do próprio jogo vence."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._old_sidecar(out, source=str(src / "zzzz qqqq.png"))
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+
+    def test_old_sidecar_origin_of_another_game_is_unknown(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """A origem casa com outro jogo (o DAT mudou): conta como desconhecida."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._old_sidecar(out, source=str(src / "kof97.png"))
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+
+    def test_old_sidecar_unknown_origin_is_not_replaced_by_clone(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Desconhecida não dá vez a outro clone: só a imagem própria certa substitui."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2.png")
+        self._run(sample_dat)
+        self._old_sidecar(out, source=str(src / "zzzz qqqq.png"))
+        (src / "sf2.png").unlink()
+        self._images(src, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_own_rom_beats_clone_rom(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "SF2CE.png", "sf2.png")
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+
+    def test_exact_rom_beats_exact_title(self, config_factory, tmp_project, sample_dat):
+        """'Aaa…' viria antes de 'kof97.png' no caminho; o nome da ROM vence o título."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "kof97.png", "The King of Fighters '97.png")
+        self._run(sample_dat)
+        assert (out / "kof97.png").read_bytes() == b"kof97.png"
+
+    def test_clone_title_placed_earlier_is_replaced_by_parent_rom(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Uma execução antiga colocou a capa do clone: o nome da ROM do jogo a substitui."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.CLONE_TITLE)
+        self._run(sample_dat)
+        self._images(src, "sf2.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        # Estável: a próxima execução não troca de novo.
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_parent_rom_placed_earlier_is_kept(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2.png")
+        self._run(sample_dat)
+        self._images(src, self.CLONE_TITLE)
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_clone_flag_is_recorded(self, config_factory, tmp_project, sample_dat):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.CLONE_TITLE, "kof97.png")
+        self._run(sample_dat)
+        data = json.loads((out / ".emupipeline-placements.json").read_text(encoding="utf-8"))
+        assert data["entries"]["sf2.png"]["clone"] is True
+        assert data["entries"]["kof97.png"]["clone"] is False
+
     def test_higher_fuzzy_wins_in_the_same_run(self, config_factory, tmp_project, sample_dat):
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, FUZZY_LO, FUZZY_HI)
@@ -484,6 +659,64 @@ class TestPlanDecidePlace:
         assert (out / "sf2.png").exists()  # exato continua sendo colocado
         assert org.get_stats()["fuzzy_reported"] == 1
 
+    OWN_FUZZY = "Street Fighter II The World Warior.png"  # aproximado do próprio sf2
+
+    def test_exact_clone_beats_fuzzy_own_in_the_same_run(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Exato vence aproximado: a imagem exata do clone fica, não a aproximada do jogo."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_FUZZY, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_report_only_fuzzy_own_does_not_take_the_exact_clone_slot(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """report_only: o aproximado só é relatado; a imagem exata do clone é colocada."""
+        src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
+        self._images(src, self.OWN_FUZZY, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"
+        assert org.get_stats()["fuzzy_reported"] == 1
+        assert org.get_stats()["matched"] == 1
+
+    def test_report_only_reports_every_fuzzy_of_a_slot(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Só aproximados para um destino: todos são relatados, nenhum é colocado."""
+        src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
+        self._images(src, FUZZY_LO, FUZZY_HI)
+        org = self._run(sample_dat)
+        assert not (out / "kof97.png").exists()
+        assert org.get_stats()["fuzzy_reported"] == 2
+        assert org.get_stats().get("skipped_better_match", 0) == 0
+
+    def test_exact_clone_placed_earlier_is_kept_against_fuzzy_own(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._images(src, self.OWN_FUZZY)
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_fuzzy_clone_placed_earlier_is_replaced_by_fuzzy_own(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Entre aproximados, o do próprio jogo ainda vence o do clone."""
+        src, out = self._setup(config_factory, tmp_project)
+        clone_fuzzy = "Street Fighter II' - Champion Editon.png"
+        self._images(src, clone_fuzzy)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == clone_fuzzy.encode()
+        self._images(src, self.OWN_FUZZY)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_FUZZY.encode()
+
     def test_audit_lists_match_type_and_score(self, config_factory, tmp_project, sample_dat):
         from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
@@ -519,3 +752,302 @@ class TestAuditHtml:
         assert "&lt;script&gt;" in html
         assert "1 aproximados" in html
         assert "0.84" in html
+
+
+# ---------------------------------------------------------------------------
+# Execuções repetidas: o registro guarda o conteúdo da origem (SHA-256)
+# ---------------------------------------------------------------------------
+
+
+class TestRepeatedRuns:
+    """Caixa de entrada igual não custa nada; imagem trocada chega à biblioteca."""
+
+    _setup = TestPlanDecidePlace._setup
+    _run = TestPlanDecidePlace._run
+
+    @staticmethod
+    def _convert(out, name="sf2"):
+        """O que o step 6 faz: sf2.png vira sf2.webp (o PNG sai da pasta)."""
+        (out / f"{name}.png").replace(out / f"{name}.webp")
+
+    @staticmethod
+    def _kept(out):
+        return sorted(p.name for p in out.glob(".emupipeline-original/*/files/*"))
+
+    def test_converted_placement_is_not_placed_again(self, config_factory, tmp_project, sample_dat):
+        """Antes: o PNG voltava a cada execução e o step 6 o jogava fora."""
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        self._run(sample_dat)
+        self._convert(out)
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert sorted(p.name for p in out.iterdir() if p.is_file() and p.suffix != ".json") == [
+            "sf2.webp"
+        ]
+        assert self._kept(out) == []
+
+    def test_unchanged_image_is_skipped(self, config_factory, tmp_project, sample_dat):
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        self._run(sample_dat)
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert self._kept(out) == []
+
+    def test_changed_image_replaces_the_placement(self, config_factory, tmp_project, sample_dat):
+        """Antes: mesma origem = 'já existe', e a arte nova nunca chegava."""
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG velho")
+        self._run(sample_dat)
+        (src / "sf2.png").write_bytes(b"PNG novo")
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+        assert (out / "sf2.png").read_bytes() == b"PNG novo"
+        assert self._kept(out) == ["sf2.png"]
+
+    def test_changed_image_is_placed_again_after_conversion(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG velho")
+        self._run(sample_dat)
+        self._convert(out)
+        (src / "sf2.png").write_bytes(b"PNG novo")
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+        assert (out / "sf2.png").read_bytes() == b"PNG novo"
+
+    def test_record_keeps_the_source_hash(self, config_factory, tmp_project, sample_dat):
+        import json
+
+        from emupipeline.core.hashing import text_sha256
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_text("PNG sf2")
+        self._run(sample_dat)
+        data = json.loads((out / ".emupipeline-placements.json").read_text(encoding="utf-8"))
+        assert data["entries"]["sf2.png"]["sha256"] == text_sha256("PNG sf2")
+
+    @pytest.mark.parametrize(("dest_bytes", "status"), [(b"PNG sf2", "skipped_exists"),
+                                                         (b"outro", "matched")])  # fmt: skip
+    def test_record_without_hash_compares_the_placed_file(
+        self, config_factory, tmp_project, sample_dat, dest_bytes, status
+    ):
+        """Registro de versão antiga (sem sha256): o arquivo colocado decide."""
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sf2.png").write_bytes(dest_bytes)
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        (out / ".emupipeline-placements.json").write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get(status) == 1, org.get_stats()
+        assert (out / "sf2.png").read_bytes() == b"PNG sf2"
+
+    def test_record_without_hash_and_converted_file_places_again(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        (out / ".emupipeline-placements.json").write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+
+    @pytest.mark.parametrize("ext", [".webp", ".jpg"])
+    def test_record_without_hash_and_converted_sibling_counts_as_unchanged(
+        self, config_factory, tmp_project, sample_dat, ext
+    ):
+        """Antes: o PNG voltava e o step 6 trocava o WebP pronto (ampliado) por outro."""
+        import json
+
+        from emupipeline.core.hashing import text_sha256
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"sf2{ext}").write_bytes(b"WEBP pronto")
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        sidecar = out / ".emupipeline-placements.json"
+        sidecar.write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert not (out / "sf2.png").exists()
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+        assert data["entries"]["sf2.png"]["sha256"] == text_sha256("PNG sf2")
+
+    def test_record_without_hash_ignores_a_sibling_that_is_not_an_image(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sf2.txt").write_bytes(b"nota")
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        (out / ".emupipeline-placements.json").write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") == 1, org.get_stats()
+
+    def test_record_without_hash_and_sibling_in_dry_run_writes_no_record(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import json
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sf2.webp").write_bytes(b"WEBP pronto")
+        entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
+        sidecar = out / ".emupipeline-placements.json"
+        sidecar.write_text(
+            json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
+        )
+        org = self._run(sample_dat, mode=ExecutionMode.DRY_RUN)
+        assert org.get_stats().get("skipped_exists") == 1, org.get_stats()
+        assert "sha256" not in json.loads(sidecar.read_text(encoding="utf-8"))["entries"]["sf2.png"]
+
+    def test_latin1_source_name_round_trips_in_the_record(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Antes: nome não UTF-8 derrubava a gravação do registro da pasta inteira."""
+        import json
+        import os
+
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(b"PNG sf2")
+        latin1 = src / os.fsdecode(b"kof97 (Jap\xe3o).png")
+        latin1.write_bytes(b"PNG kof")
+        self._run(sample_dat)
+        raw = (out / ".emupipeline-placements.json").read_bytes()
+        raw.decode("ascii")  # tudo escapado: \udce3 volta igual no json
+        entries = json.loads(raw)["entries"]
+        assert {e["source"] for e in entries.values()} >= {str(src / "sf2.png")}
+        assert str(latin1) in {e["source"] for e in entries.values()}
+        org = self._run(sample_dat)
+        assert org.get_stats().get("matched") is None, org.get_stats()
+
+    def test_latin1_unmatched_name_goes_to_the_report(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        import os
+
+        src, _out = self._setup(config_factory, tmp_project)
+        (src / os.fsdecode(b"xyzzy (Jap\xe3o).png")).write_bytes(b"PNG")
+        self._run(sample_dat)
+        report = tmp_project / "output" / "reports" / "unmatched_images.txt"
+        assert report.read_bytes().endswith(b"xyzzy (Jap\xe3o).png")
+
+    def test_worse_match_does_not_return_after_conversion(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """O exato virou WebP: um aproximado não toma o lugar dele por o PNG ter saído."""
+        src, out = self._setup(config_factory, tmp_project)
+        (src / EXACT).write_bytes(b"exato")
+        self._run(sample_dat)
+        self._convert(out, "kof97")
+        (src / EXACT).unlink()
+        (src / FUZZY_HI).write_bytes(b"aproximado")
+        org = self._run(sample_dat)
+        assert org.get_stats().get("skipped_better_match") == 1, org.get_stats()
+        assert not (out / "kof97.png").exists()
+
+    def test_organize_then_convert_twice_costs_nothing_the_second_time(
+        self, config_factory, tmp_project, sample_dat, fake_magick
+    ):
+        """Pipeline inteiro (5 → 6) duas vezes; depois a arte nova chega à biblioteca."""
+        from pathlib import Path
+
+        from emupipeline.steps.step_convert import WebPConverter
+
+        png = (Path(__file__).resolve().parents[2] / "fixtures" / "valid.png").read_bytes()
+        src, out = self._setup(config_factory, tmp_project)
+        (src / "sf2.png").write_bytes(png + b"velha")
+
+        def both():
+            org = self._run(sample_dat)
+            conv = WebPConverter(mode=ExecutionMode.NORMAL)
+            conv.run()
+            return org.get_stats(), conv.get_stats()
+
+        both()
+        org, conv = both()
+        assert org == {"skipped_exists": 1} and not conv.get("converted"), (org, conv)
+        assert self._kept(out) == ["sf2.png"]  # só o da primeira conversão
+
+        (src / "sf2.png").write_bytes(png + b"nova")
+        org, conv = both()
+        assert org.get("matched") == 1 and conv.get("converted") == 1, (org, conv)
+        assert sorted(self._kept(out)) == ["sf2.png", "sf2.png", "sf2.webp"]
+
+
+class TestImageDestination:
+    """Onde o step 5 coloca a imagem de um jogo (o step 9 procura no mesmo lugar)."""
+
+    def _game(self, dat, name):
+        game = dat.get_game(name)
+        assert game is not None
+        return game
+
+    def test_subfolders_and_clone_use_the_parent(self, dat, tmp_path):
+        from emupipeline.steps.step_organize import image_stem
+
+        game = self._game(dat, "sf2ce")
+        assert image_stem(tmp_path, game, "subfolders") == tmp_path / game.driver / "sf2"
+
+    def test_flat(self, dat, tmp_path):
+        from emupipeline.steps.step_organize import image_stem
+
+        assert image_stem(tmp_path, self._game(dat, "kof97"), "flat") == tmp_path / "kof97"
+
+    def test_unsafe_names_have_no_destination(self, tmp_path):
+        from types import SimpleNamespace
+
+        from emupipeline.steps.step_organize import image_stem
+
+        evil = SimpleNamespace(name="../x", parent="", driver="capcom")
+        assert image_stem(tmp_path, evil, "flat") is None
+        bad_driver = SimpleNamespace(name="ok", parent="", driver="..")
+        assert image_stem(tmp_path, bad_driver, "subfolders") is None
+        assert image_stem(tmp_path, bad_driver, "flat") == tmp_path / "ok"
+
+
+class TestCancel:
+    """Cancelar no painel: o laço de colocar para entre uma imagem e outra."""
+
+    def test_cancel_stops_before_the_next_image(self, config_factory, tmp_project, sample_dat):
+        from unittest.mock import patch
+
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.steps.step_organize import ImageOrganizer
+
+        src, out = TestPlanDecidePlace._setup(None, config_factory, tmp_project)
+        for name in ("sf2", "kof97", "sf2ce"):
+            (src / f"{name}.png").write_bytes(name.encode())
+        org = ImageOrganizer(mode=ExecutionMode.NORMAL)
+        real = org.record_file
+
+        def record_then_cancel(*a, **kw):
+            real(*a, **kw)
+            org.context.cancel.set()
+
+        with patch.object(org, "record_file", side_effect=record_then_cancel):
+            org.run(dat=DatMaster(sample_dat))
+        assert sum(v for k, v in org.get_stats().items() if not k.startswith("bytes")) == 1
+        assert org.stopped_by_cancel is True
+        assert len([p for p in out.iterdir() if p.suffix == ".png"]) <= 1

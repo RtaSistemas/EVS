@@ -56,6 +56,8 @@ _STATE_ICON = {
 
 def _print_result(result: PipelineResult) -> None:
     """Resumo da execução no terminal."""
+    from emupipeline.core.progress import printable
+
     print("\n" + "─" * 60)
     for step in result.steps:
         duration = step.to_dict()["duration_s"]
@@ -64,13 +66,13 @@ def _print_result(result: PipelineResult) -> None:
             f"  {_STATE_ICON.get(step.state, '?')} {step.menu_number:>3}. {step.label:<42} {took}"
         )
         if step.error:
-            print(f"        {step.error}")
+            print(printable(f"        {step.error}"))
     label = {"done": "concluída", "failed": "terminou com erro", "cancelled": "cancelada"}.get(
         result.status, result.status
     )
     print(f"\n  Execução {label}.")
     if result.reports:
-        print(f"  Relatórios: {', '.join(result.reports)}")
+        print(printable(f"  Relatórios: {', '.join(result.reports)}"))
     from emupipeline.core.pipeline import trash_summary_line
 
     t = result.trash
@@ -205,20 +207,65 @@ def _launch_web(host: str, port: int, open_browser: bool = True) -> None:
     serve(host=host, port=port, open_browser=open_browser, announce=print)
 
 
+def _menu_numbers(text: str) -> set[int]:
+    """`--skip 3,7` → {3, 7}; texto que não é lista de números é erro do argparse (código 2).
+
+    Parte vazia (`3,` ou `3,,7`) é ignorada; sem número nenhum, é erro.
+    """
+    parts = [p for p in (p.strip() for p in text.split(",")) if p]
+    if not parts or not all(p.isdigit() for p in parts):
+        raise argparse.ArgumentTypeError(
+            f"'{text}' não é uma lista de números de step (ex.: 3,7; veja --list-steps)"
+        )
+    return {int(p) for p in parts}
+
+
+def _thread_count(text: str) -> int:
+    """`--threads N`: um número inteiro de 1 para cima; senão, erro do argparse (código 2)."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"'{text}' não serve: use um número de 1 para cima")
+    return value
+
+
+def _check_step_numbers(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """--step e --skip só com números de steps que existem (o registro); senão, código 2."""
+    if args.skip is not None and not args.pipeline:
+        parser.error("--skip só vale com --pipeline")
+    if args.step is None and args.skip is None:
+        return
+    from emupipeline.core.registry import autodiscover, get_all_steps
+
+    autodiscover()
+    steps = {c.meta.menu_number: c for c in get_all_steps().values()}
+    if args.step is not None and args.step not in steps:
+        parser.error(f"--step: o step {args.step} não existe (veja --list-steps)")
+    for number in sorted(args.skip or ()):
+        if number not in steps:
+            parser.error(f"--skip: o step {number} não existe (veja --list-steps)")
+        if steps[number].meta.pipeline_order >= 999:
+            parser.error(f"--skip: o step {number} não faz parte do pipeline (veja --list-steps)")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="emupipeline",
         description="EmuPipeline v5 — Gerenciador de biblioteca de emulação",
     )
-    parser.add_argument(
-        "--pipeline", action="store_true", help="Executa pipeline completo sem menu"
-    )
-    parser.add_argument("--step", metavar="NUM", type=int, help="Executa step pelo número do menu")
-    parser.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
-    parser.add_argument(
+    # O que rodar: um só por vez (antes, --step com --pipeline rodava o pipeline inteiro).
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("--pipeline", action="store_true", help="Executa pipeline completo sem menu")
+    what.add_argument("--step", metavar="NUM", type=int, help="Executa step pelo número do menu")
+    # Simular ou auditar: um só (antes, os dois juntos rodavam só a auditoria, calado).
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
+    how.add_argument(
         "--audit", action="store_true", help="Gera relatório de operações sem modificar disco"
     )
-    parser.add_argument(
+    what.add_argument(
         "--web",
         action="store_true",
         help="Abre o painel web (requer: pip install emupipeline[web])",
@@ -242,7 +289,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--threads",
         metavar="N",
-        type=int,
+        type=_thread_count,
         help="Sobrescreve global.threads do config em tempo de execução",
     )
     parser.add_argument(
@@ -253,7 +300,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--skip",
         metavar="NUM[,NUM...]",
-        help="Números de menu dos steps a pular no pipeline (ex: 3,7)",
+        type=_menu_numbers,
+        help="Com --pipeline: números de menu dos steps a pular (ex: 3,7)",
     )
     err_group = parser.add_mutually_exclusive_group()
     err_group.add_argument(
@@ -268,7 +316,9 @@ def parse_args() -> argparse.Namespace:
         help="Continua o pipeline mesmo após erros em steps",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    return parser.parse_args()
+    args = parser.parse_args()
+    _check_step_numbers(parser, args)
+    return args
 
 
 def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
@@ -357,8 +407,16 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
     # Verifica ambiente e sai
     if hasattr(args, "check_env") and args.check_env:
         from emupipeline.core.config import get_config
+        from emupipeline.core.config_schema import ConfigError
 
-        cfg = get_config()
+        try:
+            cfg = get_config()
+        except NotConfigured as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            raise SystemExit(2) from None
+        except ConfigError as exc:
+            print(exc.code, file=sys.stderr)
+            raise SystemExit(2) from None
         from emupipeline.core.env_checker import EnvironmentChecker
 
         checker = EnvironmentChecker(cfg)
@@ -377,7 +435,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         if args.web:
             _launch_web(args.host, args.port, open_browser=not args.no_browser)
         elif args.pipeline:
-            skip = {int(n) for n in args.skip.split(",") if n.strip()} if args.skip else None
+            skip = args.skip  # conjunto de números já conferido em parse_args
             stop = not args.continue_on_error
             result = _run_pipeline(
                 mode=mode,
@@ -396,6 +454,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
             interactive_menu(mode, audit, threads)
     except KeyboardInterrupt:
         print("\nSaindo.")
+        sys.exit(130)  # 128 + SIGINT: quem chamou (script, CI) vê que foi interrompido
     except SystemExit:
         raise
     except (NotConfigured, RunInProgress) as exc:

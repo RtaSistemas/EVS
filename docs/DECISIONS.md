@@ -314,6 +314,13 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Na prática.** Checagens de layout no navegador usam tamanhos de janela de PC (ex.: 1920×1080 e uma janela estreita de PC). O que já existe para outros aparelhos (perfil `deck` do normalize, destino `user` no SteamOS) fica como está até o dono decidir.
 - **Data.** 2026-12.
 
+## D28. O binário leva o Python 3.13
+
+- **Decisão (dono, 2026-12-18: "escolha a versão de python mais estável").** O binário da release (PyInstaller) e o futuro AppImage são feitos com o Python 3.13. O pacote continua aceitando 3.11–3.14, e o CI testa as quatro.
+- **Por quê.** O 3.13 já tem mais de dois anos de correções e nenhuma mudança de comportamento pendente; o 3.14 ainda muda coisas que o programa usa (ex.: o filtro padrão do `tarfile.extractall`, que quebrou um teste). Quem usa o binário não escolhe o Python: ele deve ser o mais previsível.
+- **Reabrir.** Quando o 3.14 tiver o mesmo tempo de correções (fim de 2027), ou se uma dependência deixar de suportar o 3.13.
+- **Teste.** `tests/conventions/test_ci.py::test_the_binary_is_built_with_the_stable_python`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

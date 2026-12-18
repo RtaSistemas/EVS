@@ -39,6 +39,7 @@ class TestListing:
                     "permanent": 0,
                     "folders": [str(tmp_path / "media" / ".emupipeline-original" / RUN)],
                     "missing": [],
+                    "damaged_lines": 0,
                 }
             ],
             "total_files": 1,
@@ -91,7 +92,8 @@ class TestRestore:
         assert status == 200 and body["dry_run"] is True and body["restored"] == [str(src)]
         assert set(body) == {
             "restored", "conflicts", "replaced", "already", "permanent", "corrupt",
-            "superseded", "missing_dirs", "dry_run",
+            "superseded", "removed_outputs", "changed_outputs", "missing_dirs", "failed",
+            "damaged_lines", "dry_run",
         }  # fmt: skip
         status, body = originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=False)
         assert status == 200 and body["dry_run"] is False and src.exists()
@@ -126,6 +128,35 @@ class TestRestore:
             500,
             {"detail": "banco de estado ruim"},
         )
+
+    def test_os_error_is_500_with_the_message(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(*a: Any, **k: Any) -> None:
+            raise PermissionError(13, "Permissão negada", "/x/state.db")
+
+        monkeypatch.setattr(originals_api.trash, "restore", boom)
+        assert originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=False) == (
+            500,
+            {"detail": "Erro de disco ao restaurar: [Errno 13] Permissão negada: '/x/state.db'"},
+        )
+
+    def test_a_file_that_fails_is_in_the_body_and_the_rest_comes_back(self, tmp_path: Path) -> None:
+        bad = _keep(tmp_path, "a.png", b"a" * 10)
+        good = _keep(tmp_path, "b.png", b"b" * 10)
+        bad.mkdir()  # uma pasta no lugar: não dá para guardá-la e trocar
+        status, body = originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=True)
+        assert status == 200
+        assert body["restored"] == [str(good)]
+        assert body["failed"] == [{"source": str(bad), "reason": f"Não é um arquivo: {bad}"}]
+
+    def test_damaged_lines_are_counted_in_the_listing(self, tmp_path: Path) -> None:
+        _keep(tmp_path)
+        manifest = tmp_path / "media" / ".emupipeline-original" / RUN / "manifest.jsonl"
+        with manifest.open("a", encoding="utf-8") as fh:
+            fh.write("{quebrada\n")
+        (run,) = originals_api.listing(tmp_path)["runs"]
+        assert (run["files"], run["damaged_lines"]) == (1, 1)
 
     def test_lock_is_409(self, tmp_path: Path) -> None:
         _keep(tmp_path)

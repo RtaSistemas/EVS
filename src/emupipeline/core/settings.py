@@ -112,7 +112,9 @@ def _writing() -> Iterator[sqlite3.Connection]:
         yield conn
         conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        # Se o próprio BEGIN falhou não há transação: ROLLBACK esconderia a causa.
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
     finally:
         conn.close()

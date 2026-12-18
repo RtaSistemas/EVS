@@ -68,6 +68,60 @@ class TestCommands:
         )
         assert "não encontrada" in capsys.readouterr().err
 
+    def test_scan_refused_while_another_scan_holds_the_catalog(
+        self, tmp_path: Path, library: Path, capsys: Any
+    ) -> None:
+        """O painel roda o mesmo comando: o lock do terminal vale para os dois."""
+        import fcntl
+        import os
+
+        db = tmp_path / "c.db"
+        assert run("--db", str(db), "init") == 0
+        fd = os.open(f"{db}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert run("--db", str(db), "scan", str(library), "--device", "d") == 2
+        finally:
+            os.close(fd)
+        assert "outra varredura" in capsys.readouterr().err
+
+    def test_non_utf8_paths_are_printed_escaped(
+        self, tmp_path: Path, library: Path, strict_stdio: Any
+    ) -> None:
+        """Antes: pasta ou DAT com nome latin-1 derrubava o comando no print."""
+        import os
+
+        root = library.rename(library.with_name(os.fsdecode(b"jogos (c\xf3pia)")))
+        bad = tmp_path / os.fsdecode(b"ruim\xe9.dat")
+        bad.write_text("<datafile>", encoding="utf-8")
+        with strict_stdio() as read:
+            db = str(tmp_path / "c.db")
+            assert run("--db", db, "scan", str(root), "--device", "d", "--dry-run") == 0
+            assert run("--db", str(tmp_path / "c.db"), "import-dat", str(bad)) == 1
+        out, err = read()
+        assert "jogos (c\\xf3pia)" in out
+        assert "ruim\\xe9.dat" in err
+
+    def test_real_scan_of_non_utf8_names_and_listing(
+        self, tmp_path: Path, library: Path, strict_stdio: Any
+    ) -> None:
+        """Antes: a varredura real quebrava no SQLite (surrogates not allowed)."""
+        import os
+
+        root = library.rename(library.with_name(os.fsdecode(b"jogos (c\xf3pia)")))
+        gb = root / "Emulation" / "roms" / os.fsdecode(b"gb-jap\xe3o")
+        gb.mkdir(parents=True)
+        (gb / os.fsdecode(b"Pok\xe9mon.gb")).write_bytes(b"pk")
+        db = str(tmp_path / "c.db")
+        with strict_stdio() as read:
+            assert run("--db", db, "scan", str(root), "--device", "d") == 0
+            assert run("--db", db, "scan", str(root), "--device", "d") == 0
+            assert run("--db", db, "devices") == 0
+            assert run("--db", db, "status") == 0
+        out, _err = read()
+        assert "jogos (c\\xf3pia)" in out  # devices: a pasta, escapada
+        assert "gbjapão" in out  # status: o sistema (Latin-1 lido como texto)
+
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2
         assert "não encontrado" in capsys.readouterr().err
@@ -109,12 +163,37 @@ class TestSettings:
         config_factory({"paths": {"catalog_db": str(tmp_project / "meu.db")}})
         assert catalog_cli._settings(None).db == tmp_project / "meu.db"
 
-    def test_without_config_needs_db(self, monkeypatch: Any, tmp_path: Path, capsys: Any) -> None:
+    @pytest.mark.parametrize("command", [["init"], ["status"], ["devices"]])
+    def test_without_config_needs_db(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any, command: list[str]
+    ) -> None:
+        """Nada configurado: código 2, como os outros casos (antes, SystemExit com texto = 1)."""
         # Banco de configurações vazio: get_config() levanta NotConfigured (EVS-WO-006).
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
         assert catalog_cli._settings(None).db is None
-        with pytest.raises(SystemExit, match="--db"):
-            run("init")
+        assert run(*command) == 2
+        err = capsys.readouterr().err
+        assert "Nada configurado" in err and "--db" in err
+
+    def test_invalid_config_is_reported_not_ignored(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any
+    ) -> None:
+        """ConfigError é SystemExit: antes era engolido e o catálogo usava os padrões."""
+        bad = tmp_path / "config.yaml"
+        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
+        assert run("--db", str(tmp_path / "c.db"), "init") == 2
+        assert "crf" in capsys.readouterr().err
+        assert not (tmp_path / "c.db").exists()
+
+    def test_missing_legacy_config_file_is_reported(
+        self, monkeypatch: Any, tmp_path: Path, capsys: Any
+    ) -> None:
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "sumiu.yaml"))
+        assert run("--db", str(tmp_path / "c.db"), "init") == 2
+        assert "sumiu.yaml" in capsys.readouterr().err
 
 
 class TestDispatch:

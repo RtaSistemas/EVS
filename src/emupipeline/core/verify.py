@@ -7,7 +7,7 @@ Tamanho ou código de saída 0 não bastam: um arquivo truncado passa nos dois.
 | Formato        | Como                                                            |
 |----------------|-----------------------------------------------------------------|
 | PNG/JPEG/WebP  | ImageMagick decodifica tudo, aviso = erro (`core.imaging`)       |
-| Vídeo          | `ffprobe`: duração igual à da origem (± 1 s) e um stream de vídeo |
+| Vídeo          | `ffprobe`: um stream de vídeo; quantos de vídeo/áudio/legenda e a duração (± 1 s) iguais aos da origem |
 | CHD            | `chdman verify -i`                                              |
 | RVZ            | `dolphin-tool verify -i`                                        |
 | CSO/ZSO        | `basic`: cabeçalho CISO/ZISO; `full`: descomprime e compara SHA-256 |
@@ -100,14 +100,18 @@ def _duration(path: Path) -> float | None:
         return None  # "N/A": o container não informa a duração
 
 
-def _has_video_stream(path: Path) -> bool:
+# Tipos de stream que a saída tem de manter, um a um (anexo e dados não entram: o MP4
+# não os guarda e o step 8 nem os mapeia).
+STREAM_TYPES = ("video", "audio", "subtitle")
+
+
+def _stream_counts(path: Path) -> dict[str, int]:
+    """Quantos streams de cada tipo de STREAM_TYPES o arquivo tem."""
     r = _run(
         [
             binary_or_name("ffprobe"),
             "-v",
             "error",
-            "-select_streams",
-            "v:0",
             "-show_entries",
             "stream=codec_type",
             "-of",
@@ -116,14 +120,35 @@ def _has_video_stream(path: Path) -> bool:
         ],
         timeout=120,
     )
-    return r.returncode == 0 and "video" in r.stdout
+    if r.returncode != 0:
+        raise RuntimeError(_tail(r.stderr) or f"ffprobe saiu com {r.returncode}")
+    types = r.stdout.split()
+    return {kind: types.count(kind) for kind in STREAM_TYPES}
+
+
+def _stream_mismatch(path: Path, source: Path | None) -> str | None:
+    """Motivo para reprovar pelos streams (sem vídeo; contagem diferente da origem)."""
+    streams = _stream_counts(path)
+    if not streams["video"]:
+        return "ffprobe não encontrou stream de vídeo"
+    if source is not None:
+        expected = _stream_counts(source)
+        for kind in STREAM_TYPES:
+            if streams[kind] != expected[kind]:
+                return f"{streams[kind]} stream(s) de {kind}; a origem tem {expected[kind]}"
+    return None
 
 
 def video(path: Path, source: Path | None = None) -> Result:
-    """Vídeo legível, com stream de vídeo e (se a origem tiver) a mesma duração."""
+    """
+    Vídeo legível, com stream de vídeo; com a origem: os mesmos números de streams de
+    vídeo, áudio e legenda (uma faixa de áudio ou legenda perdida reprova) e a mesma
+    duração.
+    """
     try:
-        if not _has_video_stream(path):
-            return Failed("ffprobe não encontrou stream de vídeo")
+        mismatch = _stream_mismatch(path, source)
+        if mismatch is not None:
+            return Failed(mismatch)
         new = _duration(path)
         old = _duration(source) if source is not None else None
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:

@@ -13,6 +13,8 @@ Mudanças v5:
 
 from __future__ import annotations
 
+import re
+import signal
 import subprocess
 import time
 from typing import TYPE_CHECKING, Any
@@ -73,6 +75,7 @@ class VideoOptimizer(BaseProcessor):
             {
                 "skipped_codec": f"pulados — já estão em {pretty}",
                 "optimized": f"reencodados para {pretty}",
+                "interrupted": "interrompidos (Ctrl+C)",
             }
         )
 
@@ -91,18 +94,25 @@ class VideoOptimizer(BaseProcessor):
         return max(1, global_threads // 2)
 
     def run(self, **kwargs: Any) -> None:
+        if not self.require_tools():  # D13: sem o ffmpeg, para aqui (todo modo)
+            return
         videos_dir = self._resolve_dir(
             self.config.get("paths", "videos"), "Pasta de vídeos (paths.videos)"
         )
         if videos_dir is None:
             return
+        files = self.scan(videos_dir, extensions=self._extensions)
         if self._mode == ExecutionMode.NORMAL:
-            n = remove_stale_partials(videos_dir)
+            # Só nas pastas em que o step grava (as dos vídeos) e só os do programa.
+            outs = [f.with_suffix(".mp4") for f in files]
+            n = sum(
+                remove_stale_partials(d, legacy_dests=outs)
+                for d in sorted({f.parent for f in files})
+            )
             if n:
                 self.logger.info(
                     f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s)."
                 )
-        files = self.scan(videos_dir, extensions=self._extensions)
         # intro.avi vira intro.mp4: se já existe outro intro.mp4, um deles fica de fora.
         files = self.unique_outputs(files, lambda p: p.with_suffix(".mp4"))
         self.announce_space(files)
@@ -110,6 +120,15 @@ class VideoOptimizer(BaseProcessor):
 
     def process_file(self, file_path: Path) -> str:  # noqa: C901, PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
         final_out = file_path.with_suffix(".mp4")
+
+        # Smart-skip: lê o codec atual (ffprobe, só leitura) em todo modo, para simular
+        # e auditar contarem o mesmo que a execução real.
+        current: str | None = None
+        if self.smart_skip:
+            current = self._probe_codec(file_path)
+            if current and current.lower() in self._target_codecs:
+                self.note(detail=f"codec atual: {current}")
+                return "skipped_codec"
 
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
@@ -123,14 +142,6 @@ class VideoOptimizer(BaseProcessor):
         if self._mode == ExecutionMode.DRY_RUN:
             self.logger.debug(f"[DRY] Reencodaria: {file_path.name}")
             return "dry_run"
-
-        # Smart-skip: verifica codec atual via ffprobe (apenas em modo NORMAL)
-        current: str | None = None
-        if self.smart_skip:
-            current = self._probe_codec(file_path)
-            if current and current.lower() in self._target_codecs:
-                self.note(detail=f"codec atual: {current}")
-                return "skipped_codec"
 
         try:
             before = file_path.stat().st_size
@@ -155,13 +166,18 @@ class VideoOptimizer(BaseProcessor):
             self._report_done(file_path, before, after, current, time.monotonic() - start)
             return "optimized"
 
+        except _Interrupted:
+            # Ctrl+C (ou SIGTERM) chega também ao ffmpeg: não é um defeito do arquivo.
+            self.logger.warning(f"{file_path.name}: interrompido (Ctrl+C); o original ficou")
+            self.note(detail="interrompido")
+            return "interrupted"
         except subprocess.TimeoutExpired:
             self.logger.error(f"Timeout ao processar: {file_path.name}")
             self.note(detail="timeout do ffmpeg")
             return "error"
         except RuntimeError as exc:
             self.logger.error(f"{file_path.name}: {exc}")
-            self.note(detail=str(exc)[-200:])
+            self.note(detail=str(exc)[:200])
             return "error"
         except Exception as exc:
             self.logger.error(f"Erro inesperado em {file_path.name}: {exc}", exc_info=True)
@@ -207,6 +223,14 @@ class VideoOptimizer(BaseProcessor):
             "-y",
             "-i",
             str(src),
+            # Todas as faixas de vídeo, áudio e legenda (sem -map, o ffmpeg leva uma de
+            # cada e a conferência reprova). Anexos e dados ficam: o MP4 não os guarda.
+            "-map",
+            "0:v",
+            "-map",
+            "0:a?",
+            "-map",
+            "0:s?",
             "-c:v",
             self.codec,
             "-crf",
@@ -217,6 +241,10 @@ class VideoOptimizer(BaseProcessor):
             self._ffmpeg_threads,
             "-c:a",
             "copy",
+            # A saída é sempre .mp4: legenda de texto vira mov_text. Legenda em imagem
+            # (PGS, VobSub) não cabe no MP4; o ffmpeg falha e o original fica.
+            "-c:s",
+            "mov_text",
             str(tmp),
         ]
         self.logger.debug(f"ffmpeg: {' '.join(cmd)}")
@@ -224,5 +252,38 @@ class VideoOptimizer(BaseProcessor):
         # No timeout o ffmpeg é morto e TimeoutExpired sobe (core.exec).
         result = run_program(cmd, timeout=3600, text=False)
         if result.returncode != 0:
-            err_msg = (result.stderr or b"").decode(errors="replace")[-300:]
-            raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {err_msg}")
+            stderr = (result.stderr or b"").decode(errors="replace")
+            if _interrupted(result.returncode, stderr):
+                raise _Interrupted
+            raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {_ffmpeg_reason(stderr)}")
+
+
+_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+_SIGNAL_LINE = re.compile(r"received signal (\d+)")
+
+
+class _Interrupted(Exception):  # noqa: N818 — é um estado, não um erro do arquivo
+    """O ffmpeg parou por Ctrl+C (SIGINT) ou SIGTERM."""
+
+
+def _interrupted(returncode: int, stderr: str) -> bool:
+    """O ffmpeg saiu por Ctrl+C/SIGTERM? Morto pelo sinal (código negativo) ou saindo
+    com 255 e "received signal 2" (ele trata o sinal e sai sozinho)."""
+    if returncode in tuple(-s for s in _STOP_SIGNALS):
+        return True
+    found = _SIGNAL_LINE.search(stderr)
+    return returncode == 255 and found is not None and int(found.group(1)) in _STOP_SIGNALS
+
+
+_REASON_LINES = 2  # o ffmpeg termina com o motivo; a linha antes dá o contexto
+_REASON_CHARS = 300
+
+
+def _ffmpeg_reason(stderr: str) -> str:
+    """As últimas linhas com texto do stderr do ffmpeg, inteiras e no máximo 300 caracteres
+    (cortado no fim, com "…"); o andamento e a lista de faixas antes delas ficam de fora."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    text = " — ".join(lines[-_REASON_LINES:]) or "(sem mensagem)"
+    if len(text) > _REASON_CHARS:
+        text = text[: _REASON_CHARS - 1] + "…"
+    return text

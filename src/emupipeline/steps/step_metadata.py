@@ -1,9 +1,20 @@
 """Step 9 — Geração de gamelist.xml para EmulationStation.
-Herda BaseProcessor (arquitetura consistente).
+
+- `<path>` e `<image>` são relativos à pasta do gamelist (`./sf2.zip`, como o ES lê);
+  fora dela, o caminho completo.
+- A imagem de cada jogo é procurada onde o step 5 a coloca (`step_organize.image_stem`:
+  `images.organization_mode`, clone com o nome do parent), em qualquer extensão de imagem.
+- gamelist.xml que já existe: o ES-DE grava nele favoritos, contagem de partidas,
+  descrições do scraper… Cada jogo (casado por `<path>`) mantém os campos que este
+  step não gera; os que ele gera ficam com o valor novo. Jogos que o step não gera
+  (CHD, outros sistemas) continuam no arquivo. O anterior vai para a pasta de
+  originais e o novo é gravado de forma atômica; se o resultado é igual ao que já
+  está lá, nada é gravado nem guardado.
 """
 
 from __future__ import annotations
 
+import io
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,9 +23,14 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.transaction import atomic_write
+from emupipeline.steps.step_organize import image_stem
 
 if TYPE_CHECKING:
     from emupipeline.core.dat_manager import DatMaster
+
+# Extensões procuradas, nesta ordem (o WebP do step 6 primeiro).
+_IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif")
 
 
 @register
@@ -48,6 +64,7 @@ class MetadataGenerator(WholeRunStep):
         xml_out = Path(str(self.config.get("paths", "output_xml")))
         catver_raw = self.config.get("paths", "catver_ini")
         catver = Path(str(catver_raw)) if catver_raw else None
+        org_mode = str(getattr(self.config.get("images"), "organization_mode", "subfolders"))
 
         # Carrega catver.ini se disponível
         genres: dict[str, str] = {}
@@ -56,6 +73,8 @@ class MetadataGenerator(WholeRunStep):
 
         root = ET.Element("gameList")
         count = 0
+        # <path> como versões antigas gravavam (relativo à pasta acima das ROMs) → o novo.
+        legacy: dict[str, str] = {}
 
         for rom_path in (p for p in self.walk(roms_dir) if p.suffix.lower() == ".zip"):
             rom_name = rom_path.stem.lower()
@@ -63,16 +82,15 @@ class MetadataGenerator(WholeRunStep):
             if game is None:
                 continue
 
-            # Procura imagem correspondente
-            img_path: Path | None = None
-            for ext in (".webp", ".png", ".jpg"):
-                candidate = imgs_dir / game.driver / f"{rom_name}{ext}"
-                if candidate.exists():
-                    img_path = candidate
-                    break
+            img_path = _find_image(image_stem(imgs_dir, game, org_mode))
 
             game_el = ET.SubElement(root, "game")
-            ET.SubElement(game_el, "path").text = f"./{rom_path.relative_to(roms_dir.parent)}"
+            # Relativo à pasta do gamelist (o ES lê "./jogo.zip"), como o <image>.
+            entry = _gamelist_path(rom_path, xml_out.parent)
+            old_entry = f"./{rom_path.relative_to(roms_dir.parent)}"
+            if old_entry != entry:
+                legacy[old_entry] = entry
+            ET.SubElement(game_el, "path").text = entry
             ET.SubElement(game_el, "name").text = game.description
             ET.SubElement(game_el, "desc").text = f"Driver: {game.driver}"
             ET.SubElement(game_el, "genre").text = genres.get(rom_name, "")
@@ -97,12 +115,49 @@ class MetadataGenerator(WholeRunStep):
             return
 
         # NORMAL
-        xml_out.parent.mkdir(parents=True, exist_ok=True)
+        if xml_out.exists():
+            self._merge_existing(root, xml_out, legacy)
         tree = ET.ElementTree(root)
         ET.indent(tree, space="  ")
-        tree.write(xml_out, encoding="UTF-8", xml_declaration=True)
+        buffer = io.BytesIO()
+        tree.write(buffer, encoding="UTF-8", xml_declaration=True)
+        data = buffer.getvalue()
         self.update_stat("entries", count)
+        if xml_out.is_file() and xml_out.read_bytes() == data:
+            # Nada mudou: não regrava nem guarda outra cópia igual nos originais.
+            self.logger.info(f"gamelist.xml já atualizado: {count} jogos ({xml_out})")
+            return
+        with atomic_write(
+            xml_out,
+            discard_existing=lambda old: self.discard(old, reason="gamelist.xml gerado de novo"),
+        ) as tmp:
+            tmp.write_bytes(data)
         self.logger.info(f"gamelist.xml gerado: {count} jogos → {xml_out}")
+
+    def _merge_existing(self, root: ET.Element, xml_out: Path, legacy: dict[str, str]) -> None:
+        """
+        Traz do gamelist anterior o que o usuário (ou o ES-DE) gravou nele.
+
+        `legacy`: <path> antigo → novo; o jogo gravado com o caminho antigo é o mesmo jogo.
+        """
+        try:
+            old_root = ET.parse(xml_out).getroot()  # noqa: S314 — arquivo local do usuário; o expat não resolve entidades externas (Python >= 3.7.1)
+        except (ET.ParseError, OSError) as exc:
+            self.logger.warning(
+                f"{xml_out.name} anterior ilegível ({exc}); vai para a pasta de originais."
+            )
+            return
+        generated = {_entry_path(g): g for g in root.findall("game")}
+        for old in old_root:
+            key = _entry_path(old)
+            new = generated.get(legacy.get(key, key)) if old.tag == "game" else None
+            if new is None:
+                root.append(old)  # jogo (ou elemento) que este step não gera
+                continue
+            ours = {child.tag for child in new}
+            for child in old:
+                if child.tag not in ours:
+                    new.append(child)
 
     @staticmethod
     def _load_catver(path: Path) -> dict[str, str]:
@@ -119,6 +174,22 @@ class MetadataGenerator(WholeRunStep):
                 name, genre = line.split("=", 1)
                 genres[name.strip().lower()] = genre.strip()
         return genres
+
+
+def _find_image(stem: Path | None) -> Path | None:
+    """A primeira imagem `stem.<ext>` que existe (None se o nome não é seguro)."""
+    if stem is None:
+        return None
+    for ext in _IMAGE_EXTS:
+        candidate = stem.with_name(f"{stem.name}{ext}")
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _entry_path(game: ET.Element) -> str:
+    """O `<path>` de um jogo do gamelist, como chave (sem espaços nas pontas)."""
+    return (game.findtext("path") or "").strip()
 
 
 def _gamelist_path(path: Path, base: Path) -> str:

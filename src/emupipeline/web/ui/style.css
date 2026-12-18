@@ -568,6 +568,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 /* Lixeira depois de uma execução (WO-001 T2) */
+.job-error { margin: .6rem 0 0; padding: .45rem .6rem; border: 1px solid var(--error); border-radius: 4px; font-family: var(--font-mono); font-size: .72rem; color: var(--error); word-break: break-word; }
 .trash-note { margin: .6rem 0 0; padding: .45rem .6rem; border: 1px dashed var(--border); border-radius: 4px; font-family: var(--font-mono); font-size: .7rem; color: var(--text-dim); word-break: break-word; }
 
 /* Prévia de preset (WO-003 T11): "depois" por cima, recortado pelo controle. */
@@ -608,6 +609,8 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .cfg-help { font-size: .7rem; line-height: 1.4; color: var(--text-dim); }
 .cfg-default, .cfg-hint { font-family: var(--font-mono); font-size: .64rem; color: var(--text-dim); opacity: .8; }
 .cfg-error { font-size: .72rem; color: var(--error); }
+.cfg-banner { margin: 0 0 .8rem; padding: .5rem .7rem; border: 1px solid var(--error); border-radius: 4px; font-size: .78rem; color: var(--error); }
+.cfg-banner ul { margin: .3rem 0 0; padding-left: 1.2rem; }
 .settings-dirty { margin-right: auto; align-self: center; font-size: .74rem; color: var(--warn); }
 .cfg-history { list-style: none; display: flex; flex-direction: column; gap: .35rem; }
 .cfg-rev { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .6rem; }

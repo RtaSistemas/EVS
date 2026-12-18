@@ -194,15 +194,21 @@ def binary_or_name(name: str) -> str:
 # Versão
 # ---------------------------------------------------------------------------
 
-_version_cache: dict[tuple[str, int], str | None] = {}
+_version_cache: dict[tuple[str, int, int, int], str | None] = {}
 _version_lock = threading.Lock()
 
 
 def read_version(tool: ToolSpec, path: Path) -> str | None:
-    """Versão lida do próprio executável (com cache por caminho e data). Nunca levanta."""
+    """
+    Versão lida do próprio executável. Nunca levanta.
+
+    Cache pelo arquivo de verdade: caminho resolvido (`current` muda de versão sem
+    mudar o caminho), data em ns, inode e tamanho (o npm dá a todos a mesma data).
+    """
     try:
-        key = (str(path), path.stat().st_mtime_ns)
-    except OSError:
+        st = path.stat()
+        key = (str(path.resolve()), st.st_mtime_ns, st.st_ino, st.st_size)
+    except (OSError, RuntimeError):
         return None
     with _version_lock:
         if key in _version_cache:
@@ -245,6 +251,28 @@ def tool_status(tool_id: str, *, with_version: bool = True) -> ToolStatus:
         if status.version and tool.min_version:
             status.version_ok = version_ge(status.version, tool.min_version)
     return status
+
+
+def missing_tool(tool_id: str) -> str | None:
+    """
+    Por que a ferramenta não pode ser usada, com a instrução de instalação (D13); None se achada.
+
+    Ex.: "ImageMagick 7 (magick) não encontrado. Instale com: emupipeline tools install
+    imagemagick". Ferramenta que o programa não instala: o comando do pacote do sistema.
+    """
+    status = tool_status(tool_id, with_version=False)
+    if status.found:
+        return None
+    tool = status.tool
+    missing = ", ".join(name for name, found in status.binaries.items() if found.path is None)
+    notes = [f"{found.note.rstrip('.')}." for found in status.binaries.values() if found.note]
+    if tool.installable:
+        hint = f"Instale com: emupipeline tools install {tool.id}"
+    else:
+        hint = "Instale pelo sistema: " + "; ".join(tool.packages.values())
+    # "chdman (chdman)" repetiria o nome: o binário só entre parênteses quando é outro.
+    name = tool.label if missing == tool.label else f"{tool.label} ({missing})"
+    return " ".join([f"{name} não encontrado.", *notes, hint])
 
 
 def all_status(*, with_version: bool = True) -> list[ToolStatus]:

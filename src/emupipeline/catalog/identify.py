@@ -357,7 +357,8 @@ def read_index_refs(path: Path) -> list[str]:
 
     Caminhos com barra invertida (Windows) são convertidos.
     """
-    text = path.read_text(encoding="utf-8", errors="replace")
+    # surrogateescape: nome de faixa em Latin-1 fica igual ao nome do arquivo no disco.
+    text = path.read_text(encoding="utf-8", errors="surrogateescape")
     ext = path.suffix.lower()
     refs: list[str] = []
     if ext == ".cue":

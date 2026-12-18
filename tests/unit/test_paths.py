@@ -98,6 +98,151 @@ class TestConfigValidation:
             config_factory({"paths": {"videos": bad}})
 
 
+class TestCompareOutputOverlap:
+    """compare.output_dir é apagada e recriada: nunca sobre uma pasta de dados do usuário."""
+
+    @staticmethod
+    def _errors(config_factory, overrides: dict) -> list[tuple[str, str]]:
+        from emupipeline.core.config_schema import ConfigError
+
+        compare = {"copy_common": True, **overrides.get("compare", {})}
+        with pytest.raises(ConfigError) as info:
+            config_factory({**overrides, "compare": compare})
+        return [(e.field, e.message) for e in info.value.errors]
+
+    def test_without_copying_the_folder_is_not_checked(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        """
+        copy_common desligado: o step não apaga nem cria a pasta, então ela não conflita.
+
+        Antes: output_dir (sempre preenchido) contra paths.output_roms=<base>/output
+        recusava o config inteiro, e todo comando saía com 2 (até trash restore).
+        """
+        cfg = config_factory(
+            {
+                "paths": {"output_roms": str(tmp_project / "output")},
+                "compare": {"copy_common": False},
+            }
+        )
+        assert cfg.get("compare", "copy_common") is False
+
+    def test_copying_into_the_library_is_still_refused(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        errors = self._errors(
+            config_factory, {"paths": {"output_roms": str(tmp_project / "output")}}
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["fica dentro de paths.output_roms"]
+
+    @pytest.mark.parametrize(
+        ("out", "key", "how"),
+        [
+            ("output/images", "paths.images", "é a mesma pasta que"),
+            ("output", "paths.images", "contém"),
+            ("output/images/sub", "paths.images", "fica dentro de"),
+            ("output/roms", "paths.output_roms", "é a mesma pasta que"),
+            ("source/roms/x", "paths.input_roms", "fica dentro de"),
+            ("source/videos", "paths.videos", "é a mesma pasta que"),
+            ("source/images", "paths.images_inbox", "é a mesma pasta que"),
+            ("ports", "ports.source_dir", "é a mesma pasta que"),
+        ],
+    )
+    def test_library_folders_are_refused(
+        self, config_factory, tmp_project: Path, out: str, key: str, how: str
+    ) -> None:
+        errors = self._errors(config_factory, {"compare": {"output_dir": out}})
+        fields = {f for f, _ in errors}
+        assert fields == {"compare.output_dir"}
+        assert any(key in m and m.startswith(how) for _, m in errors), errors
+
+    def test_compare_sources_and_compress_output_are_refused(
+        self, config_factory, tmp_project: Path
+    ) -> None:
+        a, b, c = (tmp_project / n for n in ("a", "b", "c"))
+        errors = self._errors(
+            config_factory,
+            {
+                "compare": {"source_a": str(a), "source_b": str(b), "output_dir": "."},
+            },
+        )
+        assert errors[0][0] == "compare.output_dir"
+        errors = self._errors(
+            config_factory,
+            {"compare": {"source_a": str(a), "source_b": str(b / "x"), "output_dir": "b"}},
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["contém compare.source_b"]
+        errors = self._errors(
+            config_factory,
+            {
+                "compare": {"source_a": str(a / "in"), "output_dir": "a"},
+                "compress": {"output_dir": str(c)},
+            },
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["contém compare.source_a"]
+        errors = self._errors(
+            config_factory, {"compare": {"output_dir": "c/x"}, "compress": {"output_dir": "c"}}
+        )
+        assert [m.split(" (")[0] for _, m in errors] == ["fica dentro de compress.output_dir"]
+
+    def test_every_conflict_is_one_field_error(self, config_factory, tmp_project: Path) -> None:
+        errors = self._errors(
+            config_factory,
+            {"compare": {"source_a": str(tmp_project / "output" / "a"), "output_dir": "output"}},
+        )
+        keys = sorted(m.split(" (")[0] for _, m in errors)
+        assert keys == [
+            "contém compare.source_a",
+            "contém paths.images",
+            "contém paths.output_roms",
+            "contém ports.output_dir",
+        ]
+
+    def test_message_names_the_folder(self, config_factory, tmp_project: Path) -> None:
+        (field, msg), *_ = self._errors(config_factory, {"compare": {"output_dir": "output/roms"}})
+        roms = (tmp_project / "output" / "roms").resolve()
+        assert msg == (
+            f"é a mesma pasta que paths.output_roms ({roms}); o step apaga e recria esta pasta"
+        )
+
+    def test_sibling_folders_load(self, config_factory, tmp_project: Path) -> None:
+        cfg = config_factory(
+            {
+                "compare": {
+                    "source_a": str(tmp_project / "output" / "images"),
+                    "source_b": str(tmp_project / "source" / "images"),
+                    "output_dir": "output/images_common",
+                },
+                "compress": {"output_dir": "output/chd"},
+            }
+        )
+        assert cfg.get("compare", "output_dir") == "output/images_common"
+
+
+class TestMasterDatOutsideOutputDats:
+    """O DAT mestre não mora na pasta que o step 1 regrava (paths.output_dats)."""
+
+    @pytest.mark.parametrize("where", ["output/dats/mestre.dat", "output/dats/sub/mestre.dat"])
+    def test_master_dat_inside_output_dats_is_refused(
+        self, config_factory, tmp_project: Path, where: str
+    ) -> None:
+        from emupipeline.core.config_schema import ConfigError
+
+        with pytest.raises(ConfigError) as info:
+            config_factory({"paths": {"dat_file": where}})
+        out = (tmp_project / "output" / "dats").resolve()
+        assert [(e.field, e.message) for e in info.value.errors] == [
+            (
+                "paths.dat_file",
+                f"fica dentro de paths.output_dats ({out}); o step 1 regrava essa pasta",
+            )
+        ]
+
+    def test_master_dat_beside_output_dats_loads(self, config_factory, tmp_project: Path) -> None:
+        cfg = config_factory({"paths": {"dat_file": "output/dats.dat"}})
+        assert Path(cfg.get("paths", "dat_file")).name == "dats.dat"
+
+
 class TestRefusalMessage:
     """A recusa diz qual chave, qual caminho e por quê (mutantes de T15 sobreviviam)."""
 
@@ -206,6 +351,77 @@ class TestWalkFiles:
         from emupipeline.core.paths import walk_files
 
         assert list(walk_files(tmp_path / "nao_existe")) == []
+
+
+class TestWalkEverything:
+    """walk_files(include_hidden=, include_links=): conferir uma pasta inteira (pacote)."""
+
+    def _tree(self, root: Path, outside: Path) -> None:
+        for rel in ("a.png", "sub/.oculto.png", ".h/c.png"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(b"x")
+        outside.mkdir()
+        (outside / "f").write_bytes(b"y")
+        (root / "to_file").symlink_to(outside / "f")
+        (root / "to_dir").symlink_to(outside, target_is_directory=True)
+        (root / "broken").symlink_to(outside / "nao_existe")
+        (root / ".h" / "hidden_link").symlink_to(outside / "f")
+
+    def _walk(self, root: Path, **kw: bool) -> list[str]:
+        from emupipeline.core.paths import walk_files
+
+        return [p.relative_to(root).as_posix() for p in walk_files(root, **kw)]
+
+    def test_default_skips_hidden_and_yields_only_links_to_files(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r") == ["a.png", "to_file"]
+
+    def test_include_hidden(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", include_hidden=True) == [
+            "a.png",
+            "to_file",
+            ".h/c.png",
+            ".h/hidden_link",
+            "sub/.oculto.png",
+        ]
+
+    def test_include_links_yields_every_link_without_following(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", include_links=True) == [
+            "a.png",
+            "broken",
+            "to_dir",
+            "to_file",
+        ]
+
+    def test_both(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", include_hidden=True, include_links=True) == [
+            "a.png",
+            "broken",
+            "to_dir",
+            "to_file",
+            ".h/c.png",
+            ".h/hidden_link",
+            "sub/.oculto.png",
+        ]
+
+    def test_a_linked_folder_at_the_depth_limit_is_still_listed(self, tmp_path: Path) -> None:
+        self._tree(tmp_path / "r", tmp_path / "out")
+        assert self._walk(tmp_path / "r", recursive=False, include_links=True) == [
+            "a.png",
+            "broken",
+            "to_dir",
+            "to_file",
+        ]
+
+    def test_a_hidden_linked_folder_needs_include_hidden(self, tmp_path: Path) -> None:
+        root = tmp_path / "r"
+        root.mkdir()
+        (root / ".d").symlink_to(tmp_path, target_is_directory=True)
+        assert self._walk(root, include_links=True) == []
+        assert self._walk(root, include_links=True, include_hidden=True) == [".d"]
 
 
 class TestWalkDepth:

@@ -131,24 +131,22 @@ class TestLegacyFile:
         target.write_bytes(path.read_bytes())
         return target
 
-    def test_cwd_config_is_imported_once_and_left_alone(
-        self, config_factory, tmp_path, monkeypatch
-    ):
+    def test_cwd_config_is_not_imported_by_itself(self, config_factory, tmp_path, monkeypatch):
+        """
+        Um config.yaml na pasta atual (um pacote de ROMs baixado, por exemplo) não vira a
+        configuração sem ninguém pedir: ele poderia apontar tools.<id>.path para um
+        programa qualquer. Só `emupipeline config import` (ou EMUPIPELINE_CONFIG) importa.
+        """
         import emupipeline.core.config as m
         from emupipeline.core import settings
 
         legacy = self._yaml(config_factory, tmp_path / "proj")
         self._empty(tmp_path, monkeypatch)
-        before = legacy.read_bytes()
+        monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
         monkeypatch.chdir(legacy.parent)
-        loaded = m.load_config()
-        assert loaded.get("global", "threads") == 3
-        assert [r.source for r in settings.history()] == [f"importada de {legacy}"]
-        assert loaded.notes[0].startswith(m.LEGACY_NOTE) and "importado" in loaded.notes[0]
-        assert legacy.read_bytes() == before
-        again = m.load_config()  # segunda vez: o banco vale, o arquivo é ignorado
-        assert len(settings.history()) == 1
-        assert "ignorado" in again.notes[0]
+        with pytest.raises(m.NotConfigured, match="config import config.yaml"):
+            m.load_config()
+        assert settings.current() is None
 
     def test_env_variable_points_to_the_old_file(self, config_factory, tmp_path, monkeypatch):
         import emupipeline.core.config as m
@@ -189,7 +187,7 @@ class TestLegacyFile:
         import emupipeline.core.config as m
 
         legacy = self._yaml(config_factory, tmp_path / "proj")
-        monkeypatch.chdir(legacy.parent)
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(legacy))
         m.reset_config()
         warned: list[str] = []
         import logging
@@ -557,6 +555,42 @@ class TestDescriptions:
                     missing.append(f"{name}.{prop}")
         assert missing == []
 
+    def test_every_step_number_in_a_description_names_the_right_step(self) -> None:
+        """
+        "Comparar (step 9)" na tela, mas o Comparar é o step 4: o número tem de ser o do menu.
+
+        Confere cada "step N" (e "steps N e M") das descrições: o step N existe e uma palavra
+        do rótulo ou do id dele (5 primeiras letras) aparece na mesma descrição.
+        """
+        import re
+
+        from emupipeline.core.config_schema import ConfigSchema
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        autodiscover()
+        steps = {c.meta.menu_number: c.meta for c in get_all_steps().values()}
+        generic = {"imagens", "images", "image", "duas", "para", "frontend", "only"}
+
+        def stems(meta: object) -> set[str]:
+            words = re.findall(r"[a-zà-ú0-9]+", f"{meta.label} {meta.id}".lower())
+            return {w[:5] for w in words if len(w) >= 3 and w not in generic}
+
+        schema = ConfigSchema.model_json_schema(by_alias=True)
+        texts = []
+        for model in [schema, *schema["$defs"].values()]:
+            texts.append(model.get("description") or "")
+            texts += [
+                spec.get("description") or "" for spec in model.get("properties", {}).values()
+            ]
+        wrong = []
+        for text in texts:
+            for match in re.finditer(r"\bsteps? (\d+)(?:,? (?:e|ou) (\d+))?", text):
+                for number in filter(None, match.groups()):
+                    meta = steps.get(int(number))
+                    if meta is None or not any(stem in text.lower() for stem in stems(meta)):
+                        wrong.append(f"step {number} em: {text[:80]!r}")
+        assert wrong == []
+
 
 class TestRefusalInPortuguese:
     """A recusa aparece na tela e no terminal em português (EVS-WO-006 T4)."""
@@ -590,6 +624,83 @@ class TestRefusalInPortuguese:
             m.parse({"schema_version": m.SCHEMA_VERSION, "paths": {}}, "teste")
         missing = {e.field: e.message for e in info.value.errors}
         assert missing["paths.images"] == "obrigatório"
+
+
+class TestBreakerStepOverrides:
+    """safety.breaker.steps: só ids de step conhecidos, só as chaves do disjuntor, nos limites."""
+
+    @pytest.mark.parametrize(
+        ("steps", "field", "message"),
+        [
+            ({"nao_existe": {"min_errors": 2}}, "safety.breaker.steps", "nao_existe"),
+            (
+                {"optimize_videos": {"max_consecutive": 2}},
+                "safety.breaker.steps.optimize_videos.max_consecutive",
+                "chave desconhecida",
+            ),
+            (
+                {"optimize_videos": {"max_consecutive_errors": "muitos"}},
+                "safety.breaker.steps.optimize_videos.max_consecutive_errors",
+                "número inteiro",
+            ),
+            (
+                {"optimize_videos": {"max_consecutive_errors": 0}},
+                "safety.breaker.steps.optimize_videos.max_consecutive_errors",
+                "no mínimo 1",
+            ),
+            (
+                {"optimize_videos": {"min_errors": 0}},
+                "safety.breaker.steps.optimize_videos.min_errors",
+                "no mínimo 1",
+            ),
+            (
+                {"optimize_videos": {"max_error_ratio": 0}},
+                "safety.breaker.steps.optimize_videos.max_error_ratio",
+                "maior que 0",
+            ),
+            (
+                {"optimize_videos": {"max_error_ratio": 1.5}},
+                "safety.breaker.steps.optimize_videos.max_error_ratio",
+                "no máximo 1",
+            ),
+            (
+                {"optimize_videos": {"enabled": "talvez"}},
+                "safety.breaker.steps.optimize_videos.enabled",
+                "verdadeiro ou falso",
+            ),
+            ({"optimize_videos": 5}, "safety.breaker.steps.optimize_videos", "dicionário"),
+        ],
+    )
+    def test_refused_field_by_field(self, config_factory, steps, field, message) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"safety": {"breaker": {"steps": steps}}})
+        (error,) = info.value.errors
+        assert error.field == field
+        assert message in error.message
+
+    def test_unknown_step_lists_the_known_ones(self, config_factory) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"safety": {"breaker": {"steps": {"x": {}}}}})
+        assert "optimize_videos" in info.value.errors[0].message
+
+    def test_ids_come_from_the_registry(self, config_factory, monkeypatch) -> None:
+        from emupipeline.core import registry
+
+        monkeypatch.setitem(registry._REGISTRY, "plugin_step", object)  # type: ignore[arg-type]  # — um plugin
+        cfg = config_factory({"safety": {"breaker": {"steps": {"plugin_step": {"min_errors": 4}}}}})
+        assert cfg.schema.safety.breaker.steps["plugin_step"].min_errors == 4
+
+    def test_partial_override_keeps_the_rest_unset(self, config_factory) -> None:
+        cfg = config_factory(
+            {"safety": {"breaker": {"steps": {"optimize_videos": {"max_error_ratio": 0.5}}}}}
+        )
+        override = cfg.schema.safety.breaker.steps["optimize_videos"]
+        assert override.max_error_ratio == 0.5
+        assert override.max_consecutive_errors is None and override.enabled is None
 
 
 @pytest.fixture
@@ -726,3 +837,98 @@ class TestPickerKinds:
             "paths.output_logs", "paths.dats_dir", "upscale.models_dir", "ports.source_dir", "ports.output_dir",
             "compare.source_a", "compare.source_b", "compare.output_dir", "compress.output_dir",
         }  # fmt: skip
+
+
+class TestParseRobustness:
+    """Entrada malformada vira ConfigError campo a campo, nunca um traceback."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            {"schema_version": 5, "global": 5},
+            {"schema_version": 5, "paths": [1, 2]},
+            {"schema_version": 5, "paths": "x"},
+            {"schema_version": 3, "upscale": {"unsharp": "abc"}},
+            {"schema_version": 3, "upscale": {"unsharp": "5"}},
+        ],
+    )
+    def test_wrong_types_are_refused_field_by_field(self, raw):
+        from emupipeline.core.config import parse
+        from emupipeline.core.config_schema import ConfigError
+
+        with pytest.raises(ConfigError):
+            parse(raw, "teste")
+
+    def test_base_dir_with_a_variable_is_expanded_before_relative_paths(
+        self, tmp_path, monkeypatch
+    ):
+        from emupipeline.core.config import parse
+
+        base = tmp_path / "base"
+        monkeypatch.setenv("EMUBASE_TEST", str(base))
+        monkeypatch.chdir(tmp_path)
+        raw = {
+            "schema_version": 5,
+            "global": {"base_dir": "$EMUBASE_TEST"},
+            "paths": {
+                "dat_file": "dats/a.dat",
+                "input_roms": "roms",
+                "output_roms": "out/roms",
+                "images": "media",
+                "output_xml": "out/gamelist.xml",
+                "output_dats": "out/dats",
+                "output_reports": "out/reports",
+                "output_logs": "out/logs",
+            },
+        }
+        schema, _data, _notes = parse(raw, "teste")
+        assert Path(schema.paths.images) == base.resolve() / "media"
+
+
+class TestFilterRegions:
+    """roms.filter_regions virava argumentos do igir: "USA,--output,/" passava."""
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "USA,--threads,1,clean,--output,/",
+            "USA,-x",
+            "U",  # 1 letra
+            "WORLDS",  # 6 letras
+            "US1",
+            "USA EUR",
+            "",
+            " , ",
+        ],
+    )
+    def test_refused(self, config_factory, bad: str) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"roms": {"filter_regions": bad}})
+        (error,) = info.value.errors
+        assert error.field == "roms.filter_regions"
+        assert error.message == (
+            "regiões separadas por vírgula, cada uma com 2 a 5 letras (ex.: WORLD,USA,EUR,JPN)"
+        )
+
+    @pytest.mark.parametrize(
+        ("given", "kept"),
+        [
+            ("WORLD,USA", "WORLD,USA"),
+            ("WORLD, usa,", "WORLD,USA"),
+            (" bra ,Eur ", "BRA,EUR"),
+            ("EU", "EU"),
+            ("WORLD,BRA,USA,EUR,JPN", "WORLD,BRA,USA,EUR,JPN"),
+            ("ASIAX", "ASIAX"),
+            ("USA,,EUR", "USA,EUR"),
+        ],
+    )
+    def test_accepted_and_normalized(self, config_factory, given: str, kept: str) -> None:
+        cfg = config_factory({"roms": {"filter_regions": given}})
+        assert cfg.get("roms", "filter_regions") == kept
+
+    def test_default_is_valid(self) -> None:
+        from emupipeline.core.config_schema import RomsConfig
+
+        assert RomsConfig().filter_regions == "WORLD,USA"

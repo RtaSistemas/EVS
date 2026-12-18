@@ -91,11 +91,12 @@ ALLOW_DELETE_MODULES = {
 # (arquivo, função) → motivo. Tudo aqui apaga só arquivos que o programa criou.
 ALLOW_DELETE = {
     ("src/emupipeline/core/processor.py", "run_subprocess"): "saída parcial da própria ferramenta",
-    ("src/emupipeline/steps/step_compress.py", "run"): "game.partial.<ext> do próprio step",
+    ("src/emupipeline/steps/step_compress.py", "run"): ".emupipeline-partial-<jogo> do step",
     ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
     ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
     ("src/emupipeline/tools/sources.py", "download_file"): "o .part do próprio download",
     ("src/emupipeline/web/preview.py", "_prune"): "arquivos do próprio cache de prévias",
+    ("src/emupipeline/web/preview.py", "make_preview"): '"antes" do próprio cache (sem par)',
     ("src/emupipeline/web/preview.py", "render_into_cache"): "temporário do próprio cache",
     ("src/emupipeline/web/triage_view.py", "_prune"): "miniaturas do próprio cache (.cache/thumbs)",
 }
@@ -136,6 +137,7 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
     """Em steps/, substituir um arquivo existente passa pela lixeira (T2)."""
     allowed = {
         ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
+        ("step_dat_split.py", "_write_manifest"): "manifesto do próprio step",
     }
     bad = []
     for path in _py(STEPS):

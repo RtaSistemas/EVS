@@ -36,6 +36,15 @@ async function syncCommandState() {
 
 function openCommand(kind) {
   rememberOpener("cmd");
+  // Um comando rodando: reabrir mostra ele (log e formulário como estão), mesmo que
+  // o botão seja de outro comando; refazer o formulário apagaria a saída dele.
+  if ((cmdState.running || cmdState.starting) && cmdState.kind) {
+    $("#cmd-overlay").classList.remove("hidden");
+    refreshCommandButton();
+    $("#btn-cmd-close").focus();
+    if (kind !== cmdState.kind) toast(`${CMD_TITLE[cmdState.kind]} ainda está rodando.`);
+    return;
+  }
   cmdState.kind = kind;
   $("#cmd-title").textContent = CMD_TITLE[kind];
   const form = $("#cmd-form");
@@ -97,6 +106,7 @@ function refreshCommandButton() {
   $("#btn-cmd-run").disabled = busy;
   $("#btn-cmd-run").textContent = busy ? "Rodando…" : "Executar";
   $("#btn-cmd-cancel").classList.toggle("hidden", !cmdState.running);
+  refreshRunButton();  // a execução de steps espera o comando terminar
 }
 
 async function cancelCommand() {

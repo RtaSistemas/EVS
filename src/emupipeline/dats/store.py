@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -69,11 +70,12 @@ class StatusRow:
 
     source: str
     name: str
-    state: str  # ok | alterado | ausente
+    state: str  # ok | alterado | ausente | inválido
     dat_version: str
     games: int
     fetched_at: str
     path: Path
+    detail: str = ""  # o que está errado num registro inválido
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +85,28 @@ class CheckRow:
     source: str
     ok: bool
     detail: str
+
+
+_REQUIRED = ("source", "name", "sha256", "path")
+_TEXT = ("dat_version", "fetched_at")
+
+
+def _entry_problem(entry: object) -> str | None:
+    """O que impede de usar uma linha do registro (None: a linha serve)."""
+    if not isinstance(entry, dict):
+        return "não é um registro"
+    for key in _REQUIRED:
+        if not isinstance(entry.get(key), str):
+            return f"falta {key}"
+    rel = Path(entry["path"])
+    if not entry["path"] or rel.is_absolute() or ".." in rel.parts:
+        return "caminho fora da pasta dos DATs"
+    if "games" in entry and type(entry["games"]) is not int:  # bool não é número de jogos
+        return "games não é um número"
+    for key in _TEXT:
+        if key in entry and not isinstance(entry[key], str):
+            return f"{key} não é texto"
+    return None
 
 
 def dats_root(cfg: Any) -> Path:
@@ -216,7 +240,15 @@ class DatStore:
     def status(self) -> list[StatusRow]:
         """Cada DAT registrado: o arquivo está igual (ok), mudou (alterado) ou sumiu (ausente)?"""
         rows = []
-        for entry in self.entries().values():
+        for key, entry in self.entries().items():
+            problem = _entry_problem(entry)
+            if problem is not None:
+                detail = (
+                    f"registro inválido em {LOCK_FILE} ({problem}); baixe de novo com: "
+                    "emupipeline dats fetch"
+                )
+                rows.append(StatusRow("?", key, "inválido", "", 0, "", self.lock_path, detail))
+                continue
             path = self.root / entry["path"]
             if not path.is_file():
                 state = "ausente"
@@ -251,8 +283,11 @@ class DatStore:
             DatError: nome inválido, falha de rede, arquivo que não é DAT. Nada é alterado.
             NotEnoughSpace: a pasta dos DATs não tem espaço (com a reserva do sistema).
         """
-        url, stored, version = self._resolve(source, name)
+        url, stored, version, announced = self._resolve(source, name)
         self.root.mkdir(parents=True, exist_ok=True)
+        # Antes de baixar: o tamanho anunciado pela release (arquivo do repositório: só a
+        # reserva; o tamanho dele é conferido depois de baixar, em _store).
+        space.require(self.root, announced)
         with tempfile.TemporaryDirectory(dir=self.root, prefix=".download-") as tmp:
             downloaded = Path(tmp) / "download"
             try:
@@ -267,8 +302,8 @@ class DatStore:
             size = payload.stat().st_size
             return self._store(source, stored, url, payload, sha, size, games, header, version)
 
-    def _resolve(self, source: DatSource, name: str | None) -> tuple[str, str, str]:
-        """(URL, nome guardado, versão) do que vai ser baixado."""
+    def _resolve(self, source: DatSource, name: str | None) -> tuple[str, str, str, int]:
+        """(URL, nome guardado, versão, tamanho anunciado ou 0) do que vai ser baixado."""
         if source.kind == "release-asset":
             found = _latest(source)
             if found is None:
@@ -281,7 +316,9 @@ class DatStore:
             version = (match.groupdict().get("version") if match else None) or str(
                 release.get("tag_name")
             )
-            return str(asset["browser_download_url"]), source.id, version
+            size = asset.get("size")
+            announced = max(size, 0) if type(size) is int else 0
+            return str(asset["browser_download_url"]), source.id, version, announced
         chosen = (
             name if name is not None else (source.default_names[0] if source.default_names else "")
         )
@@ -292,7 +329,7 @@ class DatStore:
         _valid_name(chosen)
         folder = f"{source.folder}/" if source.folder else ""
         url = f"https://raw.githubusercontent.com/{source.location}/{source.ref}/{folder}{quote(chosen)}"
-        return url, chosen, ""
+        return url, chosen, "", 0
 
     def _unzip(self, archive: Path, into: Path, stem: str) -> tuple[Path, str]:
         """O primeiro .xml/.dat do zip, extraído com limite de tamanho; e o nome guardado."""
@@ -308,14 +345,14 @@ class DatStore:
                 )
                 if member is None:
                     raise DatError("o zip não tem .xml nem .dat")
+                if member.file_size > MAX_UNZIPPED:
+                    raise DatError("o arquivo dentro do zip é grande demais para um DAT")
+                space.require(self.root, member.file_size)  # antes de descompactar
                 out = into / "member"  # pragma: no mutate — o nome do temporário não aparece  # fmt: skip
-                written = 0
+                # O zipfile não lê além do tamanho declarado (e confere o CRC): o limite
+                # acima, sobre file_size, já vale para o que sai daqui.
                 with zf.open(member) as src, out.open("wb") as dst:
-                    while chunk := src.read(1024 * 1024):  # pragma: no mutate — só o tamanho do pedaço lido  # fmt: skip
-                        written += len(chunk)
-                        if written > MAX_UNZIPPED:
-                            raise DatError("o arquivo dentro do zip é grande demais para um DAT")
-                        dst.write(chunk)
+                    shutil.copyfileobj(src, dst, 1024 * 1024)  # pragma: no mutate — tamanho do pedaço  # fmt: skip
         except zipfile.BadZipFile as exc:
             raise DatError(f"zip inválido: {exc}") from exc
         return out, stem + Path(member.filename).suffix.lower()
@@ -349,6 +386,8 @@ class DatStore:
         key = f"{source.id}/{name}"
         entries = self._entries_for_writing()
         old = entries.get(key)
+        if _entry_problem(old) is not None:
+            old = None  # pragma: no mutate — registro estragado; "" também é falso
         folder = self.root / source.id
         current = folder / name
         now = _now()
@@ -366,7 +405,7 @@ class DatStore:
             # O que está no lugar nunca é sobrescrito: vai para versions/, mesmo sem
             # registro (lock apagado) ou se estiver corrompido.
             status = "updated"
-            when = old["fetched_at"] if old else _stamp_of(current)
+            when = (old or {}).get("fetched_at") or _stamp_of(current)
             stamp = when.replace(":", "").replace("-", "")
             kept = (
                 folder / "versions" / Path(name).stem / f"{stamp}-{on_disk[:8]}{Path(name).suffix}"

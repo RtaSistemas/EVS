@@ -26,6 +26,13 @@ from tests.conftest import FakePrograms
 _OK = Verified("simulado")
 
 
+@pytest.fixture(autouse=True)
+def _no_real_programs(programs, fake_ffmpeg):
+    """O smart-skip lê o codec em todo modo: nenhum teste daqui roda o ffprobe de verdade.
+    O ffmpeg conta como instalado (D13), a não ser com tools.ffmpeg.path no config."""
+    return programs
+
+
 @pytest.fixture
 def optimizer(config_factory):
     config_factory()
@@ -118,6 +125,19 @@ class TestCommandConstruction:
         opt = VideoOptimizer()
         assert "h264" in opt._target_codec_names or "avc" in opt._target_codec_names
 
+    def test_every_video_audio_and_subtitle_stream_goes_to_the_mp4(
+        self, optimizer, programs, tmp_path
+    ):
+        """Antes: sem -map, o ffmpeg levava 1 vídeo e 1 áudio (2ª faixa e legendas sumiam)."""
+        optimizer._run_ffmpeg(tmp_path / "a.mkv", tmp_path / "a.tmp.mp4")
+        (cmd,) = programs.called("ffmpeg")
+        maps = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-map"]
+        # Anexo (fonte do MKV) e dados ficam de fora: o MP4 não os guarda e o ffmpeg falharia.
+        assert maps == ["0:v", "0:a?", "0:s?"]
+        assert cmd[cmd.index("-c:s") + 1] == "mov_text"  # a única legenda que o MP4 aceita
+        assert cmd[cmd.index("-c:a") + 1] == "copy"
+        assert cmd.index("-map") > cmd.index("-i") and cmd[-1].endswith("a.tmp.mp4")
+
     def test_oversubscription_control(self, config_factory):
         """Workers Python deve ser threads // 2 para não disputar CPU com ffmpeg."""
         config_factory(
@@ -187,7 +207,8 @@ class TestAtomicWrite:
 
 
 class TestExecutionModes:
-    def test_dry_run_skips_io(self, config_factory, tmp_path):
+    def test_dry_run_skips_io(self, config_factory, tmp_path, programs):
+        """Simular só lê o codec (ffprobe); nunca roda o ffmpeg nem grava."""
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
@@ -195,12 +216,32 @@ class TestExecutionModes:
 
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
+        programs.on("ffprobe", out="mpeg4\n")
 
-        with patch("emupipeline.core.exec.subprocess.run") as mock_run:
-            result = opt.process_file(video)
+        result = opt.process_file(video)
 
         assert result == "dry_run"
-        mock_run.assert_not_called()
+        assert programs.called("ffmpeg") == []
+        assert video.read_bytes() == b"X" * 100
+        assert [p.name for p in tmp_path.glob("*game*")] == ["game.mp4"]
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.DRY_RUN, ExecutionMode.AUDIT])
+    def test_simulation_skips_videos_already_in_the_codec(
+        self, config_factory, tmp_path, programs, mode
+    ):
+        """Antes: simular/auditar contavam como "reencodaria" o que a execução real pula."""
+        config_factory()
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        report = AuditReport()
+        opt = VideoOptimizer(mode=mode, audit=report)
+        video = tmp_path / "game.mp4"
+        video.write_bytes(b"X" * 100)
+        programs.on("ffprobe", out="hevc\n")
+
+        assert opt.process_file(video) == "skipped_codec"
+        assert report.total == 0
+        assert programs.called("ffmpeg") == []
 
     def test_audit_records_operation(self, optimizer_audit, tmp_path):
         opt, report = optimizer_audit
@@ -472,3 +513,164 @@ class TestVerifyBeforeReplace:
         assert not src.exists()
         (kept,) = folder.glob(".emupipeline-original/*/files/game.avi")
         assert kept.read_bytes() == b"ORIGINAL" * 100
+
+
+class TestStalePartials:
+    """Só os temporários do próprio programa, só nas pastas em que o step grava."""
+
+    @staticmethod
+    def _old(path: Path) -> Path:
+        import os
+        import time
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        then = time.time() - 7200
+        os.utime(path, (then, then))
+        return path
+
+    def test_user_partial_files_are_kept(self, config_factory, tmp_project):
+        config_factory()
+        videos = tmp_project / "source" / "videos"
+        (videos / "sf2").mkdir(parents=True, exist_ok=True)
+        (videos / "sf2" / "intro.mp4").write_bytes(b"video")
+        user = self._old(videos / "sf2" / "Game (Disc 1).partial.iso")
+        user_tmp = self._old(videos / "sf2" / ".tmp_notas.mkv")
+        ours = self._old(videos / "sf2" / ".emupipeline-partial-intro-1a2b3c4d.mp4")
+        legacy = self._old(videos / "sf2" / ".tmp_intro_k3_9zq0a.mp4")  # versão anterior
+        elsewhere = self._old(videos / "sem-video" / ".emupipeline-partial-x.mp4")
+
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        with patch.object(VideoOptimizer, "run_parallel"):
+            VideoOptimizer().run()
+        assert user.exists() and user_tmp.exists()
+        assert not ours.exists() and not legacy.exists()
+        assert elsewhere.exists()
+
+    def test_dry_run_removes_nothing(self, config_factory, tmp_project):
+        config_factory()
+        videos = tmp_project / "source" / "videos"
+        videos.mkdir(parents=True, exist_ok=True)
+        (videos / "intro.mp4").write_bytes(b"video")
+        ours = self._old(videos / ".emupipeline-partial-intro.mp4")
+
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        with patch.object(VideoOptimizer, "run_parallel"):
+            VideoOptimizer(mode=ExecutionMode.DRY_RUN).run()
+        assert ours.exists()
+
+
+class TestRequiresFfmpeg:
+    """D13: sem o ffmpeg, o step para no início do run(), em todo modo (nada de um erro
+    por arquivo até o disjuntor)."""
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_missing_ffmpeg_stops_before_any_file(
+        self, config_factory, tmp_project, programs, mode
+    ):
+        config_factory({"tools": {"ffmpeg": {"path": "/nao/existe/ffmpeg"}}})
+        (tmp_project / "source" / "videos" / "intro.avi").write_bytes(b"AVI")
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        opt = VideoOptimizer(mode=mode, audit=AuditReport())
+        with (
+            patch.object(opt.logger, "error") as error,
+            patch.object(VideoOptimizer, "scan", side_effect=AssertionError("varreu")),
+        ):
+            opt.run()
+        messages = [c.args[0] for c in error.call_args_list]
+        assert len(messages) == 1, messages
+        assert "emupipeline tools install ffmpeg" in messages[0]
+        assert programs.calls == []
+        assert opt.get_stats() == {}
+
+    def test_found_ffmpeg_goes_on(self, config_factory, tmp_project, programs, tmp_path):
+        exe = tmp_path / "bin" / "ffmpeg"
+        exe.parent.mkdir()
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+        config_factory({"tools": {"ffmpeg": {"path": str(exe)}}})
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        opt = VideoOptimizer(mode=ExecutionMode.DRY_RUN)
+        with patch.object(VideoOptimizer, "scan", return_value=[]) as scan:
+            opt.run()
+        scan.assert_called_once()
+
+
+class TestFfmpegFailureText:
+    """O motivo do ffmpeg: as últimas linhas com texto, inteiras (antes: os últimos 300
+    caracteres, cortados no meio da palavra: "rsing failed")."""
+
+    def _fail(self, programs, optimizer, tmp_path, rc, stderr):
+        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffmpeg", lambda cmd: (rc, "", stderr))
+        video = tmp_path / "long.mkv"
+        video.write_bytes(b"data")
+        with (
+            patch.object(optimizer.logger, "error") as error,
+            patch.object(optimizer.logger, "warning") as warning,
+        ):
+            result = optimizer.process_file(video)
+        assert video.read_bytes() == b"data"
+        return result, [c.args[0] for c in error.call_args_list], warning
+
+    def test_last_meaningful_lines(self, programs, optimizer, tmp_path):
+        noise = "\n".join(
+            f"  Stream #0:{i}: Video: h264 (High), yuv420p, 1920x1080" for i in range(9)
+        )
+        stderr = (
+            f"{noise}\n[matroska @ 0x55] EBML header parsing failed\n"
+            "Error opening input file long.mkv.\n"
+            "Error opening input files: Invalid data found when processing input\n\n"
+        )
+        result, errors, _ = self._fail(programs, optimizer, tmp_path, 1, stderr)
+        assert result == "error"
+        (msg,) = errors
+        assert msg.endswith(
+            "ffmpeg falhou (1): Error opening input file long.mkv. — "
+            "Error opening input files: Invalid data found when processing input"
+        )
+        assert "Stream #0" not in msg
+
+    def test_long_line_is_cut_at_the_end(self, programs, optimizer, tmp_path):
+        line = "Erro " + "x" * 500
+        result, errors, _ = self._fail(programs, optimizer, tmp_path, 1, f"{line}\n")
+        (msg,) = errors
+        assert "ffmpeg falhou (1): Erro xxx" in msg and msg.endswith("…")
+        assert len(msg.split("ffmpeg falhou (1): ")[1]) == 300
+
+    def test_empty_stderr(self, programs, optimizer, tmp_path):
+        result, errors, _ = self._fail(programs, optimizer, tmp_path, 1, "\n  \n")
+        (msg,) = errors
+        assert msg.endswith("ffmpeg falhou (1): (sem mensagem)")
+
+
+class TestInterrupted:
+    """Ctrl+C no meio do ffmpeg: "interrompido", não um erro do arquivo."""
+
+    @pytest.mark.parametrize(
+        ("rc", "stderr"),
+        [
+            (255, "frame= 10 fps=1\nExiting normally, received signal 2.\n"),
+            (255, "Exiting normally, received signal 15.\n"),
+            (-2, ""),
+            (-15, ""),
+        ],
+    )
+    def test_interrupt_is_not_a_file_error(self, programs, optimizer, tmp_path, rc, stderr):
+        result, errors, warning = TestFfmpegFailureText()._fail(
+            programs, optimizer, tmp_path, rc, stderr
+        )
+        assert result == "interrupted"
+        assert errors == []
+        assert "interrompido" in warning.call_args.args[0]
+
+    @pytest.mark.parametrize(
+        ("rc", "stderr"), [(255, "received signal 9.\n"), (-9, ""), (1, "received signal 2.\n")]
+    )
+    def test_other_endings_are_errors(self, programs, optimizer, tmp_path, rc, stderr):
+        result, errors, _ = TestFfmpegFailureText()._fail(programs, optimizer, tmp_path, rc, stderr)
+        assert result == "error" and len(errors) == 1

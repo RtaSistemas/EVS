@@ -9,6 +9,147 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Correções do lote N (2026-12-18)
+
+- **Organizar imagens, exato vence aproximado:** um nome aproximado do próprio jogo passava na frente da imagem exata de um clone; com `fuzzy_action: report_only` o aproximado só era relatado e nada era colocado, e numa execução seguinte um aproximado substituía uma colocação exata. Agora o exato sempre vence; entre exatos (ou entre aproximados), a imagem do próprio jogo vence a do clone. Em `report_only`, todo aproximado é relatado e não tira a vez de quem coloca.
+- **Restaurar depois de trocar de nome duas vezes:** `a.png` → `a.webp` (convert) e `a.webp` → `a.png` (upscale com saída PNG) na mesma execução; restaurá-la guardava em `restore-…` o `a.webp` de uma execução seguinte (ou um arquivo novo do usuário) sem `--replace-existing`. Agora esse nome não conta mais como saída da execução e fica onde está.
+- **Imagem com `%` vinda de link simbólico:** o link físico da pasta temporária era do próprio link simbólico relativo (o step 5 cria assim), que lá ficava quebrado ou apontava para outro arquivo. Agora é do arquivo de verdade.
+- **Painel, dois ao mesmo tempo:** dois `emupipeline --web` na mesma porta iniciados juntos passavam os dois. Agora o segundo sai com "porta … em uso".
+- **Relatório KPI em auditoria/simulação:** contar os originais ligava o WAL e migrava um `state.db` antigo. Agora a leitura é só de leitura, em todo modo.
+
+### 🛡️ Correções do lote K (2026-12-18)
+
+- **Organizar imagens:** o nome da ROM de um clone (`sf2ce.png`) vencia a capa do próprio jogo por título e até trocava a capa certa já colocada. Agora a imagem do próprio jogo sempre vence a de um clone; a do clone só fica sem imagem própria. Registro antigo (sem a marca de clone): o DAT diz, pela origem registrada, se era clone.
+- **Restaurar uma gravação no mesmo nome:** `mslug.mp4` recodificado no lugar (e imagens do normalize/presets) dava "Já existe, não sobrescrevi" mesmo sendo a saída intocada da execução. O manifesto agora guarda tamanho e data da saída nova; restaurar a guarda numa execução `restore-…` e devolve o original. Saída mudada depois continua conflito.
+- **Restaurar uma cadeia na mesma execução:** `a.png` → `a.webp` e depois o `a.webp` ampliado no lugar: sem `--replace-existing` nada voltava; com ele voltavam `a.png` e o `a.webp` intermediário. Agora volta só o `a.png` (o `a.webp` atual vai para os originais `restore-…`).
+- **Otimizar vídeos sem ffmpeg:** cada vídeo dava erro até o disjuntor parar o lote. Agora o step para no início, em todo modo, com a instrução de instalação.
+- **Otimizar vídeos, Ctrl+C:** aparecia como `ERROR … ffmpeg falhou (255): … received signal 2`. Agora é "interrompido (Ctrl+C); o original ficou". O motivo de uma falha de verdade traz as últimas linhas inteiras do ffmpeg (antes, 300 caracteres cortados no meio da palavra).
+- **Otimizar vídeos, desempenho:** a origem não é mais lida inteira só para procurar registros de outros steps enquanto o banco não tem nenhum.
+- **Linha de comando:** `--skip 3,` (vírgula sobrando) é aceito; `--dry-run` com `--audit` e `--threads 0` saem com código 2 em vez de rodar calados. "chdman (chdman) não encontrado" virou "chdman não encontrado".
+### 🛡️ Correções achadas rodando o programa (lote L, 2026-12-18)
+
+- **Imagem com `%` no nome:** o ImageMagick troca `%d`/`%o`/`%x` pelo número da cena; `50%d off.png` fazia ele ler `500 off.png` (a imagem errada substituía a do usuário) e gravar num nome perdido. Agora nenhum caminho com `%` chega ao `magick`: a entrada vai por um link físico (ou cópia) com nome seguro numa pasta temporária, e a saída é gravada lá e movida para o destino. O temporário ao lado do arquivo troca `%` por `_`.
+- **Auditoria com nome latin-1:** `--audit` com um arquivo cujo nome não é UTF-8 fazia a execução terminar com `UnicodeEncodeError` ao gravar `audit_report.json`/`.html`. Agora o nome aparece como `\xe9` nos relatórios, e uma falha ao gravar relatório vira aviso no log.
+- **Validar ROMs com nome latin-1:** um zip com nome que não é UTF-8 derrubava o step 2 ao gravar `validation_report.txt`. Agora o nome vai com os bytes do disco.
+- **Log com nome latin-1:** o terminal e o `pipeline.log` mostravam `--- Logging error ---` com um traceback e perdiam a linha. Agora o nome aparece como `\xe9` no terminal, no log de texto e no log JSON.
+- **`roms.filter_regions`:** o texto era dividido por vírgula direto em argumentos do igir (`USA,--output,/` virava opção). Agora só aceita códigos de região com 2 a 5 letras separados por vírgula; espaços, vírgulas sobrando e minúsculas são arrumados (`WORLD, usa,` → `WORLD,USA`).
+- **Catálogo com bind mount ou subvolume btrfs:** a chave do volume era UUID + caminho relativo ao ponto de montagem; `/mnt/sd` e um bind de `/mnt/sd/roms`, ou `/home/x` e `/x` num btrfs do Fedora, tinham a mesma chave, e a varredura de um apagava as linhas do outro. Agora a chave inclui a pasta montada do sistema de arquivos (FSROOT do `findmnt`). Volumes já catalogados passam para a chave nova na próxima varredura sem perder as linhas (montagem na raiz do sistema de arquivos, ou a mesma pasta da última varredura).
+- **Relatório KPI (step 10):** os originais guardados em `.emupipeline-original/` não entravam na conta de disco, e um arquivo apagado durante a contagem derrubava o step. Agora há uma linha "Originais (.emupipeline-original)" (a mesma contagem do `emupipeline trash list`), e arquivo que some ou não abre fica de fora.
+- **`dats status` com registro estragado:** uma linha do `dats.lock.json` sem `path` (ou que não é um registro) fazia o comando imprimir só `✗ path` e sair com 2. Agora a linha aparece como `inválido`, com o motivo e como resolver (`emupipeline dats fetch` a substitui), e as outras continuam conferidas.
+- **`dats fetch` sem espaço:** o espaço só era conferido depois de baixar e de descompactar (até 2 GB, no caso do MAME) na pasta dos DATs. Agora confere antes de baixar (tamanho anunciado pela release; arquivo do repositório: a reserva de 1 GB) e antes de descompactar (tamanho declarado no zip).
+- **`upscale-bench`:** ignorava `upscale.gpu_id` e `upscale.threads` (media outra GPU e outras threads que o step 7 usa) e, quando o upscayl-bin falhava, mostrava o stdout (só andamento) em vez do erro, que vai no stderr. Agora monta o comando com as mesmas opções do step e mostra o stderr.
+### 🛡️ Correções achadas rodando o programa (lote M, 2026-12-18)
+
+- **Disjuntor por step:** `safety.breaker.steps` aceitava qualquer JSON e o step quebrava ao rodar (`int("x")`). Agora só aceita ids de step conhecidos e as chaves do disjuntor (`enabled`, `max_consecutive_errors`, `max_error_ratio`, `min_errors`), com os mesmos limites; o resto é recusado campo a campo (422 no painel).
+- **Painel numa porta ocupada:** `--web` mostrava o endereço com o token e abria o navegador antes de abrir a porta, e depois saía com `[Errno 98] address already in use` (código 3); a página aberta caía no OUTRO painel. Agora a porta é aberta primeiro (o mesmo socket vai para o uvicorn, sem janela de corrida); ocupada, sai com 2 e `porta N em uso; use --port N+1`, sem endereço nem navegador.
+- **Catálogo, sistema de pasta Latin-1:** a pasta `Jogos Pok\xe9mon` (nome que não é UTF-8) virava o sistema `jogospok\xe9mon`, com o código de escape no `scan`, no `status` e no painel. Agora o nome é lido como cp1252 (ou Latin-1, se algum byte não existe no cp1252) antes de virar sistema: `jogospokémon`. Nomes UTF-8 não mudam; um apelido do config com `é` casa com a pasta. Sistemas já gravados com `\xe9` mudam na próxima varredura.
+- **Economia do WebP com links do step 5:** com `images.mode: symlink`, o "antes" do step 6 seguia o link até o PNG da caixa de entrada e o resumo mostrava `−62%` quando quase nada saiu do disco. Agora um link trocado por arquivo conta 0 bytes antes (o PNG da caixa continua lá) e o relatório por arquivo diz `era link: nada liberado`; vale também para upscale, presets e normalizar.
+- **Painel depois de Cancelar:** o arquivo que terminava depois do Cancelar não entrava no andamento (`/api/status` dizia 1 otimizado, a linha do tempo e o log diziam 2): o aviso ao painel sai no máximo a cada segundo e só era forçado quando todos terminavam. Agora o fim do lote sempre publica as contagens finais.
+- **`--check-env` e o painel concordam:** o upscayl aparecia como ⚠️ (opcional) enquanto o card do step 7 dizia que ele é necessário. Agora os dois leem `ToolSpec.needed_by`: a linha diz quais steps não rodam sem a ferramenta (`o step 7 não roda sem ele; fora do pipeline automático`), "opcional" só para o que nenhum step exige, e o painel mostra `precisa: step 7`. O código de saída continua valendo para o pipeline automático.
+
+### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
+
+- **Organizar imagens:** com `sf2.png` e a capa do clone `Street Fighter II' - Champion Edition.png` na caixa de entrada, `sf2.png` na biblioteca ficava com a capa do clone (todo exato empatava e decidia a ordem alfabética do caminho). Agora o nome da ROM vence o título, o título vence o aproximado, e a imagem do próprio jogo vence a de um clone; uma capa de clone já colocada é trocada pela do jogo na próxima execução.
+- **Restaurar uma execução de vídeos/imagens:** `kof97.avi` voltava e o `kof97.mp4` gravado pela execução ficava ao lado (o optimize seguinte pulava os dois). O manifesto agora guarda a saída com outro nome (`replaced_by`: caminho, tamanho e data); restaurar a guarda numa execução `restore-…` antes de devolver o original, se ela ainda for o arquivo gravado. Saída mudada depois vira conflito (nada é apagado; `--replace-existing` a guarda). Terminal e painel dizem quais saídas saíram. Manifestos antigos restauram como antes.
+- **Catálogo com nomes Latin-1:** `catalog scan` de uma pasta com nome que não é UTF-8 quebrava (o SQLite recusa surrogates), e arquivos assim eram pulados ("renomeie"). Agora o nome vai com os bytes originais (BLOB na mesma coluna, sem mudar o schema), a varredura seguinte acha a mesma linha, faixas Latin-1 citadas no `.cue` são ligadas, e `devices`/`status` mostram `\xe9`.
+
+### 🛡️ Painel em rede e instalação de ferramentas (2026-12-17)
+
+- **Instalar como administrador pelo painel:** a recusa só olhava o próprio interpretador e o pacote; um venv do root dentro da home do usuário passava, e bastava renomeá-lo para o `pkexec` rodar outro Python como root. Agora cada pasta até `/` (do interpretador, do pacote e de cada entrada do `sys.path` antes dele) precisa ser do root e não gravável pelo usuário, e o comando elevado roda com `python -I`.
+- **Painel na rede pelo nome:** `http://Gaming-PC:8765` dava 400 (o navegador manda o nome em minúsculas e a lista guardava `Gaming-PC`); `<nome>.local` não era aceito; só o IP da rota padrão entrava (a VPN, o segundo cabo e os IPv6 não). Agora os nomes ficam em minúsculas, com `<nome>.local`, e entram os endereços de todas as interfaces.
+- **Dois painéis na rede no mesmo computador:** o cookie do token tinha o mesmo nome em todas as portas e só a primeira cópia era lida; abrir o segundo painel derrubava o primeiro com 401. Agora o cookie é `emupipeline_token_<porta>` e vale qualquer cópia certa. Quem estava com o painel aberto precisa abrir de novo o endereço com o token.
+- **Redirecionamento do token:** `//outro.site/x?token=…` mandava o navegador para outro site depois de trocar o token pelo cookie. Agora o destino é sempre um caminho do próprio painel.
+- **Painel na rede reiniciado:** a página aberta ficava em "SERVIDOR OFFLINE" para sempre (o token antigo dá 401 e o navegador desiste da conexão). Agora um aviso fixo manda abrir o endereço novo mostrado no terminal, e a página tenta de novo sozinha (com espera crescente); depois de uma resposta de erro do servidor também.
+- **Instalação de ferramenta que falha no fim:** a mensagem dizia "a versão anterior continua em uso", mas reinstalar a mesma versão já tinha apagado a pasta anterior; voltar a uma versão guardada e falhar apagava essa pasta; e o `tools.lock.json` ficava com a versão desfeita. Agora a pasta anterior só é apagada depois de a nova estar ativa (e volta se falhar), e o lock volta ao que era.
+### 🛡️ Regressões do ciclo anterior (2026-12-17)
+
+- **Split de DAT:** o step 1 mandava para a pasta de originais todo `*.dat` de `paths.output_dats` que não tinha gerado, inclusive o DAT mestre e DATs seus. Agora só sai o que ele mesmo gerou antes (lista em `.emupipeline-dat-split.json`); sem a lista, nada sai. O config recusa `paths.dat_file` dentro de `paths.output_dats`.
+- **Biblioteca de versão anterior:** uma imagem já convertida para WebP (e ampliada, com preset) voltava como PNG no step 5 e o step 6 trocava o WebP pronto por uma conversão do original. Agora o registro antigo conta como inalterado quando o arquivo existe em outro formato, e um WebP que decodifica sem registro nenhum fica (o PNG vai para os originais).
+- **Config que deixou de carregar:** `compare.output_dir` era conferida contra as pastas da biblioteca mesmo com `compare.copy_common` desligado; um `paths.output_roms` igual a `<base>/output` fazia todo comando sair com 2 (até `trash restore`). Agora só com `copy_common` ligado.
+- **Pasta de comparação antiga:** a pasta de saída feita pela versão anterior (sem a marca) era recusada para sempre. Agora é assumida se só tem arquivos com os nomes que serão copiados de novo; simular e auditar avisam quando ela seria recusada.
+- **Pasta de originais:** a linha do manifesto agora vem antes de mover o arquivo (um kill no meio deixava um original sem registro); um move que falha cancela a linha.
+- **Vídeos:** gravar no lugar não lê mais o vídeo novo inteiro para calcular hash quando não há registro a herdar.
+- **Temporários da versão anterior:** `game.partial.chd` e `.tmp_<nome>_xxxxxxxx` que sobraram de uma execução interrompida agora saem (com mais de 1 h, só com o nome exato de um arquivo que o step grava, só na pasta dele).
+- **Nomes que não são UTF-8 (latin-1):** não derrubam mais o registro de colocações do step 5, o CSV por arquivo, o `unmatched_images.txt`, nem o terminal (`trash restore` movia os arquivos e quebrava ao imprimir); no terminal os bytes aparecem como `\xe9`.
+### 🧪 Fluxos com o programa de verdade (2026-12-17)
+
+- **Normalizar com imagens em link:** com `images.mode: symlink` (step 5), o step 16 quebrava com `ValueError` em todos os modos. Agora a pasta de mídia é a do link (o alvo não é seguido nem alterado).
+- **ImageMagick e upscayl obrigatórios (D13):** sem o `magick`, os steps de imagem (6, 7, 13, 15, 16) param no início, em todo modo, com uma linha de erro e a instrução de instalação; antes a simulação dizia sucesso e a execução real tentava cada arquivo até o disjuntor. `--check-env`, o painel (ferramentas que faltam) e `/api/steps` agora contam os dois como obrigatórios. A mensagem não tem mais espaço duplo.
+- **Comprimir sem a ferramenta:** sem o `chdman` (ou `dolphin-tool`, `maxcso`), o step 12 avisava "Pulando sistema", dizia "Nenhuma ROM para comprimir." e terminava com sucesso. Agora, se há ROMs que precisam da ferramenta que falta, o step para antes de qualquer arquivo com erro e a instrução de instalação.
+- **Cancelar no painel para o step em andamento:** antes, o pedido só valia entre um step e outro (um upscale de horas ia até o fim). Agora o step recebe o pedido: não começa arquivos novos, os que estão em andamento terminam e ficam como estão, e o step termina como cancelado com as contagens do que terminou.
+- **gamelist.xml sem mudança:** o step 9 regravava o arquivo e guardava uma cópia na pasta de originais a cada execução, mesmo sem nada novo. Agora, se o resultado é igual ao arquivo atual, nada é gravado nem guardado.
+- **`<path>` do gamelist.xml:** era relativo à pasta acima das ROMs (`./roms/sf2.zip`) enquanto o `<image>` era relativo à pasta do gamelist; com o gamelist na pasta das ROMs, o ES não achava os jogos. Agora os dois são relativos à pasta do gamelist (`./sf2.zip`); fora dela, caminho completo. Um jogo gravado com o caminho antigo é reconhecido e mantém favoritos, contagem de partidas etc.
+- **Vídeos: simular e auditar contam como a execução real:** o step 8 só lia o codec atual (ffprobe) no modo normal; simular e auditar contavam como "reencodaria" os vídeos que já estão no codec alvo. A leitura do codec (só leitura) agora acontece em todo modo.
+- **Ctrl+C no terminal:** `emupipeline` (menu, `--pipeline`, `--step`) saía com código 0, como se tivesse dado certo. Agora sai com 130, como `catalog` e `tools`.
+- **Opções do terminal conferidas:** `--skip abc` dava traceback, `--skip 99` era ignorado, `--skip` sem `--pipeline` abria o menu e `--step 1 --pipeline` rodava o pipeline inteiro. Agora cada caso para com uma mensagem clara e código 2: `--skip` só com `--pipeline` e só com números de steps do pipeline; `--step` só com um step que existe; `--pipeline`, `--step` e `--web` não se misturam.
+- **Configurações com o número certo de cada step:** a tela dizia "Comparar (step 9)" (é o 4) e "Ports (step 10)" (é o 11). Um teste confere cada "step N" das descrições contra o menu.
+- **Mensagem do disjuntor:** contava no momento do disparo ("3 erros em 3 arquivos tentados … 0 não processados") enquanto o resumo mostrava 4 erros. Agora diz quando parou e as contagens do fim: "parou depois de …. No fim: 4 erro(s) em 4 arquivo(s) tentados; nenhum arquivo ficou sem começar".
+- **Abrir pasta sem o xdg-open:** o painel mostrava `[Errno 2] No such file or directory: 'xdg-open'`. Agora diz que falta o `xdg-open` (pacote `xdg-utils`), o comando para instalar e o caminho da pasta.
+- **Comparar sem pastas:** a mensagem pedia para "passar dir_a/dir_b como parâmetros", o que nenhuma interface faz. Agora diz para configurar `compare.source_a` e `compare.source_b` (Configurações ou `emupipeline config set`).
+- **`catalog` sem nada configurado:** `catalog status` (e init, devices…) sem `--db` nem configuração saía com código 1; agora sai com 2, como os outros casos de "nada configurado".
+
+### 🔁 Não processar duas vezes, de verdade (2026-12-16)
+
+- **Upscale depois de outro step:** o registro do que já foi feito era pelo conteúdo; um preset, o normalize ou o convert mudavam a imagem ampliada e o próximo upscale a ampliava de novo. Agora o conteúdo novo herda os registros do anterior (linhagem). O upscale também não amplia de novo o que já ampliou com outra escala ou modelo: para isso, restaure o original.
+- **Normalize ↔ convert:** o logo em PNG (transparência) virava WebP e o próximo normalize o refazia (perda a cada execução). O WebP agora conta como normalizado.
+- **Kill no meio:** o registro é gravado antes de a saída tomar o lugar do anterior; um erro ou kill entre os dois não faz ampliar 2× → 4×.
+- **metrics.json:** arquivos processados não somam mais as classes da triagem (small, blurry…) nem os que já estavam prontos (`already_done`, `up_to_date`, `no_profile`, `already_converted`, agora pulados).
+- **Steps em processos:** cada arquivo ia para uma pasta de originais com outro `run_id`; agora todos ficam na mesma execução e `trash restore <run_id>` acha tudo.
+
+### 🛡️ Auditoria: catálogo, configuração e terminal (2026-12-16)
+
+- **Catálogo, uma varredura por vez:** duas varreduras do mesmo `catalog.db` ao mesmo tempo (terminal e painel) apagavam as linhas uma da outra. Agora a segunda é recusada com uma mensagem clara (código 2); o lock fica em `<catalog.db>.lock`.
+- **Catálogo, FIFO na pasta:** um FIFO, soquete ou dispositivo no meio das ROMs travava `catalog scan` para sempre. Só arquivos comuns são lidos; o resto conta como ignorado.
+- **Catálogo, pasta vazia:** varrer uma pasta de rede desmontada (raiz vazia) apagava do catálogo todo o volume. Com zero arquivos vistos num volume que já tinha arquivos, nada é removido e aparece um aviso.
+- **DAT com título repetido:** com o cache do DAT, um título limpo (ex.: `Tetris (USA)` e `Tetris (Japan)`) podia apontar para outro jogo do que na primeira leitura do XML. Agora o cache devolve os jogos na ordem do DAT e, entre dois parents com o mesmo título, vence o primeiro do DAT (um parent continua vencendo um clone).
+- **Banco de configurações estragado:** se `settings.db` não for um banco SQLite (ou estiver travado), `emupipeline config` mostrava `cannot rollback - no transaction is active` e um traceback. Agora aparece o erro real e o caminho do banco, com código 2.
+- **`trash` e `--check-env` sem configuração:** `emupipeline trash list|restore|purge` e `emupipeline --check-env` mostravam um traceback quando nada estava configurado. Agora dizem onde configurar (ou quais campos estão inválidos) e saem com código 2.
+- **Catálogo com configuração inválida:** `emupipeline catalog` ignorava em silêncio uma configuração inválida (e um `EMUPIPELINE_CONFIG` apontando para arquivo inexistente) e seguia com os padrões. Agora mostra os campos recusados e sai com código 2. Sem configuração nenhuma continua como antes (`--db` obrigatório). O cache do DAT, com configuração inválida, avisa que vai ler o DAT sem cache.
+- **Programas externos sem stdin:** `catalog scan` podia parar para sempre num `.7z` com cabeçalho criptografado, porque o `7z` pedia a senha no terminal. Nenhum programa externo herda mais o stdin (recebe `/dev/null`).
+### 🛡️ Segurança dos arquivos do usuário: auditoria do núcleo (2026-12-16)
+
+- **Pasta de originais:** o original só sai do lugar depois de registrado no índice; se a linha do manifesto não pode ser gravada, o arquivo volta para onde estava. Nome de arquivo que não é UTF-8 (ex.: `Pokémon.png` em latin-1) agora é registrado e restaurado (antes o arquivo sumia da lista e, numa gravação no lugar, a versão nova também se perdia).
+- **Manifesto danificado:** uma linha cortada ou estragada é pulada e contada (`trash list`, `trash restore` e o painel mostram quantas), em vez de quebrar list/restore/purge de todas as execuções. Uma linha cortada por queda de energia não gruda mais na próxima.
+- **Comparar pastas:** `compare.output_dir` (apagada e recriada) não pode mais ser, conter nem ficar dentro de uma pasta com arquivos do usuário (`paths.images`, ROMs, vídeos, caixa de entrada, `compare.source_a/b`, `compress.output_dir`, ports): o config recusa campo a campo. Antes, apontar para a biblioteca apagava tudo sem ir para a pasta de originais. O step só troca uma pasta que ele mesmo criou (arquivo oculto `.emupipeline-folder`) ou vazia; uma pasta antiga com arquivos para o step com erro e nada é apagado (esvazie-a uma vez).
+- **Permissões:** gravar no lugar (WebP, upscale, preset, vídeo…) deixava todo arquivo com modo 0600 (só o dono lê; outro usuário, Samba ou o ES-DE de outra conta não abriam). Agora o arquivo substituído mantém o modo que tinha e um arquivo novo segue o umask.
+- **Temporários antigos:** a limpeza de parciais apagava para sempre, em toda a árvore de vídeos e ROMs, qualquer `*.partial.*` ou `.tmp_*` com mais de 1 h (ex.: um `Game (Disc 1).partial.iso` seu). Agora os temporários do programa têm um nome só dele (`.emupipeline-partial-…`, oculto) e só esses são limpos, só nas pastas em que o step grava.
+- **Nomes longos:** um arquivo com nome válido perto do limite de 255 bytes não podia ser gravado no lugar (o nome do temporário passava do limite: `File name too long`). Agora o temporário encurta o nome em bytes, sem partir caractere, e mantém a extensão.
+- **Banco de estado entre processos:** dois processos abrindo um `state.db` novo ao mesmo tempo (ex.: painel e terminal) podiam falhar com `table ... already exists` ou `database is locked`. A migração agora roda numa transação de escrita e relê a versão lá dentro; a troca para WAL tenta de novo enquanto o banco está ocupado.
+- **Restaurar:** um arquivo que dá erro vai para `failed` com o motivo e os outros continuam voltando; o terminal mostra cada falha e sai com código 1, o painel devolve a lista e um erro de disco vira uma mensagem clara (500).
+### 🛡️ Painel web: auditoria de segurança e concorrência (2026-12-17)
+
+- **Painel na rede (`--host`):** o endereço impresso traz um token novo a cada execução (`?token=…`), trocado por um cookie HttpOnly/SameSite=Strict; sem ele a API responde 401. O `Host` só aceita os nomes e endereços desta máquina (bloqueia DNS rebinding). No `127.0.0.1` nada muda.
+- **Instalar no sistema pelo painel:** recusado quando o Python, o pacote ou o binário podem ser alterados pelo usuário (rodariam como root); use "Este usuário" ou `sudo emupipeline tools install … --prefix system` no terminal.
+- **Binário do PyInstaller:** benchmark, catálogo, DATs, pacote e instalação de ferramentas voltam a funcionar pelo painel (sem `-m emupipeline`).
+- **Salvar as Configurações durante uma execução** não muda mais os presets nem os limites do ImageMagick dela (os workers de `run_parallel` ainda pendem de um ajuste no `processor`).
+- **Restaurar/apagar originais** ocupa o painel (nada começa no meio); aplicar config novo roda sob a mesma trava.
+- **Cancelar logo após iniciar** um comando ou instalação para o processo assim que ele nasce; o evento "running" sai antes do fim.
+- **Prévia:** o cache só serve par antes/depois inteiro e poda par a par.
+- **Seletor de pasta:** caminho longo demais ou `~usuario` inexistente dá 400, não 500.
+### 🧰 Revisão dos steps (2026-12-17)
+
+- **Organize + convert:** a mesma imagem não é colocada nem convertida de novo a cada execução; uma imagem trocada na caixa de entrada chega à biblioteca (antes ia para a lixeira).
+- **gamelist.xml:** favoritos, contagem de partidas e campos do scraper do ES-DE são mantidos; o anterior vai para `.emupipeline-original/`. A imagem é achada também com `organization_mode: flat`, em clones e em `.jpeg`/`.gif`.
+- **DAT split:** DATs de execuções anteriores (driver sem jogos, BIOS desligado, split desligado) saem da pasta e não chegam mais ao igir.
+- **Compress:** `.img`, `.mdf`, `.pbp` e `.cdi` (que o chdman não lê) são pulados sem erro e sem disparar o disjuntor; ISO de PS2 vira CHD com `createdvd`; faixas de CUE/GDI com espaços (com ou sem aspas) são reconhecidas.
+- **Optimize:** todas as faixas de vídeo, áudio e legenda vão para o MP4 (antes só uma de cada; a 2ª faixa de áudio sumia). A conferência compara quantos streams de cada tipo a saída tem com a origem e reprova se faltar ou sobrar.
+- **Ports:** `.AppImage` passa a ser achado; o `Exec=` do `.desktop` segue a especificação (`100%_Orange_Juice`, `$`, aspas e crase no nome não quebram mais o atalho).
+### 🧰 Ferramentas, DATs e pacotes: auditoria (2026-12-17)
+
+- **Downloads:** só HTTPS também nos redirecionamentos; o token do GitHub não segue para outro endereço. Download menor que o anunciado, conexão cortada ou Ctrl-C não deixam `.part` nem arquivo pela metade.
+- **Instalação:** o programa novo roda antes de virar o `current`; se não funcionar, nada muda e a versão anterior continua. Se o registro falhar, `current` volta para a anterior.
+- **`tools update`:** mesma versão com outro arquivo (ex.: ffmpeg master-latest) é instalada de novo. Uma versão mais nova que a testada (instalada com `--latest`) é mantida; `--force` volta para a testada.
+- **`archive verify`:** acusa arquivos a mais com nome oculto, link simbólico no lugar de um arquivo (ou numa pasta) e `SHA256SUMS` diferente do manifesto.
+- **`archive pack`:** link simbólico nas pastas de downloads ou de DATs não entra no pacote (levaria um arquivo de fora); ele é pulado e aparece no resumo.
+- **Versão mostrada:** depois de atualizar, a versão nova aparece (o cache não confunde arquivos com a mesma data).
+### 🖥️ Rodada de correções da interface 3 (2026-12-17)
+
+- **Relatórios isolados:** `/api/reports/<nome>` serve só `.csv`, `.json`, `.html`, `.txt` e `.log` (os outros não aparecem na lista e dão 404), com uma CSP própria (`sandbox`, sem script e sem acesso ao painel). O `<style>` dos relatórios volta a valer.
+- **Triagem:** o HTML traz miniaturas pequenas (lado maior 160 px, até 300) embutidas; abre igual pelo painel e pelo disco (antes usava `file://`, bloqueado no painel).
+- **Configurações:** erro sem campo (`(config)`, nome desconhecido) aparece num aviso no topo, em vez de quebrar a tela; erros de grupo (`imaging`) e de dentro de um campo (`tools.<id>.path`, `imaging.presets.<nome>`) aparecem junto dele. Um 409 (outra aba gravou) relê a versão nova e mantém suas mudanças por cima; revise e grave de novo. JSON pela metade continua na caixa (e conta como mudança). Clique duplo em "restaurar" grava uma versão só.
+- **Painel:** clique duplo em "Instalar" manda um pedido só; a falha geral de uma execução (ex.: biblioteca em uso) aparece no Andamento; uma recusa ao Executar não apaga o log anterior, e Executar fica desligado durante instalação ou comando; reabrir o diálogo de um comando que roda não apaga a saída dele.
+- **Diálogos:** o seletor de pasta recebe o foco e o devolve a quem abriu; Tab não sai do diálogo aberto; "faltam ferramentas" devolve o foco ao Executar.
+
 ### 🗂️ Catálogo: nomes do Batocera/RetroBat e curingas (2026-12-13)
 
 - **Pastas do Batocera e do RetroBat:** `wswan`, `wswanc`, `amiga500`, `amiga1200` e `amiga4000` passam a ser reconhecidas (conferido nos `es_systems` dos dois projetos). Os demais nomes deles já coincidiam com os do ES-DE.

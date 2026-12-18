@@ -12,7 +12,9 @@ inexistente ou entrada ilegível ele sai com 0 (conferido no binário real).
 
 No lugar (EVS-WO-005): lê e grava em `paths.images`; a imagem anterior vai para
 `.emupipeline-original/`. O registro `core.done` evita ampliar de novo o que já
-foi ampliado com as mesmas configurações (2× não vira 4× na próxima execução).
+foi ampliado (2× não vira 4× na próxima execução): com qualquer configuração, e
+também depois de outro step (preset, normalize, convert) mudar a imagem no lugar.
+Para ampliar com outro modelo, restaure o original (emupipeline trash restore).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from emupipeline.core import done, imaging, presets, triage
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
+from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.tools.locate import binary_path, installed_data_dir
@@ -78,6 +81,11 @@ def upscayl_command(  # noqa: PLR0913 — cada opção do upscayl-bin, nomeada
     return cmd
 
 
+def device_options(up: Any) -> dict[str, str]:
+    """`gpu` e `jobs` do upscayl_command a partir de `upscale` (step e benchmark)."""
+    return {"gpu": str(getattr(up, "gpu_id", "auto")), "jobs": str(getattr(up, "threads", "1:2:2"))}
+
+
 def available_models(folder: Path) -> list[str]:
     """Modelos NCNN completos (.param + .bin) numa pasta."""
     return sorted(p.stem for p in folder.glob("*.param") if p.with_suffix(".bin").is_file())
@@ -126,8 +134,7 @@ class Upscaler(BaseProcessor):
         self._scale = int(getattr(up, "scale", 2))
         self._fmt = str(getattr(up, "output_format", "webp"))
         self._tile = int(getattr(up, "tile", 0))
-        self._gpu = str(getattr(up, "gpu_id", "auto"))
-        self._jobs = str(getattr(up, "threads", "1:2:2"))
+        self._device = device_options(up)
         self._post_name = getattr(up, "post_preset", None)
         self._route = bool(getattr(up, "route", False))
         self._post: presets.Chain | None = None
@@ -178,6 +185,8 @@ class Upscaler(BaseProcessor):
         return float(self._scale**2)
 
     def run(self, **kwargs: Any) -> None:
+        if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
+            return
         src = self._resolve_dir(
             self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
         )
@@ -218,8 +227,7 @@ class Upscaler(BaseProcessor):
             scale=self._scale,
             fmt=self._fmt,
             tile=self._tile,
-            gpu=self._gpu,
-            jobs=self._jobs,
+            **self._device,
         )
 
     def _route_for(self, file_path: Path) -> str:
@@ -234,7 +242,7 @@ class Upscaler(BaseProcessor):
 
     def _nearest(self, file_path: Path, dest: Path) -> str:
         """Pixel art: ampliação inteira por vizinho mais próximo (a rede neural borra sprites)."""
-        before = file_path.stat().st_size
+        before = freed_size(file_path)
 
         def write(tmp: Path) -> None:
             imaging.apply(
@@ -243,16 +251,19 @@ class Upscaler(BaseProcessor):
             _must_decode(tmp)
 
         try:
-            self.replace_in_place(file_path, dest, write, reason=f"upscale x{self._scale}")
+            self.replace_in_place(
+                file_path, dest, write, reason=f"upscale x{self._scale}", done_key=self._key
+            )
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.mark_done(dest, self._key)
         self.note(before=before, after=dest.stat().st_size, detail=f"vizinho x{self._scale}")
         return "nearest_scaled"
 
     def process_file(self, file_path: Path) -> str:
-        if self.already_done(file_path, self._key):
+        # Sem chave: o que o upscale já ampliou não é ampliado de novo, nem com outra
+        # escala ou modelo (a ampliação somaria).
+        if self.already_done(file_path):
             return "already_done"
         dest = file_path.with_suffix(f".{self._fmt}")
 
@@ -277,7 +288,7 @@ class Upscaler(BaseProcessor):
 
     def _neural(self, file_path: Path, dest: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
         """upscayl-bin → preset (opcional) → decodifica → no lugar (o anterior é guardado)."""
-        before = file_path.stat().st_size
+        before = freed_size(file_path)
         raw = dest.with_name(f".{dest.stem}.raw.{self._fmt}")
         try:
             result = run_program(self._command(file_path, raw), timeout=TIMEOUT_S)
@@ -298,7 +309,9 @@ class Upscaler(BaseProcessor):
                     shutil.copyfile(raw, tmp)
                 _must_decode(tmp)
 
-            self.replace_in_place(file_path, dest, write, reason=f"upscale {self._model}")
+            self.replace_in_place(
+                file_path, dest, write, reason=f"upscale {self._model}", done_key=self._key
+            )
         except (imaging.ImagingError, OSError, subprocess.TimeoutExpired) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             self.note(detail=str(exc)[:200])
@@ -306,7 +319,6 @@ class Upscaler(BaseProcessor):
         finally:
             raw.unlink(missing_ok=True)
 
-        self.mark_done(dest, self._key)
         self.note(before=before, after=dest.stat().st_size, detail=f"{self._model} x{self._scale}")
         self.logger.info(f"{file_path.name} → {dest.name} (ampliada no lugar)")
         return "upscaled"

@@ -132,9 +132,14 @@ def stat_label(key: str, overrides: Mapping[str, str] | None = None) -> str:
     return key.replace("_", " ")
 
 
+# Resultados "nada a fazer": o arquivo já estava pronto. Contam como pulados (métricas
+# e disjuntor), não como processados.
+NOTHING_TO_DO = frozenset({"already_done", "up_to_date", "no_profile", "already_converted"})
+
+
 def is_skip(key: str) -> bool:
-    """True para estatísticas de arquivos pulados."""
-    return key == "skipped" or key.startswith("skipped_")
+    """True para estatísticas de arquivos pulados (inclusive os que já estavam prontos)."""
+    return key == "skipped" or key.startswith("skipped_") or key in NOTHING_TO_DO
 
 
 def human_size(n: float) -> str:
@@ -145,6 +150,17 @@ def human_size(n: float) -> str:
             return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
         value /= 1024
     return f"{value:.1f} TB"  # pragma: no cover — o laço sempre retorna
+
+
+def freed_size(path: Path) -> int:
+    """
+    Bytes que saem do disco quando `path` é trocado por outro arquivo (o "antes" da economia).
+
+    Link simbólico conta 0: o conteúdo é de outro arquivo (ex.: o PNG da caixa de entrada,
+    ligado pelo step 5), que continua no disco. Seguir o link mostraria uma economia que
+    não existe.
+    """
+    return 0 if path.is_symlink() else path.stat().st_size
 
 
 def human_duration(seconds: float) -> str:
@@ -194,6 +210,20 @@ class FileRecord:
     detail: str = ""
 
 
+def printable(text: str) -> str:
+    """
+    `text` pronto para um terminal UTF-8 estrito (o único lugar que faz isso).
+
+    Nome que não é UTF-8 (latin-1 de um HD antigo) chega como surrogate (\\udce9) e
+    derrubaria o print: os bytes inválidos viram `\\xe9`; o resto fica igual.
+    """
+    try:
+        data = text.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:  # surrogate que não veio de bytes (fora de \\udc80–\\udcff)
+        data = text.encode("utf-8", "backslashreplace")
+    return data.decode("utf-8", "backslashreplace")
+
+
 CSV_COLUMNS = [
     "arquivo",
     "resultado",
@@ -212,7 +242,11 @@ def write_file_report(
     """Grava o CSV (escrita atômica): uma linha por arquivo, na ordem em que terminaram."""
     from emupipeline.core.transaction import atomic_write
 
-    with atomic_write(path) as tmp, tmp.open("w", encoding="utf-8", newline="") as fh:
+    # Nome que não é UTF-8 (latin-1 de um HD antigo): os bytes originais vão para o CSV.
+    with (
+        atomic_write(path) as tmp,
+        tmp.open("w", encoding="utf-8", errors="surrogateescape", newline="") as fh,
+    ):
         writer = csv.writer(fh)
         writer.writerow(CSV_COLUMNS)
         for r in records:
@@ -363,11 +397,32 @@ class ProgressTracker:
                 self.tripped = f"{reason}; último: {PurePath(name).name}"
             return self.tripped
 
+    @property
+    def attempted(self) -> int:
+        """Arquivos tentados até agora (pulados, simulados e auditados não contam)."""
+        with self._lock:
+            return self._attempted
+
+    @property
+    def errors(self) -> int:
+        """Arquivos com erro até agora."""
+        with self._lock:
+            return self._errors
+
     def stop(self, reason: str) -> None:
         """Para o lote por um motivo que não é erro de arquivo (ex.: sem espaço). A 1ª razão vale."""
         with self._lock:
             if self.tripped is None:
                 self.tripped = reason
+
+    def close(self) -> None:
+        """
+        Fim do lote: o painel recebe as contagens finais, mesmo dentro do intervalo.
+
+        Sem isto, o arquivo que termina depois de um Cancelar (ou de um disparo) some do
+        último andamento: `finish()` só força o aviso quando todos terminaram.
+        """
+        self.tick(force=True)
 
     def tick(self, force: bool = False) -> None:
         """Avisa o painel e escreve no log, se já passou tempo suficiente."""

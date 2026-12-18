@@ -19,8 +19,14 @@ Segurança: o servidor é feito para uso local. Por padrão escuta só em
 from __future__ import annotations
 
 import asyncio
+import errno
+import fcntl
+import ipaddress
 import json
 import os
+import secrets
+import socket
+import struct
 import threading
 import time
 import webbrowser
@@ -69,6 +75,15 @@ PATH_FIELDS: list[tuple[str, str, str]] = [
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
+# Tipos que a pasta de relatórios serve (o resto dá 404): extensão → Content-Type.
+REPORT_TYPES = {
+    ".csv": "text/csv; charset=utf-8",
+    ".json": "application/json",
+    ".html": "text/html; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".log": "text/plain; charset=utf-8",
+}
+
 
 def _app_version() -> str:
     from emupipeline import __version__
@@ -95,12 +110,17 @@ def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[
     from emupipeline.tools.manifest import TOOLS
 
     needed = [t for t in TOOLS if step_id in t.needed_by]
-    if step_id == "upscale_images" and cfg is not None:
-        engine = cfg.get("upscale", "engine")
-        needed += [t for t in TOOLS if t.id == engine]
     if step_id == "rom_manager" and cfg is not None and not cfg.get("roms", "enable_igir", True):
         needed = [t for t in needed if t.id != "igir"]
     return [{"id": t.id, "label": t.label} for t in needed if not found.get(t.id, False)]
+
+
+# /api/open-folder sem o xdg-open: o que instalar, e a pasta para abrir à mão.
+_NO_XDG_OPEN = (
+    "Não achei o xdg-open, que abre a pasta no gerenciador de arquivos. Ele vem no pacote "
+    "xdg-utils: sudo dnf install xdg-utils (Fedora), sudo apt install xdg-utils "
+    "(Debian/Ubuntu) ou sudo pacman -S xdg-utils (Arch). A pasta é: {path}"
+)
 
 
 # Steps que trabalham no lugar (EVS-WO-005): o anterior vai para a pasta de originais.
@@ -247,7 +267,9 @@ class OpenFolderRequest(BaseModel):
 
 
 def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
-    manager: JobManager | None = None, allowed_hosts: list[str] | None = None
+    manager: JobManager | None = None,
+    allowed_hosts: list[str] | None = None,
+    token: str | None = None,
 ) -> FastAPI:
     """
     Cria a aplicação FastAPI.
@@ -255,6 +277,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     Args:
         manager: JobManager a usar (injetável em testes).
         allowed_hosts: valores aceitos no cabeçalho Host. Padrão: só loopback.
+        token: segredo desta execução, exigido em /api (só na rede; None = loopback).
     """
     app = FastAPI(
         title="EmuPipeline Control Center",
@@ -269,7 +292,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost", "[::1]", "testserver"],
     )
     # Por fora de tudo: Origin (CSRF) e CSP/nosniff em toda resposta (WO-001 T15).
-    app.add_middleware(SecurityMiddleware)
+    app.add_middleware(SecurityMiddleware, token=token)
     jobs = manager or JobManager()
     app.state.jobs = jobs
     # Ligado quando o servidor vai parar: fecha os fluxos SSE, que senão
@@ -283,6 +306,9 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     # Uma tarefa por vez (steps, ferramentas, comando): conferir e iniciar sob a mesma
     # trava, senão duas abas podem passar pela conferência ao mesmo tempo.
     start_lock = threading.Lock()
+    app.state.start_lock = start_lock
+    # Restaurar ou apagar originais em andamento ("restore"/"purge"); muda sob start_lock.
+    originals_task: dict[str, str | None] = {"running": None}
 
     def _busy() -> JSONResponse | None:
         """409 se alguma tarefa está rodando; None se o painel está livre."""
@@ -292,6 +318,10 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             detail = "Espere a instalação de ferramentas terminar."
         elif command_jobs.running:
             detail = "Espere o comando em andamento terminar."
+        elif originals_task["running"] == "restore":
+            detail = "Espere a restauração dos originais terminar."
+        elif originals_task["running"] == "purge":
+            detail = "Espere a limpeza dos originais terminar."
         else:
             return None
         return JSONResponse({"detail": detail}, status_code=409)
@@ -343,23 +373,25 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     @app.post("/api/config/reload")
     def reload_config() -> JSONResponse:
         """Relê a configuração do banco (gravada por outro lugar: terminal, outra aba)."""
-        if jobs.running:
-            return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
-        cfg, error = _load_cfg()
-        if cfg is None:
-            return JSONResponse({"detail": error}, status_code=500)
-        try:
-            from emupipeline.core.config import reload_config
+        # Sob start_lock: uma tarefa que começasse agora teria os handlers de log fechados.
+        with start_lock:
+            if jobs.running:
+                return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
+            cfg, error = _load_cfg()
+            if cfg is None:
+                return JSONResponse({"detail": error}, status_code=500)
+            try:
+                from emupipeline.core.config import reload_config
 
-            # Config novo para as próximas execuções; uma execução em andamento
-            # (não há: 409 acima) continuaria com o dela.
-            cfg = reload_config()
-        except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
-            return JSONResponse({"detail": str(exc).strip()}, status_code=500)
-        # O log passa a ir para a pasta do config novo (paths.output_logs).
-        from emupipeline.core.logger import reset_loggers
+                # Config novo para as próximas execuções; uma execução em andamento
+                # (não há: 409 acima) continuaria com o dela.
+                cfg = reload_config()
+            except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
+                return JSONResponse({"detail": str(exc).strip()}, status_code=500)
+            # O log passa a ir para a pasta do config novo (paths.output_logs).
+            from emupipeline.core.logger import reset_loggers
 
-        reset_loggers()
+            reset_loggers()
         return JSONResponse({"reloaded": True, "config_origin": cfg.origin})
 
     # ── configurações (EVS-WO-006) ─────────────────────────────────────
@@ -507,10 +539,23 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             return None, JSONResponse({"detail": error}, status_code=500)
         return Path(cfg.base_dir), None
 
-    def _writing_base() -> tuple[Path | None, JSONResponse | None]:
-        if (busy := _busy()) is not None:
-            return None, busy
-        return _base_or_error()
+    def _originals_change(
+        task: str, change: Callable[[Path], tuple[int, dict[str, Any]]]
+    ) -> JSONResponse:
+        """Restaura ou apaga originais com o painel marcado ocupado (nada começa no meio)."""
+        with start_lock:
+            if (busy := _busy()) is not None:
+                return busy
+            base, error = _base_or_error()
+            if base is None:
+                return error  # type: ignore[return-value]  # — error existe quando base é None
+            originals_task["running"] = task
+        try:
+            status, body = change(base)
+        finally:
+            with start_lock:
+                originals_task["running"] = None
+        return JSONResponse(body, status_code=status)
 
     @app.get("/api/originals", response_model=None)
     def originals() -> dict[str, Any] | JSONResponse:
@@ -523,30 +568,28 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     @app.post("/api/originals/restore")
     def originals_restore(payload: RestoreOriginalsRequest) -> JSONResponse:
         """Devolve os arquivos de uma execução (nunca sobrescreve sem `replace_existing`)."""
-        base, error = _writing_base()
-        if base is None:
-            return error  # type: ignore[return-value]  # — error existe quando base é None
-        status, body = originals_api.restore(
-            base,
-            payload.run_id,
-            dry_run=payload.dry_run,
-            replace_existing=payload.replace_existing,
+        return _originals_change(
+            "restore",
+            lambda base: originals_api.restore(
+                base,
+                payload.run_id,
+                dry_run=payload.dry_run,
+                replace_existing=payload.replace_existing,
+            ),
         )
-        return JSONResponse(body, status_code=status)
 
     @app.post("/api/originals/purge")
     def originals_purge(payload: PurgeOriginalsRequest) -> JSONResponse:
         """Apaga de vez as execuções com mais de N dias (libera o espaço)."""
-        base, error = _writing_base()
-        if base is None:
-            return error  # type: ignore[return-value]  # — error existe quando base é None
-        status, body = originals_api.purge(
-            base,
-            payload.older_than_days,
-            dry_run=payload.dry_run,
-            everything=payload.everything,
+        return _originals_change(
+            "purge",
+            lambda base: originals_api.purge(
+                base,
+                payload.older_than_days,
+                dry_run=payload.dry_run,
+                everything=payload.everything,
+            ),
         )
-        return JSONResponse(body, status_code=status)
 
     @app.get("/api/fs/dirs")
     def fs_dirs(path: str = "", files: bool = False, hidden: bool = False) -> JSONResponse:
@@ -569,16 +612,19 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         """Config novo para as próximas execuções. "now" ou "next_run" (há uma rodando)."""
         from emupipeline.core.config import reset_config
 
-        if jobs.running:
-            reset_config()  # a execução atual continua com o config dela (RunContext)
-            return "next_run"
-        reset_config()
-        cfg, _error = _load_cfg()
-        if cfg is not None:
-            from emupipeline.core.logger import reset_loggers
+        # Sob start_lock: uma tarefa que começasse entre a conferência e o reset_loggers()
+        # teria os handlers de log fechados no meio.
+        with start_lock:
+            if jobs.running:
+                reset_config()  # a execução atual continua com o config dela (RunContext)
+                return "next_run"
+            reset_config()
+            cfg, _error = _load_cfg()
+            if cfg is not None:
+                from emupipeline.core.logger import reset_loggers
 
-            reset_loggers()  # o log passa a ir para a pasta do config novo
-        return "now"
+                reset_loggers()  # o log passa a ir para a pasta do config novo
+            return "now"
 
     @app.get("/api/steps")
     def steps() -> dict[str, Any]:
@@ -625,6 +671,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                     {
                         "name": r.name,
                         "required": r.required,
+                        "needed_for": r.needed_for,
                         "found": r.found,
                         "version": r.version,
                         "min_version": r.min_version,
@@ -796,7 +843,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         folder = _reports_dir()
         if folder is None or not folder.is_dir():
             return {"folder": str(folder) if folder else None, "files": []}
-        files = [p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")]
+        files = [
+            p
+            for p in folder.iterdir()
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in REPORT_TYPES
+        ]
         files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         return {
             "folder": str(folder),
@@ -813,10 +864,13 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         safe = Path(name).name
         if folder is None or safe != name or safe.startswith("."):
             return JSONResponse({"detail": "Arquivo inválido."}, status_code=404)
+        media = REPORT_TYPES.get(Path(safe).suffix.lower())
+        if media is None:  # um .js ou .svg ao lado não vira recurso do painel
+            return JSONResponse({"detail": "Tipo de arquivo não servido."}, status_code=404)
         target = folder / safe
         if not target.is_file():
             return JSONResponse({"detail": "Arquivo não encontrado."}, status_code=404)
-        return FileResponse(target)
+        return FileResponse(target, media_type=media)
 
     @app.get("/api/imaging/presets")
     def imaging_presets() -> dict[str, Any]:
@@ -893,8 +947,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         try:
             # Só Linux (escopo do projeto): xdg-open, sem alternativa (D13).
             spawn([binary_or_name("xdg-open"), str(target)])
+        except FileNotFoundError:
+            return JSONResponse({"opened": False, "detail": _NO_XDG_OPEN.format(path=target)})
         except OSError as exc:
-            return JSONResponse({"opened": False, "detail": str(exc)})
+            detail = f"Não foi possível abrir a pasta {target}: {exc.strerror or exc}"
+            return JSONResponse({"opened": False, "detail": detail})
         return JSONResponse({"opened": True, "path": str(target)})
 
     # Interface: montada por último para as rotas /api/* terem prioridade.
@@ -902,6 +959,118 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         app.mount("/", StaticFiles(directory=str(UI_DIR), html=True), name="ui")
 
     return app
+
+
+def _primary_address() -> str | None:
+    """O IPv4 de saída desta máquina (UDP sem enviar nada), ou None sem rede."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))  # TEST-NET: connect() em UDP não manda pacote
+            return str(probe.getsockname()[0])
+    except OSError:
+        return None
+
+
+SIOCGIFADDR = 0x8915  # ioctl do Linux: endereço IPv4 de uma interface
+IF_INET6 = Path("/proc/net/if_inet6")  # Linux: um IPv6 por linha, de todas as interfaces
+
+
+def _interface_addresses() -> list[str]:
+    """
+    Os endereços de todas as interfaces (cabo, Wi-Fi, VPN…), não só o da rota padrão.
+
+    IPv4 pelo ioctl SIOCGIFADDR de cada nome de `socket.if_nameindex()`; IPv6 de
+    /proc/net/if_inet6, entre colchetes como no cabeçalho Host. Só biblioteca padrão.
+    """
+    found: list[str] = []
+    try:
+        names = [name for _index, name in socket.if_nameindex()]
+    except OSError:
+        names = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        for name in names:
+            request = struct.pack("256s", name.encode()[:15])
+            try:
+                answer = fcntl.ioctl(probe.fileno(), SIOCGIFADDR, request)
+            except OSError:
+                continue  # interface sem IPv4
+            found.append(socket.inet_ntoa(answer[20:24]))
+    try:
+        table = IF_INET6.read_text(encoding="ascii")
+    except OSError:
+        table = ""
+    for line in table.splitlines():
+        found.append(f"[{ipaddress.IPv6Address(int(line.split()[0], 16))}]")
+    return found
+
+
+def machine_addresses() -> list[str]:
+    """Os endereços desta máquina (como aparecem no cabeçalho Host; IPv6 entre colchetes)."""
+    found: list[str] = []
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None)
+    except OSError:
+        infos = []
+    for family, *_rest, sockaddr in infos:
+        addr = str(sockaddr[0]).split("%")[0]  # sem a zona (fe80::1%eth0)
+        found.append(f"[{addr}]" if family == socket.AF_INET6 else addr)
+    found += _interface_addresses()
+    primary = _primary_address()
+    if primary is not None:
+        found.append(primary)
+    return list(dict.fromkeys(found))
+
+
+def network_hosts(bind: str) -> list[str]:
+    """
+    Hosts aceitos quando o painel escuta na rede: loopback, o endereço pedido e os desta máquina.
+
+    Tudo em minúsculas (o navegador manda o Host assim e o Starlette compara o texto exato),
+    com o nome da máquina também em `<nome>.local` (mDNS). Nunca "*": um site que reaponta o
+    próprio nome para esta máquina (DNS rebinding) manda o nome dele no Host e é recusado.
+    """
+    name = socket.gethostname().lower()
+    names = [name] if name.endswith(".local") else [name, f"{name}.local"]
+    hosts = ["127.0.0.1", "localhost", "[::1]", *names, *machine_addresses()]
+    if bind not in ("0.0.0.0", "::"):  # noqa: S104 — só compara o texto do host; não abre socket
+        hosts.append(f"[{bind}]" if ":" in bind else bind)
+    return list(dict.fromkeys(h.lower() for h in hosts))
+
+
+def _bind(host: str, port: int) -> socket.socket:
+    """
+    Abre a porta do painel (como o uvicorn faria), antes de mostrar o endereço.
+
+    O socket vai pronto para o uvicorn: entre conferir e escutar não há janela para
+    outro programa pegar a porta.
+    """
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        # Escutar já: com SO_REUSEADDR, dois binds sem listen passam (dois painéis
+        # juntos). O uvicorn chamar listen de novo não faz mal.
+        sock.listen(socket.SOMAXCONN)
+    except OSError:
+        sock.close()
+        raise
+    sock.set_inheritable(True)
+    return sock
+
+
+def _bind_or_exit(host: str, port: int, announce: Callable[[str], object] | None) -> socket.socket:
+    """`_bind`, ou sai com 2 e uma frase (sem endereço, sem token, sem abrir o navegador)."""
+    try:
+        return _bind(host, port)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            message = f"porta {port} em uso; use --port {port + 1} (ou outra porta livre)"
+        else:
+            message = f"não foi possível abrir a porta {port} em {host}: {exc.strerror or exc}"
+        if announce is not None:
+            announce(f"❌  {message}")
+        raise SystemExit(2) from None
 
 
 def serve(
@@ -913,18 +1082,31 @@ def serve(
     """Inicia o servidor (bloqueia até Ctrl+C). `announce` mostra o endereço (o cli passa print)."""
     import uvicorn
 
-    allowed = ["127.0.0.1", "localhost", "[::1]"]
-    if host not in LOOPBACK_HOSTS:
-        # Escutar na rede local é escolha explícita do usuário: aceita qualquer Host.
-        allowed = ["*"]
-    app = create_app(allowed_hosts=allowed)
-    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104 — só compara o texto do host; não abre socket
+    sock = _bind_or_exit(host, port, announce)
+    port = sock.getsockname()[1]  # a porta de verdade (0 = o sistema escolhe)
+    wildcard = host in ("0.0.0.0", "::")  # noqa: S104 — só compara o texto do host; não abre socket
+    shown = "127.0.0.1" if wildcard else host
     url = f"http://{shown}:{port}/"
+    if host in LOOPBACK_HOSTS:
+        app = create_app(allowed_hosts=["127.0.0.1", "localhost", "[::1]"], token=None)
+        urls = [url]
+    else:
+        # Na rede: Host só desta máquina e um token novo a cada execução (WO-001 T15).
+        token = secrets.token_urlsafe(32)
+        app = create_app(allowed_hosts=network_hosts(host), token=token)
+        lan = [a for a in machine_addresses() if not a.startswith(("127.", "["))] if wildcard else []  # fmt: skip
+        url = f"{url}?token={token}"
+        urls = [url] + [f"http://{a}:{port}/?token={token}" for a in lan]
     if announce is not None:
-        announce(f"\n  EmuPipeline Control Center: {url}")
+        announce(f"\n  EmuPipeline Control Center: {urls[0]}")
+        for other in urls[1:]:
+            announce(f"                    na rede: {other}")
         announce("  Pare com Ctrl+C.\n")
         if host not in LOOPBACK_HOSTS:
-            announce("  ATENÇÃO: o painel não tem login. Qualquer pessoa na rede pode usá-lo.\n")
+            announce(
+                "  ATENÇÃO: quem tiver o endereço com o token usa o painel (sem outra senha). "
+                "Não o compartilhe; o token muda a cada execução.\n"
+            )
     if open_browser:
         import threading
 
@@ -932,7 +1114,7 @@ def serve(
     config = uvicorn.Config(
         app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3
     )
-    _make_server(config, app.state.stopping).run()
+    _make_server(config, app.state.stopping).run(sockets=[sock])
 
 
 def _make_server(config: Any, stopping: threading.Event) -> Any:

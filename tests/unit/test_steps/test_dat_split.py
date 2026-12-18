@@ -164,3 +164,151 @@ class TestDatSplitterEdgeCases:
         root = ET.parse(bios_dat).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         names = [m.get("name") for m in root.findall("game")]
         assert "neogeo" in names
+
+
+class TestOutputIsExactlyThisRun:
+    """A pasta fica só com o que esta execução gerou (o step 2 passa *.dat ao igir)."""
+
+    def _names(self, tmp_project):
+        return sorted(p.name for p in (tmp_project / "output" / "dats").glob("*.dat"))
+
+    def _kept(self, tmp_project):
+        out = tmp_project / "output" / "dats"
+        return sorted(p.name for p in out.glob(".emupipeline-original/*/files/*"))
+
+    def test_driver_without_games_left_loses_its_dat(self, config_factory, sample_dat, tmp_project):
+        """Antes: snk.dat ficava de uma execução anterior e o igir ainda o usava."""
+        config_factory({"roms": {"blacklist": ["mahjong"]}})
+        DatSplitter().run()
+        assert "snk.dat" in self._names(tmp_project)
+        config_factory({"roms": {"blacklist": ["mahjong", "king of fighters"]}})
+        DatSplitter().run()
+        assert "snk.dat" not in self._names(tmp_project)
+        assert self._kept(tmp_project) == ["snk.dat"]
+
+    def test_switching_to_combined_drops_the_per_driver_dats(
+        self, config_factory, sample_dat, tmp_project
+    ):
+        config_factory()
+        DatSplitter().run()
+        config_factory({"roms": {"split_by_driver": False}})
+        DatSplitter().run()
+        assert self._names(tmp_project) == ["FBNeo_Optimized.dat"]
+
+    def test_bios_dat_goes_when_turned_off(self, config_factory, tmp_project):
+        (tmp_project / "dats" / "test.dat").write_text(
+            '<?xml version="1.0"?><datafile>'
+            '<game name="neogeo" isbios="yes" sourcefile="snk/neogeo.cpp">'
+            "<description>Neo-Geo BIOS</description></game>"
+            '<game name="kof97" sourcefile="snk/neogeo.cpp">'
+            "<description>KOF 97</description></game></datafile>",
+            encoding="utf-8",
+        )
+        config_factory({"roms": {"generate_bios_file": True, "blacklist": []}})
+        DatSplitter().run()
+        assert "00_BIOS_Global.dat" in self._names(tmp_project)
+        config_factory({"roms": {"generate_bios_file": False, "blacklist": []}})
+        DatSplitter().run()
+        assert self._names(tmp_project) == ["snk.dat"]
+
+    def test_same_output_keeps_nothing(self, config_factory, sample_dat, tmp_project):
+        config_factory()
+        DatSplitter().run()
+        DatSplitter().run()
+        assert self._kept(tmp_project) == []
+
+    def test_other_files_are_left_alone(self, config_factory, sample_dat, tmp_project):
+        out = tmp_project / "output" / "dats"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "notas.txt").write_text("do usuário")
+        config_factory()
+        DatSplitter().run()
+        assert (out / "notas.txt").read_text() == "do usuário"
+
+    def test_dry_run_and_audit_keep_stale_dats(self, config_factory, sample_dat, tmp_project):
+        out = tmp_project / "output" / "dats"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "velho.dat").write_text("<datafile/>")
+        config_factory()
+        DatSplitter(mode=ExecutionMode.DRY_RUN).run()
+        DatSplitter(mode=ExecutionMode.AUDIT, audit=AuditReport()).run()
+        assert (out / "velho.dat").exists()
+
+
+class TestOnlyOwnDatsAreDiscarded:
+    """Só sai da pasta o DAT que o step gerou numa execução anterior (manifesto)."""
+
+    MANIFEST = ".emupipeline-dat-split.json"
+
+    def _out(self, tmp_project):
+        return tmp_project / "output" / "dats"
+
+    def test_user_dat_in_the_folder_stays(self, config_factory, sample_dat, tmp_project):
+        """Antes: todo *.dat que esta execução não gerou ia para a pasta de originais."""
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "meu.dat").write_text("<datafile/>")
+        config_factory()
+        DatSplitter().run()
+        DatSplitter().run()
+        assert (out / "meu.dat").read_text() == "<datafile/>"
+
+    def test_without_manifest_nothing_is_discarded(self, config_factory, sample_dat, tmp_project):
+        """Pasta de uma versão anterior (sem manifesto): não dá para saber o que é nosso."""
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "cps1.dat").write_text("<datafile/>")
+        config_factory()
+        DatSplitter().run()
+        assert (out / "cps1.dat").exists()
+
+    def test_manifest_lists_what_this_run_wrote(self, config_factory, sample_dat, tmp_project):
+        import json
+
+        config_factory()
+        DatSplitter().run()
+        data = json.loads((self._out(tmp_project) / self.MANIFEST).read_text())
+        assert sorted(data["written"]) == ["capcom.dat", "snk.dat"]
+
+    def test_unreadable_manifest_discards_nothing(self, config_factory, sample_dat, tmp_project):
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "velho.dat").write_text("<datafile/>")
+        (out / self.MANIFEST).write_text("{não é json")
+        config_factory()
+        DatSplitter().run()
+        assert (out / "velho.dat").exists()
+
+    def test_manifest_with_odd_names_is_ignored(self, config_factory, sample_dat, tmp_project):
+        """Só nomes simples de *.dat da própria pasta: nada de subpasta nem caminho."""
+        out = self._out(tmp_project)
+        (out / "sub").mkdir(parents=True)
+        (out / "sub" / "x.dat").write_text("<datafile/>")
+        (out / "notas.txt").write_text("do usuário")
+        (out / self.MANIFEST).write_text('{"written": ["sub/x.dat", "notas.txt", 3]}')
+        config_factory()
+        DatSplitter().run()
+        assert (out / "sub" / "x.dat").exists()
+        assert (out / "notas.txt").exists()
+
+    def test_manifest_not_a_list_is_ignored(self, config_factory, sample_dat, tmp_project):
+        out = self._out(tmp_project)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "velho.dat").write_text("<datafile/>")
+        (out / self.MANIFEST).write_text('{"written": "velho.dat"}')
+        config_factory()
+        DatSplitter().run()
+        assert (out / "velho.dat").exists()
+
+    def test_master_dat_is_never_discarded(
+        self, config_factory, sample_dat, tmp_project, monkeypatch
+    ):
+        """Mesmo listado no manifesto (o config recusa essa pasta; aqui a guarda do step)."""
+        monkeypatch.setattr("emupipeline.core.config._check_safe_paths", lambda *a: None)
+        dats = tmp_project / "dats"
+        (dats / self.MANIFEST).write_text('{"written": ["test.dat", "velho.dat"]}')
+        (dats / "velho.dat").write_text("<datafile/>")
+        config_factory({"paths": {"output_dats": str(dats)}})
+        DatSplitter().run()
+        assert (dats / "test.dat").exists()
+        assert not (dats / "velho.dat").exists()

@@ -8,21 +8,29 @@ modificação da última vez não é lido de novo. Na segunda varredura de um
 disco grande, quase nada é relido.
 
 Arquivos que sumiram desde a última varredura completa saem do catálogo.
-Uma varredura interrompida (Ctrl+C) não remove nada.
+Uma varredura interrompida (Ctrl+C) não remove nada, nem uma que não achou
+arquivo nenhum num volume que já tinha (pasta de rede desmontada).
+
+Uma varredura por catálogo de cada vez (`flock` em `<catalog.db>.lock`): duas ao
+mesmo tempo, do terminal e do painel, apagavam as linhas uma da outra.
 """
 
 from __future__ import annotations
 
+import fcntl
 import os
 import posixpath
 import re
+import stat
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.catalog.db import path_from_db, path_to_db
 from emupipeline.catalog.identify import (
     DEFAULT_IGNORE_DIRS,
     DEFAULT_IGNORE_EXTS,
@@ -31,7 +39,8 @@ from emupipeline.catalog.identify import (
     kind_of,
 )
 from emupipeline.catalog.systems import detect_roms_root, system_for_folder
-from emupipeline.catalog.volume import volume_info
+from emupipeline.catalog.volume import VolumeInfo, volume_info
+from emupipeline.core.progress import printable
 
 if TYPE_CHECKING:
     import logging
@@ -48,6 +57,40 @@ PROGRESS_EVERY_S = 60.0
 
 class ScanError(RuntimeError):
     """A varredura não pode começar (pasta inexistente, nome de dispositivo vazio…)."""
+
+
+def _db_file(conn: sqlite3.Connection) -> str:
+    """Caminho do arquivo do banco principal ("" para um banco em memória)."""
+    for row in conn.execute("PRAGMA database_list"):
+        if row[1] == "main":
+            return str(row[2] or "")
+    return ""  # pragma: no mutate — sqlite sempre lista "main"
+
+
+@contextmanager
+def scan_lock(conn: sqlite3.Connection) -> Iterator[None]:
+    """
+    Segura `<catalog.db>.lock` durante a varredura (banco em memória: nada a travar).
+
+    Raises:
+        ScanError: outra varredura deste catálogo está rodando.
+    """
+    db = _db_file(conn)
+    if not db:
+        yield
+        return
+    fd = os.open(f"{db}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ScanError(
+                "Já há outra varredura deste catálogo em andamento (no terminal ou no "
+                "painel). Espere ela terminar e tente de novo."
+            ) from None
+        yield
+    finally:
+        os.close(fd)  # fechar libera o flock
 
 
 def name_matcher(patterns: Iterable[str]) -> Callable[[str], bool]:
@@ -141,10 +184,15 @@ class Scanner:
     # ── percurso ──────────────────────────────────────────────────────────
 
     def _system_for(self, relpath: str) -> str | None:
+        """Sistema da pasta; nome que não é UTF-8 é lido como cp1252/Latin-1 (systems)."""
         if self.opts.system:
-            return system_for_folder(self.opts.system, self.opts.aliases)
-        parts = relpath.split("/")
-        return system_for_folder(parts[0], self.opts.aliases) if len(parts) > 1 else None
+            system = system_for_folder(self.opts.system, self.opts.aliases)
+        else:
+            parts = relpath.split("/")
+            if len(parts) < 2:
+                return None
+            system = system_for_folder(parts[0], self.opts.aliases)
+        return printable(system)
 
     def walk(self, root: Path, report: ScanReport) -> Iterator[_Entry]:
         """Arquivos candidatos dentro de `root`, pulando pastas e extensões ignoradas."""
@@ -173,17 +221,12 @@ class Scanner:
                 except OSError as exc:
                     self._note_error(report, f"{path}: {exc}")
                     continue
-                if path.is_symlink():
+                if not stat.S_ISREG(st.st_mode):
+                    # Link, FIFO, soquete, dispositivo: ler um FIFO travaria para sempre.
                     report.ignored += 1
                     continue
+                # Nome em Latin-1 de uma cópia antiga entra também (db.path_to_db).
                 relpath = path.relative_to(root).as_posix()
-                try:
-                    relpath.encode("utf-8")
-                except UnicodeEncodeError:
-                    # Nome gravado em Latin-1 numa cópia antiga: o catálogo guarda UTF-8.
-                    shown = os.fsencode(path).decode("utf-8", "replace")
-                    self._note_error(report, f"{shown}: nome não é UTF-8 válido; renomeie")
-                    continue
                 yield _Entry(path, relpath, st.st_size, st.st_mtime_ns, self._system_for(relpath))
 
     # ── execução ──────────────────────────────────────────────────────────
@@ -212,19 +255,20 @@ class Scanner:
 
         if self.conn is None:
             raise RuntimeError("estado interno inválido: self.conn é None")
-        volume_id = self._prepare_volume(root, report)
-        try:
-            self._scan(root, volume_id, report)
-        except KeyboardInterrupt:
-            report.status = "cancelled"
-            self.conn.commit()
-            self.log.warning("Varredura interrompida. Nada foi removido do catálogo.")
-        except Exception:
-            report.status = "failed"
-            self.conn.commit()
-            raise
-        finally:
-            self._finish(volume_id, report)
+        with scan_lock(self.conn):
+            volume_id = self._prepare_volume(root, report)
+            try:
+                self._scan(root, volume_id, report)
+            except KeyboardInterrupt:
+                report.status = "cancelled"
+                self.conn.commit()
+                self.log.warning("Varredura interrompida. Nada foi removido do catálogo.")
+            except Exception:
+                report.status = "failed"
+                self.conn.commit()
+                raise
+            finally:
+                self._finish(volume_id, report)
         return report
 
     def _count(self, report: ScanReport, entry: _Entry) -> None:
@@ -255,22 +299,60 @@ class Scanner:
             device_id = conn.execute(
                 "SELECT id FROM device WHERE name = ?", (self.opts.device,)
             ).fetchone()[0]
+            self._migrate_volume_key(conn, device_id, info, root, key)
             conn.execute(
                 "INSERT INTO volume (device_id, key, uuid, label, fs_type, root, system_forced)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(device_id, key) DO UPDATE SET uuid = excluded.uuid,"
                 " label = excluded.label, fs_type = excluded.fs_type, root = excluded.root,"
                 " system_forced = excluded.system_forced",
-                (device_id, key, info.uuid, info.label, info.fs_type, str(root), self.opts.system),
+                (
+                    device_id,
+                    path_to_db(key),
+                    info.uuid,
+                    info.label,
+                    info.fs_type,
+                    path_to_db(str(root)),
+                    self.opts.system,
+                ),
             )
             volume_id: int = conn.execute(
-                "SELECT id FROM volume WHERE device_id = ? AND key = ?", (device_id, key)
+                "SELECT id FROM volume WHERE device_id = ? AND key = ?",
+                (device_id, path_to_db(key)),
             ).fetchone()[0]
             report.scan_id = conn.execute(
                 "INSERT INTO scan (volume_id, started_at, status) VALUES (?, ?, 'running')",
                 (volume_id, time.time()),
             ).lastrowid
         return volume_id
+
+    @staticmethod
+    def _migrate_volume_key(
+        conn: sqlite3.Connection, device_id: int, info: VolumeInfo, root: Path, key: str
+    ) -> None:
+        """
+        Volume gravado com a chave antiga (sem FSROOT) passa para a nova, com as linhas.
+
+        Só quando a chave antiga é desta pasta: montagem na raiz do sistema de arquivos
+        (o caso comum) ou a mesma pasta da última varredura. A chave antiga de um bind
+        mount ou de outro subvolume pode ser de outra pasta: fica como está.
+        """
+        legacy = info.legacy_key_for(root)
+        if legacy is None:
+            return
+        conn.execute(
+            "UPDATE volume SET key = ? WHERE device_id = ? AND key = ? AND (? OR root = ?)"
+            " AND NOT EXISTS (SELECT 1 FROM volume WHERE device_id = ? AND key = ?)",
+            (
+                path_to_db(key),
+                device_id,
+                path_to_db(legacy),
+                info.whole_fs,
+                path_to_db(str(root)),
+                device_id,
+                path_to_db(key),
+            ),
+        )
 
     def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
         conn = self.conn
@@ -279,7 +361,7 @@ class Scanner:
         if report.scan_id is None:
             raise RuntimeError("estado interno inválido: report.scan_id é None")
         existing: dict[str, sqlite3.Row] = {
-            row["relpath"]: row
+            path_from_db(row["relpath"]): row
             for row in conn.execute(
                 "SELECT id, relpath, size, mtime_ns, hash_quality, system FROM file"
                 " WHERE volume_id = ?",
@@ -347,9 +429,11 @@ class Scanner:
                     )
         conn.commit()
 
-        self._prune_and_link(conn, volume_id, report)
+        self._prune_and_link(conn, volume_id, report, had_rows=bool(existing))
 
-    def _prune_and_link(self, conn: sqlite3.Connection, volume_id: int, report: ScanReport) -> None:
+    def _prune_and_link(
+        self, conn: sqlite3.Connection, volume_id: int, report: ScanReport, *, had_rows: bool
+    ) -> None:
         """Tira o que sumiu do volume (se toda pasta foi lida) e liga faixas ao CUE/GDI/M3U."""
         with conn:
             if report.walk_errors:
@@ -357,6 +441,12 @@ class Scanner:
                 self.log.warning(
                     f"{report.walk_errors} pasta(s) não puderam ser lidas; nada foi removido "
                     "do catálogo nesta varredura."
+                )
+            elif report.seen == 0 and had_rows:
+                # Pasta de rede desmontada ou disco fora: a raiz existe, mas está vazia.
+                self.log.warning(
+                    f"A pasta {report.root} está vazia, mas o catálogo tinha arquivos dela; "
+                    "nada foi removido. Confira se o disco ou a pasta de rede está montado."
                 )
             else:
                 report.removed = conn.execute(
@@ -377,7 +467,7 @@ class Scanner:
             raise RuntimeError("estado interno inválido: conn é None")
         values: dict[str, Any] = {
             "volume_id": volume_id,
-            "relpath": entry.relpath,
+            "relpath": path_to_db(entry.relpath),
             "system": entry.system,
             "size": entry.size,
             "mtime_ns": entry.mtime_ns,
@@ -387,7 +477,7 @@ class Scanner:
             "fingerprint": result.fingerprint,
             "hash_quality": result.hash_quality,
             "scan": scan_id,
-            "error": result.error,
+            "error": printable(result.error) if result.error else None,
         }
         conn.execute(
             "INSERT INTO file (volume_id, relpath, system, size, mtime_ns, kind, crc32, sha1,"
@@ -402,20 +492,24 @@ class Scanner:
             values,
         )
         file_id = conn.execute(
-            "SELECT id FROM file WHERE volume_id = ? AND relpath = ?", (volume_id, entry.relpath)
+            "SELECT id FROM file WHERE volume_id = ? AND relpath = ?",
+            (volume_id, path_to_db(entry.relpath)),
         ).fetchone()[0]
         conn.execute("DELETE FROM member WHERE file_id = ?", (file_id,))
         conn.execute("DELETE FROM file_ref WHERE file_id = ?", (file_id,))
         if result.members:
             conn.executemany(
                 "INSERT INTO member (file_id, name, size, crc32, sha1) VALUES (?, ?, ?, ?, ?)",
-                [(file_id, m.name, m.size, m.crc32, m.sha1) for m in result.members],
+                [(file_id, path_to_db(m.name), m.size, m.crc32, m.sha1) for m in result.members],
             )
         if result.refs:
             base = posixpath.dirname(entry.relpath)
             conn.executemany(
                 "INSERT INTO file_ref (file_id, ref_relpath) VALUES (?, ?)",
-                [(file_id, posixpath.normpath(posixpath.join(base, ref))) for ref in result.refs],
+                [
+                    (file_id, path_to_db(posixpath.normpath(posixpath.join(base, ref))))
+                    for ref in result.refs
+                ],
             )
 
     def _finish(self, volume_id: int, report: ScanReport) -> None:

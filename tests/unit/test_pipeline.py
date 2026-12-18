@@ -140,6 +140,52 @@ class TestPipeline:
         p = Pipeline([], ExecutionMode.DRY_RUN)
         assert p._export(Broken()) == []
 
+    def test_report_value_error_is_logged_not_raised(self, config_factory: Any) -> None:
+        config_factory()
+
+        class Broken:
+            def export_json(self, path: Any) -> None:
+                raise UnicodeEncodeError("utf-8", "\udce9", 0, 1, "surrogates not allowed")
+
+        p = Pipeline([], ExecutionMode.DRY_RUN)
+        with patch.object(p.log, "warning") as warn:
+            assert p._export(Broken()) == []
+        (msg,) = warn.call_args.args
+        assert msg.startswith("Não foi possível gravar relatórios em ")
+        assert "surrogates not allowed" in msg
+
+    def test_audit_with_a_non_utf8_name_finishes(
+        self, config_factory: Any, tmp_project: Any
+    ) -> None:
+        """Um nome latin-1 no relatório de auditoria fazia Pipeline.run() levantar."""
+        import json
+        import os
+        from types import SimpleNamespace
+
+        config_factory()
+
+        class Dummy:
+            meta = SimpleNamespace(
+                id="d", label="D", menu_number=99, pipeline_order=1, requires_dat=False
+            )
+
+            def __init__(self, mode: Any = None, audit: Any = None) -> None:
+                self.audit = audit
+
+            def run(self) -> None:
+                self.audit.record(step="d", action="x", source=os.fsdecode(b"/x/caf\xe9.png"))
+
+            def get_stats(self) -> dict[str, int]:
+                return {}
+
+        result = Pipeline([Dummy], ExecutionMode.AUDIT).run()
+        assert result.status == "done"
+        assert {"audit_report.json", "audit_report.html"} <= set(result.reports)
+        data = json.loads(
+            (tmp_project / "output" / "reports" / "audit_report.json").read_text(encoding="utf-8")
+        )
+        assert data["operations"][0]["source"] == "/x/caf\\xe9.png"
+
 
 class TestCliFunctions:
     def test_run_pipeline_returns_result(self, config_factory: Any) -> None:
@@ -199,6 +245,44 @@ def _fake_file_run(self: Any, **kw: Any) -> None:
     self.record_file(Path("/x/a.mkv"), "optimized", before=100, after=40)
     self.record_file(Path("/x/b.mkv"), "skipped_codec")
     self.end_files()
+
+
+def _cancel_midway(self: Any, **kw: Any) -> None:
+    """run() que recebe o cancelamento depois do primeiro arquivo (como o botão do painel)."""
+    from pathlib import Path
+
+    self.begin_files(3)
+    for name in ("a", "b", "c"):
+        if self.cancelled:
+            break
+        self.record_file(Path(f"/x/{name}.mkv"), "processed")
+        self.context.cancel.set()
+    self.end_files()
+
+
+class TestCancelDuringAStep:
+    def test_the_step_sees_the_pipeline_cancel_and_ends_cancelled(
+        self, config_factory: Any
+    ) -> None:
+        config_factory()
+        cancel = threading.Event()
+        with patch.object(_cls("kpi_report"), "run", _cancel_midway):
+            p = Pipeline(
+                [_cls("kpi_report"), _cls("compare_folders")], ExecutionMode.DRY_RUN,
+                cancel=cancel,
+            )  # fmt: skip
+            result = p.run()
+        assert cancel.is_set()
+        assert result.status == "cancelled"
+        assert [s.state for s in result.steps] == ["cancelled", "cancelled"]
+        assert result.steps[0].stats == {"processed": 1}
+        assert result.steps[0].error is None
+
+    def test_a_step_that_finished_before_the_cancel_is_done(self, config_factory: Any) -> None:
+        config_factory()
+        with patch.object(_cls("kpi_report"), "run", _fake_file_run):
+            result = Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+        assert result.steps[0].state == "done"
 
 
 class TestProgress:

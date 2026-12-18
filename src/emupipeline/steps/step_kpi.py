@@ -7,26 +7,38 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import sqlite3
 from pathlib import Path
 from typing import Any
 
+from emupipeline.core import state, trash
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.paths import walk_files
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 
+ORIGINALS_LABEL = f"Originais ({trash.ORIGINALS_DIRNAME})"
+
 
 def _dir_stats(path: Path) -> tuple[int, int]:
-    """Retorna (arquivo_count, bytes_total) — não conta symlinks."""
+    """
+    Retorna (arquivo_count, bytes_total) — não conta symlinks.
+
+    Arquivo que some ou não abre durante a contagem fica de fora (o resto conta).
+    """
     count = size = 0
     try:
         for p in walk_files(path):
-            if not p.is_symlink():
-                count += 1
+            try:
+                if p.is_symlink():
+                    continue
                 size += p.stat().st_size
-    except PermissionError as exc:
-        logging.getLogger("KpiReporter").warning(f"Sem permissão ao escanear {path}: {exc}")
+            except OSError:
+                continue
+            count += 1
+    except OSError as exc:
+        logging.getLogger("KpiReporter").warning(f"Erro ao escanear {path}: {exc}")
     return count, size
 
 
@@ -58,24 +70,27 @@ class KpiReporter(WholeRunStep):
             "Vídeos": self.config.get("paths", "videos"),
         }
 
-        rows: list[tuple[str, int, float]] = []
+        # Cada pasta é percorrida uma vez; a tabela, o CSV e a auditoria usam o resultado.
+        scanned: list[tuple[str, str, int, int]] = []  # rótulo, pasta, arquivos, bytes
         for label, path in targets.items():
             if path and Path(str(path)).exists():
                 count, size = _dir_stats(Path(str(path)))
-                rows.append((label, count, size / 1024 / 1024))
+                scanned.append((label, str(path), count, size))
+        originals = self._originals()
+        if originals is not None:
+            scanned.append(originals)
+        rows = [(label, count, size / 1024 / 1024) for label, _, count, size in scanned]
 
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():
                 return
-            for label, path in targets.items():
-                if path and Path(str(path)).exists():
-                    count, size = _dir_stats(Path(str(path)))
-                    self.audit.record(
-                        step=self.name,
-                        action="analyze_dir",
-                        source=str(path),
-                        reason=f"{label}: {count} arqs, {size / 1024 / 1024:.1f}MB",
-                    )
+            for label, path, count, size in scanned:
+                self.audit.record(
+                    step=self.name,
+                    action="analyze_dir",
+                    source=path,
+                    reason=f"{label}: {count} arqs, {size / 1024 / 1024:.1f}MB",
+                )
             return
 
         if self._mode == ExecutionMode.DRY_RUN:
@@ -99,6 +114,27 @@ class KpiReporter(WholeRunStep):
 
         self.update_stat("directories_analyzed", len(rows))
         self._finish_step_metrics()
+
+    def _originals(self) -> tuple[str, str, int, int] | None:
+        """
+        Os originais guardados nas pastas `.emupipeline-original/` (o walk as pula).
+
+        Mesma contagem do `emupipeline trash list` (core.trash). Sem o banco local,
+        nada foi guardado: não cria o banco (auditar e simular não gravam nada).
+        """
+        base = Path(self.config.base_dir)
+        if not state.state_path(base).exists():
+            return None
+        try:
+            runs = trash.list_runs(base, read_only=True)
+        except (state.StateError, OSError, sqlite3.Error) as exc:
+            self.logger.warning(f"Não consegui ler os originais guardados: {exc}")
+            return None
+        if not runs:
+            return None
+        files = sum(r.files for r in runs)
+        size = sum(r.bytes for r in runs)
+        return ORIGINALS_LABEL, str(base), files, size
 
     def _log_table(self, rows: list[tuple[str, int, float]]) -> None:
         sep = "─" * 55

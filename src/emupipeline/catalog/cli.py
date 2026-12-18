@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from emupipeline.catalog.identify import DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_EXTS
-from emupipeline.core.progress import human_size
+from emupipeline.core.progress import human_size, printable
 
 
 @dataclass
@@ -36,14 +36,26 @@ class _Settings:
 
 
 def _settings(db_arg: str | None) -> _Settings:
-    """Lê a configuração, se houver. Sem ela, usa os padrões."""
+    """
+    Lê a configuração, se houver. Sem ela, usa os padrões.
+
+    Raises:
+        CatalogError: a configuração existe mas é inválida (ou EMUPIPELINE_CONFIG
+            aponta para um arquivo que não existe); não vale ignorar em silêncio.
+    """
+    from emupipeline.catalog.db import CatalogError
+    from emupipeline.core.config import NotConfigured, get_config
+    from emupipeline.core.config_schema import ConfigError
+
     settings = _Settings(db=Path(db_arg).expanduser() if db_arg else None)
     try:
-        from emupipeline.core.config import get_config
-
         cfg = get_config()
-    except (FileNotFoundError, SystemExit):
+    except NotConfigured:
         return settings
+    except ConfigError as exc:
+        raise CatalogError(f"Configuração inválida.{exc.code}") from None
+    except FileNotFoundError as exc:
+        raise CatalogError(str(exc)) from None
     if settings.db is None:
         from emupipeline.catalog.db import configured_db_path
 
@@ -63,7 +75,8 @@ def _settings(db_arg: str | None) -> _Settings:
 
 def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = None) -> str:
     right = right or set()
-    cells = [[str(c) for c in row] for row in rows]
+    # Nome que não é UTF-8 sai escapado (\\xe9) antes de medir: a coluna fica alinhada.
+    cells = [[printable(str(c)) for c in row] for row in rows]
     widths = [
         max(len(h), *(len(r[i]) for r in cells)) if cells else len(h) for i, h in enumerate(headers)
     ]
@@ -85,17 +98,18 @@ def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = N
 
 
 def _open(settings: _Settings, *, create: bool = True) -> Any:
-    from emupipeline.catalog.db import connect
+    from emupipeline.catalog.db import CatalogError, connect
 
     if settings.db is None:
-        raise SystemExit("Nada configurado. Informe o arquivo do catálogo com --db.")
+        # CatalogError: main() mostra a mensagem e sai com 2 (como os outros "nada configurado").
+        raise CatalogError("Nada configurado. Informe o arquivo do catálogo com --db.")
     return connect(settings.db, create=create)
 
 
 def cmd_init(args: argparse.Namespace, settings: _Settings) -> int:
     conn = _open(settings)
     conn.close()
-    print(f"Catálogo pronto: {settings.db}")
+    print(printable(f"Catálogo pronto: {settings.db}"))
     return 0
 
 
@@ -110,7 +124,7 @@ def cmd_import_dat(args: argparse.Namespace, settings: _Settings) -> int:
         try:
             result = import_dat(conn, path, system=args.system)
         except (DatParseError, OSError) as exc:
-            print(f"✗ {path.name}: {exc}", file=sys.stderr)
+            print(printable(f"✗ {path.name}: {exc}"), file=sys.stderr)
             failed += 1
             continue
         label = {
@@ -150,7 +164,7 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
     try:
         report = Scanner(conn, options, setup_logger("Catalog")).run()
     except ScanError as exc:
-        print(f"✗ {exc}", file=sys.stderr)
+        print(printable(f"✗ {exc}"), file=sys.stderr)
         return 2
     finally:
         if conn is not None:
@@ -159,10 +173,10 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
 
     title = "SIMULAÇÃO (nada foi gravado)" if report.dry_run else f"Varredura: {report.status}"
     print(f"\n{title}")
-    print(f"  Dispositivo : {report.device}")
-    print(f"  Pasta       : {report.root}")
+    print(printable(f"  Dispositivo : {report.device}"))
+    print(printable(f"  Pasta       : {report.root}"))
     if report.volume_key:
-        print(f"  Volume      : {report.volume_key}")
+        print(printable(f"  Volume      : {report.volume_key}"))
     print(
         f"  Arquivos    : {report.seen} ({human_size(report.total_bytes)})  ignorados: {report.ignored}"
     )
@@ -184,7 +198,7 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
     if report.errors:
         print(f"\n  {report.errors} problema(s). Primeiros:")
         for msg in report.error_samples[:10]:
-            print(f"    - {msg}")
+            print(printable(f"    - {msg}"))
     return 0 if report.status in ("done",) else 1
 
 
@@ -360,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.func(args, _settings(args.db)))
     except CatalogError as exc:
-        print(f"✗ {exc}", file=sys.stderr)
+        print(printable(f"✗ {exc}"), file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("\nInterrompido.", file=sys.stderr)

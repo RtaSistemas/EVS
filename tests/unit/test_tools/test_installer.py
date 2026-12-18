@@ -7,7 +7,6 @@ import io
 import json
 import os
 import tarfile
-import urllib.request
 import zipfile
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
@@ -15,6 +14,7 @@ from unittest.mock import patch
 import pytest
 
 from emupipeline.tools import installer as inst_mod
+from emupipeline.tools import sources as sources_mod
 from emupipeline.tools.installer import Installer, InstallError, _safe
 from emupipeline.tools.prefix import Prefix
 from emupipeline.tools.sources import Release
@@ -79,7 +79,7 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
             allow_unverified=True,
         )
         patcher_open = patch.object(
-            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+            sources_mod, "_urlopen", side_effect=lambda *a, **k: _Resp(payload)
         )
         patcher_rel = patch.object(inst_mod, "latest_release", return_value=release)
         patcher_open.start()
@@ -89,7 +89,7 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
 
     _make.patchers = []  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
     yield _make
-    for p in _make.patchers:  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
+    for p in reversed(_make.patchers):  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
         p.stop()
 
 
@@ -200,7 +200,7 @@ class TestInstall:
         assert (prefix.bin_dir / "magick").resolve().name == "AppRun"
 
     def test_appimage_extraction_failure_keeps_file(self, make: Any, prefix: Prefix) -> None:
-        script = b"#!/bin/sh\nexit 1\n"
+        script = b'#!/bin/sh\n[ "$1" = --appimage-extract ] && exit 1\necho ImageMagick 7.1.2-35\n'
         inst = make(_rel("imagemagick", "appimage", "IM-7.AppImage", script, algo=None), script)
         inst.install("imagemagick")
         assert (prefix.bin_dir / "magick").resolve().name == "IM-7.AppImage"
@@ -293,7 +293,7 @@ class TestFailures:
         inst = Installer(prefix, downloads=tmp_path / "cache")
         rel = Release("chdman", "1.0", "https://e.org/c.tgz", "c.tgz", "npm")
         with (
-            patch.object(urllib.request, "urlopen", side_effect=OSError("rede caiu")),
+            patch.object(sources_mod, "_urlopen", side_effect=OSError("rede caiu")),
             pytest.raises(InstallError, match="Falha no download"),
         ):
             inst.install("chdman", release=rel)
@@ -332,7 +332,7 @@ class TestPinnedVersions:
     def _installer(self, prefix, tmp_path, payload, **kw):
         installer = Installer(prefix, downloads=tmp_path / "cache", **kw)
         return installer, patch.object(
-            urllib.request, "urlopen", side_effect=lambda *a, **k: _Resp(payload)
+            sources_mod, "_urlopen", side_effect=lambda *a, **k: _Resp(payload)
         )
 
     def _pinned_tool(self, payload: bytes):
@@ -445,8 +445,8 @@ class TestDataPacks:
         )
         with (
             patch.object(
-                urllib.request,
-                "urlopen",
+                sources_mod,
+                "_urlopen",
                 side_effect=lambda req, *a, **k: _Resp(payloads[req.full_url]),
             ),
             patch.object(inst_mod, "latest_release", return_value=rel),
@@ -468,6 +468,338 @@ class TestDataPacks:
             self._install(tmp_path, prefix, sha="0" * 64)
         assert not (prefix.root / "upscayl" / "current").exists()
         assert not (prefix.bin_dir / "upscayl-bin").exists()
+
+
+BROKEN = b"\x7fELF-not-really\n"  # começa como ELF, mas não roda
+
+
+def _chdman(version: str, exe: bytes = EXE) -> tuple[Release, bytes]:
+    payload = _tar({"package/dist/chdman": exe})
+    return _rel(
+        "chdman", "npm", f"chdman-{version}-{len(exe)}.tgz", payload, version=version
+    ), payload
+
+
+class TestSmokeTestBeforeSwitch:
+    """O programa novo é testado antes de trocar `current`; falhou, a versão anterior fica."""
+
+    def _good_then(self, make: Any, prefix: Prefix, version: str, exe: bytes) -> Installer:
+        make(*_chdman("1.0")).install("chdman")
+        return make(*_chdman(version, exe))
+
+    def _still_on_1_0(self, prefix: Prefix) -> None:
+        tool_dir = prefix.root / "chdman"
+        assert str((tool_dir / "current").readlink()) == "1.0"
+        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == EXE
+        assert (
+            json.loads((prefix.root / "installed.json").read_text())["tools"]["chdman"]["version"]
+            == "1.0"
+        )
+        assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "current"]
+
+    def test_a_broken_new_version_keeps_the_old_one(self, make: Any, prefix: Prefix) -> None:
+        inst = self._good_then(make, prefix, "2.0", BROKEN)
+        with pytest.raises(InstallError, match="anterior continua"):
+            inst.install("chdman")
+        self._still_on_1_0(prefix)
+
+    def test_a_broken_forced_reinstall_keeps_the_working_copy(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        inst = self._good_then(make, prefix, "1.0", BROKEN)
+        with pytest.raises(InstallError):
+            inst.install("chdman", force=True)
+        self._still_on_1_0(prefix)
+
+    def test_a_tool_that_must_answer_its_version_and_does_not_is_refused(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        payload = _tar({"ff/bin/ffmpeg": b"#!/bin/sh\nexit 0\n", "ff/bin/ffprobe": b"#!/bin/sh\n"})
+        inst = make(_rel("ffmpeg", "tar", "ff.tgz", payload), payload)
+        with pytest.raises(InstallError, match="-version"):
+            inst.install("ffmpeg")
+        assert not (prefix.root / "ffmpeg" / "current").exists()
+        assert not (prefix.bin_dir / "ffmpeg").exists()
+        assert [p.name for p in (prefix.root / "ffmpeg").iterdir()] == []
+
+    @pytest.mark.parametrize(
+        "exe",
+        [b"texto qualquer\n", b"\x7fELF", b"\x7fELF\x00rest", b"\x7fELF\x03rest", b""],
+    )
+    def test_without_version_args_it_must_be_elf_or_a_script(
+        self, make: Any, prefix: Prefix, exe: bytes
+    ) -> None:
+        payload = _zip({"7z/7zz": exe})
+        inst = make(_rel("7zip", "zip", "z.zip", payload), payload)
+        with pytest.raises(InstallError, match="ELF"):
+            inst.install("7zip")
+        assert not (prefix.root / "7zip" / "current").exists()
+
+    @pytest.mark.parametrize("exe", [b"#!/bin/sh\n", b"\x7fELF\x01", b"\x7fELF\x02\x01\x01"])
+    def test_without_version_args_an_elf_or_a_script_is_enough(
+        self, make: Any, prefix: Prefix, exe: bytes
+    ) -> None:
+        payload = _zip({"7z/7zz": exe})
+        inst = make(_rel("7zip", "zip", "z.zip", payload), payload)
+        assert inst.install("7zip").status == "installed"
+        assert (prefix.root / "7zip" / "current").exists()
+
+    def test_a_binary_without_exec_permission_is_refused(self, prefix: Prefix) -> None:
+        exe = prefix.root / "x"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"#!/bin/sh\n")
+        exe.chmod(0o644)
+        from emupipeline.tools.manifest import get_tool
+
+        with pytest.raises(InstallError, match="executável"):
+            Installer(prefix)._smoke_test(get_tool("7zip"), exe)
+        exe.chmod(0o755)
+        assert Installer(prefix)._smoke_test(get_tool("7zip"), exe) is None
+
+    def test_a_folder_is_refused(self, prefix: Prefix) -> None:
+        from emupipeline.tools.manifest import get_tool
+
+        prefix.root.mkdir(parents=True)
+        with pytest.raises(InstallError, match="não é um arquivo"):
+            Installer(prefix)._smoke_test(get_tool("7zip"), prefix.root)
+
+    def test_a_failed_save_switches_back(self, make: Any, prefix: Prefix) -> None:
+        inst = self._good_then(make, prefix, "2.0", EXE + b"# 2.0\n")
+        with (
+            patch.object(Installer, "_save_installed", side_effect=OSError("disco cheio")),
+            pytest.raises(InstallError, match="disco cheio"),
+        ):
+            inst.install("chdman")
+        self._still_on_1_0(prefix)
+
+    def test_a_failed_first_install_leaves_no_current(self, make: Any, prefix: Prefix) -> None:
+        inst = make(*_chdman("1.0"))
+        with (
+            patch.object(Installer, "_save_installed", side_effect=OSError("disco cheio")),
+            pytest.raises(InstallError),
+        ):
+            inst.install("chdman")
+        assert not (prefix.root / "chdman" / "current").is_symlink()
+        assert not (prefix.root / "chdman" / "1.0").exists()
+
+
+class TestRollback:
+    """Falhou ao registrar: tudo volta como estava (current, links, pasta, lock, registro)."""
+
+    @staticmethod
+    def _lock(prefix: Prefix) -> dict[str, Any]:
+        path = prefix.root / "tools.lock.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    @staticmethod
+    def _failing_save() -> Any:
+        return patch.object(Installer, "_save_installed", side_effect=OSError("disco cheio"))
+
+    def test_a_failed_save_restores_the_lock_entry(self, make: Any, prefix: Prefix) -> None:
+        """O lock era gravado antes do registro e ficava apontando para a versão desfeita."""
+        make(*_chdman("1.0")).install("chdman")
+        before = self._lock(prefix)
+        inst = make(*_chdman("2.0", EXE + b"# 2.0\n"))
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("chdman")
+        assert self._lock(prefix) == before
+        assert self._lock(prefix)["chdman"]["version"] == "1.0"
+
+    def test_a_failed_first_install_leaves_no_lock_entry(self, make: Any, prefix: Prefix) -> None:
+        make(*_chdman("1.0")).install("chdman")
+        payload = _zip({"7z/7zz": b"#!/bin/sh\n"})
+        inst = make(_rel("7zip", "zip", "z.zip", payload), payload)
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("7zip")
+        assert set(self._lock(prefix)) == {"chdman"}  # o do outro programa continua
+
+    def test_a_failed_same_version_reinstall_keeps_the_old_build(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        """A pasta da versão era apagada antes de ativar: "a anterior continua" era falso."""
+        make(*_chdman("1.0")).install("chdman")
+        inst = make(*_chdman("1.0", EXE + b"# reinstalado\n"))
+        with self._failing_save(), pytest.raises(InstallError, match="anterior continua"):
+            inst.install("chdman", force=True)
+        tool_dir = prefix.root / "chdman"
+        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == EXE
+        assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "current"]
+
+    def test_a_same_version_reinstall_drops_the_old_build_after_success(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        make(*_chdman("1.0")).install("chdman")
+        make(*_chdman("1.0", EXE + b"# reinstalado\n")).install("chdman", force=True)
+        tool_dir = prefix.root / "chdman"
+        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == EXE + b"# reinstalado\n"
+        assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "current"]
+
+    def test_a_failed_install_keeps_a_version_folder_that_was_there(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        """Voltar para a 1.0 guardada (current na 2.0) e falhar apagava a pasta 1.0 inteira."""
+        make(*_chdman("1.0")).install("chdman")
+        make(*_chdman("2.0", EXE + b"# 2.0\n")).install("chdman")
+        inst = make(*_chdman("1.0", EXE + b"# de novo\n"))
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("chdman", force=True)
+        tool_dir = prefix.root / "chdman"
+        assert str((tool_dir / "current").readlink()) == "2.0"
+        kept = [p.read_bytes() for p in (tool_dir / "1.0").rglob("chdman") if p.is_file()]
+        assert kept == [EXE]
+        assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "2.0", "current"]
+
+    def test_a_failed_new_version_removes_only_its_own_folder(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        make(*_chdman("1.0")).install("chdman")
+        inst = make(*_chdman("2.0", EXE + b"# 2.0\n"))
+        with self._failing_save(), pytest.raises(InstallError):
+            inst.install("chdman")
+        assert sorted(p.name for p in (prefix.root / "chdman").iterdir()) == ["1.0", "current"]
+
+    def test_replace_dir_puts_the_old_folder_back_when_the_move_fails(
+        self, prefix: Prefix, tmp_path: Path
+    ) -> None:
+        from pathlib import Path as RealPath
+
+        final = tmp_path / "1.0"
+        final.mkdir()
+        (final / "velho").write_text("v")
+        staging = tmp_path / ".staging"
+        staging.mkdir()
+        real_replace = RealPath.replace
+
+        def replace(self: Path, target: Any) -> Any:
+            if self == staging:
+                raise OSError("sem espaço")
+            return real_replace(self, target)
+
+        with patch.object(RealPath, "replace", replace), pytest.raises(OSError):
+            Installer(prefix)._replace_dir(staging, final)
+        assert (final / "velho").read_text() == "v"
+        assert sorted(p.name for p in tmp_path.iterdir()) == [".staging", "1.0"]
+        assert Installer(prefix)._replace_dir(tmp_path / ".staging", tmp_path / "2.0") is None
+
+
+class TestUpToDate:
+    """Mesma versão com outro arquivo (ex.: ffmpeg master-latest) não é "atualizado"."""
+
+    def test_same_version_with_another_checksum_is_installed_again(
+        self, make: Any, prefix: Prefix
+    ) -> None:
+        make(*_chdman("1.0")).install("chdman")
+        rebuilt = EXE + b"# recompilado\n"
+        inst = make(*_chdman("1.0", rebuilt))
+        assert inst.plan("chdman").up_to_date is False
+        assert inst.install("chdman").status == "installed"
+        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == rebuilt
+
+    def test_same_version_and_checksum_is_up_to_date(self, make: Any) -> None:
+        rel, payload = _chdman("1.0")
+        make(rel, payload).install("chdman")
+        assert make(rel, payload).plan("chdman").up_to_date is True
+
+    def _no_checksum(self, make: Any, *, url: str = "u", size: int | None = 10) -> Installer:
+        payload = _tar({"package/dist/chdman": EXE})
+        rel = Release("chdman", "1.0", f"https://e/{url}.tgz", "c.tgz", "npm", size=size)
+        return make(rel, payload)
+
+    def test_without_checksum_url_and_size_decide(self, make: Any) -> None:
+        self._no_checksum(make).install("chdman")
+        assert self._no_checksum(make).plan("chdman").up_to_date is True
+        assert self._no_checksum(make, size=11).plan("chdman").up_to_date is False
+        assert self._no_checksum(make, url="outro").plan("chdman").up_to_date is False
+
+    def test_an_unknown_size_compares_only_the_url(self, make: Any) -> None:
+        self._no_checksum(make, size=None).install("chdman")
+        assert self._no_checksum(make, size=11).plan("chdman").up_to_date is True
+        assert self._no_checksum(make, url="outro", size=11).plan("chdman").up_to_date is False
+
+    def test_an_old_entry_without_url_counts_as_the_same(self, prefix: Prefix) -> None:
+        from emupipeline.tools.installer import Plan
+        from emupipeline.tools.manifest import get_tool
+
+        rel = Release("chdman", "1.0", "https://e/c.tgz", "c.tgz", "npm", size=5)
+        plan = Plan(get_tool("chdman"), rel, prefix.root, installed_version="1.0")
+        assert plan.up_to_date is True
+        assert (
+            Plan(get_tool("chdman"), rel, prefix.root, installed_version="0.9").up_to_date is False
+        )
+
+
+class TestNewerThanPin:
+    """`tools update` sem --latest não volta uma versão mais nova para a testada."""
+
+    def _setup(self, prefix: Prefix, tmp_path: Path, installed: str) -> tuple[Any, Any]:
+        from dataclasses import replace
+
+        from emupipeline.tools.manifest import Pin, get_tool
+
+        pin_payload = _tar({"package/chdman": EXE})
+        pin = Pin(
+            "9.9",
+            "https://example.invalid/chdman.tgz",
+            "chdman.tgz",
+            hashlib.sha256(pin_payload).hexdigest(),
+        )
+        tool = replace(get_tool("chdman"), pinned=pin)
+        newer = _tar({"package/chdman": EXE + b"# novo\n"})
+        rel = _rel("chdman", "npm", "n.tgz", newer, version=installed)
+        payloads = {rel.url: newer, pin.url: pin_payload}
+        patches = (
+            patch.object(
+                sources_mod,
+                "_urlopen",
+                side_effect=lambda req, *a, **k: _Resp(payloads[req.full_url]),
+            ),
+            patch.object(inst_mod, "get_tool", return_value=tool),
+        )
+        for p in patches:
+            p.start()
+        Installer(prefix, downloads=tmp_path / "cache").install("chdman", release=rel)
+        return tool, patches
+
+    def test_a_newer_install_is_kept(self, prefix: Prefix, tmp_path: Path) -> None:
+        events: list[Any] = []
+        _, patches = self._setup(prefix, tmp_path, "10.0")
+        try:
+            inst = Installer(prefix, downloads=tmp_path / "cache", on_event=events.append)
+            plan = inst.plan("chdman")
+            assert (plan.newer_than_pin, plan.up_to_date) == (True, True)
+            assert plan.to_dict()["newer_than_pin"] is True
+            result = inst.install("chdman")
+            assert (result.status, result.version) == ("newer_than_pin", "10.0")
+            assert any("--force" in e.get("msg", "") for e in events)
+            assert str((prefix.root / "chdman" / "current").readlink()) == "10.0"
+            assert inst.install("chdman", force=True).version == "9.9"
+            assert str((prefix.root / "chdman" / "current").readlink()) == "9.9"
+        finally:
+            for p in patches:
+                p.stop()
+
+    @pytest.mark.parametrize("installed", ["9.0", "9.9-beta"])
+    def test_an_older_or_equal_install_goes_to_the_pin(
+        self, prefix: Prefix, tmp_path: Path, installed: str
+    ) -> None:
+        _, patches = self._setup(prefix, tmp_path, installed)
+        try:
+            plan = Installer(prefix, downloads=tmp_path / "cache").plan("chdman")
+            assert (plan.newer_than_pin, plan.up_to_date) == (False, False)
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_with_latest_there_is_no_pin_to_compare(self, prefix: Prefix, tmp_path: Path) -> None:
+        _, patches = self._setup(prefix, tmp_path, "10.0")
+        try:
+            rel = Release("chdman", "11.0", "https://e/x.tgz", "x.tgz", "npm")
+            with patch.object(inst_mod, "latest_release", return_value=rel):
+                plan = Installer(prefix, downloads=tmp_path / "cache", latest=True).plan("chdman")
+            assert plan.newer_than_pin is False and plan.up_to_date is False
+        finally:
+            for p in patches:
+                p.stop()
 
 
 class TestOneUpscaler:
@@ -533,3 +865,151 @@ class TestTarLinks:
         dest.mkdir()
         _safe_untar(archive, dest)
         assert (dest / "bin" / "tool").read_bytes() == b"ok"
+
+
+class TestTarHardLinks:
+    """Link físico do tar: o alvo é relativo à raiz do arquivo, não à pasta do membro."""
+
+    def _tar(self, tmp_path: Path, members: list[tarfile.TarInfo | tuple[str, bytes]]) -> Path:
+        archive = tmp_path / "h.tar"
+        with tarfile.open(archive, "w") as tar:
+            for m in members:
+                if isinstance(m, tarfile.TarInfo):
+                    tar.addfile(m)
+                else:
+                    info = tarfile.TarInfo(m[0])
+                    info.size = len(m[1])
+                    tar.addfile(info, io.BytesIO(m[1]))
+        return archive
+
+    def _hard(self, name: str, target: str) -> tarfile.TarInfo:
+        info = tarfile.TarInfo(name)
+        info.type = tarfile.LNKTYPE
+        info.linkname = target
+        return info
+
+    def test_a_hard_link_climbing_from_the_root_is_refused(self, tmp_path: Path) -> None:
+        """O link "a/h" -> "../x": visto da pasta "a" fica dentro; da raiz do arquivo, sai."""
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [self._hard("a/h", "../x")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with pytest.raises(InstallError, match="link para fora"):
+            _safe_untar(archive, dest)
+
+    def test_without_the_data_filter_nothing_outside_is_overwritten(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Python 3.11.0–3.11.3 não tem tarfile.data_filter: a nossa conferência basta."""
+        from emupipeline.tools.installer import _safe_untar
+
+        victim = tmp_path / "outside" / "victim.txt"
+        victim.parent.mkdir()
+        victim.write_text("ORIGINAL", encoding="utf-8")
+        dest = tmp_path / "tools" / "x" / "staging"
+        dest.mkdir(parents=True)
+        archive = self._tar(
+            tmp_path,
+            [
+                self._hard("a/b/c/h", "../../../outside/victim.txt"),
+                ("a/b/c/h", b"PWNED"),
+            ],
+        )
+        monkeypatch.setattr("emupipeline.tools.installer._TAR_FILTERS", False)
+        with pytest.raises(InstallError, match="link para fora"):
+            _safe_untar(archive, dest)
+        assert victim.read_text(encoding="utf-8") == "ORIGINAL"
+
+    def test_a_hard_link_to_a_member_of_the_archive_is_fine(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("bin/tool", b"ok"), self._hard("lib/deep/h", "bin/tool")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_untar(archive, dest)
+        assert (dest / "lib" / "deep" / "h").read_bytes() == b"ok"
+
+    def test_without_the_data_filter_a_good_archive_still_extracts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("bin/tool", b"ok"), self._hard("bin/h", "bin/tool")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        monkeypatch.setattr("emupipeline.tools.installer._TAR_FILTERS", False)
+        _safe_untar(archive, dest)
+        assert (dest / "bin" / "h").read_bytes() == b"ok"
+
+    def test_a_repeated_file_name_is_refused(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        archive = self._tar(tmp_path, [("bin/tool", b"um"), ("bin//tool", b"dois")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with pytest.raises(InstallError, match="repetido"):
+            _safe_untar(archive, dest)
+        assert not (dest / "bin").exists()
+
+    def test_a_repeated_folder_entry_is_fine(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_untar
+
+        folder = tarfile.TarInfo("bin")
+        folder.type = tarfile.DIRTYPE
+        folder.mode = 0o755
+        archive = self._tar(tmp_path, [folder, folder, ("bin/tool", b"ok")])
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_untar(archive, dest)
+        assert (dest / "bin" / "tool").read_bytes() == b"ok"
+
+
+class TestZipExtraction:
+    """zip: permissões sem escrita para o grupo e os outros; nomes que mudam ao extrair."""
+
+    def _zip(self, tmp_path: Path, name: str, mode: int, data: bytes = b"#!/bin/sh\n") -> Path:
+        archive = tmp_path / "z.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            info = zipfile.ZipInfo(name)
+            info.external_attr = (0o100000 | mode) << 16
+            zf.writestr(info, data)
+        return archive
+
+    def test_world_writable_members_lose_the_write_bits(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_unzip(self._zip(tmp_path, "bin/upscayl-bin", 0o777), dest)
+        assert (dest / "bin" / "upscayl-bin").stat().st_mode & 0o777 == 0o755
+
+    def test_owner_can_always_read_and_write(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_unzip(self._zip(tmp_path, "doc.txt", 0o044), dest)
+        assert (dest / "doc.txt").stat().st_mode & 0o777 == 0o644
+
+    @pytest.mark.parametrize("name", ["a/../b", "./b", "a//b"])
+    def test_a_name_that_changes_when_extracted_is_refused(self, tmp_path: Path, name: str) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        dest = tmp_path / "out"
+        dest.mkdir()
+        with pytest.raises(InstallError, match="nome não normalizado"):
+            _safe_unzip(self._zip(tmp_path, name, 0o755), dest)
+        assert list(dest.iterdir()) == []
+
+    def test_a_folder_entry_is_fine(self, tmp_path: Path) -> None:
+        from emupipeline.tools.installer import _safe_unzip
+
+        archive = tmp_path / "z.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr(zipfile.ZipInfo("pkg/"), b"")
+            zf.writestr(zipfile.ZipInfo("pkg/tool"), b"x")
+        dest = tmp_path / "out"
+        dest.mkdir()
+        _safe_unzip(archive, dest)
+        assert (dest / "pkg" / "tool").read_bytes() == b"x"

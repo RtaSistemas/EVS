@@ -72,7 +72,10 @@ def load(db: Path, sha256: str) -> list[dict[str, Any]] | None:
             if conn.execute("SELECT 1 FROM dat WHERE sha256 = ?", (sha256,)).fetchone() is None:
                 return None
             rows = conn.execute(
-                "SELECT name, parent, description, driver, roms FROM dat_game WHERE dat_sha256 = ?",
+                # Na ordem em que foram gravados (a do XML): quem vence um título
+                # repetido depende da ordem, e o cache dá o mesmo que ler o XML.
+                "SELECT name, parent, description, driver, roms FROM dat_game "
+                "WHERE dat_sha256 = ? ORDER BY rowid",
                 (sha256,),
             ).fetchall()
     except sqlite3.Error:

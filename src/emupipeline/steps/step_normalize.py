@@ -5,7 +5,8 @@ Cada pasta de mídia (covers, marquees, screenshots…) tem um preset, no tamanh
 do aparelho (`imaging.normalize.device`: deck ou tv). Trabalha em `paths.images`,
 no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
 (`imaging.normalize.profiles`) não é tocada. Preset com transparência grava PNG
-(sf2.jpg → sf2.png). O registro `core.done` evita normalizar de novo.
+(sf2.jpg → sf2.png). O registro `core.done` evita normalizar de novo, também
+depois de o convert fazer WebP desse PNG (o WebP herda o registro).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Any
 from emupipeline.core import done, imaging, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
+from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 
@@ -57,6 +59,8 @@ class ImageNormalize(BaseProcessor):
         return 2.0
 
     def run(self, **kwargs: Any) -> None:
+        if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
+            return
         folder = self._resolve_dir(
             self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
         )
@@ -75,8 +79,14 @@ class ImageNormalize(BaseProcessor):
         self.logger.info(f"Normalizar ({self._device}): {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
 
-    def _profile(self, rel: Path) -> tuple[str, presets.Chain, str] | None:
-        """O preset da pasta de mídia mais próxima do arquivo."""
+    def _profile(self, file_path: Path) -> tuple[str, presets.Chain, str] | None:
+        """
+        O preset da pasta de mídia mais próxima do arquivo.
+
+        O caminho não segue link: o step 5 (`images.mode: symlink`) deixa em
+        `paths.images` links para fora dela, e a pasta de mídia é a do link.
+        """
+        rel = file_path.absolute().relative_to(self._src)
         for part in reversed(rel.parent.parts):
             if part.lower() in self._chains:
                 return self._chains[part.lower()]
@@ -84,13 +94,13 @@ class ImageNormalize(BaseProcessor):
 
     def _dest_of(self, file_path: Path) -> Path:
         """Onde o resultado é gravado: PNG se o preset da pasta põe transparência."""
-        profile = self._profile(file_path.resolve().relative_to(self._src))
+        profile = self._profile(file_path)
         if profile is not None and any(op == "transparent" for op, _ in profile[1].steps):
             return file_path.with_suffix(".png")
         return file_path
 
     def process_file(self, file_path: Path) -> str:
-        profile = self._profile(file_path.resolve().relative_to(self._src))
+        profile = self._profile(file_path)
         if profile is None:
             return "no_profile"
         name, chain, key = profile
@@ -113,12 +123,11 @@ class ImageNormalize(BaseProcessor):
             if not checked:
                 raise imaging.ImagingError(f"saída não decodifica: {checked}")
 
-        before = file_path.stat().st_size
+        before = freed_size(file_path)
         try:
-            self.replace_in_place(file_path, dest, write, reason=f"normalizar {name}")
+            self.replace_in_place(file_path, dest, write, reason=f"normalizar {name}", done_key=key)
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.mark_done(dest, key)
         self.note(before=before, after=dest.stat().st_size, detail=name)
         return "normalized"

@@ -26,6 +26,9 @@ CATALOG_SCRIPT = Path(__file__).with_name("browser") / "catalog_check.js"
 PICKER_SCRIPT = Path(__file__).with_name("browser") / "picker_check.js"
 DATS_SCRIPT = Path(__file__).with_name("browser") / "dats_check.js"
 DIALOGS_SCRIPT = Path(__file__).with_name("browser") / "dialogs_check.js"
+FIXES_SCRIPT = Path(__file__).with_name("browser") / "fixes_check.js"
+RECONNECT_SCRIPT = Path(__file__).with_name("browser") / "reconnect_check.js"
+PC_WINDOWS = [("1366", "768"), ("1920", "1080")]  # D27: só tamanhos de janela de PC
 
 
 def _free_port() -> int:
@@ -181,3 +184,136 @@ def test_dialogs_work_from_the_keyboard(config_factory) -> None:
     assert report["tabStaysInSettings"] is True  # Tab num campo vai ao próximo, não ao topo
     # A confirmação de "Executar" lê a config de agora (mudada depois de a página abrir).
     assert "apaga a imagem de disco original" in report["confirm"], report["confirm"]
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_settings_errors_conflicts_and_drafts(config_factory, width: str, height: str) -> None:
+    """Erros sem campo e de grupo aparecem; 409 relê e mantém; JSON pela metade fica."""
+    config_factory()
+    report = _run_with_panel(FIXES_SCRIPT, "settings", width, height)
+    assert report["problems"] == [], report
+    # 1: erro sem campo vai para o aviso no topo; a seção mostrada continua existindo.
+    assert "configuração inteira recusada" in report["banner"]
+    assert report["sectionAfter422"] == "imaging"
+    assert "configuração inteira recusada" in report["bannerInImaging"]
+    # 2: erro do grupo e erro aninhado (imaging.presets.meu) aparecem na seção.
+    assert any("grupo imaging recusado" in t for t in report["imagingErrors"]), report
+    assert any("operação desconhecida" in t for t in report["imagingErrors"]), report
+    # 6: o rascunho de JSON inválido sobrevive a redesenhos e conta como mudança.
+    assert report["draftKept"] == '{"meu": [' and report["draftAfterRedraw"] == '{"meu": ['
+    assert report["draftError"] == "JSON inválido"
+    assert report["draftDirty"] is True and report["draftSaveEnabled"] is True
+    assert report["closeAsked"] is True
+    # 5: 409 relê, mantém a edição e a segunda tentativa grava as duas coisas.
+    assert "revise" in report["conflictToast"].lower()
+    assert report["keptAfterConflict"] == "21"
+    assert "gravada" in report["secondSave"]
+    assert report["mergedLogLevel"] == "DEBUG"  # o que a outra aba gravou continua
+    # 7: clique duplo em "restaurar" grava uma versão só.
+    assert report["restoreAdded"] == 1
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_panel_run_install_and_command_guards(
+    config_factory, tmp_project: Path, width: str, height: str
+) -> None:
+    """Recusa não apaga o log; clique duplo em Instalar; erro geral; comando que roda."""
+    from emupipeline.core import runlock
+
+    cfg = config_factory()
+    with runlock.hold(Path(cfg.base_dir), "teste do painel"):  # a execução real falha inteira
+        report = _run_with_panel(FIXES_SCRIPT, "panel", width, height)
+    assert report["problems"] == [], report
+    assert report["logKept"] is True  # 10
+    assert report["runDisabledWhileCommand"] is True and report["runEnabledAfter"] is True
+    assert report["cmdLog"] == "linha viva\n" and report["cmdPath"] == "/srv/roms-que-rodam"  # 12
+    assert report["cmdTitleOther"] == "Catálogo: varrer uma pasta"
+    assert report["installPosts"] == 1  # 8
+    assert report["jobErrorVisible"] is True and "RunInProgress" in report["jobError"]  # 9
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_dialog_focus_is_trapped_and_restored(config_factory, width: str, height: str) -> None:
+    """Seletor e "faltam ferramentas": o foco entra, fica dentro e volta a quem abriu."""
+    config_factory()
+    report = _run_with_panel(FIXES_SCRIPT, "focus", width, height)
+    assert report["problems"] == [], report
+    assert report["pickerFocusInside"] is True
+    assert report["pickerTabInside"] is True and report["pickerShiftTabInside"] is True
+    assert report["pickerClosed"] is True and report["settingsStillOpen"] is True
+    assert report["pickerFocusBack"] is True
+    assert report["chooseFocus"] is True
+    assert report["settingsTabInside"] is True
+    assert report["missingTabInside"] is True and report["missingFocusBack"] is True
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_reports_open_sandboxed_with_their_styles(
+    config_factory, tmp_project: Path, width: str, height: str
+) -> None:
+    """Relatório abre com o <style> e as miniaturas embutidas; script nenhum roda."""
+    from emupipeline.core.execution_mode import AuditReport
+
+    config_factory()
+    reports = tmp_project / "output" / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    audit = AuditReport()
+    audit.record(step="Teste", action="mover", source="/x/a.png")
+    audit.export_html(reports / "audit_report.html")
+    pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+    (reports / "triagem-teste.html").write_text(
+        "<!doctype html><title>Triagem</title><style>body{background:#123456}</style>"
+        f'<img src="data:image/png;base64,{pixel}" alt="">',
+        encoding="utf-8",
+    )
+    (reports / "evil.js").write_text("alert('js')", encoding="utf-8")
+    (reports / "evil.html").write_text(
+        "<!doctype html><title>Mal</title><script>alert('inline')</script>"
+        '<script src="evil.js"></script>',
+        encoding="utf-8",
+    )
+    report = _run_with_panel(FIXES_SCRIPT, "reports", width, height)
+    assert report["problems"] == [], report
+    audit_page = report["audit_report.html"]
+    assert audit_page["status"] == 200
+    assert audit_page["background"] == "rgb(26, 26, 26)"  # o <style> do relatório vale
+    triage_page = report["triagem-teste.html"]
+    assert triage_page["background"] == "rgb(18, 52, 86)" and triage_page["images"] == [1]
+    assert report["evil.html"]["dialogs"] == []  # nenhum script rodou
+    assert report["jsStatus"] == 404
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_events_closed_by_a_new_token_show_how_to_get_back(
+    config_factory, width: str, height: str
+) -> None:
+    """Painel na rede reiniciado: /api/events dá 401, a conexão fecha de vez e a tela dizia
+    "SERVIDOR OFFLINE" para sempre. Agora um aviso fixo manda abrir o endereço novo."""
+    config_factory()
+    report = _run_with_panel(RECONNECT_SCRIPT, "token", width, height)
+    assert report["problems"] == [], report
+    assert report["bannerVisible"] is True, report
+    assert "endereço" in report["bannerText"] and "terminal" in report["bannerText"]
+    assert "ONLINE" not in report["badgeWhileRefused"]
+    # Aberto o endereço novo (mesmo cookie, outra aba), a tela volta sozinha.
+    assert "ONLINE" in report["badgeAfter"] and report["bannerVisibleAfter"] is False
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_events_closed_by_a_server_error_retry_until_it_is_back(
+    config_factory, width: str, height: str
+) -> None:
+    """Uma resposta de erro fechava o EventSource para sempre; agora tenta de novo com espera."""
+    config_factory()
+    report = _run_with_panel(RECONNECT_SCRIPT, "down", width, height)
+    assert report["problems"] == [], report
+    assert report["bannerVisible"] is False  # não é caso de token: só tenta de novo
+    assert "OFFLINE" in report["badgeWhileRefused"]
+    assert report["triesWhileRefused"] >= 2, report  # a primeira recusa e pelo menos uma nova
+    assert "ONLINE" in report["badgeAfter"], report

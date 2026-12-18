@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -189,7 +190,7 @@ class TestFetchDetails:
         monkeypatch.setattr(space, "require", lambda path, n: asked.append((path, n)))
         net.files[_url()] = _dat()
         dats.fetch(FBNEO)
-        assert asked == [(dats.root, 2 * len(_dat()))]
+        assert asked == [(dats.root, 0), (dats.root, 2 * len(_dat()))]
 
     def test_a_source_without_folder_fetches_from_the_repository_root(
         self, dats: store.DatStore, net: Net
@@ -269,3 +270,220 @@ class TestMameDetails:
         monkeypatch.setattr(store.DatStore, "_validate", spy)
         dats.fetch(MAME)
         assert names == ["mame.xml"]
+
+
+GOOD = {"source": "fbneo", "name": "a.dat", "sha256": "0", "path": "fbneo/a.dat"}
+
+
+class TestMalformedLockEntries:
+    """Uma linha estragada no dats.lock.json fazia `dats status` imprimir "✗ path" e sair 2."""
+
+    @staticmethod
+    def _lock(dats: store.DatStore, entries: dict[str, Any]) -> None:
+        dats.root.mkdir(parents=True, exist_ok=True)
+        dats.lock_path.write_text(json.dumps({"entries": entries}), encoding="utf-8")
+
+    @pytest.mark.parametrize(
+        ("entry", "why"),
+        [
+            ("x", "não é um registro"),
+            (["fbneo"], "não é um registro"),
+            ({k: v for k, v in GOOD.items() if k != "source"}, "falta source"),
+            ({k: v for k, v in GOOD.items() if k != "name"}, "falta name"),
+            ({k: v for k, v in GOOD.items() if k != "sha256"}, "falta sha256"),
+            ({k: v for k, v in GOOD.items() if k != "path"}, "falta path"),
+            ({**GOOD, "source": 1}, "falta source"),
+            ({**GOOD, "name": None}, "falta name"),
+            ({**GOOD, "sha256": 0}, "falta sha256"),
+            ({**GOOD, "path": ["fbneo"]}, "falta path"),
+            ({**GOOD, "path": "/etc/passwd"}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "path": "../fora.dat"}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "path": "fbneo/../../fora.dat"}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "path": ""}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "games": "3"}, "games não é um número"),
+            ({**GOOD, "games": True}, "games não é um número"),
+            ({**GOOD, "dat_version": 1}, "dat_version não é texto"),
+            ({**GOOD, "fetched_at": None}, "fetched_at não é texto"),
+        ],
+    )
+    def test_flagged_not_raised(self, dats: store.DatStore, entry: Any, why: str) -> None:
+        self._lock(dats, {"fbneo/a.dat": entry})
+        (row,) = dats.status()
+        assert row == store.StatusRow(
+            source="?",
+            name="fbneo/a.dat",
+            state="inválido",
+            dat_version="",
+            games=0,
+            fetched_at="",
+            path=dats.lock_path,
+            detail=(
+                f"registro inválido em dats.lock.json ({why}); baixe de novo com: "
+                "emupipeline dats fetch"
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            GOOD,
+            {**GOOD, "games": 3, "dat_version": "1", "fetched_at": "x"},
+            {**GOOD, "path": "fbneo/sub/a.dat"},
+            {**GOOD, "path": "a..b.dat"},  # ".." só como pasta é fuga
+        ],
+    )
+    def test_good_entries_are_read(self, dats: store.DatStore, entry: Any) -> None:
+        self._lock(dats, {"k": entry})
+        (row,) = dats.status()
+        assert row.state == "ausente" and row.detail == ""
+        assert row.path == dats.root / entry["path"]
+
+    def test_good_rows_stay_beside_a_bad_one(self, dats: store.DatStore) -> None:
+        self._lock(dats, {"a": GOOD, "b": {"path": 1}})
+        assert [r.state for r in dats.status()] == ["ausente", "inválido"]
+
+    def test_a_bad_row_first_does_not_hide_the_rest(self, dats: store.DatStore) -> None:
+        self._lock(dats, {"a": {"path": 1}, "b": GOOD})
+        assert [r.state for r in dats.status()] == ["inválido", "ausente"]
+
+    def test_fetch_replaces_a_bad_entry(self, dats: store.DatStore, net: Net) -> None:
+        self._lock(dats, {f"fbneo/{NAME}": {"sha256": 5}})
+        net.files[_url()] = _dat("2.0")
+        result = dats.fetch(FBNEO)
+        assert result.status == "new"
+        (row,) = dats.status()
+        assert (row.state, row.dat_version) == ("ok", "2.0")
+
+    def test_fetch_over_a_bad_entry_keeps_the_old_file(
+        self, dats: store.DatStore, net: Net
+    ) -> None:
+        self._lock(dats, {f"fbneo/{NAME}": {**GOOD, "fetched_at": 7}})
+        (dats.root / "fbneo").mkdir()
+        (dats.root / "fbneo" / NAME).write_bytes(_dat("1.0"))
+        net.files[_url()] = _dat("2.0")
+        assert dats.fetch(FBNEO).status == "updated"
+        kept = list((dats.root / "fbneo" / "versions").rglob("*.dat"))
+        assert len(kept) == 1 and kept[0].read_bytes() == _dat("1.0")
+
+    def test_fetch_over_an_entry_without_date_uses_the_file_date(
+        self, dats: store.DatStore, net: Net
+    ) -> None:
+        import os
+
+        self._lock(dats, {f"fbneo/{NAME}": {**GOOD, "path": f"fbneo/{NAME}"}})
+        (dats.root / "fbneo").mkdir()
+        current = dats.root / "fbneo" / NAME
+        current.write_bytes(_dat("1.0"))
+        os.utime(current, (1_700_000_000, 1_700_000_000))
+        net.files[_url()] = _dat("2.0")
+        assert dats.fetch(FBNEO).status == "updated"
+        (kept,) = (dats.root / "fbneo" / "versions").rglob("*.dat")
+        assert kept.name.startswith("20231114T221320Z-")
+
+
+class TestSpaceBeforeWriting:
+    """O espaço era conferido só depois de baixar e de descompactar até 2 GB na pasta."""
+
+    URL = "https://github.com/mamedev/mame/releases/download/mame0271/mame0271lx.zip"
+
+    def _asset(self, size: Any = 100) -> Any:
+        asset = {"name": "mame0271lx.zip", "browser_download_url": self.URL}
+        if size is not None:
+            asset["size"] = size
+        return ({"tag_name": "mame0271"}, asset)
+
+    def test_release_order(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        events: list[Any] = []
+        monkeypatch.setattr(space, "require", lambda path, n: events.append((path, n)))
+        real = net._download
+        monkeypatch.setattr(store, "download_file", lambda u, d, **k: (events.append("baixou"),
+                            real(u, d, **k))[1])  # fmt: skip
+        net.assets = self._asset(12345)
+        net.files[self.URL] = _zip({"mame0271.xml": _listxml(), "z.dat": b"x" * 99})
+        dats.fetch(MAME)
+        n = len(_listxml())
+        assert events == [(dats.root, 12345), "baixou", (dats.root, n), (dats.root, 2 * n)]
+
+    @pytest.mark.parametrize("size", [None, "100", True, -5])
+    def test_release_without_a_usable_size(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch, size: Any
+    ) -> None:
+        asked: list[int] = []
+        monkeypatch.setattr(space, "require", lambda path, n: asked.append(n))
+        net.assets = self._asset(size)
+        net.files[self.URL] = _zip({"mame0271.xml": _listxml()})
+        dats.fetch(MAME)
+        assert asked[0] == 0
+
+    def test_no_space_for_the_zip_downloads_nothing(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + 99)
+        net.assets = self._asset(100)
+        net.files[self.URL] = _zip({"mame0271.xml": _listxml()})
+        with pytest.raises(space.NotEnoughSpace):
+            dats.fetch(MAME)
+        assert self.URL not in net.asked
+        assert [p.name for p in dats.root.iterdir()] == []
+
+    def test_exactly_enough_for_the_zip_downloads(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + 100)
+        net.assets = self._asset(100)
+        net.files[self.URL] = _zip({"mame0271.xml": b"y" * 101})
+        with pytest.raises(space.NotEnoughSpace) as info:  # o membro (101) já não cabe
+            dats.fetch(MAME)
+        assert self.URL in net.asked
+        assert "precisa de 101 B" in str(info.value)
+        assert [p.name for p in dats.root.iterdir()] == []  # nada extraído ficou
+
+    def test_no_space_for_the_member_extracts_nothing(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        opened: list[str] = []
+        monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + 100)
+        real_open = zipfile.ZipFile.open
+
+        def spy(self: Any, name: Any, *a: Any, **k: Any) -> Any:
+            opened.append(getattr(name, "filename", name))
+            return real_open(self, name, *a, **k)
+
+        net.assets = self._asset(50)
+        net.files[self.URL] = _zip({"mame0271.xml": b"y" * 500})
+        monkeypatch.setattr(zipfile.ZipFile, "open", spy)
+        with pytest.raises(space.NotEnoughSpace):
+            dats.fetch(MAME)
+        assert opened == []
+
+    def test_declared_member_size_over_the_limit_is_refused_before_extracting(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[int] = []
+        monkeypatch.setattr(space, "require", lambda path, n: asked.append(n))
+        monkeypatch.setattr(store, "MAX_UNZIPPED", len(_listxml()) - 1)
+        net.assets = self._asset(1)
+        net.files[self.URL] = _zip({"mame0271.xml": _listxml()})
+        with pytest.raises(store.DatError) as info:
+            dats.fetch(MAME)
+        assert str(info.value) == "o arquivo dentro do zip é grande demais para um DAT"
+        assert asked == [1]
+
+    def test_member_at_the_limit_is_accepted(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(store, "MAX_UNZIPPED", len(_listxml()))
+        net.assets = self._asset(1)
+        net.files[self.URL] = _zip({"mame0271.xml": _listxml()})
+        assert dats.fetch(MAME).status == "new"
+
+    def test_raw_file_needs_the_reserve_before_downloading(
+        self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE - 1)
+        net.files[_url()] = _dat()
+        with pytest.raises(space.NotEnoughSpace):
+            dats.fetch(FBNEO)
+        assert net.asked == []

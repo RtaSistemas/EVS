@@ -21,6 +21,7 @@
   </header>
 
   <div id="config-alert" class="alert hidden" role="alert"></div>
+  <div id="session-alert" class="alert hidden" role="alert">Sem acesso ao painel: o token desta página não vale mais (o painel foi reiniciado?). Abra o endereço novo, com ?token=…, mostrado no terminal. Esta página tenta de novo sozinha.</div>
 
   <div id="main">
 
@@ -108,6 +109,7 @@
           <div class="progress-meta"><span id="progress-text">—</span><span id="elapsed" class="mono"></span></div>
           <div class="progress-track" aria-hidden="true"><div id="progress-fill" class="progress-fill"></div></div>
           <ol id="timeline" class="timeline"></ol>
+          <p id="job-error" class="job-error hidden" role="alert"></p>
           <p id="job-trash" class="trash-note hidden" role="note"></p>
         </div>
       </section>

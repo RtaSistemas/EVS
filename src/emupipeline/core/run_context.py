@@ -9,17 +9,20 @@ Cada `Pipeline.run()` cria um `RunContext` e o entrega a todos os steps:
   "Recarregar config" no meio da execução não muda o que os steps leem.
 - `base_dir`: global.base_dir já resolvido.
 - `trash`: a pasta de originais desta execução (core/trash.py), com os totais.
+- `cancel`: o pedido de cancelamento (botão do painel); o step em andamento para de
+  começar arquivos novos e os que já começaram terminam.
 
 Código novo lê configurações de `self.context.config`, nunca do singleton `cfg`.
 """
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +38,18 @@ _active: ContextVar[RunContext | None] = ContextVar("emupipeline_run_context", d
 def active_context() -> RunContext | None:
     """O contexto da execução em andamento nesta thread (None fora de uma execução)."""
     return _active.get()
+
+
+def run_config() -> AppConfig:
+    """
+    O config da execução em andamento nesta thread; fora de uma, o do processo.
+
+    Salvar as Configurações no meio de uma execução não muda o que ela lê.
+    """
+    from emupipeline.core.config import get_config
+
+    context = _active.get()
+    return context.app if context is not None else get_config()
 
 
 @contextmanager
@@ -61,10 +76,14 @@ class RunContext:
     base_dir: Path
     trash: Trash
     app: AppConfig  # o mesmo config, com .get() (o que os steps usam em self.config)
+    cancel: threading.Event = field(default_factory=threading.Event)
 
     @classmethod
     def from_current_config(
-        cls, run_id: str | None = None, app: AppConfig | None = None
+        cls,
+        run_id: str | None = None,
+        app: AppConfig | None = None,
+        cancel: threading.Event | None = None,
     ) -> RunContext:
         """Contexto a partir de `app` (ou do config do processo, carregado agora)."""
         from emupipeline.core.config import get_config
@@ -79,6 +98,7 @@ class RunContext:
             base_dir=base,
             trash=Trash(base, rid, delete_mode=app.schema.safety.delete_mode),
             app=app,
+            cancel=cancel if cancel is not None else threading.Event(),
         )
 
     def section(self, name: str) -> Any:

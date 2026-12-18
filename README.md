@@ -205,9 +205,12 @@ How the installation works:
 1. EmuPipeline finds the version (the tested version, or the newest with `--latest`) and shows you the plan: version, address, size, destination, and links.
 2. It downloads the file to `~/.cache/emupipeline/downloads`.
 3. It checks the checksum. If the checksum is wrong, it deletes the download and stops. If there is no checksum, it stops, unless you used `--allow-unverified`.
-4. It extracts the file into a new version folder. Then it points the `current` link to that folder. The previous version stays, so you can go back.
-5. It creates the links in the `bin` folder. **It never replaces a file that it did not create.** If `/usr/local/bin/ffmpeg` already exists, EmuPipeline tells you and leaves it.
-6. It runs the program once to read its version.
+4. It extracts the file and runs the program once to read its version (a program without a version option must be a Linux executable or a script). If the program does not work, it stops, and the previous version stays in use.
+5. It moves the files into a new version folder. Then it points the `current` link to that folder. The previous version stays, so you can go back.
+6. It creates the links in the `bin` folder. **It never replaces a file that it did not create.** If `/usr/local/bin/ffmpeg` already exists, EmuPipeline tells you and leaves it.
+7. It records the installation. If this fails, the `current` link goes back to the previous version.
+
+`update` installs again when the version is the same but the file changed (different checksum, or for downloads without a checksum, a different address or size). If you installed a version newer than the tested one with `--latest`, `update` without `--latest` keeps it. To go back to the tested version, use `--force`.
 
 For the `system` destination, run the command with `sudo`, or use the Control Center. The Control Center asks for the administrator password with the system window (`pkexec`).
 
@@ -254,7 +257,7 @@ This is a typical layout:
 
 **How deep the steps read.** `scan.recursive` (default `true`) and `scan.max_depth` (default: no limit; `0` = only the folder, `1` = also its direct subfolders). For ES-DE (`downloaded_media/<system>/<type>/file`), `2` is enough. A step never reads a hidden folder (a name that starts with `.`).
 
-**A file is not processed twice.** EmuPipeline records, by content, each file that a step made and the settings it used (`.emupipeline/state.db`). The next run skips these files. A file that you change, or a different setting (for example a different upscale model), is processed again.
+**A file is not processed twice.** EmuPipeline records, by content, each file that a step made and the settings it used (`.emupipeline/state.db`). The next run skips these files. When another step changes the file in place (a preset after the upscale, WebP after normalize), the new file keeps these records. A file that you change, or a different setting (for example a different normalize device), is processed again. Exception: the upscale never enlarges a picture that it enlarged before, also with a different model or scale (the sizes would multiply). To upscale with other settings, restore the original first (`emupipeline trash restore`).
 
 **Important:** Put the DAT file in place before you start. Three steps need it (validate ROMs, organize pictures, make `gamelist.xml`). Two more steps read it themselves (split DAT, organize ROMs).
 
@@ -363,6 +366,8 @@ Run `emupipeline --list-steps` to see this table from your installed version.
 
 **Input:** `paths.dat_file` · **Output:** `paths.output_dats`
 
+DATs that the step wrote in an earlier run and did not write again go to the originals folder (a hidden `.emupipeline-dat-split.json` file lists what the step wrote). Other `*.dat` files in the folder stay. The master DAT cannot be inside `paths.output_dats`: the configuration refuses it.
+
 ```mermaid
 flowchart TD
     A["Read each game<br/>in the master DAT"] --> B{"Does the title contain<br/>a blacklist word?"}
@@ -404,7 +409,7 @@ It compares the names of the `.zip` files in `paths.input_roms` with the names i
 
 If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`.
 
-> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder.
+> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. When `copy_common` is `true`, the configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file), an empty folder, or a folder from an older version that only has files with the names it will copy again; otherwise it stops and deletes nothing. Simulate and audit say when the folder would be refused.
 
 ### 7.5 Organize pictures (`organize_images`)
 
@@ -425,6 +430,8 @@ flowchart TD
     F -- symlink --> L["Make a relative link<br/>no extra disk space"]
     F -- copy --> CP["Copy the file"]
 ```
+
+**When two pictures want the same game:** a ROM-name match beats a title match, and a title match beats a fuzzy one; then the higher score wins; then the picture of the game itself beats the picture of a clone (a clone's picture is saved under the parent's name). A later run replaces a placed picture only with a strictly better match.
 
 **How names are cleaned before the fuzzy test:** The step removes tags such as `(USA)` or `[!]`, changes letters to lowercase, and removes punctuation and extra spaces.
 
@@ -513,12 +520,13 @@ flowchart TD
     C -- No --> D["ffmpeg writes a<br/>temporary file"]
     D --> X{"Temporary file<br/>is empty?"}
     X -- Yes --> ER["Error. Keep the original."]
-    X -- No --> V{"ffprobe: video stream<br/>and same duration?"}
+    X -- No --> V{"ffprobe: same video, audio and<br/>subtitle streams, same duration?"}
     V -- No --> ER
     V -- Yes --> E["The new video takes the place.<br/>The original goes to .emupipeline-original"]
 ```
 
 - `videos.crf` sets quality. Lower is better and larger. `28` is good for retro videos.
+- Every video, audio, and subtitle track goes into the new `.mp4` (text subtitles become `mov_text`). If the new file has a different number of tracks of any of these kinds, it fails the check and the original stays. Attachments (for example fonts in an MKV) are not copied: MP4 cannot hold them. Picture subtitles (PGS, VobSub) do not fit in MP4, so such a video stays as it is (error in the summary).
 - The program writes the new file first and replaces the old file only at the end. A crash cannot leave a broken video.
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
 - Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is larger than the old file, the line is a warning.
@@ -530,6 +538,9 @@ flowchart TD
 **Goal:** Write the `gamelist.xml` file that EmulationStation reads. It lists each game with its path, name, a short description (the driver), category, and picture. The categories come from `catver.ini`. Videos are not added to the list.
 
 **Output:** `paths.output_xml`
+
+- The game path and the picture path are relative to the folder of `gamelist.xml` (`./sf2.zip`, as EmulationStation reads them). A file outside that folder gets its full path. Put `gamelist.xml` in the ROM folder of the system.
+- If nothing changed, the file is not written again.
 
 ### 7.10 KPI report (`kpi_report`)
 
@@ -564,6 +575,9 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 - If the program for a format is missing, the step skips that system and writes a warning.
 - If the compressed file exists, the step skips it.
 - A `.bin` or track file that a `.cue` or `.gdi` lists is not compressed alone. It goes into the CHD of its `.cue` or `.gdi`, and with `delete_original` it is removed together with it.
+- `chdman` cannot read `.img`, `.mdf`, `.pbp`, or `.cdi` files alone. The step skips them ("skipped_unsupported" in the summary, not an error). Convert them to CUE/BIN or GDI first. A `.img` that a `.cue` lists goes in through the `.cue`.
+- A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
+- Track names in a `.cue` or `.gdi` can have spaces, with or without quotes.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 
 ### 7.13 Image triage (`image_triage`) — manual
@@ -580,7 +594,7 @@ The step measures each picture in `paths.images` with ImageMagick and gives it z
 | `pixel_art` | Few colors and hard edges. | `pixel_art_max_colors` (256), `pixel_art_min_sharpness` (0.05) |
 | duplicate | Pictures that look the same (perceptual hash). | `dhash_distance` (6 of 64 bits) |
 
-The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews). You decide what to do with each picture.
+The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews, at most 160 px, embedded in the file, so it opens the same from the panel or from disk; above 300 pictures the rest are listed by name). You decide what to do with each picture.
 
 The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from a test set of generated pictures (`tests/integration/test_triage_real.py`).
 
@@ -730,7 +744,11 @@ The command is `emupipeline trash`. It also finds the runs of older versions, wh
    - EmuPipeline puts each file back in its original folder.
    - If a file with that name exists in the original folder, EmuPipeline does **not** replace it. It shows the file as a conflict. To replace it, add `--replace-existing`. Then the current file is kept too, so you can also get it back.
    - EmuPipeline compares each file with its SHA-256 before it moves the file. If the kept file changed, it does not move the file.
+   - If the run replaced a file with a file of another name (`kof97.avi` → `kof97.mp4`, `sf2.png` → `sf2.webp`), the restore first puts that new file aside (you can restore it too), so the two files are not left side by side. If you changed the new file after the run (other size or date), EmuPipeline keeps it, does not put the original back, and shows a conflict; `--replace-existing` puts it aside and brings the original back.
+   - The same goes for a file the run rewrote under the same name (`mslug.mp4` re-encoded, a picture resized in place): if the file is still the run's own output, the restore puts it aside and brings the original back, with no conflict. If one run renamed a file and then rewrote the new file (`a.png` → `a.webp`, then upscaled), only `a.png` comes back; the in-between `a.webp` stays in the originals folder.
    - If one run put aside the same file twice (for example, two steps changed the same picture), the restore brings back the **first** version: the file as it was before the run. The later versions stay in the originals folder, and the result lists them as `superseded`.
+   - If one file cannot be put back (for example, no permission to write in its folder), EmuPipeline shows the file and the reason, puts back the other files, and ends with exit code 1. Run the restore again after you fix the problem.
+   - If a line of the run's list (`manifest.jsonl`) is damaged (for example, after a power cut), EmuPipeline skips that line and tells you how many it skipped. The other files still come back.
 
 4. When you are sure that you do not need the old files, purge them. This deletes the files permanently and frees the disk space. When the last run in a folder is purged, the `.emupipeline-original` folder is removed too:
 
@@ -757,7 +775,7 @@ emupipeline [options]
 | `--pipeline` | Run the 8 automatic steps. |
 | `--step N` | Run one step. `N` is the menu number. |
 | `--list-steps` | Show all steps and exit. |
-| `--skip N[,N...]` | With `--pipeline`: skip these steps. Example: `--skip 6,8`. |
+| `--skip N[,N...]` | With `--pipeline` only: skip these steps. Example: `--skip 6,8`. Each number must be a step of the pipeline. |
 | `--stop-on-error` | With `--pipeline`: stop at the first error. This is the default. |
 | `--continue-on-error` | With `--pipeline`: run the next step after an error. |
 | `--dry-run` | Do not change files. |
@@ -766,6 +784,8 @@ emupipeline [options]
 | `--reverify` | Step 12 only (compress ROMs): check the CHD, RVZ, and CSO files that exist already, and make again each one that fails the check. The other steps do not read this option. (Step 6 always checks the picture that it made before.) |
 | `--check-env` | Check the external programs, then exit. |
 | `--web` | Open the Control Center in the browser. See [section 10](#10-control-center-web-interface). |
+
+Use only one of `--pipeline`, `--step`, and `--web`. A wrong option or step number stops with a message and exit code 2. `Ctrl+C` stops with exit code 130.
 | `--version` | Show the version. |
 
 Other commands:
@@ -849,14 +869,14 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | `--no-browser` | Do not open the browser. Open the address yourself. |
 | `--host ADDRESS` | Listen on a different address. The default is `127.0.0.1` (this computer only). |
 
-> **Warning:** The Control Center has no login. Do not use `--host 0.0.0.0` on a network that you do not trust. With that option, all people on the network can start runs and delete files.
+> **Warning:** With `--host` set to a network address (for example `0.0.0.0`), the Control Center prints an address with a secret token (`http://…/?token=…`). Open that exact address: the token becomes a browser cookie, and without it every `/api` request gets `401`. A new token is made each time you start the panel. The panel also accepts only this computer's own names and addresses in the `Host` header (this blocks DNS rebinding). The token is the only password: anyone who has the address can start runs and delete files. Do not share it, and do not use `--host 0.0.0.0` on a network that you do not trust. The default (`127.0.0.1`) needs no token.
 
 ### The screen
 
 | Area | What it shows | What you can do |
 |---|---|---|
 | Header | Version, external tools status, server status | Open **Settings** |
-| **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field, and nothing is saved. In **History**: see what changed in a version, and put it back. |
+| **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field (an error of the whole configuration shows at the top), and nothing is saved. JSON that is not finished stays in its box until you fix it. In **History**: see what changed in a version, and put it back. |
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
 | **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
@@ -871,7 +891,7 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Internet DATs** (right, *DATs da internet*) | The DATs that you downloaded, by source, and whether each file is intact | **Download** a DAT, and **Pack** the downloads into a backup pack ("only show" is on by default). See [section 12](#12-download-dats-and-make-backup-packs). |
 | **Upscale benchmark** (right) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
 | **Originals** (right) | The files that steps replaced and kept in `.emupipeline-original/`, by run, with the space used | **Restore** (it shows what will come back; a file that already exists is replaced only if you agree, and the current one is kept first). **Delete…** removes runs older than N days for good (it shows the space first; `0` deletes all). Both wait while a run is active. |
-| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab |
+| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab. Only `.csv`, `.json`, `.html`, `.txt` and `.log` are served, in a sandbox: a report page cannot run scripts or call the panel. |
 
 A step that needs a missing program shows the tag `falta <program>`. If you start it, the Control Center offers **Install now** first.
 
@@ -883,7 +903,7 @@ A step is marked as an error when it raises an error, counts an error, or writes
 
 - The page always opens in **Simulate** mode. You must choose **Execute** yourself each time.
 - Before a real run, a window lists every step that can delete files with the current config.
-- **Cancel** stops a run after the current step. A step that is running is not stopped in the middle.
+- **Cancel** stops the step that is running: files in work finish, and no other file starts. The step shows as cancelled, with the counts of the files that finished. The next steps do not start. (A step that works on the whole folder at once, not file by file, finishes first.)
 - A command from a card (catalog scan, DAT import, DAT download, pack, benchmark) and a tool install run as a separate program. **Cancel** stops it: first gently (like `Ctrl+C`), then by force. An install that runs as administrator (`pkexec`, destination `system`) cannot be stopped from the page; close the password window, or wait.
 - A command that writes no output for 60 minutes (a tool install: 20 minutes) is stopped, and the log says why.
 - Only one run can be active at a time.
@@ -964,6 +984,8 @@ emupipeline catalog status --device handheld-sd
 
 The catalog file is `paths.catalog_db` from the settings, or `<base_dir>/output/catalog.db`. Use `--db FILE` to use a different file. When nothing is set, `--db` is necessary.
 
+Only one scan of a catalog runs at a time (terminal or panel). A second scan stops with an error. The scan reads regular files only: links, FIFOs and devices count as ignored. When a scan finds no files in a folder that had files in the catalog (for example, a network share that is not mounted), it removes nothing and shows a warning.
+
 ### What the scan does with each file
 
 | File | How the catalog identifies it | What it reads |
@@ -980,7 +1002,7 @@ The catalog file is `paths.catalog_db` from the settings, or `<base_dir>/output/
 - A quick fingerprint finds the same file on two devices. It cannot match a DAT.
 - RVZ, CSO and similar formats change the data. Their hash never matches the DAT of the original disc.
 - The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`. Add your own in `catalog.ignore_dirs`, `catalog.ignore_files`, and `catalog.ignore_extensions`. Folder and file names accept `*` (any text) and `?` (one character), without case: `*.bak`, `backup*`. Brackets are plain text, so `Game [USA].zip` is only that name.
-- A folder that cannot be read is reported, and nothing in it is removed from the catalog. A file name that is not valid UTF-8 is skipped and counted as an error.
+- A folder that cannot be read is reported, and nothing in it is removed from the catalog. File and folder names that are not valid UTF-8 (for example Latin-1 names from an old disk) are cataloged too: the catalog keeps their original bytes, a new scan finds the same entry, and `status` and `devices` show the bad bytes as `\xe9`.
 
 **Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast.
 
@@ -1095,7 +1117,7 @@ mindmap
 | `global` | `threads` | `4` | Number of parallel workers. Use your CPU core count. |
 | `global` | `structured_logging` | `false` | `true` writes the log file as JSON. |
 | `roms` | `merge_mode` | `nonmerged` | `nonmerged`, `split`, or `merged`. |
-| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference. |
+| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference: comma-separated codes of 2–5 letters (normalized to upper case). |
 | `roms` | `exclude_clones` | `true` | Remove clone games. |
 | `roms` | `blacklist` | empty | Remove games with these words in the title. |
 | `roms` | `threads_io` | `4` | IGIR threads. Use 2–4 for an HDD, up to 8 for an SSD. |
@@ -1121,7 +1143,7 @@ mindmap
 | `safety` | `breaker.max_consecutive_errors` | `10` | Stop the step after this number of errors in sequence. |
 | `safety` | `breaker.max_error_ratio` | `0.20` | Stop the step when this part of the attempted files fails… |
 | `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
-| `safety` | `breaker.steps` | `{}` | Different limits for one step. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. |
+| `safety` | `breaker.steps` | `{}` | Different limits for one step, by step id. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. Only the four `breaker` keys above; an unknown step id or key is refused. |
 | `safety` | `breaker.enabled` | `true` | `false`: never stop a step for errors. |
 | `paths` | `images` | must be set | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
 | `paths` | `images_inbox` | not set | Loose pictures that step 5 puts into `paths.images`. Not set: step 5 does not run. |
@@ -1179,14 +1201,16 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | `Nada configurado ainda` | The settings database is empty, and there is no old `config.yaml` to import. | Open `emupipeline --web` and fill in **Settings**, or run `emupipeline config import <file>`. |
 | `config.yaml antigo: … ignorado` in the log | The settings are in the database now. The program does not read the file again. | Change the settings in the Control Center or with `emupipeline config set`. To use the file: `emupipeline config import config.yaml`. |
 | `ERRO DE CONFIGURAÇÃO` with a field name | A value is not valid. Nothing was saved. | Read the field name and message. Correct the value. |
-| "a configuração mudou … depois que você leu" | Somebody saved a version (another tab, the terminal) after you opened Settings. | Close and open Settings again, then do your change again. |
+| "Outra janela gravou a versão N enquanto você editava" | Somebody saved a version (another tab, the terminal) after you opened Settings. | Settings reads the new version and keeps your changes on top of it. Check them and save again. |
 | `igir não encontrado` | igir is not installed. | `npm install -g igir`. Or set `roms.enable_igir: false`. |
 | ffmpeg errors | ffmpeg is missing or old. | Install ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
-| `ImageMagick (magick) não encontrado` | ImageMagick 7 is missing. The picture steps do not work without it. | `emupipeline tools install imagemagick` |
+| `ImageMagick 7 (magick) não encontrado` | ImageMagick 7 is missing. The picture steps (Convert to WebP, Upscale, Image presets, Image triage, Normalize pictures) stop at the start, in every mode, before any file. | `emupipeline tools install imagemagick` |
+| `upscayl-bin (Real-ESRGAN NCNN) (upscayl-bin) não encontrado` | The Upscale step stops at the start. | `emupipeline tools install upscayl` |
 | A step: program not found | The path in `tools.<id>.path` is wrong. | Correct the path. Make the file executable. Or remove the line, to use the program that `emupipeline tools install` installed. |
 | Many pictures have no match | `fuzzy_threshold` is too high, or names are very different. | Try `0.70`. Read `unmatched_images.txt`. |
 | Step says "DAT não encontrado" | `paths.dat_file` is wrong. | Correct the path. |
-| Compress step skips a system | The tool for that format is missing, or the folder name is not in the list. | Install `chdman`, `DolphinTool`, or `maxcso`. Rename the folder. |
+| Compress step: `ROM(s) em … precisam do chdman` | The tool for that format is missing. The step stops before it compresses anything, in every mode. | `emupipeline tools install chdman` (or `dolphin-tool`, `maxcso`). |
+| Compress step skips a system | The folder name is not in the list. | Rename the folder. |
 | `--web` says that packages are missing | Installed from the source code without the `[web]` extra. | `pip install -e ".[web]"`, or use the binary. |
 | `catalog status` shows 0% identified | No DAT is imported, or the DAT is for a different system or version. | Run `catalog import-dat` with the correct DAT. |
 | `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan with `--rescan`. |

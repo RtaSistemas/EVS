@@ -37,6 +37,18 @@ def _kept(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.glob(".emupipeline-original/*/files/*"))
 
 
+def _inherit_from(path: Path, parent: bytes) -> None:
+    """O que um step seguinte (upscale, preset) faz: o conteúdo novo herda os registros."""
+    from emupipeline.core import done
+    from emupipeline.core.config import get_config
+    from emupipeline.core.hashing import file_sha256
+
+    before = path.with_name(".antes")
+    before.write_bytes(parent)
+    done.inherit(Path(get_config().base_dir), file_sha256(before), path)
+    before.unlink()
+
+
 class TestInPlace:
     def test_png_becomes_webp_and_the_png_is_kept(self, config_factory, imgs, fake_magick):
         config_factory()
@@ -47,17 +59,60 @@ class TestInPlace:
         assert (imgs / "test.webp").read_bytes() == _VALID_WEBP
         assert _kept(imgs) == ["test.png"]
 
-    def test_existing_good_webp_keeps_the_png_without_converting(
+    def test_png_that_made_the_webp_is_kept_without_converting(
         self, config_factory, imgs, fake_magick, programs
     ):
-        """Antes era o step 14 que fazia isto; agora o próprio converter."""
+        """O mesmo PNG que gerou o WebP voltou: guarda o PNG, sem converter de novo."""
         config_factory()
         (imgs / "sf2.png").write_bytes(_VALID_PNG)
-        (imgs / "sf2.webp").write_bytes(_VALID_WEBP)
+        WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        programs.calls.clear()
         result = WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
         assert result == "already_converted"
+        assert _visible(imgs) == ["sf2.webp"] and _kept(imgs) == ["sf2.png", "sf2.png"]
+        assert not [c for c in programs.called("magick") if c[-1].startswith("webp:")]
+
+    def test_different_png_replaces_the_webp(self, config_factory, imgs, fake_magick):
+        """Antes: WebP que decodifica = 'já convertido', e a arte nova ia para a lixeira."""
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"velha")
+        WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"do step 6")
+        _inherit_from(imgs / "sf2.webp", _VALID_WEBP)
+        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"nova")
+        assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png") == (
+            "converted"
+        )
+        assert (imgs / "sf2.webp").read_bytes() == _VALID_WEBP
+        assert _kept(imgs) == ["sf2.png", "sf2.png", "sf2.webp"]
+
+    def test_webp_without_any_record_is_kept(self, config_factory, imgs, fake_magick, programs):
+        """
+        WebP de uma versão anterior (já ampliado, com preset): o PNG voltou, mas o WebP fica.
+
+        Antes: sem registro, o WebP pronto ia para a pasta de originais e o PNG era
+        convertido de novo (o trabalho dos steps seguintes se perdia).
+        """
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"ampliado")
+        programs.calls.clear()
+        result = WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        assert result == "already_converted"
+        assert (imgs / "sf2.webp").read_bytes() == _VALID_WEBP + b"ampliado"
         assert _visible(imgs) == ["sf2.webp"] and _kept(imgs) == ["sf2.png"]
         assert not [c for c in programs.called("magick") if c[-1].startswith("webp:")]
+
+    def test_quality_change_converts_again(self, config_factory, imgs, fake_magick):
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        config_factory({"webp": {"quality": 60}})
+        assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png") == (
+            "converted"
+        )
 
     def test_two_images_that_become_the_same_webp(self, config_factory, imgs, fake_magick):
         """sf2.png e sf2.jpg viram sf2.webp: só um é convertido; o outro fica e avisa."""
@@ -92,6 +147,35 @@ class TestInPlace:
         assert convert[convert.index("-quality") + 1] == "77"
         assert "-alpha" not in convert  # a transparência vai para o WebP
         assert all(env.get("MAGICK_THREAD_LIMIT") == "1" for env in programs.envs)
+
+
+class TestSizesOfLinks:
+    """Step 5 em modo symlink: trocar o link pelo WebP não libera os bytes da caixa de entrada."""
+
+    def test_a_link_counts_zero_bytes_before(
+        self, config_factory, imgs, tmp_project, fake_magick
+    ) -> None:
+        config_factory()
+        inbox = tmp_project / "source" / "images"
+        inbox.mkdir(parents=True, exist_ok=True)
+        (inbox / "sf2.png").write_bytes(_VALID_PNG + b"x" * 50_000)
+        (imgs / "sf2.png").symlink_to(inbox / "sf2.png")
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        conv.run_parallel([imgs / "sf2.png"], threads=1)
+        stats = conv.get_stats()
+        assert stats["converted"] == 1
+        assert stats["bytes_before"] == 0  # nada saiu do disco: o PNG da caixa continua lá
+        assert stats["bytes_after"] == len(_VALID_WEBP)
+        (record,) = conv._records
+        assert record.before == 0 and "link" in record.detail
+
+    def test_a_real_file_counts_its_size(self, config_factory, imgs, fake_magick) -> None:
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        conv = WebPConverter(mode=ExecutionMode.NORMAL)
+        conv.run_parallel([imgs / "sf2.png"], threads=1)
+        assert conv.get_stats()["bytes_before"] == len(_VALID_PNG)
+        assert "link" not in conv._records[0].detail
 
 
 class TestFailures:
@@ -284,7 +368,7 @@ class TestNoSpace:
         monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + size)
         assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(img) == "converted"
 
-    def test_dry_run_announces_the_estimate(self, config_factory, many, monkeypatch):
+    def test_dry_run_announces_the_estimate(self, config_factory, many, fake_magick, monkeypatch):
         from emupipeline.core import space
 
         config_factory()
@@ -299,7 +383,9 @@ class TestNoSpace:
         assert any(line.startswith("Espaço: a execução real grava até") for line in lines)
         assert not [c for c in warn.call_args_list if "falta de espaço" in str(c.args[0])]
 
-    def test_dry_run_warns_when_it_would_not_fit(self, config_factory, many, monkeypatch):
+    def test_dry_run_warns_when_it_would_not_fit(
+        self, config_factory, many, fake_magick, monkeypatch
+    ):
         from emupipeline.core import space
 
         config_factory()

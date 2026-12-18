@@ -39,33 +39,82 @@ class TestImage:
         assert "tools install imagemagick" in str(result)
 
 
+V, VA = _proc(out="video\n"), _proc(out="video\naudio\n")
+
+
 class TestVideo:
     def _run(self, *results: MagicMock):
         return patch("emupipeline.core.exec.subprocess.run", side_effect=list(results))
 
     def test_same_duration(self, tmp_path: Path) -> None:
-        with self._run(_proc(out="video\n"), _proc(out="60.4\n"), _proc(out="60.0\n")):
+        with self._run(VA, VA, _proc(out="60.4\n"), _proc(out="60.0\n")):
             assert verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
 
     def test_shorter_output_fails(self, tmp_path: Path) -> None:
-        with self._run(_proc(out="video\n"), _proc(out="12.0\n"), _proc(out="60.0\n")):
+        with self._run(V, V, _proc(out="12.0\n"), _proc(out="60.0\n")):
             result = verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
         assert not result
         assert "12.0" in str(result)
 
     def test_no_video_stream(self, tmp_path: Path) -> None:
-        with self._run(_proc(out="")):
+        with self._run(_proc(out="audio\n")):
             assert not verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
 
     def test_source_without_duration_needs_only_stream(self, tmp_path: Path) -> None:
-        with self._run(_proc(out="video\n"), _proc(out="12.0\n"), _proc(out="N/A\n")):
+        with self._run(V, V, _proc(out="12.0\n"), _proc(out="N/A\n")):
             assert verify.video(tmp_path / "new.mp4", tmp_path / "old.webm")
 
     def test_ffprobe_error(self, tmp_path: Path) -> None:
-        with self._run(_proc(out="video\n"), _proc(rc=1, err="moov atom not found")):
+        with self._run(V, V, _proc(rc=1, err="moov atom not found")):
             result = verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
         assert not result
         assert "moov atom" in str(result)
+
+
+class TestVideoStreams:
+    """Antes: só o 1º stream de vídeo era conferido; faixa de áudio ou legenda perdida passava."""
+
+    def _video(self, tmp_path: Path, new: str, old: str) -> verify.Result:
+        rec = _Recorder(_proc(out=new), _proc(out=old), _proc(out="60\n"), _proc(out="60\n"))
+        with _with(rec):
+            return verify.video(tmp_path / "n.mp4", tmp_path / "o.mkv")
+
+    @pytest.mark.parametrize(
+        ("new", "old", "reason"),
+        [
+            ("video\naudio\n", "video\naudio\naudio\n", "1 stream(s) de audio; a origem tem 2"),
+            ("video\naudio\n", "video\naudio\nsubtitle\n",
+             "0 stream(s) de subtitle; a origem tem 1"),
+            ("video\n", "video\nvideo\n", "1 stream(s) de video; a origem tem 2"),
+            ("video\naudio\naudio\n", "video\naudio\n", "2 stream(s) de audio; a origem tem 1"),
+        ],
+    )  # fmt: skip
+    def test_a_lost_or_extra_stream_fails(self, tmp_path: Path, new, old, reason) -> None:
+        assert self._video(tmp_path, new, old) == verify.Failed(reason)
+
+    def test_same_streams_in_another_order_pass(self, tmp_path: Path) -> None:
+        new, old = "video\naudio\nsubtitle\naudio\n", "audio\nsubtitle\nvideo\naudio\n"
+        assert self._video(tmp_path, new, old) == verify.Verified("duração 60.0 s")
+
+    def test_attachments_and_data_are_not_compared(self, tmp_path: Path) -> None:
+        result = self._video(tmp_path, "video\naudio\n", "video\naudio\nattachment\ndata\n")
+        assert result == verify.Verified("duração 60.0 s")
+
+    def test_output_that_ffprobe_cannot_read(self, tmp_path: Path) -> None:
+        with _with(_Recorder(_proc(1, err="Invalid data found"))):
+            assert verify.video(tmp_path / "n.mp4") == verify.Failed(
+                "ffprobe falhou: Invalid data found"
+            )
+        with _with(_Recorder(_proc(2))):
+            assert verify.video(tmp_path / "n.mp4") == verify.Failed(
+                "ffprobe falhou: ffprobe saiu com 2"
+            )
+
+    def test_source_that_ffprobe_cannot_read(self, tmp_path: Path) -> None:
+        with _with(_Recorder(V, _proc(1, err="sumiu"))):
+            assert verify.video(tmp_path / "n.mp4", tmp_path / "o.mkv") == verify.Failed(
+                "ffprobe falhou: sumiu"
+            )
 
 
 class TestDiscImages:
@@ -115,7 +164,7 @@ class TestRemainingBranches:
     """Ramos de erro: a meta de verify.py é 100% (WO-001 T14)."""
 
     def test_output_without_duration_fails(self, tmp_path: Path) -> None:
-        run = [_proc(out="video\n"), _proc(out="N/A\n"), _proc(out="60.0\n")]
+        run = [V, V, _proc(out="N/A\n"), _proc(out="60.0\n")]
         with patch("emupipeline.core.exec.subprocess.run", side_effect=run):
             result = verify.video(tmp_path / "new.mp4", tmp_path / "old.mkv")
         assert result == verify.Failed("a saída não informa a duração")
@@ -169,8 +218,8 @@ def _with(rec: _Recorder) -> Any:
     return patch("emupipeline.core.exec.subprocess.run", side_effect=rec)
 
 
-FFPROBE_STREAM = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                  "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1"]  # fmt: skip
+FFPROBE_STREAM = ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of",
+                  "default=noprint_wrappers=1:nokey=1"]  # fmt: skip
 FFPROBE_DURATION = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
                     "default=noprint_wrappers=1:nokey=1"]  # fmt: skip
 
@@ -180,11 +229,12 @@ class TestToolContract:
 
     def test_video_commands_and_timeouts(self, tmp_path: Path) -> None:
         new, old = tmp_path / "new.mp4", tmp_path / "old.mkv"
-        rec = _Recorder(_proc(out="video\n"), _proc(out="60.0\n"), _proc(out="60.0\n"))
+        rec = _Recorder(V, V, _proc(out="60.0\n"), _proc(out="60.0\n"))
         with _with(rec):
             assert verify.video(new, old) == verify.Verified("duração 60.0 s")
         assert rec.calls == [
             ([*FFPROBE_STREAM, str(new)], 120),
+            ([*FFPROBE_STREAM, str(old)], 120),
             ([*FFPROBE_DURATION, str(new)], 120),
             ([*FFPROBE_DURATION, str(old)], 120),
         ]
@@ -219,7 +269,7 @@ class TestExactOutcomes:
     """Limites e mensagens: o motivo é o que aparece no log do step."""
 
     def test_duration_difference_of_exactly_the_tolerance_passes(self, tmp_path: Path) -> None:
-        rec = _Recorder(_proc(out="video\n"), _proc(out="61.0\n"), _proc(out="60.0\n"))
+        rec = _Recorder(V, V, _proc(out="61.0\n"), _proc(out="60.0\n"))
         with _with(rec):
             assert verify.video(tmp_path / "n.mp4", tmp_path / "o.mkv")
 

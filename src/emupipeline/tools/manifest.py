@@ -324,6 +324,13 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 "image_normalize",
                 "image_triage",
             ),
+            needed_by=(
+                "convert_webp",
+                "upscale_images",
+                "image_presets",
+                "image_normalize",
+                "image_triage",
+            ),
             version_args=("-version",),
             version_regex=r"ImageMagick (\d+\.\d+\.\d+(?:-\d+)?)",
             min_version="7.0",
@@ -346,6 +353,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
             description="Upscaler único (Vulkan: AMD, Intel, NVIDIA). Modelos no pacote.",
             binaries=(Binary("upscayl-bin"),),
             used_by=("upscale_images",),
+            needed_by=("upscale_images",),
             version_args=(),
             source=Source(
                 kind="github",

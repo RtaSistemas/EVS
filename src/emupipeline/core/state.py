@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -35,15 +36,15 @@ SCHEMA_VERSION = 3
 
 _MIGRATIONS: dict[int, str] = {
     1: """
-        CREATE TABLE trash_dirs (
+        CREATE TABLE IF NOT EXISTS trash_dirs (
             run_id     TEXT NOT NULL,
             trash_dir  TEXT NOT NULL,
             created    TEXT NOT NULL,
             PRIMARY KEY (run_id, trash_dir)
-        );
+        )
     """,
     2: """
-        CREATE TABLE image_facts (
+        CREATE TABLE IF NOT EXISTS image_facts (
             sha256     TEXT NOT NULL,
             magick     TEXT NOT NULL,
             format     TEXT NOT NULL,
@@ -55,15 +56,15 @@ _MIGRATIONS: dict[int, str] = {
             sharpness  REAL NOT NULL,
             dhash      TEXT NOT NULL,
             PRIMARY KEY (sha256, magick)
-        );
+        )
     """,
     3: """
-        CREATE TABLE produced (
+        CREATE TABLE IF NOT EXISTS produced (
             step       TEXT NOT NULL,
             sha256     TEXT NOT NULL,
             settings   TEXT NOT NULL,
             PRIMARY KEY (step, sha256, settings)
-        );
+        )
     """,
 }
 
@@ -85,7 +86,7 @@ def connect(base_dir: Path) -> Iterator[sqlite3.Connection]:
     path = state_path(base_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _lock, closing(sqlite3.connect(path, timeout=30)) as conn:
-        conn.execute("PRAGMA journal_mode=WAL")
+        _use_wal(conn)
         _migrate(conn, path)
         try:
             yield conn
@@ -105,23 +106,69 @@ def peek(base_dir: Path) -> Iterator[sqlite3.Connection | None]:
     """
     path = state_path(base_dir)
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)) as conn:
-        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        if current > SCHEMA_VERSION:
-            raise StateError(
-                f"{path} foi criado por uma versão mais nova do EmuPipeline "
-                f"(esquema {current}, este programa conhece até {SCHEMA_VERSION})."
-            )
-        yield conn if current == SCHEMA_VERSION else None
+        yield conn if _version(conn, path) == SCHEMA_VERSION else None
+
+
+@contextmanager
+def read_only(base_dir: Path) -> Iterator[sqlite3.Connection]:
+    """
+    Conexão só de leitura em qualquer esquema conhecido: não migra nem liga o WAL.
+
+    Para quem só lê o que já existe (auditar e simular não gravam nada). Banco mais
+    novo que o programa: `StateError`. Quem lê confere se a tabela existe na versão.
+    """
+    path = state_path(base_dir)
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)) as conn:
+        _version(conn, path)
+        yield conn
+
+
+def _use_wal(conn: sqlite3.Connection, *, wait_s: float = 30.0) -> None:
+    """
+    Liga o modo WAL (fica gravado no arquivo).
+
+    Num banco novo aberto por vários processos ao mesmo tempo, a troca de modo
+    responde "database is locked" sem esperar pelo timeout: tenta de novo até `wait_s`.
+    """
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL").fetchall()
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
 
 
 def _migrate(conn: sqlite3.Connection, path: Path) -> None:
-    current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    """
+    Leva o banco à versão do código, entre processos.
+
+    A migração roda numa transação BEGIN IMMEDIATE (trava de escrita do SQLite) e
+    relê user_version lá dentro: outro processo que migrou antes não faz esta
+    conexão criar a tabela de novo. Erro no meio desfaz tudo.
+    """
+    if _version(conn, path) == SCHEMA_VERSION:
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for version in range(_version(conn, path) + 1, SCHEMA_VERSION + 1):
+            conn.execute(_MIGRATIONS[version])  # um comando só: executescript faria COMMIT
+            conn.execute(f"PRAGMA user_version = {version}")
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def _version(conn: sqlite3.Connection, path: Path) -> int:
+    """user_version do banco; mais novo que o código levanta StateError."""
+    # fetchall: o comando termina e não segura a leitura (o BEGIN IMMEDIATE daria BUSY).
+    ((current,),) = conn.execute("PRAGMA user_version").fetchall()
     if current > SCHEMA_VERSION:
         raise StateError(
             f"{path} foi criado por uma versão mais nova do EmuPipeline "
             f"(esquema {current}, este programa conhece até {SCHEMA_VERSION})."
         )
-    for version in range(current + 1, SCHEMA_VERSION + 1):
-        conn.executescript(_MIGRATIONS[version])
-        conn.execute(f"PRAGMA user_version = {version}")
-    conn.commit()
+    return int(current)
