@@ -355,6 +355,19 @@ class CatalogConfig(Section):
         return [(e if e.startswith(".") else f".{e}").lower() for e in v]
 
 
+class BreakerOverride(Section):
+    """safety.breaker.steps.<id>: o disjuntor de um step; vazio = o valor geral."""
+
+    enabled: bool | None = None
+    """Liga o disjuntor deste step."""
+    max_consecutive_errors: int | None = Field(default=None, ge=1)
+    """Erros seguidos que param o lote."""
+    max_error_ratio: float | None = Field(default=None, gt=0.0, le=1.0)
+    """Fração de erros que para o lote."""
+    min_errors: int | None = Field(default=None, ge=1)
+    """Mínimo de erros para a fração valer."""
+
+
 class BreakerConfig(Section):
     """Disjuntor: para o lote quando tudo está falhando (codec ausente, programa errado…)."""
 
@@ -366,8 +379,25 @@ class BreakerConfig(Section):
     """Fração de erros entre os arquivos tentados que para o lote…"""
     min_errors: int = Field(default=3, ge=1)
     """…desde que haja pelo menos estes erros."""
-    steps: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    """Ajuste por step, pelo id: {"optimize_videos": {"max_consecutive_errors": 5}}."""
+    steps: dict[str, BreakerOverride] = Field(default_factory=dict)
+    """Ajuste por step, pelo id: {"optimize_videos": {"max_consecutive_errors": 5}}. Só as
+    chaves acima; o que ficar de fora vem do disjuntor geral."""
+
+    @field_validator("steps")
+    @classmethod
+    def _known_steps(cls, v: dict[str, BreakerOverride]) -> dict[str, BreakerOverride]:
+        if not v:
+            return v
+        # Importado aqui: o registro importa os steps, que importam o config.
+        from emupipeline.core.registry import get_all_steps
+
+        known = sorted(get_all_steps())
+        unknown = sorted(set(v) - set(known))
+        if unknown:
+            raise ValueError(
+                f"step desconhecido: {', '.join(unknown)}. Conhecidos: {', '.join(known)}"
+            )
+        return v
 
 
 class SafetyConfig(Section):

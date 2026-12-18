@@ -590,13 +590,10 @@ class BaseProcessor(ABC):
             "min_errors": cfg.min_errors,
         }
         meta = getattr(type(self), "meta", None)
-        values.update(cfg.steps.get(getattr(meta, "id", ""), {}))
-        return BreakerLimits(
-            max_consecutive_errors=int(values["max_consecutive_errors"]),
-            max_error_ratio=float(values["max_error_ratio"]),
-            min_errors=int(values["min_errors"]),
-            enabled=bool(values["enabled"]),
-        )
+        override = cfg.steps.get(getattr(meta, "id", ""))
+        if override is not None:
+            values.update(override.model_dump(exclude_none=True))
+        return BreakerLimits(**values)
 
     @property
     def breaker_tripped(self) -> bool:

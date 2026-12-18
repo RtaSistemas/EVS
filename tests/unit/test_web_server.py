@@ -158,6 +158,17 @@ class TestSettings:
         assert fields == {"videos.crf"}  # o schema recusa antes das guardas de caminho
         assert client.get("/api/settings").json()["revision"] == before["revision"]
 
+    def test_bad_breaker_override_is_refused_field_by_field(self, client) -> None:
+        before = client.get("/api/settings").json()
+        values = before["values"]
+        values.setdefault("safety", {})["breaker"] = {
+            "steps": {"optimize_videos": {"max_consecutive_errors": "x"}}
+        }
+        r = client.post("/api/settings", json={"values": values, "expected": before["revision"]})
+        assert r.status_code == 422
+        fields = {e["field"] for e in r.json()["errors"]}
+        assert fields == {"safety.breaker.steps.optimize_videos.max_consecutive_errors"}
+
     def test_someone_else_saved_first(self, client) -> None:
         before = client.get("/api/settings").json()
         body = {"values": before["values"], "expected": before["revision"]}

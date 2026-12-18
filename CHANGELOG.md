@@ -9,6 +9,10 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Correções achadas rodando o programa (lote M, 2026-12-18)
+
+- **Disjuntor por step:** `safety.breaker.steps` aceitava qualquer JSON e o step quebrava ao rodar (`int("x")`). Agora só aceita ids de step conhecidos e as chaves do disjuntor (`enabled`, `max_consecutive_errors`, `max_error_ratio`, `min_errors`), com os mesmos limites; o resto é recusado campo a campo (422 no painel).
+
 ### 🛡️ Correções achadas rodando o programa (lote J, 2026-12-17)
 
 - **Organizar imagens:** com `sf2.png` e a capa do clone `Street Fighter II' - Champion Edition.png` na caixa de entrada, `sf2.png` na biblioteca ficava com a capa do clone (todo exato empatava e decidia a ordem alfabética do caminho). Agora o nome da ROM vence o título, o título vence o aproximado, e a imagem do próprio jogo vence a de um clone; uma capa de clone já colocada é trocada pela do jogo na próxima execução.

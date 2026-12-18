@@ -626,6 +626,83 @@ class TestRefusalInPortuguese:
         assert missing["paths.images"] == "obrigatório"
 
 
+class TestBreakerStepOverrides:
+    """safety.breaker.steps: só ids de step conhecidos, só as chaves do disjuntor, nos limites."""
+
+    @pytest.mark.parametrize(
+        ("steps", "field", "message"),
+        [
+            ({"nao_existe": {"min_errors": 2}}, "safety.breaker.steps", "nao_existe"),
+            (
+                {"optimize_videos": {"max_consecutive": 2}},
+                "safety.breaker.steps.optimize_videos.max_consecutive",
+                "chave desconhecida",
+            ),
+            (
+                {"optimize_videos": {"max_consecutive_errors": "muitos"}},
+                "safety.breaker.steps.optimize_videos.max_consecutive_errors",
+                "número inteiro",
+            ),
+            (
+                {"optimize_videos": {"max_consecutive_errors": 0}},
+                "safety.breaker.steps.optimize_videos.max_consecutive_errors",
+                "no mínimo 1",
+            ),
+            (
+                {"optimize_videos": {"min_errors": 0}},
+                "safety.breaker.steps.optimize_videos.min_errors",
+                "no mínimo 1",
+            ),
+            (
+                {"optimize_videos": {"max_error_ratio": 0}},
+                "safety.breaker.steps.optimize_videos.max_error_ratio",
+                "maior que 0",
+            ),
+            (
+                {"optimize_videos": {"max_error_ratio": 1.5}},
+                "safety.breaker.steps.optimize_videos.max_error_ratio",
+                "no máximo 1",
+            ),
+            (
+                {"optimize_videos": {"enabled": "talvez"}},
+                "safety.breaker.steps.optimize_videos.enabled",
+                "verdadeiro ou falso",
+            ),
+            ({"optimize_videos": 5}, "safety.breaker.steps.optimize_videos", "dicionário"),
+        ],
+    )
+    def test_refused_field_by_field(self, config_factory, steps, field, message) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"safety": {"breaker": {"steps": steps}}})
+        (error,) = info.value.errors
+        assert error.field == field
+        assert message in error.message
+
+    def test_unknown_step_lists_the_known_ones(self, config_factory) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"safety": {"breaker": {"steps": {"x": {}}}}})
+        assert "optimize_videos" in info.value.errors[0].message
+
+    def test_ids_come_from_the_registry(self, config_factory, monkeypatch) -> None:
+        from emupipeline.core import registry
+
+        monkeypatch.setitem(registry._REGISTRY, "plugin_step", object)  # type: ignore[arg-type]  # — um plugin
+        cfg = config_factory({"safety": {"breaker": {"steps": {"plugin_step": {"min_errors": 4}}}}})
+        assert cfg.schema.safety.breaker.steps["plugin_step"].min_errors == 4
+
+    def test_partial_override_keeps_the_rest_unset(self, config_factory) -> None:
+        cfg = config_factory(
+            {"safety": {"breaker": {"steps": {"optimize_videos": {"max_error_ratio": 0.5}}}}}
+        )
+        override = cfg.schema.safety.breaker.steps["optimize_videos"]
+        assert override.max_error_ratio == 0.5
+        assert override.max_consecutive_errors is None and override.enabled is None
+
+
 @pytest.fixture
 def client_with_dead_key(config_factory):
     """/api/settings de um banco cuja última versão tem uma chave que o schema não conhece."""
