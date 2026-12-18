@@ -69,11 +69,12 @@ class StatusRow:
 
     source: str
     name: str
-    state: str  # ok | alterado | ausente
+    state: str  # ok | alterado | ausente | inválido
     dat_version: str
     games: int
     fetched_at: str
     path: Path
+    detail: str = ""  # o que está errado num registro inválido
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +84,28 @@ class CheckRow:
     source: str
     ok: bool
     detail: str
+
+
+_REQUIRED = ("source", "name", "sha256", "path")
+_TEXT = ("dat_version", "fetched_at")
+
+
+def _entry_problem(entry: object) -> str | None:
+    """O que impede de usar uma linha do registro (None: a linha serve)."""
+    if not isinstance(entry, dict):
+        return "não é um registro"
+    for key in _REQUIRED:
+        if not isinstance(entry.get(key), str):
+            return f"falta {key}"
+    rel = Path(entry["path"])
+    if not entry["path"] or rel.is_absolute() or ".." in rel.parts:
+        return "caminho fora da pasta dos DATs"
+    if "games" in entry and type(entry["games"]) is not int:  # bool não é número de jogos
+        return "games não é um número"
+    for key in _TEXT:
+        if key in entry and not isinstance(entry[key], str):
+            return f"{key} não é texto"
+    return None
 
 
 def dats_root(cfg: Any) -> Path:
@@ -216,7 +239,15 @@ class DatStore:
     def status(self) -> list[StatusRow]:
         """Cada DAT registrado: o arquivo está igual (ok), mudou (alterado) ou sumiu (ausente)?"""
         rows = []
-        for entry in self.entries().values():
+        for key, entry in self.entries().items():
+            problem = _entry_problem(entry)
+            if problem is not None:
+                detail = (
+                    f"registro inválido em {LOCK_FILE} ({problem}); baixe de novo com: "
+                    "emupipeline dats fetch"
+                )
+                rows.append(StatusRow("?", key, "inválido", "", 0, "", self.lock_path, detail))
+                continue
             path = self.root / entry["path"]
             if not path.is_file():
                 state = "ausente"
@@ -349,6 +380,8 @@ class DatStore:
         key = f"{source.id}/{name}"
         entries = self._entries_for_writing()
         old = entries.get(key)
+        if _entry_problem(old) is not None:
+            old = None  # registro estragado: o baixado toma o lugar dele
         folder = self.root / source.id
         current = folder / name
         now = _now()
@@ -366,7 +399,7 @@ class DatStore:
             # O que está no lugar nunca é sobrescrito: vai para versions/, mesmo sem
             # registro (lock apagado) ou se estiver corrompido.
             status = "updated"
-            when = old["fetched_at"] if old else _stamp_of(current)
+            when = (old or {}).get("fetched_at") or _stamp_of(current)
             stamp = when.replace(":", "").replace("-", "")
             kept = (
                 folder / "versions" / Path(name).stem / f"{stamp}-{on_disk[:8]}{Path(name).suffix}"

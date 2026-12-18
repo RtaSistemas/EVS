@@ -269,3 +269,108 @@ class TestMameDetails:
         monkeypatch.setattr(store.DatStore, "_validate", spy)
         dats.fetch(MAME)
         assert names == ["mame.xml"]
+
+
+GOOD = {"source": "fbneo", "name": "a.dat", "sha256": "0", "path": "fbneo/a.dat"}
+
+
+class TestMalformedLockEntries:
+    """Uma linha estragada no dats.lock.json fazia `dats status` imprimir "✗ path" e sair 2."""
+
+    @staticmethod
+    def _lock(dats: store.DatStore, entries: dict[str, Any]) -> None:
+        dats.root.mkdir(parents=True, exist_ok=True)
+        dats.lock_path.write_text(json.dumps({"entries": entries}), encoding="utf-8")
+
+    @pytest.mark.parametrize(
+        ("entry", "why"),
+        [
+            ("x", "não é um registro"),
+            (["fbneo"], "não é um registro"),
+            ({k: v for k, v in GOOD.items() if k != "source"}, "falta source"),
+            ({k: v for k, v in GOOD.items() if k != "name"}, "falta name"),
+            ({k: v for k, v in GOOD.items() if k != "sha256"}, "falta sha256"),
+            ({k: v for k, v in GOOD.items() if k != "path"}, "falta path"),
+            ({**GOOD, "source": 1}, "falta source"),
+            ({**GOOD, "name": None}, "falta name"),
+            ({**GOOD, "sha256": 0}, "falta sha256"),
+            ({**GOOD, "path": ["fbneo"]}, "falta path"),
+            ({**GOOD, "path": "/etc/passwd"}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "path": "../fora.dat"}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "path": "fbneo/../../fora.dat"}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "path": ""}, "caminho fora da pasta dos DATs"),
+            ({**GOOD, "games": "3"}, "games não é um número"),
+            ({**GOOD, "games": True}, "games não é um número"),
+            ({**GOOD, "dat_version": 1}, "dat_version não é texto"),
+            ({**GOOD, "fetched_at": None}, "fetched_at não é texto"),
+        ],
+    )
+    def test_flagged_not_raised(self, dats: store.DatStore, entry: Any, why: str) -> None:
+        self._lock(dats, {"fbneo/a.dat": entry})
+        (row,) = dats.status()
+        assert row == store.StatusRow(
+            source="?",
+            name="fbneo/a.dat",
+            state="inválido",
+            dat_version="",
+            games=0,
+            fetched_at="",
+            path=dats.lock_path,
+            detail=(
+                f"registro inválido em dats.lock.json ({why}); baixe de novo com: "
+                "emupipeline dats fetch"
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            GOOD,
+            {**GOOD, "games": 3, "dat_version": "1", "fetched_at": "x"},
+            {**GOOD, "path": "fbneo/sub/a.dat"},
+            {**GOOD, "path": "a..b.dat"},  # ".." só como pasta é fuga
+        ],
+    )
+    def test_good_entries_are_read(self, dats: store.DatStore, entry: Any) -> None:
+        self._lock(dats, {"k": entry})
+        (row,) = dats.status()
+        assert row.state == "ausente" and row.detail == ""
+        assert row.path == dats.root / entry["path"]
+
+    def test_good_rows_stay_beside_a_bad_one(self, dats: store.DatStore) -> None:
+        self._lock(dats, {"a": GOOD, "b": {"path": 1}})
+        assert [r.state for r in dats.status()] == ["ausente", "inválido"]
+
+    def test_fetch_replaces_a_bad_entry(self, dats: store.DatStore, net: Net) -> None:
+        self._lock(dats, {f"fbneo/{NAME}": {"sha256": 5}})
+        net.files[_url()] = _dat("2.0")
+        result = dats.fetch(FBNEO)
+        assert result.status == "new"
+        (row,) = dats.status()
+        assert (row.state, row.dat_version) == ("ok", "2.0")
+
+    def test_fetch_over_a_bad_entry_keeps_the_old_file(
+        self, dats: store.DatStore, net: Net
+    ) -> None:
+        self._lock(dats, {f"fbneo/{NAME}": {**GOOD, "fetched_at": 7}})
+        (dats.root / "fbneo").mkdir()
+        (dats.root / "fbneo" / NAME).write_bytes(_dat("1.0"))
+        net.files[_url()] = _dat("2.0")
+        assert dats.fetch(FBNEO).status == "updated"
+        kept = list((dats.root / "fbneo" / "versions").rglob("*.dat"))
+        assert len(kept) == 1 and kept[0].read_bytes() == _dat("1.0")
+
+    def test_fetch_over_an_entry_without_date_uses_the_file_date(
+        self, dats: store.DatStore, net: Net
+    ) -> None:
+        import os
+
+        self._lock(dats, {f"fbneo/{NAME}": {**GOOD, "path": f"fbneo/{NAME}"}})
+        (dats.root / "fbneo").mkdir()
+        current = dats.root / "fbneo" / NAME
+        current.write_bytes(_dat("1.0"))
+        os.utime(current, (1_700_000_000, 1_700_000_000))
+        net.files[_url()] = _dat("2.0")
+        assert dats.fetch(FBNEO).status == "updated"
+        (kept,) = (dats.root / "fbneo" / "versions").rglob("*.dat")
+        assert kept.name.startswith("20231114T221320Z-")
