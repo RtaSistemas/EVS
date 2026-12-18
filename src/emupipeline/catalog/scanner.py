@@ -39,7 +39,7 @@ from emupipeline.catalog.identify import (
     kind_of,
 )
 from emupipeline.catalog.systems import detect_roms_root, system_for_folder
-from emupipeline.catalog.volume import volume_info
+from emupipeline.catalog.volume import VolumeInfo, volume_info
 from emupipeline.core.progress import printable
 
 if TYPE_CHECKING:
@@ -299,6 +299,7 @@ class Scanner:
             device_id = conn.execute(
                 "SELECT id FROM device WHERE name = ?", (self.opts.device,)
             ).fetchone()[0]
+            self._migrate_volume_key(conn, device_id, info, root, key)
             conn.execute(
                 "INSERT INTO volume (device_id, key, uuid, label, fs_type, root, system_forced)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -324,6 +325,34 @@ class Scanner:
                 (volume_id, time.time()),
             ).lastrowid
         return volume_id
+
+    @staticmethod
+    def _migrate_volume_key(
+        conn: sqlite3.Connection, device_id: int, info: VolumeInfo, root: Path, key: str
+    ) -> None:
+        """
+        Volume gravado com a chave antiga (sem FSROOT) passa para a nova, com as linhas.
+
+        Só quando a chave antiga é desta pasta: montagem na raiz do sistema de arquivos
+        (o caso comum) ou a mesma pasta da última varredura. A chave antiga de um bind
+        mount ou de outro subvolume pode ser de outra pasta: fica como está.
+        """
+        legacy = info.legacy_key_for(root)
+        if legacy is None:
+            return
+        conn.execute(
+            "UPDATE volume SET key = ? WHERE device_id = ? AND key = ? AND (? OR root = ?)"
+            " AND NOT EXISTS (SELECT 1 FROM volume WHERE device_id = ? AND key = ?)",
+            (
+                path_to_db(key),
+                device_id,
+                path_to_db(legacy),
+                info.whole_fs,
+                path_to_db(str(root)),
+                device_id,
+                path_to_db(key),
+            ),
+        )
 
     def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
         conn = self.conn
