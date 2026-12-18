@@ -9,6 +9,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Correções do lote N (2026-12-18)
+
+- **Organizar imagens, exato vence aproximado:** um nome aproximado do próprio jogo passava na frente da imagem exata de um clone; com `fuzzy_action: report_only` o aproximado só era relatado e nada era colocado, e numa execução seguinte um aproximado substituía uma colocação exata. Agora o exato sempre vence; entre exatos (ou entre aproximados), a imagem do próprio jogo vence a do clone. Em `report_only`, todo aproximado é relatado e não tira a vez de quem coloca.
+- **Restaurar depois de trocar de nome duas vezes:** `a.png` → `a.webp` (convert) e `a.webp` → `a.png` (upscale com saída PNG) na mesma execução; restaurá-la guardava em `restore-…` o `a.webp` de uma execução seguinte (ou um arquivo novo do usuário) sem `--replace-existing`. Agora esse nome não conta mais como saída da execução e fica onde está.
+- **Imagem com `%` vinda de link simbólico:** o link físico da pasta temporária era do próprio link simbólico relativo (o step 5 cria assim), que lá ficava quebrado ou apontava para outro arquivo. Agora é do arquivo de verdade.
+- **Painel, dois ao mesmo tempo:** dois `emupipeline --web` na mesma porta iniciados juntos passavam os dois. Agora o segundo sai com "porta … em uso".
+- **Relatório KPI em auditoria/simulação:** contar os originais ligava o WAL e migrava um `state.db` antigo. Agora a leitura é só de leitura, em todo modo.
+
 ### 🛡️ Correções do lote K (2026-12-18)
 
 - **Organizar imagens:** o nome da ROM de um clone (`sf2ce.png`) vencia a capa do próprio jogo por título e até trocava a capa certa já colocada. Agora a imagem do próprio jogo sempre vence a de um clone; a do clone só fica sem imagem própria. Registro antigo (sem a marca de clone): o DAT diz, pela origem registrada, se era clone.
