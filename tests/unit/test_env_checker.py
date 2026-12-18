@@ -123,6 +123,58 @@ class TestToolDetection:
         assert results["igir"].required is True
 
 
+class TestNeededByComesFromTheManifest:
+    """A mesma fonte do painel (ToolSpec.needed_by): quem não roda sem a ferramenta."""
+
+    def _missing_everything(self, checker):
+        from emupipeline.core.env_checker import EnvironmentChecker
+
+        fake = TestToolDetection()._fake_locate(set())
+        with patch("emupipeline.tools.locate.locate", fake):
+            results = {r.name: r for r in checker.check_all()}
+        assert isinstance(checker, EnvironmentChecker)
+        return results
+
+    def test_upscayl_is_needed_by_step_7(self, checker):
+        from emupipeline.tools.manifest import TOOLS
+
+        results = self._missing_everything(checker)
+        spec = next(t for t in TOOLS if t.id == "upscayl")
+        assert results["upscayl"].needed_by == spec.needed_by == ("upscale_images",)
+        assert results["upscayl"].required is False  # o pipeline automático não precisa
+
+    def test_report_says_which_step_needs_it_not_optional(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if "upscayl" in x)
+        assert "step 7" in line and "opcional" not in line
+
+    def test_tool_no_step_needs_is_optional(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if " wine " in x)
+        assert "opcional" in line and "step" not in line
+
+    def test_several_steps_read_in_the_plural(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if "imagemagick" in x)
+        assert "os steps 6, 7, 13, 15, 16 não rodam sem ele" in line
+        assert "fora do pipeline" not in line  # o step 6 é do pipeline: obrigatório
+
+    def test_unregistered_step_id_is_shown_as_is(self) -> None:
+        from emupipeline.core.env_checker import _step_numbers
+
+        assert _step_numbers(("upscale_images", "plugin_x")) == "steps 7, plugin_x"
+        assert _step_numbers(()) == ""
+
+    def test_igir_disabled_is_needed_by_nobody(self, checker):
+        results = self._missing_everything(checker)  # roms.enable_igir = false
+        assert results["igir"].needed_by == ()
+
+    def test_required_line_names_the_steps(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if "ffmpeg" in x)
+        assert "❌" in line and "step 8" in line
+
+
 # ---------------------------------------------------------------------------
 # has_critical_failures
 # ---------------------------------------------------------------------------

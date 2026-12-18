@@ -715,11 +715,13 @@ async function loadEnv() {
     const data = await api("/api/env");
     list.replaceChildren();
     let missing = 0;
+    let neededMissing = 0;  // faltando e algum step não roda sem ela (ToolSpec.needed_by)
     for (const t of data.tools) {
       const ok = t.found && t.version_ok;
       if (!ok) missing += 1;
+      if (!ok && t.needed_for) neededMissing += 1;
       const status = ok ? "ok" : (t.required ? "missing" : "pending");
-      const note = !t.found ? (t.required ? "obrigatório" : "opcional")
+      const note = !t.found ? (t.required ? "obrigatório" : (t.needed_for ? `precisa: ${t.needed_for}` : "opcional"))
         : (!t.version_ok ? `v${t.version} < v${t.min_version}` : (t.version ? `v${t.version}` : "ok"));
       list.append(el("li", { class: "tool-row" },
         el("span", { class: `dot dot-${status}` }),
@@ -731,6 +733,9 @@ async function loadEnv() {
     if (data.critical) {
       badge.className = "badge badge-error";
       badge.textContent = "● FERRAMENTA OBRIGATÓRIA FALTANDO";
+    } else if (neededMissing) {
+      badge.className = "badge badge-warn";
+      badge.textContent = `● ${missing} FERRAMENTA(S) FALTANDO (STEPS FORA DO PIPELINE)`;
     } else if (missing) {
       badge.className = "badge badge-warn";
       badge.textContent = `● ${missing} FERRAMENTA(S) OPCIONAL(IS) FALTANDO`;

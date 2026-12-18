@@ -671,6 +671,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                     {
                         "name": r.name,
                         "required": r.required,
+                        "needed_for": r.needed_for,
                         "found": r.found,
                         "version": r.version,
                         "min_version": r.min_version,
