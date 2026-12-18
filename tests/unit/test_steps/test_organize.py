@@ -659,6 +659,64 @@ class TestPlanDecidePlace:
         assert (out / "sf2.png").exists()  # exato continua sendo colocado
         assert org.get_stats()["fuzzy_reported"] == 1
 
+    OWN_FUZZY = "Street Fighter II The World Warior.png"  # aproximado do próprio sf2
+
+    def test_exact_clone_beats_fuzzy_own_in_the_same_run(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Exato vence aproximado: a imagem exata do clone fica, não a aproximada do jogo."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_FUZZY, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"
+        assert org.get_stats()["skipped_better_match"] == 1
+
+    def test_report_only_fuzzy_own_does_not_take_the_exact_clone_slot(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """report_only: o aproximado só é relatado; a imagem exata do clone é colocada."""
+        src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
+        self._images(src, self.OWN_FUZZY, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"
+        assert org.get_stats()["fuzzy_reported"] == 1
+        assert org.get_stats()["matched"] == 1
+
+    def test_report_only_reports_every_fuzzy_of_a_slot(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Só aproximados para um destino: todos são relatados, nenhum é colocado."""
+        src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
+        self._images(src, FUZZY_LO, FUZZY_HI)
+        org = self._run(sample_dat)
+        assert not (out / "kof97.png").exists()
+        assert org.get_stats()["fuzzy_reported"] == 2
+        assert org.get_stats().get("skipped_better_match", 0) == 0
+
+    def test_exact_clone_placed_earlier_is_kept_against_fuzzy_own(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._images(src, self.OWN_FUZZY)
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_fuzzy_clone_placed_earlier_is_replaced_by_fuzzy_own(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Entre aproximados, o do próprio jogo ainda vence o do clone."""
+        src, out = self._setup(config_factory, tmp_project)
+        clone_fuzzy = "Street Fighter II' - Champion Editon.png"
+        self._images(src, clone_fuzzy)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == clone_fuzzy.encode()
+        self._images(src, self.OWN_FUZZY)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_FUZZY.encode()
+
     def test_audit_lists_match_type_and_score(self, config_factory, tmp_project, sample_dat):
         from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 

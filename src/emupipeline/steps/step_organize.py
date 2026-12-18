@@ -60,13 +60,16 @@ _STAT = {"copied": "matched", "linked": "matched", "no_match": "unmatched"}
 _KIND_ORDER = {"exact_rom": 0, "exact_title": 1, "fuzzy": 2}
 
 
-def _quality(match_type: str, score: float, clone: bool) -> tuple[bool, int, float]:
-    """Chave de qualidade (menor = melhor): a imagem do próprio jogo antes de qualquer
-    imagem de um clone levada ao parent; depois o tipo do match e a maior nota.
+def _quality(match_type: str, score: float, clone: bool) -> tuple[bool, bool, int, float]:
+    """Chave de qualidade (menor = melhor): exato vence aproximado, sempre; depois a
+    imagem do próprio jogo antes de uma de um clone levada ao parent; depois o tipo
+    do match e a maior nota.
 
-    A imagem de um clone só fica quando não há nenhuma do próprio jogo.
+    A imagem de um clone só fica quando não há nenhuma do próprio jogo do mesmo grau
+    (exata ou aproximada). Tipo desconhecido conta como o mais fraco.
     """
-    return (clone, _KIND_ORDER.get(match_type, len(_KIND_ORDER)), -score)
+    kind = _KIND_ORDER.get(match_type, len(_KIND_ORDER))
+    return (kind >= _KIND_ORDER["fuzzy"], clone, kind, -score)
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,7 @@ class _Candidate:
     def exact(self) -> bool:
         return self.match_type != "fuzzy"
 
-    def quality(self) -> tuple[bool, int, float]:
+    def quality(self) -> tuple[bool, bool, int, float]:
         """Chave de qualidade deste candidato (menor = melhor)."""
         return _quality(self.match_type, self.score, self.clone)
 
@@ -101,7 +104,7 @@ class _Candidate:
             str(rec.get("match_type")), float(rec.get("score", 0.0)), rec_clone
         )
 
-    def rank(self) -> tuple[bool, int, float, str]:
+    def rank(self) -> tuple[bool, bool, int, float, str]:
         """Menor = melhor: a qualidade; só em empate total, o caminho (determinístico)."""
         return (*self.quality(), str(self.source))
 
@@ -169,10 +172,11 @@ class ImageOrganizer(BaseProcessor):
         with ThreadPoolExecutor(max_workers=self.threads) as pool:
             plans = list(pool.map(lambda f: (f, self._plan(f, out_dir)), files))
 
-        # 2) Decidir: um candidato por destino
+        # 2) Decidir: um candidato por destino. O que só será relatado não disputa:
+        # cada aproximado em report_only é relatado e não tira a vez de quem coloca.
         best: dict[Path, _Candidate] = {}
         for _, plan in plans:
-            if isinstance(plan, _Candidate):
+            if isinstance(plan, _Candidate) and not self._report_only(plan):
                 current = best.get(plan.dest)
                 if current is None or plan.rank() < current.rank():
                     best[plan.dest] = plan
@@ -186,8 +190,8 @@ class ImageOrganizer(BaseProcessor):
             if not isinstance(plan, _Candidate):
                 self.record_file(f, _STAT.get(plan, plan))
                 continue
-            winner = best[plan.dest]
-            if winner is not plan:
+            winner = best.get(plan.dest, plan)
+            if winner is not plan and not self._report_only(plan):
                 self.record_file(
                     f, "skipped_better_match", detail=f"{winner.source.name}: {winner.describe()}"
                 )
@@ -253,7 +257,7 @@ class ImageOrganizer(BaseProcessor):
             if refusal is not None:
                 return refusal
 
-        report_only = not c.exact and self._fuzzy_action == "report_only"
+        report_only = self._report_only(c)
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="report_fuzzy" if report_only else f"create_{self._mode_img}",
@@ -290,6 +294,10 @@ class ImageOrganizer(BaseProcessor):
             return "error"
         self._remember(c, file_sha256(c.source))
         return result
+
+    def _report_only(self, c: _Candidate) -> bool:
+        """True se o candidato só é relatado (aproximado com fuzzy_action report_only)."""
+        return not c.exact and self._fuzzy_action == "report_only"
 
     def _refuse_replace(
         self, c: _Candidate, rec: dict[str, Any] | None, existing: bool
