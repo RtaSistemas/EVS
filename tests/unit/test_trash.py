@@ -1590,7 +1590,7 @@ class TestSameNameRewrite:
     def test_written_and_replaced_by_together_are_refused(self, tmp_path: Path) -> None:
         src = _file(tmp_path / "a.png")
         other = _file(tmp_path / "a.webp")
-        with pytest.raises(ValueError, match="written"):
+        with pytest.raises(ValueError, match=r"^discard: use replaced_by ou written, não os dois$"):
             Trash(tmp_path, "r1").discard(
                 src, step="s", reason="x", replaced_by=other, written=other
             )
@@ -1773,3 +1773,22 @@ class TestOutputsAsideKeepsGoing:
         from emupipeline.core.trash import _read_manifest
 
         assert _read_manifest(tmp_path) == ([], 0)
+
+
+class TestOutputsAsideAfterABadOriginal:
+    def test_a_damaged_first_original_does_not_stop_the_second(self, tmp_path: Path) -> None:
+        """O original do primeiro foi alterado na pasta de originais: ele fica; o segundo volta."""
+        base = tmp_path / "base"
+        trash = Trash(base, "r1")
+        pairs = []
+        for name in ("a", "b"):
+            avi = _file(base / "videos" / f"{name}.avi", f"avi {name}".encode())
+            mp4 = _file(base / "videos" / f"{name}.mp4", f"mp4 {name}".encode())
+            trash.discard(avi, step="optimize", reason="x", replaced_by=mp4)
+            pairs.append((avi, mp4))
+        held = next((base / "videos" / ".emupipeline-original" / "r1").rglob("a.avi"))
+        held.write_bytes(b"estragado")
+        res = restore(base, "r1")
+        assert str(pairs[1][1]) in res.removed_outputs and not pairs[1][1].exists()
+        assert pairs[1][0].read_bytes() == b"avi b"
+        assert pairs[0][1].exists()

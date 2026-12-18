@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -348,13 +349,10 @@ class DatStore:
                     raise DatError("o arquivo dentro do zip é grande demais para um DAT")
                 space.require(self.root, member.file_size)  # antes de descompactar
                 out = into / "member"  # pragma: no mutate — o nome do temporário não aparece  # fmt: skip
-                written = 0
+                # O zipfile não lê além do tamanho declarado (e confere o CRC): o limite
+                # acima, sobre file_size, já vale para o que sai daqui.
                 with zf.open(member) as src, out.open("wb") as dst:
-                    while chunk := src.read(1024 * 1024):  # pragma: no mutate — só o tamanho do pedaço lido  # fmt: skip
-                        written += len(chunk)
-                        if written > MAX_UNZIPPED:
-                            raise DatError("o arquivo dentro do zip é grande demais para um DAT")
-                        dst.write(chunk)
+                    shutil.copyfileobj(src, dst, 1024 * 1024)  # pragma: no mutate — tamanho do pedaço  # fmt: skip
         except zipfile.BadZipFile as exc:
             raise DatError(f"zip inválido: {exc}") from exc
         return out, stem + Path(member.filename).suffix.lower()
@@ -389,7 +387,7 @@ class DatStore:
         entries = self._entries_for_writing()
         old = entries.get(key)
         if _entry_problem(old) is not None:
-            old = None  # registro estragado: o baixado toma o lugar dele
+            old = None  # pragma: no mutate — registro estragado; "" também é falso
         folder = self.root / source.id
         current = folder / name
         now = _now()

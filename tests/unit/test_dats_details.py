@@ -342,6 +342,10 @@ class TestMalformedLockEntries:
         self._lock(dats, {"a": GOOD, "b": {"path": 1}})
         assert [r.state for r in dats.status()] == ["ausente", "inválido"]
 
+    def test_a_bad_row_first_does_not_hide_the_rest(self, dats: store.DatStore) -> None:
+        self._lock(dats, {"a": {"path": 1}, "b": GOOD})
+        assert [r.state for r in dats.status()] == ["inválido", "ausente"]
+
     def test_fetch_replaces_a_bad_entry(self, dats: store.DatStore, net: Net) -> None:
         self._lock(dats, {f"fbneo/{NAME}": {"sha256": 5}})
         net.files[_url()] = _dat("2.0")
