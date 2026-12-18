@@ -95,5 +95,6 @@ class RomValidator(WholeRunStep):
             "=== EXTRAS ===",
             *extras,
         ]
-        report.write_text("\n".join(lines), encoding="utf-8")
+        # Nome latin-1 vai com os bytes do disco (como o unmatched_images.txt do organize).
+        report.write_text("\n".join(lines), encoding="utf-8", errors="surrogateescape")
         self.logger.info(f"Relatório salvo em: {report}")
