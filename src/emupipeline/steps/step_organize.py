@@ -88,13 +88,17 @@ class _Candidate:
         """Chave de qualidade deste candidato (menor = melhor)."""
         return _quality(self.match_type, self.score, self.clone)
 
-    def beats(self, rec: dict[str, Any]) -> bool:
+    def beats(self, rec: dict[str, Any], rec_clone: bool | None) -> bool:
         """True se este candidato deve substituir a colocação registrada em `rec`.
 
         Só um match estritamente melhor substitui: nunca oscila entre execuções.
+        `rec_clone` None (não se sabe se a colocada era de um clone): a imagem do
+        próprio jogo vence; a de um clone compara como se a colocada fosse própria.
         """
+        if rec_clone is None:
+            rec_clone = not self.clone
         return self.quality() < _quality(
-            str(rec.get("match_type")), float(rec.get("score", 0.0)), bool(rec.get("clone"))
+            str(rec.get("match_type")), float(rec.get("score", 0.0)), rec_clone
         )
 
     def rank(self) -> tuple[bool, int, float, str]:
@@ -298,9 +302,24 @@ class ImageOrganizer(BaseProcessor):
         if rec.get("source") == str(c.source) and rec.get("match_type") == c.match_type:
             # A mesma origem: só volta se o conteúdo mudou.
             return "skipped_exists" if self._unchanged(c, rec, existing) else None
-        if c.beats(rec):
+        if c.beats(rec, self._recorded_clone(c, rec)):
             return None
         return "skipped_better_match"
+
+    def _recorded_clone(self, c: _Candidate, rec: dict[str, Any]) -> bool | None:
+        """A colocação registrada era de um clone? None se não dá para saber.
+
+        A versão anterior não gravava `clone`: o DAT responde pela origem registrada,
+        se ela ainda casa com um jogo que vai para este mesmo destino.
+        """
+        if "clone" in rec:
+            return bool(rec["clone"])
+        game, match_type, _ = self.dat.search_scored(
+            Path(str(rec.get("source", ""))).name, self._fuzzy_threshold
+        )
+        if game is None or match_type is None or (game.parent or game.name) != c.rom_name:
+            return None
+        return game.parent not in ("", game.name)
 
     def _unchanged(self, c: _Candidate, rec: dict[str, Any], existing: bool) -> bool:
         """A origem tem o conteúdo que foi colocado da última vez?"""

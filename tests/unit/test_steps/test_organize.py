@@ -458,6 +458,80 @@ class TestPlanDecidePlace:
         self._run(sample_dat)
         assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
 
+    def _old_sidecar(self, out, source=None):
+        """Reescreve o registro como a versão anterior gravava: sem a chave `clone`."""
+        import json
+
+        sidecar = out / ".emupipeline-placements.json"
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+        for entry in data["entries"].values():
+            entry.pop("clone", None)
+            if source is not None:
+                entry["source"] = source
+        sidecar.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_old_sidecar_clone_is_replaced_by_own_image(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Registro sem `clone`: o DAT diz, pela origem, que era um clone."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._old_sidecar(out)
+        self._images(src, "sf2.png")
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+
+    def test_old_sidecar_own_image_is_kept_against_clone(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        self._old_sidecar(out)
+        self._images(src, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+        assert org.get_stats().get("matched", 0) == 0
+
+    def test_old_sidecar_unknown_origin_gives_way_to_own_image(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Origem que o DAT não reconhece: a imagem do próprio jogo vence."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._old_sidecar(out, source=str(src / "zzzz qqqq.png"))
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+
+    def test_old_sidecar_origin_of_another_game_is_unknown(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """A origem casa com outro jogo (o DAT mudou): conta como desconhecida."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2ce.png")
+        self._run(sample_dat)
+        self._old_sidecar(out, source=str(src / "kof97.png"))
+        self._images(src, self.OWN_TITLE)
+        self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
+
+    def test_old_sidecar_unknown_origin_is_not_replaced_by_clone(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        """Desconhecida não dá vez a outro clone: só a imagem própria certa substitui."""
+        src, out = self._setup(config_factory, tmp_project)
+        self._images(src, "sf2.png")
+        self._run(sample_dat)
+        self._old_sidecar(out, source=str(src / "zzzz qqqq.png"))
+        (src / "sf2.png").unlink()
+        self._images(src, "sf2ce.png")
+        org = self._run(sample_dat)
+        assert (out / "sf2.png").read_bytes() == b"sf2.png"
+        assert org.get_stats()["skipped_better_match"] == 1
+
     def test_own_rom_beats_clone_rom(self, config_factory, tmp_project, sample_dat):
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "SF2CE.png", "sf2.png")
