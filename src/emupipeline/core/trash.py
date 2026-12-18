@@ -336,10 +336,14 @@ def _read_manifest(run_dir: Path) -> tuple[list[dict[str, Any]], int]:
     return [e for e in good if e.get("trash_path") not in cancelled], damaged
 
 
-def list_runs(base_dir: Path) -> list[RunInfo]:
-    """Execuções registradas nesta máquina, da mais nova para a mais velha."""
+def list_runs(base_dir: Path, *, read_only: bool = False) -> list[RunInfo]:
+    """Execuções registradas nesta máquina, da mais nova para a mais velha.
+
+    `read_only`: não migra nem liga o WAL no banco (o banco tem de existir; a
+    tabela `trash_dirs` existe desde o esquema 1).
+    """
     runs: dict[str, RunInfo] = {}
-    with state.connect(base_dir) as conn:
+    with (state.read_only if read_only else state.connect)(base_dir) as conn:
         rows = conn.execute(
             "SELECT run_id, trash_dir, created FROM trash_dirs ORDER BY run_id DESC"
         ).fetchall()
@@ -543,12 +547,17 @@ def _run_outputs(
     for i, e in enumerate(entries):
         source = e["source"]
         root = owner.get(source)
+        out = _output_of(e)
         if root is not None:
             intermediate.add(i)
-            last[source] = None  # gravada de novo: só a identidade nova vale
+            if out is None:
+                last[source] = None  # gravada de novo sem registro (manifesto antigo)
+            else:
+                # A saída nova (abaixo) toma o lugar: se tem outro nome, o que houver
+                # neste nome depois não é da execução; se é o mesmo, volta registrada.
+                del owner[source], last[source]
         else:
             root = source
-        out = _output_of(e)
         if out is not None:
             owner[out["path"]] = root
             last[out["path"]] = out

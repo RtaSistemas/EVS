@@ -248,6 +248,75 @@ class TestListAndPurge:
             pass
 
 
+class TestListRunsReadOnly:
+    """`list_runs(read_only=True)`: lê um banco antigo sem migrar nem ligar o WAL."""
+
+    @staticmethod
+    def _old_db(base: Path) -> Path:
+        import sqlite3
+
+        from emupipeline.core import state
+
+        held = base / "img" / ".emupipeline-original" / "r1"
+        _file(held / "a.png", b"guardado")
+        (held / "manifest.jsonl").write_text(
+            json.dumps({"source": str(base / "img" / "a.png"),
+                        "trash_path": str(held / "a.png"), "size": 8}) + "\n",
+            encoding="utf-8",
+        )  # fmt: skip
+        path = state.state_path(base)
+        path.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute(state._MIGRATIONS[1])
+            conn.execute("INSERT INTO trash_dirs VALUES ('r1', ?, 'x')", (str(held),))
+            conn.execute("PRAGMA user_version = 1")
+        return path
+
+    @staticmethod
+    def _version_and_mode(path: Path) -> tuple[int, str]:
+        import sqlite3
+
+        with closing(sqlite3.connect(path)) as conn:
+            ((version,),) = conn.execute("PRAGMA user_version").fetchall()
+            ((mode,),) = conn.execute("PRAGMA journal_mode").fetchall()
+        return int(version), str(mode)
+
+    def test_read_only_leaves_an_old_database_as_it_is(self, tmp_path: Path) -> None:
+        path = self._old_db(tmp_path)
+        before = path.read_bytes()
+        (run,) = list_runs(tmp_path, read_only=True)
+        assert (run.run_id, run.files, run.bytes) == ("r1", 1, 8)
+        assert path.read_bytes() == before
+        assert self._version_and_mode(path) == (1, "delete")
+        assert sorted(p.name for p in path.parent.iterdir()) == ["state.db"]
+
+    def test_default_migrates_and_turns_on_wal(self, tmp_path: Path) -> None:
+        from emupipeline.core import state
+
+        path = self._old_db(tmp_path)
+        (run,) = list_runs(tmp_path)
+        assert run.run_id == "r1"
+        assert self._version_and_mode(path) == (state.SCHEMA_VERSION, "wal")
+
+    def test_read_only_without_a_database_creates_nothing(self, tmp_path: Path) -> None:
+        import sqlite3
+
+        with pytest.raises(sqlite3.OperationalError):
+            list_runs(tmp_path, read_only=True)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_read_only_refuses_a_newer_database(self, tmp_path: Path) -> None:
+        import sqlite3
+
+        from emupipeline.core import state
+
+        path = self._old_db(tmp_path)
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("PRAGMA user_version = 99")
+        with pytest.raises(state.StateError, match="mais nova"):
+            list_runs(tmp_path, read_only=True)
+
+
 # ---------------------------------------------------------------------------
 # Steps destrutivos: NORMAL → lixeira → restore → originais idênticos
 # ---------------------------------------------------------------------------
@@ -1714,6 +1783,46 @@ class TestChainInOneRun:
         res = restore(base, "r1")
         assert res.conflicts == [] and sorted(res.restored) == sorted([str(png), str(webp)])
         assert png.read_bytes() == b"png" and webp.read_bytes() == b"webp do usuario"
+
+
+class TestIntermediateRenamedAway:
+    """r1: a.png → a.webp (convert) e a.webp → a.png (upscale com saída PNG).
+
+    O a.webp deixou de ser saída de r1 quando o upscale o trocou pelo a.png: o que
+    estiver no nome a.webp depois é de outro (r2 ou o usuário) e não sai do lugar.
+    """
+
+    def _r1(self, tmp_path: Path) -> tuple[Path, Path, Path]:
+        base = tmp_path / "base"
+        png = _file(base / "img" / "a.png", b"png original")
+        webp = _file(base / "img" / "a.webp", b"webp do convert")
+        t = Trash(base, "r1")
+        t.discard(png, step="convert", reason="x", replaced_by=webp)
+        _file(png, b"png ampliado")
+        t.discard(webp, step="upscale", reason="x", replaced_by=png)
+        return base, png, webp
+
+    def test_later_run_output_with_the_intermediate_name_stays(self, tmp_path: Path) -> None:
+        """Antes: o a.webp de r2 ia para os originais `restore-…` sem --replace-existing."""
+        base, png, webp = self._r1(tmp_path)
+        _file(webp, b"webp de r2")
+        Trash(base, "r2").discard(png, step="convert", reason="x", replaced_by=webp)
+        res = restore(base, "r1")
+        assert webp.read_bytes() == b"webp de r2"
+        assert res.removed_outputs == [] and res.changed_outputs == []
+        assert res.restored == [str(png)] and png.read_bytes() == b"png original"
+        assert res.superseded == [str(webp)]
+        assert [r.run_id for r in list_runs(base) if r.run_id.startswith("restore-")] == []
+
+    def test_user_file_with_the_intermediate_name_stays(self, tmp_path: Path) -> None:
+        """O usuário apagou o a.png ampliado e pôs um a.webp dele."""
+        base, png, webp = self._r1(tmp_path)
+        png.unlink()
+        _file(webp, b"do usuario")
+        res = restore(base, "r1")
+        assert webp.read_bytes() == b"do usuario"
+        assert res.removed_outputs == [] and res.changed_outputs == []
+        assert res.restored == [str(png)] and png.read_bytes() == b"png original"
 
 
 class TestOutputsAsideKeepsGoing:

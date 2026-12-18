@@ -1049,6 +1049,9 @@ def _bind(host: str, port: int) -> socket.socket:
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((host, port))
+        # Escutar já: com SO_REUSEADDR, dois binds sem listen passam (dois painéis
+        # juntos). O uvicorn chamar listen de novo não faz mal.
+        sock.listen(socket.SOMAXCONN)
     except OSError:
         sock.close()
         raise

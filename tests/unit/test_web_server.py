@@ -947,6 +947,24 @@ class TestPortInUse:
         assert len(sockets) == 1 and sockets[0].getsockname()[0] == "127.0.0.1"
         sockets[0].close()
 
+    def test_two_panels_at_once_second_is_refused(self) -> None:
+        """Com SO_REUSEADDR, dois binds sem listen passavam: o segundo painel subia também."""
+        import errno
+        import socket
+
+        from emupipeline.web import server
+
+        first = server._bind("127.0.0.1", 0)
+        try:
+            with pytest.raises(OSError) as info:
+                server._bind("127.0.0.1", first.getsockname()[1])
+            assert info.value.errno == errno.EADDRINUSE
+            # Já escutando: um cliente conecta antes de o uvicorn assumir o socket.
+            client = socket.create_connection(first.getsockname(), timeout=2)
+            client.close()
+        finally:
+            first.close()
+
     def test_ipv6_host_binds_an_ipv6_socket(self) -> None:
         import socket
 

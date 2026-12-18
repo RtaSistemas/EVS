@@ -126,7 +126,7 @@ class KpiReporter(WholeRunStep):
         if not state.state_path(base).exists():
             return None
         try:
-            runs = trash.list_runs(base)
+            runs = trash.list_runs(base, read_only=True)
         except (state.StateError, OSError, sqlite3.Error) as exc:
             self.logger.warning(f"Não consegui ler os originais guardados: {exc}")
             return None

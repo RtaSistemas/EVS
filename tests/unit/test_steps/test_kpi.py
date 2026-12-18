@@ -7,6 +7,8 @@ log de tabela, AUDIT sem AuditReport.
 
 from __future__ import annotations
 
+import pytest
+
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
 # ---------------------------------------------------------------------------
@@ -275,13 +277,69 @@ class TestOriginals:
         (entry,) = [e for e in audit.entries() if e.reason.startswith("Originais")]
         assert entry.reason == "Originais (.emupipeline-original): 1 arqs, 0.0MB"
 
+    @staticmethod
+    def _old_state(tmp_project) -> None:
+        """Banco de estado de esquema 1 (só trash_dirs), sem WAL, com uma execução."""
+        import sqlite3
+        from contextlib import closing
+
+        from emupipeline.core import state
+
+        TestOriginals._discard(tmp_project, b"x" * 2048)
+        path = state.state_path(tmp_project)
+        with closing(sqlite3.connect(path)) as conn:
+            rows = conn.execute("SELECT * FROM trash_dirs").fetchall()
+        path.unlink()
+        for extra in ("-wal", "-shm"):
+            path.with_name(path.name + extra).unlink(missing_ok=True)
+        with closing(sqlite3.connect(path)) as conn:
+            conn.execute(state._MIGRATIONS[1])
+            conn.executemany("INSERT INTO trash_dirs VALUES (?, ?, ?)", rows)
+            conn.execute("PRAGMA user_version = 1")
+            conn.commit()
+
+    @staticmethod
+    def _snapshot(tmp_project) -> tuple[bytes, int, list[str]]:
+        from emupipeline.core import state
+
+        path = state.state_path(tmp_project)
+        return (
+            path.read_bytes(),
+            path.stat().st_mtime_ns,
+            sorted(p.name for p in path.parent.iterdir()),
+        )
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.AUDIT, ExecutionMode.DRY_RUN])
+    def test_audit_and_dry_run_do_not_touch_an_old_state(self, config_factory, tmp_project, mode):
+        """Antes: ler os originais ligava o WAL e migrava o state.db mesmo auditando."""
+        config_factory()
+        self._old_state(tmp_project)
+        before = self._snapshot(tmp_project)
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        audit = AuditReport()
+        KpiReporter(mode=mode, audit=audit).run()
+        assert self._snapshot(tmp_project) == before
+        if mode == ExecutionMode.AUDIT:
+            (entry,) = [e for e in audit.entries() if e.reason.startswith("Originais")]
+            assert entry.reason == "Originais (.emupipeline-original): 1 arqs, 0.0MB"
+
+    def test_normal_counts_originals_of_an_old_state(self, config_factory, tmp_project):
+        config_factory()
+        self._old_state(tmp_project)
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        KpiReporter().run()
+        rows = (tmp_project / "output" / "reports" / "kpi.csv").read_text().splitlines()
+        assert rows[-1] == "Originais (.emupipeline-original),1,0.00"
+
     def test_unreadable_state_is_a_warning(self, config_factory, tmp_project, monkeypatch):
         config_factory()
         self._discard(tmp_project, b"x")
         from emupipeline.core import trash
         from emupipeline.steps.step_kpi import KpiReporter
 
-        def boom(base):
+        def boom(base, **kwargs):
             raise trash.state.StateError("banco mais novo")
 
         monkeypatch.setattr(trash, "list_runs", boom)
