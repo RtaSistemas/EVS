@@ -6,6 +6,7 @@ Comando `emupipeline catalog`.
     emupipeline catalog scan PASTA --device NOME [--system SIS] [--full] [--dry-run]
     emupipeline catalog devices
     emupipeline catalog status [--device NOME]
+    emupipeline catalog diff DISPOSITIVO OUTRO [--system SIS] [--csv ARQUIVO]
 
 O catálogo fica em `paths.catalog_db` da configuração, ou em
 `<base_dir>/output/catalog.db`. Use `--db` para outro arquivo.
@@ -15,14 +16,18 @@ Sem configuração, `--db` é obrigatório.
 from __future__ import annotations
 
 import argparse
+import csv
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from emupipeline.catalog.identify import DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_EXTS
 from emupipeline.core.progress import human_size, printable
+
+if TYPE_CHECKING:
+    from emupipeline.catalog.diff import DeviceDiff, Game
 
 
 @dataclass
@@ -304,6 +309,85 @@ def cmd_status(args: argparse.Namespace, settings: _Settings) -> int:
     return 0
 
 
+def cmd_diff(args: argparse.Namespace, settings: _Settings) -> int:
+    from emupipeline.catalog.diff import compare
+
+    conn = _open(settings, create=False)
+    try:
+        diff = compare(conn, args.left, args.right, args.system, settings.aliases)
+    finally:
+        conn.close()
+
+    for device in diff.incomplete:
+        print(
+            f"⚠ A última varredura de {device} não terminou: o que falta pode só não ter "
+            "sido lido. Varra de novo antes de copiar."
+        )
+    print(f"Iguais nos dois: {sum(diff.same.values())} jogo(s)")
+    if not (diff.only_left or diff.only_right):
+        print("Nada falta em nenhum dos dois.")
+    _print_missing(diff.right, diff.only_left)
+    _print_missing(diff.left, diff.only_right)
+    _print_pairs("Iguais, com outro nome ou pasta", "=", diff.moved)
+    _print_pairs("Mesmo nome, mas outro formato ou versão", "≠", diff.versions)
+    if args.csv:
+        return _write_diff_csv(Path(args.csv).expanduser(), diff)
+    return 0
+
+
+_SHOWN = 20  # itens por lista na tela; o --csv tem todos
+
+
+def _print_list(title: str, lines: list[str]) -> None:
+    if not lines:
+        return
+    print(printable(f"\n{title}"))
+    for line in lines[:_SHOWN]:
+        print(printable(f"  {line}"))
+    if len(lines) > _SHOWN:
+        print(f"  … e mais {len(lines) - _SHOWN} (use --csv ARQUIVO para a lista inteira)")
+
+
+def _print_missing(device: str, games: list[Game]) -> None:
+    total = human_size(sum(g.bytes for g in games))
+    _print_list(
+        f"Falta em {device}: {len(games)} jogo(s), {total}",
+        [f"{g.relpath}  ({human_size(g.bytes)})" for g in games],
+    )
+
+
+def _print_pairs(title: str, sign: str, pairs: list[tuple[Game, Game]]) -> None:
+    _print_list(
+        f"{title}: {len(pairs)} jogo(s)",
+        [f"{a.relpath}  {sign}  {b.relpath}" for a, b in pairs],
+    )
+
+
+def _write_diff_csv(target: Path, diff: DeviceDiff) -> int:
+    """A lista inteira em CSV; nunca escreve por cima de um arquivo que existe."""
+    rows: list[tuple[str, str, str, str, int]] = []
+    rows += [(f"falta em {diff.right}", g.system, g.relpath, "", g.bytes) for g in diff.only_left]
+    rows += [(f"falta em {diff.left}", g.system, "", g.relpath, g.bytes) for g in diff.only_right]
+    for status, pairs in (
+        ("outro nome ou pasta", diff.moved),
+        ("outro formato ou versao", diff.versions),
+    ):
+        rows += [(status, a.system, a.relpath, b.relpath, a.bytes) for a, b in pairs]
+    try:
+        with target.open("x", encoding="utf-8", errors="surrogateescape", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["situacao", "sistema", diff.left, diff.right, "bytes"])
+            writer.writerows(rows)
+    except FileExistsError:
+        print(printable(f"✗ {target} já existe; escolha outro nome."), file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(printable(f"✗ Não foi possível gravar {target}: {exc}"), file=sys.stderr)
+        return 2
+    print(printable(f"\nLista inteira: {target}"))
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Entrada
 # ---------------------------------------------------------------------------
@@ -360,6 +444,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("status", help="Resumo por dispositivo e sistema")
     p.add_argument("--device", help="Só este dispositivo")
     p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("diff", help="Compara dois dispositivos: o que falta em cada um")
+    p.add_argument("left", metavar="DISPOSITIVO")
+    p.add_argument("right", metavar="OUTRO")
+    p.add_argument("--system", help="Só este sistema (ex.: snes)")
+    p.add_argument("--csv", metavar="ARQUIVO", help="Grava a lista inteira num arquivo novo")
+    p.set_defaults(func=cmd_diff)
     return parser
 
 

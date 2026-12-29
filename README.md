@@ -567,13 +567,15 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 
 | Format | Sub-folder names | Program |
 |---|---|---|
-| **CHD** | `ps1`, `psx`, `ps2`, `dreamcast`, `saturn`, `segacd`, `3do`, `neogeocd`, `pcenginecd`, `cd32` | `chdman` |
-| **RVZ** | `gamecube`, `wii` | `DolphinTool` |
+| **CHD** | `psx` (`ps1`), `ps2`, `dreamcast`, `saturn`, `segacd` (`megacd`), `3do`, `neogeocd`, `pcenginecd` (`tg-cd`), `pcfx`, `amigacd32` (`cd32`) | `chdman` |
+| **RVZ** | `gc` (`gamecube`), `wii`, `primehacks` | `DolphinTool` |
 | **CSO** or **ZSO** | `psp` | `maxcso` |
 
 - Sub-folders with other names are ignored.
 - If the program for a format is missing, the step skips that system and writes a warning.
 - If the compressed file exists, the step skips it.
+- Other known names of the same system work too, and your own names in `catalog.system_aliases` ([section 11](#11-rom-catalog-compare-devices)).
+- A disc list (`.m3u`) changes to the compressed discs when the original discs are not there. It also repairs a list that an earlier compression broke. The previous list goes to `.emupipeline-original/`.
 - A `.bin` or track file that a `.cue` or `.gdi` lists is not compressed alone. It goes into the CHD of its `.cue` or `.gdi`, and with `delete_original` it is removed together with it.
 - `chdman` cannot read `.img`, `.mdf`, `.pbp`, or `.cdi` files alone. The step skips them ("skipped_unsupported" in the summary, not an error). Convert them to CUE/BIN or GDI first. A `.img` that a `.cue` lists goes in through the `.cue`.
 - A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
@@ -938,7 +940,7 @@ You can keep ROMs on many devices: a PC, handhelds, SD cards, and external disks
 
 The catalog is one SQLite file (`catalog.db`). It does not change your ROMs. It only reads them.
 
-> **Status:** This is the first part of the catalog. It records and identifies files. Reports that compare two devices, and copy or delete plans, are not available yet.
+> **Status:** The catalog records, identifies, and compares files. It does not copy or delete files: plans for that are not available yet.
 
 ### How it works
 
@@ -970,6 +972,10 @@ emupipeline catalog scan /media/hd1/psx --device hd-1 --system psx
 emupipeline catalog devices
 emupipeline catalog status
 emupipeline catalog status --device handheld-sd
+
+# 4. See what is missing on each device
+emupipeline catalog diff pc handheld-sd
+emupipeline catalog diff pc handheld-sd --system psx --csv missing.csv
 ```
 
 | Option of `scan` | Meaning |
@@ -1007,6 +1013,20 @@ Only one scan of a catalog runs at a time (terminal or panel). A second scan sto
 **Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast.
 
 **Deleted files:** a file that is not on the device anymore is removed from the catalog after a full scan. An interrupted scan (`Ctrl+C`) does not remove anything.
+
+### Compare two devices
+
+`catalog diff ONE OTHER` compares the last scans. Scan both devices again first, if the files changed.
+
+| List | Meaning |
+|---|---|
+| Falta em … | Games that are only on the other device, with the space that they need |
+| Iguais, com outro nome ou pasta | The same content with a different file name or in a different folder. You do not need to copy it. |
+| Mesmo nome, mas outro formato ou versão | The same name and system, but different content: for example, `Game.iso` on one device and `Game.chd` on the other, or a different version |
+
+- A `.cue` or `.gdi` counts as one game with its tracks. A `.m3u` is not a game: its discs are compared one by one.
+- The screen shows the first 20 games of each list. `--csv FILE` writes all of them to a new file. It does not replace a file.
+- If the last scan of a device did not finish, the command shows a warning, because the list can be wrong.
 
 ### Read the status table
 

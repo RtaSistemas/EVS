@@ -77,6 +77,7 @@ src/emupipeline/
 │   ├── scanner.py          varredura incremental; só grava no catalog.db
 │   ├── systems.py          nome de pasta → sistema (PS1 → psx)
 │   ├── status.py           consultas de resumo
+│   ├── diff.py             compare(): o que falta em cada dispositivo (pelo conteúdo)
 │   └── cli.py              subcomandos (despachado por cli.main quando argv[1] == "catalog")
 ├── dats/           DATs da internet: manifest.py (fontes), store.py (baixar, versões, lock), cli.py (emupipeline dats)
 ├── archive/        pack.py (pacote com manifesto e SHA256SUMS), cli.py (emupipeline archive pack|verify); só empacota, não envia

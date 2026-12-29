@@ -9,6 +9,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🎮 Uso com EmuDeck (2026-12-29)
+
+- **Comparar dois dispositivos:** `emupipeline catalog diff pc deck` mostra o que falta em cada um (com o espaço necessário), os jogos iguais com outro nome ou pasta, e os de mesmo nome em outro formato ou versão (ISO num lado, CHD no outro). A comparação é pelo conteúdo. `--system` limita a um sistema e `--csv` grava a lista inteira.
+- **Comprimir, pastas do EmuDeck:** `gc`, `megacd`, `tg-cd`, `primehacks`, `pcfx`, `amigacd32` e as variantes japonesas eram puladas sem aviso (só `gamecube` e `segacd` valiam). O step agora usa a tabela de nomes do catálogo e os apelidos de `catalog.system_aliases`.
+- **Comprimir, jogos de vários discos:** com `delete_original`, o `.m3u` continuava citando o `.cue` que saiu. Agora cita o disco comprimido, e listas que já estavam quebradas são consertadas. A lista anterior vai para a pasta de originais.
+
 ### 🛡️ Correções do lote N (2026-12-18)
 
 - **Organizar imagens, exato vence aproximado:** um nome aproximado do próprio jogo passava na frente da imagem exata de um clone; com `fuzzy_action: report_only` o aproximado só era relatado e nada era colocado, e numa execução seguinte um aproximado substituía uma colocação exata. Agora o exato sempre vence; entre exatos (ou entre aproximados), a imagem do próprio jogo vence a do clone. Em `report_only`, todo aproximado é relatado e não tira a vez de quem coloca.
