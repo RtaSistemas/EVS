@@ -7,10 +7,16 @@ adequado usando chdman, DolphinTool ou maxcso.
 
 Sistemas suportados
 -------------------
-CHD  : ps1 / psx / ps2 / dreamcast / saturn / segacd / 3do / neogeocd /
-       pcenginecd / cd32
-RVZ  : gamecube / wii
+CHD  : psx / ps2 / dreamcast / saturn / segacd / 3do / neogeocd / pcenginecd /
+       pcfx / amigacd32
+RVZ  : gc / wii / primehacks
 CSO  : psp
+
+O nome da pasta passa por `catalog.systems` (ps1 → psx, gamecube → gc, megacd → segacd)
+e pelos apelidos do usuário em `catalog.system_aliases`.
+
+Listas de discos (.m3u): quando o disco citado deu lugar ao comprimido, a linha passa a
+citar o comprimido (a lista anterior vai para a pasta de originais).
 
 Configuração (seção compress)
 --------------------------------------------
@@ -28,6 +34,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from emupipeline.catalog.systems import system_for_folder
 from emupipeline.core import verify
 from emupipeline.core.context import reverify_requested
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -39,10 +46,9 @@ from emupipeline.core.transaction import partial_path, remove_stale_partials
 from emupipeline.core.trash import TrashError
 from emupipeline.tools.locate import binary_path, missing_tool
 
-# Sistema → (formato_saída, extensões_de_entrada_aceitas)
+# Sistema (nome de catalog.systems) → (formato_saída, extensões_de_entrada_aceitas)
 _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
     # CHD — imagens de CD/DVD
-    "ps1": ("chd", [".iso", ".bin", ".cue"]),
     "psx": ("chd", [".iso", ".bin", ".cue"]),
     "ps2": ("chd", [".iso", ".bin", ".cue"]),
     "dreamcast": ("chd", [".gdi", ".iso"]),
@@ -51,10 +57,12 @@ _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
     "3do": ("chd", [".iso", ".bin", ".cue"]),
     "neogeocd": ("chd", [".iso", ".bin", ".cue"]),
     "pcenginecd": ("chd", [".iso", ".bin", ".cue"]),
-    "cd32": ("chd", [".iso", ".bin", ".cue"]),
+    "pcfx": ("chd", [".iso", ".bin", ".cue"]),
+    "amigacd32": ("chd", [".iso", ".bin", ".cue"]),
     # RVZ — GameCube / Wii
-    "gamecube": ("rvz", [".iso", ".gcm", ".gcz"]),
+    "gc": ("rvz", [".iso", ".gcm", ".gcz"]),
     "wii": ("rvz", [".iso", ".wbfs", ".gcz"]),
+    "primehacks": ("rvz", [".iso", ".wbfs", ".gcz"]),  # Metroid Prime do Wii, no EmuDeck
     # CSO / ZSO — PSP
     "psp": ("cso", [".iso"]),
 }
@@ -63,6 +71,8 @@ _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
 # Sozinhas, falhariam a cada execução e disparariam o disjuntor; entram no resumo
 # como `skipped_unsupported`. Citadas por um CUE (FILE "x.img" BINARY) vão pelo CUE.
 _CHD_UNREADABLE = frozenset({".img", ".mdf", ".pbp", ".cdi"})
+
+_COMPRESSED_EXTS = (".chd", ".rvz", ".cso", ".zso")
 
 # ISO destes sistemas é DVD (`chdman createdvd`); os jogos deles em CD vêm em CUE/BIN.
 _DVD_ISO_SYSTEMS = frozenset({"ps2"})
@@ -82,7 +92,10 @@ class RomCompressor(WholeRunStep):
         pipeline_order=25,
         destructive=True,
     )
-    default_stat_labels = {"skipped_unsupported": "formatos que o chdman não lê (pulados)"}
+    default_stat_labels = {
+        "skipped_unsupported": "formatos que o chdman não lê (pulados)",
+        "playlists_updated": "listas de discos (.m3u) atualizadas",
+    }
 
     def __init__(
         self,
@@ -142,18 +155,23 @@ class RomCompressor(WholeRunStep):
 
         # 1) Lista de trabalho (para saber o total e mostrar o andamento)
         work: list[tuple[Path, Path, str, str]] = []  # rom, destino, formato, sistema
+        aliases = dict(self.config.get("catalog", "system_aliases", None) or {})
+        playlists: list[Path] = []
         for sys_dir in sorted(input_roms.iterdir()):
             if not sys_dir.is_dir():
                 continue
 
-            system_name = sys_dir.name.lower()
-            if system_name not in _SYSTEM_MAP:
+            system_name = sys_dir.name.lower()  # como o usuário vê (mensagens)
+            system = system_for_folder(sys_dir.name, aliases)
+            if system not in _SYSTEM_MAP:
                 continue
 
-            fmt, src_exts = _SYSTEM_MAP[system_name]
+            fmt, src_exts = _SYSTEM_MAP[system]
             out_base: Path = Path(output_dir_raw) / sys_dir.name if output_dir_raw else sys_dir
 
             files = list(self.walk(sys_dir))
+            if not output_dir_raw:  # noutra pasta de saída, a lista daqui continua valendo
+                playlists += [f for f in files if f.suffix.lower() == ".m3u"]
             # Faixas citadas por um CUE/GDI (Redump: "Game (Track 2).bin") entram pelo
             # CUE/GDI; comprimidas sozinhas virariam CHDs quebrados, uma por faixa.
             tracks = {
@@ -192,6 +210,7 @@ class RomCompressor(WholeRunStep):
 
         if not work:
             self.logger.info("Nenhuma ROM para comprimir.")
+            self._update_playlists(playlists, {})
             self._finish_step_metrics()
             return
 
@@ -257,7 +276,7 @@ class RomCompressor(WholeRunStep):
                 rvz_compression=rvz_compression,
                 rvz_level=rvz_level,
                 psp_format=psp_format,
-                system=system_name,
+                system=system_for_folder(system_name, aliases),
             )
             # A ISO vai embora: CSO/ZSO conferido só pelo cabeçalho não basta (um maxcso
             # cortado no meio passaria). Descomprime e compara com a origem.
@@ -286,7 +305,50 @@ class RomCompressor(WholeRunStep):
             if delete_original:
                 self._delete_originals(rom_file, dest)
 
+        # Simulação: os originais ainda estão no lugar, então diz quais vão sair.
+        leaving = (
+            {src: dest for src, dest, _, _ in work}
+            if delete_original and self._mode != ExecutionMode.NORMAL
+            else {}
+        )
+        self._update_playlists(playlists, leaving)
         self.end_files()
+
+    def _update_playlists(self, playlists: list[Path], leaving: dict[Path, Path]) -> None:
+        """
+        Faz cada .m3u citar o disco comprimido no lugar do original que saiu.
+
+        Só muda a linha cujo arquivo não existe mais (ou está em `leaving`) e que tem o
+        comprimido ao lado; vale também para listas que já estavam quebradas.
+        """
+        for playlist in playlists:
+            try:
+                old = playlist.read_bytes()
+                new = _updated_playlist(old, playlist.parent, leaving)
+                if new == old:
+                    continue
+                if self._mode == ExecutionMode.AUDIT:
+                    self._audit_record(
+                        action="update_playlist",
+                        source=str(playlist),
+                        reason="os discos citados foram comprimidos",
+                    )
+                    continue
+                if self._mode == ExecutionMode.DRY_RUN:
+                    self.logger.info(f"[DRY] Lista de discos: {playlist.name} citaria os novos")
+                    continue
+                self.replace_in_place(
+                    playlist,
+                    playlist,
+                    lambda tmp, data=new: tmp.write_bytes(data),  # type: ignore[misc]  # — data fixa o valor desta volta
+                    reason="a lista cita os discos comprimidos",
+                )
+            except (OSError, TrashError) as exc:
+                self.update_stat("error")
+                self.logger.error(f"{playlist.name}: a lista de discos não foi atualizada: {exc}")
+                continue
+            self.update_stat("playlists_updated")
+            self.logger.info(f"Lista de discos atualizada: {playlist.name}")
 
     def _check_output(
         self, success: bool, fmt: str, partial: Path, src: Path, level: str
@@ -394,6 +456,29 @@ class RomCompressor(WholeRunStep):
                 self.logger.debug(f"Original guardado: {f.name}")
             except (OSError, TrashError) as exc:
                 self.logger.warning(f"Não foi possível descartar {f.name}: {exc}")
+
+
+def _updated_playlist(data: bytes, folder: Path, leaving: dict[Path, Path]) -> bytes:
+    """
+    O conteúdo de um .m3u com os discos comprimidos (só a extensão de cada linha muda).
+
+    Fim de linha, comentários, BOM e o rótulo do RetroArch (`disco.cue|Nome`) ficam iguais.
+    """
+    lines = data.decode("utf-8", "surrogateescape").splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        cited = line.lstrip("\ufeff").split("|", 1)[0].strip()
+        if not cited or cited.startswith("#"):
+            continue
+        disc = folder / cited.replace("\\", "/")
+        if not disc.suffix:
+            continue
+        new = leaving.get(disc)
+        if new is None and not disc.exists():
+            options = (disc.with_suffix(ext) for ext in _COMPRESSED_EXTS)
+            new = next((d for d in options if d.exists()), None)
+        if new is not None:
+            lines[i] = line.replace(cited, cited[: -len(disc.suffix)] + new.suffix, 1)
+    return "".join(lines).encode("utf-8", "surrogateescape")
 
 
 def _sheet_tracks(sheet: Path) -> list[str]:

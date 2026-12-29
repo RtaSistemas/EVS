@@ -1215,3 +1215,177 @@ class TestSheetParsing:
         ):
             _run_compress()
         assert sorted(p.name for p in dc.iterdir() if p.is_file()) == ["game.chd"]
+
+
+# ---------------------------------------------------------------------------
+# Pastas do EmuDeck e listas de discos (.m3u)
+# ---------------------------------------------------------------------------
+
+
+def _compress_with_fakes(mode=ExecutionMode.NORMAL, audit=None):
+    from emupipeline.steps.step_compress import RomCompressor
+
+    rc = RomCompressor(mode=mode, audit=audit)
+    with (
+        patch("shutil.which", return_value=_REAL_BIN),
+        patch("emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output),
+        patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+    ):
+        rc.run()
+    return rc
+
+
+class TestEmuDeckFolders:
+    """O EmuDeck usa gc e megacd; antes o step só conhecia gamecube e segacd, e calava."""
+
+    @pytest.mark.parametrize(
+        ("folder", "ext"),
+        [
+            ("gc", "rvz"),
+            ("gamecube", "rvz"),
+            ("primehacks", "rvz"),
+            ("megacd", "chd"),
+            ("megacdjp", "chd"),
+            ("saturnjp", "chd"),
+            ("neogeocdjp", "chd"),
+            ("tg-cd", "chd"),
+            ("pcfx", "chd"),
+            ("amigacd32", "chd"),
+            ("cd32", "chd"),
+            ("PSX", "chd"),
+        ],
+    )
+    def test_folder_is_known(self, config_factory, tmp_project, folder, ext):
+        config_factory()
+        roms = tmp_project / "source" / "roms" / folder
+        roms.mkdir()
+        _make_iso(roms / "game.iso")
+        assert _compress_with_fakes().get_stats().get("compressed") == 1
+        assert (roms / f"game.{ext}").exists()
+
+    def test_the_users_own_folder_name_counts(self, config_factory, tmp_project):
+        config_factory({"catalog": {"system_aliases": {"Jogos do Cubo": "gc"}}})
+        roms = tmp_project / "source" / "roms" / "Jogos do Cubo"
+        roms.mkdir()
+        _make_iso(roms / "game.iso")
+        assert _compress_with_fakes().get_stats().get("compressed") == 1
+
+    def test_ps2_iso_is_still_a_dvd_under_another_folder_name(self, config_factory, tmp_project):
+        config_factory()
+        roms = tmp_project / "source" / "roms" / "playstation2"
+        roms.mkdir()
+        _make_iso(roms / "game.iso")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch(
+                "emupipeline.core.exec.subprocess.run", side_effect=_tool_writes_output
+            ) as mock_run,
+            patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+        ):
+            RomCompressor().run()
+        assert "createdvd" in mock_run.call_args.args[0]
+
+
+class TestPlaylists:
+    """O .m3u de um jogo de vários discos acompanha o disco comprimido."""
+
+    def _game(self, config_factory, tmp_project, playlist: bytes, **compress) -> Path:
+        config_factory({"compress": {"delete_original": True, **compress}})
+        psx = tmp_project / "source" / "roms" / "psx"
+        psx.mkdir()
+        for n in (1, 2):
+            (psx / f"G (Disc {n}).bin").write_bytes(b"\x00" * 32)
+            (psx / f"G (Disc {n}).cue").write_text(f'FILE "G (Disc {n}).bin" BINARY\n')
+        (psx / "G.m3u").write_bytes(playlist)
+        return psx
+
+    def test_points_to_the_compressed_discs(self, config_factory, tmp_project):
+        psx = self._game(config_factory, tmp_project, b"G (Disc 1).cue\nG (Disc 2).cue\n")
+        rc = _compress_with_fakes()
+        assert (psx / "G.m3u").read_bytes() == b"G (Disc 1).chd\nG (Disc 2).chd\n"
+        assert rc.get_stats()["playlists_updated"] == 1
+        assert not (psx / "G (Disc 1).cue").exists()
+
+    def test_the_rest_of_the_file_stays_the_same(self, config_factory, tmp_project):
+        text = "\ufeff#EXTM3U\r\n./G (Disc 1).CUE|Disco é 1\r\n\r\nG (Disc 9).cue".encode()
+        psx = self._game(config_factory, tmp_project, text)
+        (psx / "G (Disc 1).cue").rename(psx / "G (Disc 1).CUE")
+        _compress_with_fakes()
+        assert (psx / "G.m3u").read_bytes() == text.replace(b"1).CUE", b"1).chd")
+
+    def test_restore_brings_back_the_old_playlist(self, config_factory, tmp_project):
+        from emupipeline.core.trash import list_runs, restore
+
+        psx = self._game(config_factory, tmp_project, b"G (Disc 1).cue\nG (Disc 2).cue\n")
+        _compress_with_fakes()
+        (run,) = list_runs(tmp_project)
+        restore(tmp_project, run.run_id)
+        assert (psx / "G.m3u").read_bytes() == b"G (Disc 1).cue\nG (Disc 2).cue\n"
+        assert (psx / "G (Disc 1).cue").exists()
+
+    def test_nothing_changes_while_the_original_stays(self, config_factory, tmp_project):
+        psx = self._game(config_factory, tmp_project, b"G (Disc 1).cue\n", delete_original=False)
+        rc = _compress_with_fakes()
+        assert (psx / "G.m3u").read_bytes() == b"G (Disc 1).cue\n"
+        assert "playlists_updated" not in rc.get_stats()
+
+    def test_a_list_broken_before_is_repaired(self, config_factory, tmp_project):
+        """Comprimido por uma versão antiga (ou pelo EmuDeck): só a lista ficou para trás."""
+        config_factory()
+        psx = tmp_project / "source" / "roms" / "psx"
+        psx.mkdir()
+        (psx / "G.chd").write_bytes(b"chd")
+        (psx / "G.m3u").write_bytes(b"G.cue\n")
+        _compress_with_fakes()
+        assert (psx / "G.m3u").read_bytes() == b"G.chd\n"
+
+    def test_a_disc_in_a_subfolder(self, config_factory, tmp_project):
+        config_factory()
+        psx = tmp_project / "source" / "roms" / "psx"
+        (psx / "discos").mkdir(parents=True)
+        (psx / "discos" / "G.chd").write_bytes(b"chd")
+        (psx / "G.m3u").write_bytes(b"discos\\G.cue\n")
+        _compress_with_fakes()
+        assert (psx / "G.m3u").read_bytes() == b"discos\\G.chd\n"
+
+    def test_separate_output_folder_leaves_the_list(self, config_factory, tmp_project):
+        psx = self._game(
+            config_factory,
+            tmp_project,
+            b"G (Disc 1).cue\n",
+            output_dir=str(tmp_project / "output" / "chd"),
+        )
+        _compress_with_fakes()
+        assert (psx / "G.m3u").read_bytes() == b"G (Disc 1).cue\n"
+
+    def test_a_failure_is_an_error_and_keeps_the_list(self, config_factory, tmp_project):
+        psx = self._game(config_factory, tmp_project, b"G (Disc 1).cue\n")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        with patch.object(RomCompressor, "replace_in_place", side_effect=OSError("cheio")):
+            rc = _compress_with_fakes()
+        assert (psx / "G.m3u").read_bytes() == b"G (Disc 1).cue\n"
+        assert rc.get_stats()["error"] == 1
+
+    def test_dry_run_only_tells(self, config_factory, tmp_project, caplog):
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+
+        psx = self._game(config_factory, tmp_project, b"G (Disc 1).cue\n")
+        add_global_handler(caplog.handler)
+        try:
+            _compress_with_fakes(ExecutionMode.DRY_RUN)
+        finally:
+            remove_global_handler(caplog.handler)
+        assert (psx / "G.m3u").read_bytes() == b"G (Disc 1).cue\n"
+        assert "G.m3u" in caplog.text
+
+    def test_audit_records_it(self, config_factory, tmp_project):
+        psx = self._game(config_factory, tmp_project, b"G (Disc 1).cue\n")
+        audit = AuditReport()
+        _compress_with_fakes(ExecutionMode.AUDIT, audit)
+        assert (psx / "G.m3u").read_bytes() == b"G (Disc 1).cue\n"
+        assert [e.source for e in audit.entries() if e.action == "update_playlist"] == [
+            str(psx / "G.m3u")
+        ]
