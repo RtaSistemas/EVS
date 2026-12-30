@@ -179,7 +179,8 @@ class RomsConfig(Section):
     """nonmerged: cada ZIP completo (recomendado para EmuDeck); split: clones apontam para o
     pai; merged: clones e pai no mesmo ZIP."""
     filter_regions: str = "WORLD,USA"
-    """Ordem de preferência das regiões no desempate (ex.: WORLD,BRA,USA,EUR,JPN)."""
+    """Ordem de preferência das regiões no desempate (ex.: WORLD,BRA,USA,EUR,JPN).
+    Só vale com exclude_clones ligado."""
     threads_io: int = Field(default=4, ge=1, le=16)
     """Leituras e gravações do IGIR ao mesmo tempo (2–4 em HD, até 8 em SSD NVMe)."""
     generate_bios_file: bool = False
@@ -194,7 +195,7 @@ class RomsConfig(Section):
     @field_validator("filter_regions")
     @classmethod
     def _regions(cls, v: str) -> str:
-        # Cada região vira um argumento do igir: nada que pareça opção ("--output") passa.
+        # A lista vai para o igir: nada que pareça opção ("--output") passa.
         codes = [c.strip().upper() for c in v.split(",") if c.strip()]
         if not codes or not all(_REGION.fullmatch(c) for c in codes):
             raise ValueError(

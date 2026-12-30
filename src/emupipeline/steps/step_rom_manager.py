@@ -36,14 +36,14 @@ class RomManager(WholeRunStep):
 
     def run(self, **kwargs: Any) -> None:
         self._start_step_metrics()
-        igir = binary_path("igir")
-        if igir is None:
-            self.logger.error("igir não encontrado. Instale com: emupipeline tools install igir")
-            return
-
         roms_cfg = self.config.get("roms")
         if not getattr(roms_cfg, "enable_igir", True):
             self.logger.info("IGIR desabilitado no config (roms.enable_igir=false). Pulando.")
+            return
+
+        igir = binary_path("igir")
+        if igir is None:
+            self.logger.error("igir não encontrado. Instale com: emupipeline tools install igir")
             return
 
         # Seleciona DATs gerados (preferido) ou DAT mestre como fallback
@@ -71,12 +71,16 @@ class RomManager(WholeRunStep):
             output_roms,
             "--merge-roms",
             merge_mode,
-            "--prefer-regions",
-            *regions.split(","),
-            "--threads",
+            "--reader-threads",
+            threads_io,
+            "--writer-threads",
             threads_io,
             "--verbose",
         ]
+        if getattr(roms_cfg, "exclude_clones", True):
+            # O igir só escolhe por região com --single (um jogo por família), que
+            # tiraria os clones de quem pediu para mantê-los.
+            cmd += ["--single", "--prefer-region", regions]
 
         if self._mode == ExecutionMode.AUDIT:
             self._audit_record(

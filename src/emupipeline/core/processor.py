@@ -833,9 +833,11 @@ class BaseProcessor(ABC):
                 result = run_program(cmd, timeout=timeout)
                 if result.returncode == 0:
                     return True
+                # Há programa que escreve o erro na saída normal (igir).
+                reason = result.stderr if result.stderr.strip() else result.stdout or ""
                 self.logger.error(
                     f"Comando falhou (código {result.returncode}) em {src_name}:\n"
-                    f"{result.stderr[-stderr_tail:]}"
+                    f"{reason.rstrip()[-stderr_tail:]}"
                 )
                 if dest and dest.exists():
                     dest.unlink()

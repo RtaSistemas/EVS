@@ -247,3 +247,76 @@ class TestNormalMode:
         cmd = mock_run.call_args[0][0]
         dat_idx = cmd.index("--dat") + 1
         assert "*.dat" in cmd[dat_idx]
+
+
+# ---------------------------------------------------------------------------
+# Opções do igir 5.x (conferidas com o programa real em tests/integration)
+# ---------------------------------------------------------------------------
+
+
+class TestIgirOptions:
+    def _cmd(self, config_factory, **roms) -> list[str]:
+        config_factory({"roms": {"enable_igir": True, **roms}})
+        from emupipeline.steps.step_rom_manager import RomManager
+
+        done = MagicMock(returncode=0, stdout="", stderr="")
+        with (
+            patch("shutil.which", return_value="/usr/bin/igir"),
+            patch("emupipeline.core.exec.subprocess.run", return_value=done) as mock_run,
+        ):
+            RomManager().run()
+        return mock_run.call_args.args[0]
+
+    def test_regions_are_one_argument_and_need_single(self, config_factory, tmp_project):
+        cmd = self._cmd(config_factory, filter_regions="WORLD,USA", exclude_clones=True)
+        assert cmd[cmd.index("--prefer-region") + 1] == "WORLD,USA"
+        assert "--single" in cmd
+        assert "--prefer-regions" not in cmd and "USA" not in cmd
+
+    def test_clones_kept_means_no_region_choice(self, config_factory, tmp_project):
+        """--single tiraria os clones que o usuário pediu para manter."""
+        cmd = self._cmd(config_factory, exclude_clones=False)
+        assert "--single" not in cmd and "--prefer-region" not in cmd
+
+    def test_threads(self, config_factory, tmp_project):
+        cmd = self._cmd(config_factory, threads_io=3)
+        assert cmd[cmd.index("--reader-threads") + 1] == "3"
+        assert cmd[cmd.index("--writer-threads") + 1] == "3"
+        assert "--threads" not in cmd
+
+
+class TestDisabledWithoutIgir:
+    def test_disabled_does_not_need_igir(self, config_factory, tmp_project, caplog):
+        """enable_igir=false é a saída para quem não tem o igir; antes o step falhava."""
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+        from emupipeline.steps.step_rom_manager import RomManager
+
+        config_factory({"roms": {"enable_igir": False}})
+        add_global_handler(caplog.handler)
+        try:
+            with patch("shutil.which", return_value=None):
+                RomManager().run()
+        finally:
+            remove_global_handler(caplog.handler)
+        assert "não encontrado" not in caplog.text
+        assert "desabilitado" in caplog.text
+
+
+class TestIgirError:
+    def test_the_reason_comes_from_stdout(self, config_factory, tmp_project, caplog):
+        """O igir escreve o erro na saída normal; o log mostrava só "falhou (código 1)"."""
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+        from emupipeline.steps.step_rom_manager import RomManager
+
+        config_factory({"roms": {"enable_igir": True}})
+        failed = MagicMock(returncode=1, stdout="ajuda\nERROR: Unknown command: USA\n", stderr="")
+        add_global_handler(caplog.handler)
+        try:
+            with (
+                patch("shutil.which", return_value="/usr/bin/igir"),
+                patch("emupipeline.core.exec.subprocess.run", return_value=failed),
+            ):
+                RomManager().run()
+        finally:
+            remove_global_handler(caplog.handler)
+        assert "Unknown command: USA" in caplog.text
