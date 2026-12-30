@@ -14,6 +14,11 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **Comparar dois dispositivos:** `emupipeline catalog diff pc deck` mostra o que falta em cada um (com o espaço necessário), os jogos iguais com outro nome ou pasta, e os de mesmo nome em outro formato ou versão (ISO num lado, CHD no outro). A comparação é pelo conteúdo. `--system` limita a um sistema e `--csv` grava a lista inteira.
 - **Comprimir, pastas do EmuDeck:** `gc`, `megacd`, `tg-cd`, `primehacks`, `pcfx`, `amigacd32` e as variantes japonesas eram puladas sem aviso (só `gamecube` e `segacd` valiam). O step agora usa a tabela de nomes do catálogo e os apelidos de `catalog.system_aliases`.
 - **Comprimir, jogos de vários discos:** com `delete_original`, o `.m3u` continuava citando o `.cue` que saiu. Agora cita o disco comprimido, e listas que já estavam quebradas são consertadas. A lista anterior vai para a pasta de originais.
+- **Organizar ROMs (step 2) nunca funcionava com o igir 5:** o comando usava `--prefer-regions` e `--threads`, que não existem; o igir recusava e o pipeline parava no step 2. Agora usa `--single --prefer-region` (só com `exclude_clones`), `--reader-threads` e `--writer-threads`, e um teste roda o igir de verdade no CI.
+- **Organizar ROMs, `enable_igir: false`:** o step falhava por falta do igir mesmo desligado. Agora é pulado.
+- **Mensagem de erro de programa externo:** se ele escreve o erro na saída normal (igir), o motivo aparece no log.
+- **Configurações, seletor de pasta:** "Nova pasta" ou "Escolher" logo depois de digitar um caminho valiam para a pasta anterior. Os botões esperam a lista carregar.
+- **README:** telas atuais do painel, com a principal no começo.
 
 ### 🛡️ Correções do lote N (2026-12-18)
 

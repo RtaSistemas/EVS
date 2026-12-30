@@ -8,6 +8,10 @@
 
 Version 5.0 · Linux PC (desktop) · FBNeo and MAME arcade sets
 
+You can use the **Control Center**, a page that opens in your browser (`emupipeline --web`), or the terminal.
+
+![The Control Center after a simulation of the full pipeline](docs/images/control-center.webp)
+
 ---
 
 ## Contents
@@ -853,7 +857,9 @@ flowchart TD
 
 The Control Center is a web page that runs on your own computer. Use it to choose steps, start a run, and watch the progress and the log.
 
-![EmuPipeline Control Center after a simulated run](docs/images/control-center.webp)
+The first picture of this document shows the main screen. This is the **Settings** window:
+
+![The Settings window, with the options of the video step](docs/images/settings.webp)
 
 ### Start it
 
@@ -1137,7 +1143,7 @@ mindmap
 | `global` | `threads` | `4` | Number of parallel workers. Use your CPU core count. |
 | `global` | `structured_logging` | `false` | `true` writes the log file as JSON. |
 | `roms` | `merge_mode` | `nonmerged` | `nonmerged`, `split`, or `merged`. |
-| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference: comma-separated codes of 2–5 letters (normalized to upper case). |
+| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference: comma-separated codes of 2–5 letters (normalized to upper case). It is used only when `exclude_clones` is `true`. |
 | `roms` | `exclude_clones` | `true` | Remove clone games. |
 | `roms` | `blacklist` | empty | Remove games with these words in the title. |
 | `roms` | `threads_io` | `4` | IGIR threads. Use 2–4 for an HDD, up to 8 for an SSD. |
