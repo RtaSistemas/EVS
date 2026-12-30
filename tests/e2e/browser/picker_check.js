@@ -18,8 +18,10 @@ const { chromium } = require("playwright");
   // A primeira listagem (a home, ao abrir) responde devagar: chega DEPOIS da que o
   // usuário pediu ao digitar o caminho. A tela tem que ficar na pasta pedida.
   let firstListing = true;
+  let slow = 0;
   await page.route("**/api/fs/dirs**", async (route) => {
     if (firstListing) { firstListing = false; await new Promise((r) => setTimeout(r, 1500)); }
+    if (slow) await new Promise((r) => setTimeout(r, slow));
     await route.continue();
   });
   await page.goto(url);
@@ -51,10 +53,12 @@ const { chromium } = require("playwright");
   out.folderTitle = await page.textContent("#picker-title");
   out.mkdirVisible = await page.isVisible("#btn-picker-mkdir");
   out.shortcuts = await page.locator("#picker-shortcuts button").count();
+  // Lista lenta e clique logo em seguida: a pasta nova tem que nascer na pasta pedida.
+  slow = 700;
   await page.fill("#picker-goto", root);
   await page.press("#picker-goto", "Enter");
-  await page.waitForSelector(".picker-dir");
   await page.click("#btn-picker-mkdir");
+  slow = 0;
   await page.waitForFunction((r) => document.querySelector("#picker-path").textContent === `${r}/Nova pasta`, root);
   await page.click("#btn-picker-choose");
   out.imagesValue = await page.inputValue("#cfg-paths-images");

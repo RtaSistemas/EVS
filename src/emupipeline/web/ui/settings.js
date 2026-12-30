@@ -555,6 +555,15 @@ async function browsePicker(target) {
   const file = picker.kind === "file";
   const hidden = $("#picker-hidden").checked;
   const mine = ++pickerRequest;
+  // Até a lista chegar, "Nova pasta" e "Escolher" valeriam para a pasta anterior.
+  const buttons = [$("#btn-picker-mkdir"), $("#btn-picker-choose")];
+  const focused = buttons.find((b) => b === document.activeElement);
+  buttons.forEach((b) => { b.disabled = true; });
+  const ready = () => {
+    if (mine !== pickerRequest) return;
+    buttons.forEach((b) => { b.disabled = false; });
+    if (focused && document.activeElement === document.body) focused.focus();
+  };
   let data;
   try {
     data = await api(`/api/fs/dirs?path=${encodeURIComponent(target)}&files=${file}&hidden=${hidden}`);
@@ -562,8 +571,10 @@ async function browsePicker(target) {
     if (mine !== pickerRequest) return;
     if (target) { toast(`${e.message} Mostrando a home.`, true); return browsePicker(""); }
     toast(e.message, true);
+    ready();
     return;
   }
+  ready();
   if (mine !== pickerRequest || cfgState.picker !== picker) return;
   picker.current = data.path;
   $("#picker-path").textContent = data.path;
