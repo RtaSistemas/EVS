@@ -271,7 +271,10 @@ class TestNotTwice:
         env.make(post_preset=None)().run()
         presets = ImagePresets(mode=ExecutionMode.NORMAL)
         presets.run()
-        assert presets.get_stats()["applied"] == 2
+        # O simulador grava o mesmo WebP para as duas, e o registro é por conteúdo: se uma
+        # termina antes de a outra começar, a outra conta como feita.
+        stats = presets.get_stats()
+        assert stats["applied"] + stats.get("already_done", 0) == 2
         up = env.make(post_preset=None)()
         up.run()
         assert len(_calls(env)) == 2
