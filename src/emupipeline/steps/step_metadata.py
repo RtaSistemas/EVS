@@ -5,8 +5,10 @@
 - A imagem de cada jogo é procurada onde o step 5 a coloca (`step_organize.image_stem`:
   `images.organization_mode`, clone com o nome do parent), em qualquer extensão de imagem.
 - gamelist.xml que já existe: o ES-DE grava nele favoritos, contagem de partidas,
-  descrições do scraper… Cada jogo (casado por `<path>`) mantém os campos que este
-  step não gera; os que ele gera ficam com o valor novo. Jogos que o step não gera
+  descrições do scraper… Cada jogo (casado por `<path>`) mantém o que já tem: o nome,
+  a descrição, o gênero e a imagem que estão lá vencem os do DAT (D32). O step só
+  preenche o que está vazio, a descrição que ele mesmo gerou (`Driver: …`) e a imagem
+  que não existe mais (virou WebP). Jogos que o step não gera
   (CHD, outros sistemas) continuam no arquivo. O anterior vai para a pasta de
   originais e o novo é gravado de forma atômica; se o resultado é igual ao que já
   está lá, nada é gravado nem guardado.
@@ -32,6 +34,8 @@ if TYPE_CHECKING:
 # Extensões procuradas, nesta ordem (o WebP do step 6 primeiro).
 _IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif")
 
+
+_OUR_DESC = "Driver: "  # começo da descrição que este step gera (não é texto do usuário)
 
 _NAMES = 15  # nomes citados no aviso
 
@@ -76,13 +80,9 @@ class MetadataGenerator(WholeRunStep):
         imgs_dir = Path(str(self.config.get("paths", "images")))
         xml_out = Path(str(self.config.get("paths", "output_xml")))
         catver_raw = self.config.get("paths", "catver_ini")
-        catver = Path(str(catver_raw)) if catver_raw else None
         org_mode = str(getattr(self.config.get("images"), "organization_mode", "subfolders"))
 
-        # Carrega catver.ini se disponível
-        genres: dict[str, str] = {}
-        if catver and Path(str(catver)).exists():
-            genres = self._load_catver(Path(str(catver)))
+        genres = self._genres(Path(str(catver_raw)) if catver_raw else None)
 
         root = ET.Element("gameList")
         count = 0
@@ -107,7 +107,7 @@ class MetadataGenerator(WholeRunStep):
                 legacy[old_entry] = entry
             ET.SubElement(game_el, "path").text = entry
             ET.SubElement(game_el, "name").text = game.description
-            ET.SubElement(game_el, "desc").text = f"Driver: {game.driver}"
+            ET.SubElement(game_el, "desc").text = f"{_OUR_DESC}{game.driver}"
             ET.SubElement(game_el, "genre").text = genres.get(rom_name, "")
             if img_path:
                 ET.SubElement(game_el, "image").text = _gamelist_path(img_path, xml_out.parent)
@@ -165,16 +165,35 @@ class MetadataGenerator(WholeRunStep):
             )
             return
         generated = {_entry_path(g): g for g in root.findall("game")}
+        kept = 0
         for old in old_root:
             key = _entry_path(old)
             new = generated.get(legacy.get(key, key)) if old.tag == "game" else None
             if new is None:
                 root.append(old)  # jogo (ou elemento) que este step não gera
                 continue
-            ours = {child.tag for child in new}
-            for child in old:
-                if child.tag not in ours:
-                    new.append(child)
+            if _keep_user_fields(new, old, xml_out.parent):
+                kept += 1
+        if kept:
+            self.update_stat("kept_texts", kept)
+            self.logger.info(
+                f"{kept} jogo(s) com o nome, a descrição, o gênero ou a imagem que já estavam no "
+                "gamelist.xml (diferentes dos do DAT). Para usar os do DAT, apague o campo."
+            )
+
+    def _genres(self, catver: Path | None) -> dict[str, str]:
+        """Gêneros do catver.ini; configurado mas inútil, avisa (os gêneros sairiam vazios)."""
+        if catver is None:
+            return {}
+        if not catver.is_file():
+            self.logger.warning(f"catver.ini não existe: {catver}. Os jogos ficam sem gênero.")
+            return {}
+        genres = self._load_catver(catver)
+        if not genres:
+            self.logger.warning(
+                f"{catver}: nenhum gênero na seção [Category]. Os jogos ficam sem gênero."
+            )
+        return genres
 
     @staticmethod
     def _load_catver(path: Path) -> dict[str, str]:
@@ -191,6 +210,34 @@ class MetadataGenerator(WholeRunStep):
                 name, genre = line.split("=", 1)
                 genres[name.strip().lower()] = genre.strip()
         return genres
+
+
+def _keep_user_fields(new: ET.Element, old: ET.Element, base: Path) -> bool:
+    """
+    Põe em `new` o que `old` tem; True se um texto do usuário venceu um valor diferente.
+
+    `base`: a pasta do gamelist (a imagem é relativa a ela).
+    """
+    kept = False
+    for child in old:
+        ours = new.find(child.tag)
+        if ours is None:
+            new.append(child)
+            continue
+        text = (child.text or "").strip()
+        if child.tag == "path" or not _is_the_users(child.tag, text, base):
+            continue
+        if text != (ours.text or ""):
+            kept = True
+        ours.text = child.text
+    return kept
+
+
+def _is_the_users(tag: str, text: str, base: Path) -> bool:
+    """O valor que já estava no gamelist fica? (vazio, gerado por nós ou imagem que sumiu: não)"""
+    if not text or (tag == "desc" and text.startswith(_OUR_DESC)):
+        return False
+    return tag != "image" or (base / Path(text).expanduser()).exists()
 
 
 def _find_image(stem: Path | None) -> Path | None:

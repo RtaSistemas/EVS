@@ -245,7 +245,36 @@ class TestToolContract:
         rec = _Recorder(_proc())
         with _with(rec):
             assert verify.disc_image(fmt, path) == verify.Verified(f"{tool} verify ok")
-        assert rec.calls == [([tool, "verify", "-i", str(path)], verify.TOOL_TIMEOUT_S)]
+        assert rec.calls == [([tool, "verify", "-i", str(path)], 3600)]
+
+    @pytest.mark.parametrize(("minutes", "seconds"), [(90, 5400), (0, None)])
+    def test_the_time_limit_comes_from_the_config(
+        self, tmp_path: Path, config_factory: Any, minutes: int, seconds: int | None
+    ) -> None:
+        config_factory({"compress": {"timeout_min": minutes}})
+        rec = _Recorder(_proc())
+        with _with(rec):
+            assert verify.chd(tmp_path / "g.chd")
+        assert [t for _, t in rec.calls] == [seconds]
+
+    @pytest.mark.parametrize("fmt", ["chd", "cso"])
+    def test_over_the_limit_says_how_to_change_it(self, tmp_path: Path, fmt: str) -> None:
+        import subprocess
+
+        src, out = tmp_path / "g.iso", tmp_path / f"g.{fmt}"
+        src.write_bytes(b"ISO")
+        out.write_bytes(b"CISO" + b"\0" * 100)
+
+        def slow(cmd: list[str]) -> None:
+            raise subprocess.TimeoutExpired(cmd, 3600)
+
+        with _with(_Recorder(on_call=slow)):
+            checked = verify.disc_image(fmt, out, src, level="full")
+        tool = {"chd": "chdman verify", "cso": "maxcso"}[fmt]
+        assert checked == verify.Failed(
+            f"{tool}: passou do limite de 60 min e foi parado. "
+            "Para mudar: compress.timeout_min (0 = sem limite)"
+        )
 
     def test_maxcso_command_and_temp_folder(self, tmp_path: Path) -> None:
         src, out = tmp_path / "g.iso", tmp_path / "g.cso"
@@ -259,7 +288,7 @@ class TestToolContract:
         ((cmd, timeout),) = rec.calls
         raw = Path(cmd[-1])
         assert cmd == ["maxcso", "--decompress", str(out), "-o", str(raw)]
-        assert timeout == verify.TOOL_TIMEOUT_S
+        assert timeout == 3600
         assert raw.name == "raw.iso"
         assert raw.parent.parent == tmp_path  # no mesmo disco do arquivo
         assert raw.parent.name.startswith(".verify_")

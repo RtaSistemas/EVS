@@ -474,3 +474,27 @@ class TestWalkSkipped:
         assert self._skipped(tmp_path, max_depth=1) == ["a/b"]
         assert self._skipped(tmp_path, recursive=False) == ["a"]
         assert self._skipped(tmp_path) == []
+
+
+class TestWalkUnreadable:
+    def test_a_folder_that_cannot_be_read_is_told(self, tmp_path: Path, monkeypatch: Any) -> None:
+        """Antes: uma pasta sem permissão sumia da varredura, sem aviso."""
+        import os
+
+        from emupipeline.core.paths import walk_files
+
+        (tmp_path / "ok").mkdir()
+        (tmp_path / "ok" / "a").write_bytes(b"x")
+        (tmp_path / "trancada").mkdir()
+        real = os.scandir
+
+        def scandir(path: Any) -> Any:
+            if Path(path).name == "trancada":
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path)
+
+        monkeypatch.setattr(os, "scandir", scandir)
+        skipped: list[Path] = []
+        assert [p.name for p in walk_files(tmp_path, on_skip=skipped.append)] == ["a"]
+        assert skipped == [tmp_path / "trancada"]
+        assert [p.name for p in walk_files(tmp_path)] == ["a"]  # sem on_skip: segue

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from emupipeline.core import imaging
+from emupipeline.core import imaging, limits
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.paths import walk_files
 from emupipeline.steps.step_upscale import (
@@ -49,6 +49,7 @@ class _Bench:
     models_dir: Path
     scale: int
     work: Path
+    timeout: float | None  # segundos por imagem (upscale.timeout_min)
     device: dict[str, str]  # gpu e jobs de upscale (os mesmos do step)
 
 
@@ -72,7 +73,7 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
         **bench.device,
     )
     started = time.monotonic()
-    result = run_program(cmd, timeout=1800)
+    result = run_program(cmd, timeout=bench.timeout)
     seconds = time.monotonic() - started
     if result.returncode != 0 or not out.is_file():
         # O upscayl-bin escreve o erro no stderr (o stdout é só o andamento).
@@ -103,7 +104,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
             print(problem, file=sys.stderr)
             return 1
     src = Path(str(cfg.get("paths", "images") or ""))
-    images = [p for p in walk_files(src) if p.suffix.lower() in IMAGE_EXTS][: args.images]
+    found = [p for p in walk_files(src) if p.suffix.lower() in IMAGE_EXTS]
+    images = found[: args.images]
     if not images:
         print(f"Nenhuma imagem em {src} (paths.images).", file=sys.stderr)
         return 1
@@ -111,9 +113,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
     tiles = [int(t) for t in args.tiles.split(",")]
 
     rows: list[dict[str, str]] = []
+    print(
+        f"{len(images)} de {len(found)} imagem(ns): {', '.join(p.name for p in images)}  "
+        "(--images muda quantas)"
+    )
     print(f"\n{'Modelo':<30} {'tile':>5} {'s/imagem':>9} {'RMSE':>8}")
     with tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp:
-        bench = _Bench(binary, models_dir, scale, Path(tmp), device_options(up))
+        bench = _Bench(
+            binary, models_dir, scale, Path(tmp), limits.seconds(up.timeout_min), device_options(up)
+        )
         for model in models:
             for tile in tiles:
                 try:
@@ -132,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
                         "rmse": f"{err:.5f}",
                     }
                 )
+    if not rows:
+        print("Nenhum modelo funcionou (motivos acima); sem relatório.", file=sys.stderr)
+        return 1
     reports = Path(str(cfg.get("paths", "output_reports")))
     reports.mkdir(parents=True, exist_ok=True)
     report = reports / f"upscale-bench-{datetime.now():%Y%m%d-%H%M%S}.csv"

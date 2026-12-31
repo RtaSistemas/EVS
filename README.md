@@ -430,6 +430,8 @@ It compares the names of the `.zip` files in `paths.input_roms` with the names i
 
 **Goal:** Show which files two folders have in common and which files are only in one folder.
 
+Two files are the same if they have the same name **and the same content** (SHA-256; only files of equal size are read). A file with the same name and other content is counted apart, not as common. The log names the first 15 files of each group. The per-file report has every file.
+
 If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`.
 
 > **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. When `copy_common` is `true`, the configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file), an empty folder, or a folder from an older version that only has files with the names it will copy again; otherwise it stops and deletes nothing. Simulate and audit say when the folder would be refused.
@@ -552,7 +554,7 @@ flowchart TD
 ```
 
 - `videos.crf` sets quality. Lower is better and larger. `28` is good for retro videos.
-- Every video, audio, and subtitle track goes into the new `.mp4` (text subtitles become `mov_text`). If the new file has a different number of tracks of any of these kinds, it fails the check and the original stays. Attachments (for example fonts in an MKV) are not copied: MP4 cannot hold them. Picture subtitles (PGS, VobSub) do not fit in MP4, so such a video stays as it is (error in the summary).
+- Every video, audio, and subtitle track goes into the new `.mp4` (text subtitles become `mov_text`). If the new file has a different number of tracks of any of these kinds, it fails the check and the original stays. Attachments (for example fonts in an MKV) and data tracks are not copied: MP4 cannot hold them. A warning names them for each video. Picture subtitles (PGS, VobSub) do not fit in MP4, so such a video stays as it is (error in the summary).
 - The program writes the new file first and replaces the old file only at the end. A crash cannot leave a broken video.
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
 - Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is larger than the old file, the line is a warning.
@@ -567,10 +569,12 @@ flowchart TD
 
 - The game path and the picture path are relative to the folder of `gamelist.xml` (`./sf2.zip`, as EmulationStation reads them). A file outside that folder gets its full path. Put `gamelist.xml` in the ROM folder of the system.
 - If nothing changed, the file is not written again.
+- **Your text stays.** A name, description, category, or picture that is already in the file (yours, or from a scraper) wins over the one from the DAT. The step fills only what is empty, its own old description (`Driver: …`), and a picture that does not exist any more. To use the text of the DAT, delete the field.
+- If `paths.catver_ini` is set but the file does not exist or has no categories, a warning says so.
 
 ### 7.10 KPI report (`kpi_report`)
 
-**Goal:** Show how many files each folder has and how much disk space it uses. It writes `kpi.csv` to `paths.output_reports`.
+**Goal:** Show how many files each folder has and how much disk space it uses. It writes `kpi.csv` to `paths.output_reports`. A warning names each folder that does not exist and what could not be counted.
 
 ### 7.11 Port launchers (`ports_launchers`) — manual
 
@@ -585,6 +589,8 @@ Each sub-folder of `ports.source_dir` is one port. For each port, the step finds
 
 Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` and `mangohud` before the command. For Windows ports, `ports.windows_environment` sets extra variables such as `ESYNC` and `FSYNC`.
 
+If you edited a launcher, the step makes it again and keeps yours in `.emupipeline-original/`, with a warning. A launcher that did not change is not written.
+
 Each name and value goes into `autorun.sh` quoted, so a folder name with spaces, quotes, or `$(…)` cannot run a command. A Linux program runs as `./name` from its folder. A folder whose name has a control character (for example a line break) is skipped with a warning.
 
 ### 7.12 Compress ROMs (`compress_roms`)
@@ -597,7 +603,8 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 | **RVZ** | `gc` (`gamecube`), `wii`, `primehacks` | `DolphinTool` |
 | **CSO** or **ZSO** | `psp` | `maxcso` |
 
-- Sub-folders with other names are ignored.
+- Sub-folders with other names are ignored. The log lists the ones with disc images, the discs outside a system folder, and the formats that the step does not compress (for example `.zip`: extract it first).
+- If two discs would become the same file (`a.cue` and `a.iso`), only one is compressed. A warning names the other: rename it.
 - If the program for a format is missing, the step skips that system and writes a warning.
 - If the compressed file exists, the step skips it.
 - Other known names of the same system work too, and your own names in `catalog.system_aliases` ([section 11](#11-rom-catalog-compare-devices)).
@@ -1229,7 +1236,7 @@ mindmap
 | `unmatched_images.txt` | Organize pictures | `paths.output_reports` | Pictures with no game. |
 | `kpi.csv` | KPI report | `paths.output_reports` | File counts and disk use. |
 | `metrics.json` | `--pipeline` | `paths.output_reports` | Time and counts for each step. |
-| `<step>-<date>.csv` | Steps that handle files one by one (videos, WebP, ROM compression, organize pictures), only in Execute mode | `paths.output_reports` | One line for each file: result, reason, size before and after, change in %, seconds, details. Open it in a spreadsheet program. |
+| `<step>-<date>.csv` | Steps that handle files one by one (videos, WebP, ROM compression, organize pictures, compare folders), only in Execute mode | `paths.output_reports` | One line for each file: result, reason, size before and after, change in %, seconds, details. Open it in a spreadsheet program. |
 | `audit_report.json`, `audit_report.html` | `--audit` with `--pipeline` | `paths.output_reports` | List of planned actions. |
 | `catalog.db` | `emupipeline catalog` | `paths.catalog_db` | The ROM catalog (SQLite). You can copy it to other computers. |
 

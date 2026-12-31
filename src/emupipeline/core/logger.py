@@ -80,6 +80,7 @@ _TEXT_FMT = _PrintableFormatter(
 )
 
 _configured: set[str] = set()
+_no_file: set[Path] = set()  # arquivos de log que falharam (avisados uma vez)
 
 # Handlers extras ligados a todos os loggers do pipeline (ex.: painel web).
 # Os loggers usam propagate=False, então um handler no root não recebe nada.
@@ -119,6 +120,7 @@ def reset_loggers(*, clear_global: bool = False) -> None:
             logger.removeHandler(handler)
             handler.close()
     _configured.clear()
+    _no_file.clear()
     if clear_global:
         for name in list(logging.root.manager.loggerDict):
             lg = logging.getLogger(name)
@@ -126,6 +128,16 @@ def reset_loggers(*, clear_global: bool = False) -> None:
                 if handler in _global_handlers:
                     lg.removeHandler(handler)
         _global_handlers.clear()
+
+
+def _warn_no_file(logger: logging.Logger, path: Path, exc: OSError) -> None:
+    """Sem arquivo de log: diz uma vez (cada step tem o seu logger)."""
+    if path not in _no_file:
+        _no_file.add(path)
+        logger.warning(
+            f"não consigo gravar o arquivo de log {path}: {exc}. O log fica só na tela "
+            "(a pasta é paths.output_logs)."
+        )
 
 
 def setup_logger(name: str) -> logging.Logger:
@@ -177,7 +189,7 @@ def setup_logger(name: str) -> logging.Logger:
             fh.setFormatter(JsonFormatter() if use_json else _TEXT_FMT)
             fh.setLevel(logging.DEBUG)
             logger.addHandler(fh)
-        except OSError:
-            pass
+        except OSError as exc:
+            _warn_no_file(logger, log_dir / "pipeline.log", exc)
 
     return logger

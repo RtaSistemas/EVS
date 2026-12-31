@@ -128,12 +128,16 @@ def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
     runs = purge(base, older_than_days=args.older_than, dry_run=args.dry_run)
     verb = "Apagaria" if args.dry_run else "Apagado"
     freed = 0
+    gone = [r for r in runs if r.trash_dirs]
     for r in runs:
+        for d in r.missing_dirs:
+            _say(f"  ⚠ {r.run_id}: não encontrada (disco desligado?), continua na lista: {d}")
+    for r in gone:
         freed += r.bytes
         _say(f"  {verb}: {r.run_id}  ({r.files} arquivo(s), {human_size(r.bytes)})")
     if not runs:
         _say(f"  Nenhuma execução com mais de {args.older_than:g} dia(s).")
-    else:
+    elif gone:
         what = "a liberar" if args.dry_run else "liberados"
         _say(f"\n  {human_size(freed)} {what}.")
     return 0

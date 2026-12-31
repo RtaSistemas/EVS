@@ -25,7 +25,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from emupipeline.core import done, imaging, presets, triage
+from emupipeline.core import done, imaging, limits, presets, triage
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
@@ -37,7 +37,6 @@ from emupipeline.tools.locate import binary_path, installed_data_dir
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 INSTALL_HINT = "Instale com: emupipeline tools install upscayl"
 NCNN_MAGIC = "7767517"  # primeira linha de todo .param do NCNN
-TIMEOUT_S = 1800  # por imagem
 
 
 def upscayl_command(  # noqa: PLR0913 — cada opção do upscayl-bin, nomeada
@@ -141,6 +140,7 @@ class Upscaler(BaseProcessor):
         self._device = device_options(up)
         self._post_name = getattr(up, "post_preset", None)
         self._route = bool(getattr(up, "route", False))
+        self._limit = int(getattr(up, "timeout_min", 0))
         self._max_side = int(getattr(up, "max_long_side", 0))
         self.skip_hints["skipped_large_enough"] = (
             f"lado maior acima de {self._max_side} px. Muda em upscale.max_long_side (0 = sem limite)"
@@ -311,7 +311,7 @@ class Upscaler(BaseProcessor):
         before = freed_size(file_path)
         raw = dest.with_name(f".{dest.stem}.raw.{self._fmt}")
         try:
-            result = run_program(self._command(file_path, raw), timeout=TIMEOUT_S)
+            result = run_program(self._command(file_path, raw), timeout=limits.seconds(self._limit))
             said = " ".join(f"{result.stdout or ''} {result.stderr or ''}".split())[-200:]
             if result.returncode != 0:
                 self.logger.error(
@@ -332,7 +332,12 @@ class Upscaler(BaseProcessor):
             self.replace_in_place(
                 file_path, dest, write, reason=f"upscale {self._model}", done_key=self._key
             )
-        except (imaging.ImagingError, OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired:
+            why = limits.exceeded(self._limit, "upscale.timeout_min")
+            self.logger.error(f"{file_path.name}: {why}")
+            self.note(detail=why)
+            return "error"
+        except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             self.note(detail=str(exc)[:200])
             return "error"

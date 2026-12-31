@@ -591,7 +591,7 @@ class TestIOError:
         _make_linux_port(ports_dir, "FailGame")
         automator = PortsAutomator()
 
-        with patch("pathlib.Path.write_text", side_effect=OSError("permission denied")):
+        with patch("pathlib.Path.write_bytes", side_effect=OSError("permission denied")):
             automator.run()
 
         stats = automator.get_stats()
@@ -817,3 +817,43 @@ class TestSeveralExecutables:
         finally:
             remove_global_handler(caplog.handler)
         assert "Meu_Jogo: usei jogo.exe. Também podem abrir: setup.exe" in caplog.text
+
+
+class TestEditedLaunchers:
+    def test_an_edited_launcher_goes_to_the_originals(self, out_automator, ports_dir):
+        """Antes: a edição do usuário era sobrescrita, sem aviso e sem cópia."""
+        from unittest.mock import patch
+
+        from emupipeline.steps.step_ports import PortsAutomator
+
+        step, out = out_automator
+        _make_linux_port(ports_dir, "Jogo")
+        step.run()
+        autorun, desktop = out / "Jogo" / "autorun.sh", out / "Jogo.desktop"
+        generated = autorun.read_bytes()
+        autorun.write_bytes(generated + b"# minha\n")
+        desktop.write_text("[Desktop Entry]\nName=Meu\n", encoding="utf-8")
+        again = PortsAutomator()
+        with patch.object(again.logger, "warning") as warning:
+            again.run()
+        assert autorun.read_bytes() == generated and autorun.stat().st_mode & 0o111
+        (kept,) = autorun.parent.glob(".emupipeline-original/*/files/autorun.sh")
+        assert kept.read_bytes().endswith(b"# minha\n")
+        (kept,) = out.glob(".emupipeline-original/*/files/Jogo.desktop")
+        assert "Name=Meu" in kept.read_text(encoding="utf-8")
+        said = " ".join(str(c.args[0]) for c in warning.call_args_list)
+        assert "autorun.sh" in said and "Jogo.desktop" in said and "originais" in said
+
+    def test_an_unchanged_launcher_is_not_rewritten(self, out_automator, ports_dir):
+        from emupipeline.steps.step_ports import PortsAutomator
+
+        step, out = out_automator
+        _make_linux_port(ports_dir, "Jogo")
+        step.run()
+        files = (out / "Jogo" / "autorun.sh", out / "Jogo.desktop")
+        inodes = [f.stat().st_ino for f in files]
+        again = PortsAutomator()
+        again.run()
+        assert [f.stat().st_ino for f in files] == inodes
+        assert not list(out.rglob(".emupipeline-original"))
+        assert again.get_stats() == {"up_to_date": 1}

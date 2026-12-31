@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from emupipeline.core import done, hashing, space
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.limits import exceeded
 from emupipeline.core.logger import setup_logger
 from emupipeline.core.metrics import StepMetrics
 from emupipeline.core.paths import walk_files
@@ -481,6 +482,8 @@ class BaseProcessor(ABC):
                 why = "oculta"
             elif folder.is_symlink():
                 why = "link"
+            elif not os.access(folder, os.R_OK | os.X_OK):
+                why = "sem permissão de leitura"
             else:
                 why = "abaixo de scan.max_depth"
             told.append(f"{folder.relative_to(root)} ({why})")
@@ -889,11 +892,12 @@ class BaseProcessor(ABC):
             return False
         return True
 
-    def run_subprocess(
+    def run_subprocess(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         cmd: list[str],
         *,
-        timeout: int = 3600,
+        timeout: float | None = 3600,
+        limit_key: str = "",
         src_name: str = "",
         dest: Path | None = None,
         stderr_tail: int = 400,
@@ -903,6 +907,7 @@ class BaseProcessor(ABC):
 
         retries=0 (padrão): comportamento original sem retry.
         retries=N: tenta até N+1 vezes com back-off exponencial (2^attempt s).
+        `limit_key`: o campo do config que define `timeout` (vai na mensagem).
         FileNotFoundError nunca é retentado (binário ausente = falha permanente).
         Retorna True em sucesso; False se todas as tentativas falharem.
         """
@@ -920,7 +925,11 @@ class BaseProcessor(ABC):
                 if dest and dest.exists():
                     dest.unlink()
             except subprocess.TimeoutExpired:
-                self.logger.error(f"Timeout ao processar: {src_name}")
+                self.logger.error(
+                    f"{src_name}: {exceeded(round((timeout or 0) / 60), limit_key)}"
+                    if limit_key
+                    else f"Timeout ao processar: {src_name}"
+                )
                 if dest and dest.exists():
                     dest.unlink()
             except FileNotFoundError as exc:

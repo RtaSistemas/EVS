@@ -22,11 +22,11 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from emupipeline.core import limits
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.hashing import file_sha256
 from emupipeline.tools.locate import binary_or_name
 
-TOOL_TIMEOUT_S = 3600
 DURATION_TOLERANCE_S = 1.0
 
 
@@ -53,7 +53,7 @@ class Failed:
 Result = Verified | Failed
 
 
-def _run(cmd: list[str], timeout: float = TOOL_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
+def _run(cmd: list[str], timeout: float | None) -> subprocess.CompletedProcess[str]:
     return run_program(cmd, timeout=timeout)
 
 
@@ -167,9 +167,22 @@ def video(path: Path, source: Path | None = None) -> Result:
 # ---------------------------------------------------------------------------
 
 
+def _limit() -> int:
+    """compress.timeout_min da execução em andamento (minutos; 0 = sem limite)."""
+    from emupipeline.core.run_context import run_config
+
+    return run_config().schema.compress.timeout_min
+
+
+def _too_long() -> str:
+    return limits.exceeded(_limit(), "compress.timeout_min")
+
+
 def _tool_verify(tool: str, path: Path) -> Result:
     try:
-        r = _run([binary_or_name(tool), "verify", "-i", str(path)])
+        r = _run([binary_or_name(tool), "verify", "-i", str(path)], limits.seconds(_limit()))
+    except subprocess.TimeoutExpired:
+        return Failed(f"{tool} verify: {_too_long()}")
     except (OSError, subprocess.SubprocessError) as exc:
         return Failed(f"{tool} verify não rodou: {exc}")
     if r.returncode != 0:
@@ -186,6 +199,26 @@ def chd(path: Path) -> Result:
 def rvz(path: Path) -> Result:
     """`dolphin-tool verify -i`."""
     return _tool_verify("dolphin-tool", path)
+
+
+def _same_when_decompressed(path: Path, source: Path) -> Result:
+    """Descomprime o CSO/ZSO num temporário ao lado e compara o SHA-256 com o da origem."""
+    with tempfile.TemporaryDirectory(prefix=".verify_", dir=path.parent) as tmp:
+        raw = Path(tmp) / "raw.iso"
+        try:
+            r = _run(
+                [binary_or_name("maxcso"), "--decompress", str(path), "-o", str(raw)],
+                limits.seconds(_limit()),
+            )
+        except subprocess.TimeoutExpired:
+            return Failed(f"maxcso: {_too_long()}")
+        except (OSError, subprocess.SubprocessError) as exc:
+            return Failed(f"maxcso não rodou: {exc}")
+        if r.returncode != 0 or not raw.exists():
+            return Failed(f"maxcso --decompress: {_tail(r.stderr) or r.returncode}")
+        if file_sha256(raw) != file_sha256(source):
+            return Failed("conteúdo descomprimido diferente da origem")
+    return Verified("descomprimido = origem (SHA-256)")
 
 
 def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
@@ -209,17 +242,7 @@ def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Resu
         return Failed(f"nível de verificação desconhecido: {level!r} (use basic ou full)")
     if source is None:
         return Failed("verificação completa precisa do arquivo de origem")
-    with tempfile.TemporaryDirectory(prefix=".verify_", dir=path.parent) as tmp:
-        raw = Path(tmp) / "raw.iso"
-        try:
-            r = _run([binary_or_name("maxcso"), "--decompress", str(path), "-o", str(raw)])
-        except (OSError, subprocess.SubprocessError) as exc:
-            return Failed(f"maxcso não rodou: {exc}")
-        if r.returncode != 0 or not raw.exists():
-            return Failed(f"maxcso --decompress: {_tail(r.stderr) or r.returncode}")
-        if file_sha256(raw) != file_sha256(source):
-            return Failed("conteúdo descomprimido diferente da origem")
-    return Verified("descomprimido = origem (SHA-256)")
+    return _same_when_decompressed(path, source)
 
 
 def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str = "basic") -> Result:

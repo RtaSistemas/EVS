@@ -43,7 +43,7 @@ def _show(cmd: Sequence[str]) -> str:
 def run(
     cmd: Sequence[str],
     *,
-    timeout: float,
+    timeout: float | None,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
     text: bool = True,

@@ -150,6 +150,21 @@ class TestTrustNothingFromTheTool:
         assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
         assert _kept(env) == []
 
+    def test_over_the_time_limit_keeps_the_picture_and_says_the_setting(self, env: Any) -> None:
+        import subprocess
+
+        def slow(cmd: list[str]) -> None:
+            raise subprocess.TimeoutExpired(cmd, 600)
+
+        env.programs.on("upscayl-bin", slow)
+        up = env.make(timeout_min=10)()
+        with patch.object(up.logger, "error") as error:
+            up.run()
+        assert up.get_stats().get("error") == 2
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
+        said = [c.args[0] for c in error.call_args_list]
+        assert all("10 min" in m and "upscale.timeout_min" in m for m in said)
+
     def test_no_gpu_is_an_error(self, env: Any) -> None:
         env.programs.on("upscayl-bin", lambda cmd: (255, "🚨 Error: Invalid GPU Device", ""))
         up = env.make()()
@@ -461,3 +476,12 @@ class TestModes:
     def test_images_at_once_follow_upscale_parallel(self, env: Any) -> None:
         assert env.make(parallel=1)().threads == 1
         assert env.make(parallel=2)().threads == 2
+
+
+@pytest.mark.parametrize(("minutes", "seconds"), [(None, 1800), (0, None), (10, 600)])
+def test_time_limit_comes_from_the_config(config_factory, minutes, seconds):
+    config_factory({} if minutes is None else {"upscale": {"timeout_min": minutes}})
+    from emupipeline.core import limits
+    from emupipeline.core.config import get_config
+
+    assert limits.seconds(get_config().schema.upscale.timeout_min) == seconds

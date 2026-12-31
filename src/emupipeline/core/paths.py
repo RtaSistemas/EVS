@@ -88,12 +88,17 @@ def walk_files(
     pula os nomes com `.`; `include_links=True` devolve também todo link simbólico
     (para arquivo, para pasta ou quebrado), sem segui-lo, para quem vai recusá-lo.
 
-    `on_skip` recebe cada pasta em que a varredura não entra (oculta, link ou abaixo
-    de `max_depth`), para quem quer dizer ao usuário o que ficou de fora.
+    `on_skip` recebe cada pasta em que a varredura não entra (oculta, link, abaixo de
+    `max_depth` ou que não se consegue ler), para quem quer dizer ao usuário o que ficou de fora.
     """
     limit = 0 if not recursive else max_depth
     base_depth = len(Path(root).parts)
-    for dirpath, dirnames, filenames in os.walk(root):
+
+    def unreadable(exc: OSError) -> None:
+        if on_skip is not None:
+            on_skip(Path(exc.filename))
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
         here = Path(dirpath)
         depth = len(here.parts) - base_depth
         keep = limit is None or depth < limit

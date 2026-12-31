@@ -83,7 +83,8 @@ class TestFolderComparatorBasic:
         comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
 
         stats = comparator.get_stats()
-        assert stats["common"] == 1  # sf2.png
+        assert stats["common"] == 0
+        assert stats["different"] == 1  # sf2.png: mesmo nome, conteúdo diferente
         assert stats["only_a"] == 1  # kof97.png
         assert stats["only_b"] == 1  # tekken.png
 
@@ -331,7 +332,7 @@ class TestWalksOnce:
         (dir_a / "sub").mkdir(parents=True)
         dir_b.mkdir()
         (dir_a / "sub" / "sf2.png").write_bytes(b"A")
-        (dir_b / "sf2.png").write_bytes(b"B")
+        (dir_b / "sf2.png").write_bytes(b"A")
         comparator = FolderComparator()
         real = comparator.walk
         walked: list[str] = []
@@ -344,3 +345,104 @@ class TestWalksOnce:
             comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
         assert sorted(walked) == sorted([str(dir_a), str(dir_b)])
         assert (tmp_project / "output" / "common" / "sf2.png").read_bytes() == b"A"
+
+
+class TestContent:
+    """O nome igual não basta: o conteúdo decide."""
+
+    def _tree(self, root, files):
+        for name, data in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
+        return str(root)
+
+    def _run(self, config_factory, tmp_project, a, b, mode=ExecutionMode.NORMAL, **cfg):
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"} | cfg})
+        from unittest.mock import patch
+
+        from emupipeline.steps.step_compare import FolderComparator
+
+        step = FolderComparator(mode=mode)
+        dirs = self._tree(tmp_project / "a", a), self._tree(tmp_project / "b", b)
+        with (
+            patch.object(step.logger, "warning") as warning,
+            patch.object(step.logger, "info") as info,
+        ):
+            step.run(*dirs)
+        said = [str(c.args[0]) for c in (*warning.call_args_list, *info.call_args_list)]
+        return step, "\n".join(said), tmp_project / "output" / "common"
+
+    @pytest.mark.parametrize("other", [b"AB", b"outro tamanho"])
+    def test_same_name_other_content_is_not_common(self, config_factory, tmp_project, other):
+        step, said, out = self._run(config_factory, tmp_project, {"j.rom": b"AA"}, {"j.rom": other})
+        stats = step.get_stats()
+        assert (stats["common"], stats["different"]) == (0, 1)
+        assert "conteúdo diferente" in said and "j.rom" in said
+        assert not out.exists()
+
+    def test_repeated_names_are_all_compared(self, config_factory, tmp_project):
+        """Antes: só o primeiro j.rom de A contava, e era ele o copiado."""
+        step, _, out = self._run(
+            config_factory,
+            tmp_project,
+            {"1/j.rom": b"velho", "2/j.rom": b"igual", "3/j.rom": b"mais1"},
+            {"j.rom": b"igual", "x/j.rom": b"mais1", "y/j.rom": b"nada!"},
+        )
+        stats = step.get_stats()
+        assert (stats["common"], stats["different"]) == (2, 1)
+        assert (out / "j.rom").read_bytes() == b"igual"
+        assert (out / "3" / "j.rom").read_bytes() == b"mais1"
+
+    def test_the_same_file_twice_is_copied_once(self, config_factory, tmp_project):
+        step, _, out = self._run(
+            config_factory, tmp_project, {"1/j.rom": b"x", "2/j.rom": b"x"}, {"j.rom": b"x"}
+        )
+        assert step.get_stats()["common"] == 2
+        assert not (out / "2").exists()
+
+    def test_only_the_other_side_differs(self, config_factory, tmp_project):
+        step, _, _ = self._run(
+            config_factory, tmp_project, {"j.rom": b"x"}, {"j.rom": b"x", "2/j.rom": b"y"}
+        )
+        stats = step.get_stats()
+        assert (stats["common"], stats["different"]) == (1, 1)
+
+    def test_exclusive_files_are_named(self, config_factory, tmp_project):
+        a = {f"a{n:02}.rom": b"1" for n in range(17)}
+        step, said, _ = self._run(config_factory, tmp_project, a, {"b.rom": b"2"})
+        assert "a00.rom" in said and "a14.rom" in said and "e mais 2" in said and "b.rom" in said
+        assert "a15.rom" not in said
+        text = step.last_file_report.read_text(encoding="utf-8-sig")
+        assert "a16.rom" in text and "b.rom" in text  # todos no relatório
+
+    def test_unreadable_file_is_an_error_not_a_difference(
+        self, config_factory, tmp_project, monkeypatch
+    ):
+        from emupipeline.steps import step_compare
+
+        def fail(path):
+            raise OSError("disco")
+
+        monkeypatch.setattr(step_compare, "file_sha256", fail)
+        step, _, _ = self._run(config_factory, tmp_project, {"j.rom": b"x"}, {"j.rom": b"y"})
+        stats = step.get_stats()
+        assert stats["error"] == 1 and stats["different"] == 0
+
+    def test_cancelled_run_copies_nothing(self, config_factory, tmp_project):
+        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        step = FolderComparator()
+        step.context.cancel.set()
+        step.run(
+            self._tree(tmp_project / "a", {"j.rom": b"x"}),
+            self._tree(tmp_project / "b", {"j.rom": b"x"}),
+        )
+        assert step.stopped_by_cancel
+        assert not (tmp_project / "output" / "common").exists()
+
+    def test_no_output_folder_is_told(self, config_factory, tmp_project):
+        _, said, _ = self._run(
+            config_factory, tmp_project, {"j.rom": b"x"}, {"j.rom": b"x"}, output_dir=""
+        )
+        assert "compare.output_dir" in said and "nada foi copiado" in said

@@ -30,12 +30,14 @@ compress:
 
 from __future__ import annotations
 
+import logging
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from emupipeline.catalog.systems import system_for_folder
-from emupipeline.core import verify
+from emupipeline.core import limits, verify
 from emupipeline.core.context import reverify_requested
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
@@ -75,7 +77,14 @@ _CHD_UNREADABLE = frozenset({".img", ".mdf", ".pbp", ".cdi"})
 # Com um destes, uma pasta de sistema desconhecido é avisada (.bin também é cartucho).
 _DISC_EXTS = frozenset({".iso", ".cue", ".gdi", ".gcm", ".wbfs", ".gcz", ".cdi", ".mdf"})
 
+_NAMES = 15  # nomes citados no aviso
+
+_ARCHIVES = frozenset({".zip", ".7z", ".rar"})
+
 _COMPRESSED_EXTS = (".chd", ".rvz", ".cso", ".zso")
+
+# Já comprimidos, e as listas de discos (que o step atualiza): não são citados.
+_NOT_DISCS = (*_COMPRESSED_EXTS, ".m3u")
 
 # ISO destes sistemas é DVD (`chdman createdvd`); os jogos deles em CD vêm em CUE/BIN.
 _DVD_ISO_SYSTEMS = frozenset({"ps2"})
@@ -96,7 +105,10 @@ class RomCompressor(WholeRunStep):
         destructive=True,
     )
     default_skip_hints = {
-        "skipped_exists": "o comprimido já existe. Para conferir e refazer os ruins: --reverify",
+        "skipped_exists": (
+            "o comprimido já existe. Para conferir e refazer os ruins: --reverify. Se ele é de "
+            "outro disco com o mesmo nome, renomeie este"
+        ),
     }
     default_stat_labels = {
         "skipped_unsupported": "formatos que o chdman não lê (pulados)",
@@ -136,6 +148,26 @@ class RomCompressor(WholeRunStep):
             )
         return bool(blocked)
 
+    def _note_loose_discs(self, root: Path) -> None:
+        """Discos soltos na raiz: sem a pasta do sistema, não dá para saber o formato."""
+        loose = [p.name for p in self.walk(root, recursive=False) if p.suffix.lower() in _DISC_EXTS]
+        if loose:
+            more = f" e mais {len(loose) - _NAMES}" if len(loose) > _NAMES else ""
+            self.notes.append(
+                f"Soltos em {root}, fora da pasta do sistema (psx, gc…), não comprimidos: "
+                f"{', '.join(loose[:_NAMES])}{more}"
+            )
+
+    def _note_formats(self, system: str, ignored: Counter[str]) -> None:
+        """Diz os formatos da pasta de um sistema que este step não comprime."""
+        for ext in _NOT_DISCS:
+            ignored.pop(ext, None)
+        if not ignored:
+            return
+        kinds = ", ".join(f"{n} {ext}" for ext, n in sorted(ignored.items()))
+        hint = " (extraia os compactados antes)" if _ARCHIVES & set(ignored) else ""
+        self.notes.append(f"{system}: não comprimidos por este step: {kinds}{hint}")
+
     def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         self._start_step_metrics()
         compress_cfg = self.config.get("compress")
@@ -164,6 +196,8 @@ class RomCompressor(WholeRunStep):
         aliases = dict(self.config.get("catalog", "system_aliases", None) or {})
         playlists: list[Path] = []
         unknown: list[str] = []
+        folders: list[Path] = []  # pastas em que a varredura não entrou
+        self._note_loose_discs(input_roms)
         for sys_dir in sorted(input_roms.iterdir()):
             if not sys_dir.is_dir():
                 continue
@@ -179,7 +213,8 @@ class RomCompressor(WholeRunStep):
             fmt, src_exts = _SYSTEM_MAP[system]
             out_base: Path = Path(output_dir_raw) / sys_dir.name if output_dir_raw else sys_dir
 
-            files = list(self.walk(sys_dir))
+            files = list(self.walk(sys_dir, on_skip=folders.append))
+            ignored: Counter[str] = Counter()
             if not output_dir_raw:  # noutra pasta de saída, a lista daqui continua valendo
                 playlists += [f for f in files if f.suffix.lower() == ".m3u"]
             # Faixas citadas por um CUE/GDI (Redump: "Game (Track 2).bin") entram pelo
@@ -199,6 +234,7 @@ class RomCompressor(WholeRunStep):
                     self.update_stat("skipped_unsupported")
                     continue
                 if rom_file.suffix.lower() not in src_exts:
+                    ignored[rom_file.suffix.lower() or "sem extensão"] += 1
                     continue
                 # BIN com CUE de mesmo nome: será processado pelo CUE
                 if rom_file.suffix.lower() == ".bin" and rom_file.with_suffix(".cue").exists():
@@ -207,6 +243,7 @@ class RomCompressor(WholeRunStep):
                 ext = "zso" if fmt == "cso" and psp_format == "zso" else fmt
                 dest = (out_base / rom_file.relative_to(sys_dir)).with_suffix(f".{ext}")
                 work.append((rom_file, dest, fmt, system_name))
+            self._note_formats(sys_dir.name, ignored)
             if unreadable:
                 self.logger.warning(
                     f"{system_name}: {unreadable} imagem(ns) em formato que o chdman não lê "
@@ -217,12 +254,20 @@ class RomCompressor(WholeRunStep):
         if unknown:
             self.logger.warning(f"Sem formato para comprimir: {', '.join(unknown)}")
 
+        self._note_ignored(input_roms, Counter(), folders)
+        # a.iso e a.cue dariam no mesmo a.chd: só um vai, e o outro é citado.
+        dest_of = {rom: dest for rom, dest, _, _ in work}
+        chosen = set(self.unique_outputs(list(dest_of), dest_of.__getitem__))
+        work = [w for w in work if w[0] in chosen]
+
         if self._missing_tools(work, available, bin_names, reverify):
+            self._log_notes(logging.WARNING)
             self._finish_step_metrics()
             return
 
         if not work:
             self.logger.info("Nenhuma ROM para comprimir.")
+            self._log_notes(logging.WARNING)
             self._update_playlists(playlists, {})
             self._finish_step_metrics()
             return
@@ -399,7 +444,14 @@ class RomCompressor(WholeRunStep):
             return False
 
         self.logger.info(f"Comprimindo [{fmt.upper()}]: {src.name} → {dest.name}")
-        return self.run_subprocess(cmd, timeout=3600, src_name=src.name, dest=dest)
+        minutes = self.config.get("compress").timeout_min
+        return self.run_subprocess(
+            cmd,
+            timeout=limits.seconds(minutes),
+            limit_key="compress.timeout_min",
+            src_name=src.name,
+            dest=dest,
+        )
 
     def _build_cmd(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,

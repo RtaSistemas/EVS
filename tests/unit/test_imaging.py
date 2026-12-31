@@ -270,7 +270,7 @@ class TestCommandContract:
         assert programs.calls[-1][1:] == args(p)
         assert ("MAGICK_THREAD_LIMIT" in programs.envs[-1]) is parallel
         kw = programs.kwargs[-1]
-        assert kw["timeout"] == imaging.TIMEOUT_S
+        assert kw["timeout"] == 300 + imaging.GRACE_S
         assert kw["text"] is (args(p)[-1] != "gray:-")  # só os pixels crus vêm em bytes
 
     def test_default_is_not_parallel(self, magick: Path, programs: Any, tmp_path: Path) -> None:
@@ -837,3 +837,24 @@ class TestColorsOfALargePicture:
         programs.on("magick", answer)
         with pytest.raises(imaging.ImagingError, match=f"falhou em {stage}"):
             imaging.measure(tmp_path / "x.png")
+
+
+class TestTimeLimit:
+    """imaging.limits.time vale de verdade (antes, 300 s fixos matavam o magick antes)."""
+
+    @pytest.mark.parametrize(("time", "timeout", "env"), [(900, 930, "900"), (0, None, "0")])
+    def test_comes_from_the_config(
+        self,
+        magick: Path,
+        programs: Any,
+        config_factory: Any,
+        time: int,
+        timeout: int | None,
+        env: str,
+    ) -> None:
+        config_factory(
+            {"imaging": {"limits": {"time": time}}, "tools": {"imagemagick": {"path": str(magick)}}}
+        )
+        imaging.run_magick(["-version"])
+        assert programs.kwargs[-1]["timeout"] == timeout
+        assert programs.envs[-1]["MAGICK_TIME_LIMIT"] == env

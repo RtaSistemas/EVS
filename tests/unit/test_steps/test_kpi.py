@@ -197,7 +197,7 @@ class TestDirStats:
 
         (tmp_path / "a.txt").write_bytes(b"hello")
         (tmp_path / "b.txt").write_bytes(b"world!")
-        count, size = _dir_stats(tmp_path)
+        count, size, _ = _dir_stats(tmp_path)
         assert count == 2
         assert size == 11  # 5 + 6
 
@@ -208,7 +208,7 @@ class TestDirStats:
         real_file.write_bytes(b"data")
         link = tmp_path / "link.txt"
         link.symlink_to(real_file)
-        count, _ = _dir_stats(tmp_path)
+        count, _, _ = _dir_stats(tmp_path)
         assert count == 1  # só o arquivo real
 
 
@@ -219,7 +219,7 @@ def test_kept_originals_are_not_counted(tmp_path):
     (tmp_path / ".emupipeline-original").mkdir()
     (tmp_path / ".emupipeline-original" / "velho.zip").write_bytes(b"x" * 100)
     (tmp_path / "sf2.zip").write_bytes(b"x" * 10)
-    assert _dir_stats(tmp_path) == (1, 10)
+    assert _dir_stats(tmp_path) == (1, 10, [])
 
 
 class TestOriginals:
@@ -360,17 +360,50 @@ class TestVanishingFiles:
         (tmp_path / "a.bin").write_bytes(b"aa")
         (tmp_path / "c.bin").write_bytes(b"c")
         listed = [tmp_path / "a.bin", tmp_path / "b.bin", tmp_path / "c.bin"]  # b sumiu
-        monkeypatch.setattr(step_kpi, "walk_files", lambda root: iter(listed))
-        assert step_kpi._dir_stats(tmp_path) == (2, 3)
+        monkeypatch.setattr(step_kpi, "walk_files", lambda root, on_skip=None: iter(listed))
+        assert step_kpi._dir_stats(tmp_path)[:2] == (2, 3)
 
     def test_walk_error_keeps_what_was_counted(self, tmp_path, monkeypatch):
         from emupipeline.steps import step_kpi
 
         (tmp_path / "a.bin").write_bytes(b"aa")
 
-        def walk(root):
+        def walk(root, on_skip=None):
             yield tmp_path / "a.bin"
             raise OSError(5, "Input/output error")
 
         monkeypatch.setattr(step_kpi, "walk_files", walk)
-        assert step_kpi._dir_stats(tmp_path) == (1, 2)
+        assert step_kpi._dir_stats(tmp_path)[:2] == (1, 2)
+
+
+class TestWhatIsNotCountedIsTold:
+    def _warnings(self, step):
+        from unittest.mock import patch
+
+        with patch.object(step.logger, "warning") as warning:
+            step.run()
+        return "\n".join(str(c.args[0]) for c in warning.call_args_list)
+
+    def test_missing_folder(self, config_factory, tmp_project):
+        config_factory({"paths": {"videos": str(tmp_project / "sumiu")}})
+        from emupipeline.steps.step_kpi import KpiReporter
+
+        said = self._warnings(KpiReporter())
+        assert "Vídeos" in said and str(tmp_project / "sumiu") in said and "não existe" in said
+
+    def test_files_and_folders_that_cannot_be_read(self, config_factory, tmp_project, monkeypatch):
+        from emupipeline.steps import step_kpi
+
+        config_factory()
+        roms = tmp_project / "source" / "roms"
+
+        def walk(root, on_skip=None):
+            if root == roms:
+                yield roms / "sumiu.zip"
+                on_skip(roms / "trancada")
+                on_skip(roms / ".oculta")
+
+        monkeypatch.setattr(step_kpi, "walk_files", walk)
+        said = self._warnings(step_kpi.KpiReporter())
+        assert "1 arquivo(s)" in said and "não entraram na conta" in said
+        assert "trancada" in said and ".oculta" in said

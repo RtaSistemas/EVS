@@ -1408,3 +1408,83 @@ class TestUnknownFoldersAreTold:
             remove_global_handler(caplog.handler)
         assert "Sem formato para comprimir: xbox (2 imagem(ns) de disco)" in caplog.text
         assert "snes" not in caplog.text
+
+
+def _said(rc, level: str = "warning"):
+    """Roda o step (sem programa de verdade) e devolve o que ele disse neste nível."""
+    with (
+        patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN),
+        patch.object(rc.logger, level) as logged,
+        patch.object(rc.logger, "log") as log,
+    ):
+        rc.run()
+    said = [str(c.args[0]) for c in logged.call_args_list]
+    return "\n".join([*said, *(str(c.args[1]) for c in log.call_args_list)])
+
+
+class TestWhatIsNotCompressedIsTold:
+    def test_other_formats_and_loose_discs(self, config_factory, tmp_project):
+        """Antes: só "Nenhuma ROM para comprimir"."""
+        config_factory()
+        roms = tmp_project / "source" / "roms"
+        for name in (
+            "psx/a.zip",
+            "psx/b.ecm",
+            "psx/pronto.chd",
+            "psx/.oculta/c.iso",
+            "dreamcast/s.bin",
+            "solto.iso",
+            "sf2.zip",
+        ):
+            (roms / name).parent.mkdir(parents=True, exist_ok=True)
+            (roms / name).write_bytes(b"x")
+        (roms / "dreamcast" / "s.cue").write_text('FILE "s.bin" BINARY\n')
+        from emupipeline.steps.step_compress import RomCompressor
+
+        said = _said(RomCompressor(mode=ExecutionMode.DRY_RUN))
+        assert "psx: não comprimidos por este step: 1 .ecm, 1 .zip" in said
+        assert "dreamcast: não comprimidos por este step: 1 .cue" in said
+        assert "extraia" in said
+        assert "solto.iso" in said and "pasta do sistema" in said
+        assert "psx/.oculta (oculta)" in said
+        assert ".chd" not in said and "sf2.zip" not in said
+
+    def test_a_disc_outside_and_something_to_do(self, config_factory, tmp_project):
+        """Com trabalho a fazer, os avisos vão no resumo."""
+        config_factory()
+        psx = tmp_project / "source" / "roms" / "psx"
+        psx.mkdir()
+        _make_iso(psx / "a.iso")
+        (psx / "b.zip").write_bytes(b"x")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        said = _said(RomCompressor(mode=ExecutionMode.DRY_RUN))
+        assert "psx: não comprimidos por este step: 1 .zip" in said
+
+
+class TestTwoDiscsOneName:
+    def test_the_other_one_is_named_and_not_said_to_be_done(self, config_factory, tmp_project):
+        """a.cue e a.iso: o segundo saía como "o comprimido já existe"."""
+        config_factory()
+        psx = tmp_project / "source" / "roms" / "psx"
+        psx.mkdir()
+        _make_iso(psx / "a.iso")
+        (psx / "a.bin").write_bytes(b"x")
+        (psx / "a.cue").write_text('FILE "a.bin" BINARY\n')
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor(mode=ExecutionMode.DRY_RUN)
+        said = _said(rc)
+        assert "a.iso: a.cue também vira a.chd" in said
+        assert rc.get_stats() == {"skipped_collision": 1, "dry_run": 1}
+
+
+class TestTimeLimit:
+    @pytest.mark.parametrize(("minutes", "seconds"), [(None, 3600), (0, None), (5, 300)])
+    def test_comes_from_the_config(self, programs, config_factory, tmp_project, minutes, seconds):
+        config_factory({} if minutes is None else {"compress": {"timeout_min": minutes}})
+        from emupipeline.steps.step_compress import RomCompressor
+
+        src = tmp_project / "a.iso"
+        RomCompressor()._compress("chd", src, src, "chdman", "zstd", 5, "cso")
+        assert [k["timeout"] for k in programs.kwargs] == [seconds]

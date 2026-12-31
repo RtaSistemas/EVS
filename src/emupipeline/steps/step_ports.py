@@ -13,6 +13,8 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.transaction import atomic_write
+from emupipeline.core.trash import TrashError
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -62,6 +64,11 @@ class PortsAutomator(WholeRunStep):
         pipeline_order=999,
         destructive=True,
     )
+
+    default_stat_labels = {
+        "created": "launchers criados",
+        "up_to_date": "launchers que já estavam prontos",
+    }
 
     def __init__(
         self,
@@ -138,8 +145,6 @@ class PortsAutomator(WholeRunStep):
                 continue
 
             try:
-                autorun_path.parent.mkdir(parents=True, exist_ok=True)
-
                 if is_windows:
                     content = _AUTORUN_WINE.format(
                         wine_prefix=shlex.quote(wine_prefix),
@@ -153,22 +158,44 @@ class PortsAutomator(WholeRunStep):
                         command=shlex.join(_linux_command(executable.name, gamemode, mangohud)),
                     )
 
-                autorun_path.write_text(content, encoding="utf-8")
+                changed = self._write(autorun_path, content)
                 autorun_path.chmod(0o755)
-
                 desktop_content = _DESKTOP.format(
                     name=_desktop_string(port_name), autorun=_desktop_arg(str(autorun_path))
                 )
-                desktop_path.write_text(desktop_content, encoding="utf-8")
-
-                self.update_stat("created")
-                self.logger.debug(f"Launcher criado: {port_name}")
-            except OSError as exc:
+                changed = self._write(desktop_path, desktop_content) or changed
+                self.update_stat("created" if changed else "up_to_date")
+                self.logger.debug(f"Launcher pronto: {port_name}")
+            except (OSError, TrashError) as exc:
                 self.logger.error(f"Erro ao criar launcher para '{port_dir.name}': {exc}")
                 self.update_stat("error")
 
-        total = self.get_stats().get("created", 0)
-        self.logger.info(f"Launchers criados: {total}")
+        stats = self.get_stats()
+        self.logger.info(
+            f"Launchers criados: {stats.get('created', 0)}; já prontos: {stats.get('up_to_date', 0)}"
+        )
+
+    def _write(self, path: Path, content: str) -> bool:
+        """
+        Grava um launcher; False se já estava igual (nada é tocado).
+
+        Diferente (editado pelo usuário, ou o config mudou): o anterior vai para a pasta
+        de originais, com um aviso.
+        """
+        data = content.encode("utf-8")
+        if path.is_file() and path.read_bytes() == data:
+            return False
+        if path.exists():
+            self.logger.warning(
+                f"{path.parent.name}/{path.name} estava diferente do que este step gera; foi "
+                "gerado de novo e o anterior está na pasta de originais "
+                "(emupipeline trash restore)."
+            )
+        with atomic_write(
+            path, discard_existing=lambda old: self.discard(old, reason="launcher gerado de novo")
+        ) as tmp:
+            tmp.write_bytes(data)
+        return True
 
     @staticmethod
     def _executables(port_dir: Path, win_exts: set[str]) -> list[Path]:

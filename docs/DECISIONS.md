@@ -348,6 +348,17 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_scanner.py` (`TestLinks`, `TestWhatIsSkippedIsTold`, `TestErrorsAreRetried`, `TestEmulationFolder`), `test_diff.py`, `test_panel_browser.py::test_catalog_scan_from_the_panel`.
 
+## D32. Steps e comandos: o texto do usuário vence, e todo limite é dito e configurável
+
+- **Decisão (dono, 2026-12-31).** Corrigir as 14 travas silenciosas achadas no resto do sistema.
+- **gamelist.xml.** O que já está no arquivo vence o do DAT. O step não sabe quem escreveu o texto (usuário, scraper ou ele mesmo), então só troca o vazio, a descrição `Driver: …` e a imagem que não existe mais. Custo: um gênero novo do catver.ini não substitui o antigo; apague o campo.
+- **Comparar.** Igual é mesmo nome e mesmo conteúdo. Só lê os de tamanho igual; pastas grandes demoram mais.
+- **Limites de tempo.** Continuam os mesmos (60 min por vídeo e por jogo, 30 por imagem no upscale, 120 no igir), mas são campos do config, em minutos, com 0 = sem limite, e a mensagem diz qual foi. O ImageMagick usa `imaging.limits.time` (em segundos); nele, sem limite é `0`: com `unlimited` ele aborta na hora.
+- **`tools.<id>.path`** vale para o executável principal; um nome que não existe é erro (D13).
+- **Pasta que não abre** passa pelo `on_skip` do `walk_files`, e o step a cita.
+- **Data.** 2026-12.
+- **Testes.** `test_metadata.py::TestTheUserTextWins`, `test_ports.py::TestEditedLaunchers`, `test_compare.py::TestContent`, `test_compress.py::TestWhatIsNotCompressedIsTold`, `::TestTwoDiscsOneName`, `test_optimize.py::TestWhatTheMp4CannotHold`, `::TestTimeLimit`, `test_locate.py::TestConfiguredName`, `test_imaging.py::TestTimeLimit`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

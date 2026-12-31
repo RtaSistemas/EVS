@@ -59,6 +59,7 @@ src/emupipeline/
 │   ├── triage.py           classes (small/blank/blurry/pixel_art) e duplicatas (D10–D12)
 │   ├── hashing.py          hash de arquivo (único lugar); remember() = um hash por conteúdo por arquivo do lote
 │   ├── exec.py             programa externo (único lugar): run, lines, spawn
+│   ├── limits.py           limites de tempo do config em minutos (0 = sem limite) e a mensagem (D32)
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
 │   ├── romset.py           quais jogos do DAT vão (BIOS, clones, nodump) + relatório do igir (D30)
 │   ├── registry.py         @register + autodiscover() via entry-points

@@ -9,6 +9,19 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔎 Steps e comandos: sem travas silenciosas (2026-12-31)
+
+- **gamelist.xml:** o nome, a descrição, o gênero e a imagem que já estavam no arquivo (seus ou do scraper) não são mais trocados pelos do DAT. `catver.ini` que não existe, ou sem gêneros, vira aviso.
+- **Ports:** o launcher que você editou vai para os originais antes de ser gerado de novo, com um aviso; o que não mudou não é regravado.
+- **Vídeos:** um aviso diz quais anexos (fontes) e faixas de dados do original não cabem no MP4.
+- **Comprimir:** `a.cue` e `a.iso` davam no mesmo CHD e o segundo saía como "já existe"; agora é citado. Formatos não comprimidos e discos soltos na raiz também.
+- **Comparar pastas:** olha o conteúdo, não só o nome; "mesmo nome, conteúdo diferente" é um grupo próprio. O relatório CSV lista cada arquivo.
+- **`trash purge`** com o disco desligado dizia "Apagado"; agora diz o que não achou e que continua guardado (painel também).
+- **Registro de DATs estragado** aparecia como "nenhum DAT baixado". Benchmark em que todos os modelos falham termina com erro.
+- **`tools.<id>.path`** com um nome que não existe usava outro programa, sem avisar: agora para. `tools.ffmpeg.path` não é mais usado também como `ffprobe`.
+- **Limites de tempo** configuráveis (0 = sem limite): `videos.timeout_min`, `compress.timeout_min`, `upscale.timeout_min`, `roms.igir_timeout_min`. `imaging.limits.time` acima de 300 s não tinha efeito.
+- **Relatório de disco, pastas sem permissão e log que não pode ser gravado:** avisos no lugar do silêncio.
+
 ### 🗂️ Catálogo e painel: sem travas silenciosas (2026-12-31)
 
 - **Varrer a pasta `Emulation` do EmuDeck** punha todos os jogos num sistema só ("roms"). Agora acha `Emulation/roms`.

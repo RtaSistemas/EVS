@@ -220,16 +220,22 @@ class DatStore:
 
     def _entries_for_writing(self) -> dict[str, dict[str, Any]]:
         """O registro para atualizar; um lock que existe mas não se lê é recusado."""
-        entries = self.entries()
-        if not entries and self.lock_path.exists():
-            try:
-                json.loads(self.lock_path.read_text(encoding="utf-8"))["entries"]
-            except (OSError, ValueError, KeyError, TypeError):
-                raise DatError(
-                    f"{self.lock_path} está ilegível; conserte ou apague o arquivo antes de "
-                    "baixar de novo."
-                ) from None
-        return entries
+        if self._unreadable():
+            raise DatError(
+                f"{self.lock_path} está ilegível; conserte ou apague o arquivo antes de "
+                "baixar de novo."
+            )
+        return self.entries()
+
+    def _unreadable(self) -> bool:
+        """O registro existe, mas não se lê (`entries` devolve vazio)?"""
+        if not self.lock_path.exists():
+            return False
+        try:
+            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return not isinstance(data, dict) or not isinstance(data.get("entries"), dict)
 
     def _write_lock(self, entries: dict[str, dict[str, Any]]) -> None:
         tmp = self.lock_path.with_suffix(".json.tmp")  # pragma: no mutate — o nome do temporário é trocado logo  # fmt: skip
@@ -239,6 +245,12 @@ class DatStore:
 
     def status(self) -> list[StatusRow]:
         """Cada DAT registrado: o arquivo está igual (ok), mudou (alterado) ou sumiu (ausente)?"""
+        if self._unreadable():
+            detail = (
+                f"{self.lock_path} está ilegível: não sei o que foi baixado. Conserte ou apague "
+                "o arquivo e baixe de novo; os DATs que estão na pasta não são apagados."
+            )
+            return [StatusRow("?", LOCK_FILE, "ilegível", "", 0, "", self.lock_path, detail)]
         rows = []
         for key, entry in self.entries().items():
             problem = _entry_problem(entry)

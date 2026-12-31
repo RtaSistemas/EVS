@@ -161,6 +161,18 @@ class TestSetupLogger:
         # Apenas o console handler deve estar presente
         assert all(not isinstance(h, RotatingFileHandler) for h in logger.handlers)
 
+    def test_unwritable_log_is_told_once(self, config_factory, capsys):
+        """Antes: o programa seguia sem arquivo de log, sem dizer."""
+        from emupipeline.core.logger import setup_logger
+
+        config_factory()
+        with patch("emupipeline.core.logger.RotatingFileHandler", side_effect=OSError("cheio")):
+            setup_logger(self._unique_name("a"))
+            setup_logger(self._unique_name("b"))
+        out = capsys.readouterr().out
+        assert out.count("não consigo gravar o arquivo de log") == 1
+        assert "pipeline.log" in out and "cheio" in out and "paths.output_logs" in out
+
     def test_structured_logging_uses_json_formatter(self, config_factory):
         """structured_logging=True deve usar JsonFormatter no handler de arquivo."""
         config_factory({"global": {"structured_logging": True}})

@@ -13,13 +13,14 @@ Mudanças v5:
 
 from __future__ import annotations
 
+import json
 import re
 import signal
 import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import verify
+from emupipeline.core import limits, verify
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
@@ -66,6 +67,7 @@ class VideoOptimizer(BaseProcessor):
         self.crf = getattr(vid, "crf", 28)
         self.preset = getattr(vid, "preset", "fast")
         self.smart_skip = getattr(vid, "smart_skip", True)
+        self._limit = int(getattr(vid, "timeout_min", 0))
         self.skip_hints["skipped_codec"] = "para recodificar assim mesmo: videos.smart_skip=false"
         self._extensions: set[str] = set(
             getattr(vid, "extensions", [".mp4", ".avi", ".mkv", ".mov", ".webm"])
@@ -131,6 +133,12 @@ class VideoOptimizer(BaseProcessor):
                 self.note(detail=f"codec atual: {current}")
                 return "skipped_codec"
 
+        left_out = self._left_out(file_path)
+        if left_out:
+            self.logger.warning(
+                f"{file_path.name}: {left_out} não cabe(m) no MP4 e fica(m) só no original."
+            )
+
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="optimize_video",
@@ -173,8 +181,9 @@ class VideoOptimizer(BaseProcessor):
             self.note(detail="interrompido")
             return "interrupted"
         except subprocess.TimeoutExpired:
-            self.logger.error(f"Timeout ao processar: {file_path.name}")
-            self.note(detail="timeout do ffmpeg")
+            why = limits.exceeded(self._limit, "videos.timeout_min")
+            self.logger.error(f"{file_path.name}: {why}")
+            self.note(detail=why)
             return "error"
         except RuntimeError as exc:
             self.logger.error(f"{file_path.name}: {exc}")
@@ -196,6 +205,43 @@ class VideoOptimizer(BaseProcessor):
             self.logger.warning(f"{line} — ficou maior que o original")
         else:
             self.logger.info(line)
+
+    def _left_out(self, path: Path) -> str:
+        """O que o arquivo tem e o MP4 não guarda: anexos (fontes) e faixas de dados."""
+        try:
+            r = run_program(
+                [
+                    binary_or_name("ffprobe"),
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_type,codec_name,codec_tag_string:stream_tags=filename",
+                    "-of",
+                    "json",
+                    str(path),
+                ],
+                timeout=30,
+            )
+            streams = json.loads(r.stdout)["streams"]
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            return ""  # ilegível: o ffmpeg vai dizer por quê
+        attached = [s for s in streams if s.get("codec_type") == "attachment"]
+        names = [str(s["tags"]["filename"]) for s in attached if s.get("tags", {}).get("filename")]
+        # Capítulos (bin_data) e código de tempo (tmcd) o ffmpeg recria ou não fazem falta.
+        data = [
+            s
+            for s in streams
+            if s.get("codec_type") == "data"
+            and s.get("codec_name") != "bin_data"
+            and s.get("codec_tag_string") != "tmcd"
+        ]
+        parts = []
+        if attached:
+            shown = f" ({', '.join(names)})" if names else ""
+            parts.append(f"{len(attached)} anexo(s){shown}")
+        if data:
+            parts.append(f"{len(data)} faixa(s) de dados")
+        return " e ".join(parts)
 
     def _probe_codec(self, path: Path) -> str | None:
         try:
@@ -251,7 +297,7 @@ class VideoOptimizer(BaseProcessor):
         self.logger.debug(f"ffmpeg: {' '.join(cmd)}")
 
         # No timeout o ffmpeg é morto e TimeoutExpired sobe (core.exec).
-        result = run_program(cmd, timeout=3600, text=False)
+        result = run_program(cmd, timeout=limits.seconds(self._limit), text=False)
         if result.returncode != 0:
             stderr = (result.stderr or b"").decode(errors="replace")
             if _interrupted(result.returncode, stderr):

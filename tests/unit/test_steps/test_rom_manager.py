@@ -383,3 +383,11 @@ class TestWithoutIgir:
         monkeypatch.setattr("shutil.which", lambda name, **kw: None)
         env.run(enable_igir=False)
         assert "não encontrado" not in log.text and "desabilitado" in log.text
+
+
+@pytest.mark.parametrize(("minutes", "seconds"), [(None, 7200), (0, None), (10, 600)])
+def test_igir_time_limit_comes_from_the_config(config_factory, minutes, seconds):
+    config_factory({} if minutes is None else {"roms": {"igir_timeout_min": minutes}})
+    from emupipeline.steps.step_rom_manager import RomManager
+
+    assert RomManager()._timeout == seconds

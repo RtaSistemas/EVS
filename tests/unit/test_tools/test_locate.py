@@ -279,3 +279,39 @@ class TestMissingTool:
         assert msg is not None
         assert "emupipeline tools install" not in msg
         assert "sudo dnf install wine" in msg
+
+
+class TestConfiguredName:
+    """tools.<id>.path com um nome: só ele serve (D13)."""
+
+    def test_missing_name_is_reported_not_replaced(self, config_factory: Any, root: Path) -> None:
+        """Antes: um nome errado era ignorado e outro chdman era usado, sem aviso."""
+        _managed(root, "chdman", {"chdman": "chdman"})
+        config_factory({"tools": {"chdman": {"path": "chdman-errado"}}})
+        with patch(
+            "shutil.which", side_effect=lambda n: "/usr/bin/chdman" if n == "chdman" else None
+        ):
+            found = loc.locate(get_tool("chdman").primary, get_tool("chdman"))
+        assert (found.path, found.origin) == (None, "config")
+        assert "tools.chdman.path" in found.note and "chdman-errado" in found.note
+
+    def test_the_name_wins_over_the_managed_one(self, config_factory: Any, root: Path) -> None:
+        _managed(root, "chdman", {"chdman": "chdman"})
+        config_factory({"tools": {"chdman": {"path": "chdman-mame"}}})
+        with patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}"):
+            found = loc.locate(get_tool("chdman").primary, get_tool("chdman"))
+        assert (str(found.path), found.origin) == ("/usr/bin/chdman-mame", "config")
+
+    @pytest.mark.parametrize("folder", ["", "/opt/x/"])
+    def test_the_second_program_is_not_the_first(
+        self, config_factory: Any, root: Path, tmp_path: Path, folder: str
+    ) -> None:
+        """tools.ffmpeg.path vale para o ffmpeg; o ffprobe é o do lado (ou o do sistema)."""
+        value = "ffmpeg7"
+        if folder:
+            value = str(_exe(tmp_path / "x" / "ffmpeg"))
+            _exe(tmp_path / "x" / "ffprobe")
+        config_factory({"tools": {"ffmpeg": {"path": value}}})
+        with patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}"):
+            found = loc.binary_path("ffprobe")
+        assert found == (str(tmp_path / "x" / "ffprobe") if folder else "/usr/bin/ffprobe")

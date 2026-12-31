@@ -73,8 +73,11 @@ async function purgeOriginals() {
   try {
     const plan = await api("/api/originals/purge", { method: "POST", body: { older_than_days: days, dry_run: true, everything } });
     if (!plan.runs.length) { toast(`Nenhuma execução com mais de ${days} dia(s).`); return; }
-    const what = everything ? "TODOS os originais guardados" : `${plan.runs.length} execução(ões) com mais de ${days} dia(s)`;
-    if (!window.confirm(`Apagar de vez ${what}?\nLibera ${fmtSize(plan.freed_bytes)}. Não dá para desfazer.`)) return;
+    const away = [...new Set(plan.runs.flatMap((r) => r.missing))];
+    const note = away.length ? `\nNão encontradas (disco desligado?), continuam guardadas: ${away.join(", ")}` : "";
+    if (!plan.runs.some((r) => r.folders.length)) { toast(`Nada a apagar.${note}`, true); return; }
+    const what = everything ? "TODOS os originais guardados" : `${plan.runs.filter((r) => r.folders.length).length} execução(ões) com mais de ${days} dia(s)`;
+    if (!window.confirm(`Apagar de vez ${what}?\nLibera ${fmtSize(plan.freed_bytes)}. Não dá para desfazer.${note}`)) return;
     const res = await api("/api/originals/purge", { method: "POST", body: { older_than_days: days, everything } });
     toast(`Apagado: ${fmtSize(res.freed_bytes)} liberados.`);
   } catch (e) { toast(e.message, true); }

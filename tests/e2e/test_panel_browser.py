@@ -124,6 +124,28 @@ def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
 
 
 @pytest.mark.usefixtures("browser_ready")
+def test_purge_with_the_disk_unplugged(config_factory, tmp_project) -> None:
+    """D32: nada é apagado; o painel diz qual pasta não achou em vez de "Apagado: 0 B"."""
+    from emupipeline.core import state
+    from emupipeline.core.trash import Trash
+
+    config_factory()
+    src = tmp_project / "output" / "a.png"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    for run_id in ("20200101-000000-abcdef", "20200102-000000-abcdef"):
+        src.write_bytes(b"png")
+        Trash(tmp_project, run_id).discard(src, step="s", reason="x")
+    kept = src.parent / ".emupipeline-original"
+    kept.rename(src.parent / "desligado")
+    with state.connect(tmp_project) as conn:
+        conn.execute("UPDATE trash_dirs SET created = '2020-01-01T00:00:00'")
+    report = _run_with_panel(ORIGINALS_SCRIPT, "unplugged")
+    assert report["problems"] == [], report
+    assert str(kept) in report["said"] and "disco desligado" in report["said"]
+    assert report["dialogs"] == []
+
+
+@pytest.mark.usefixtures("browser_ready")
 def test_catalog_scan_from_the_panel(config_factory, tmp_path) -> None:
     """EVS-WO-007 T4: varre uma pasta pelo painel e o resumo aparece no cartão."""
     cfg = config_factory()

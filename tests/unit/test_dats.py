@@ -456,7 +456,7 @@ class TestStatus:
     def test_a_broken_lock_file_reads_as_empty(self, dats: store.DatStore, tmp_path: Path) -> None:
         (tmp_path / "dats").mkdir()
         (tmp_path / "dats" / "dats.lock.json").write_text("{nao json", encoding="utf-8")
-        assert dats.status() == []
+        assert dats.entries() == {}  # o status diz que está ilegível (test_dats_details)
 
 
 class TestRoot:

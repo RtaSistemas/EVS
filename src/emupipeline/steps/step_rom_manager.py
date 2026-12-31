@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import romset
+from emupipeline.core import limits, romset
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
@@ -24,7 +24,6 @@ from emupipeline.tools.locate import binary_path
 if TYPE_CHECKING:
     from emupipeline.core.romset import Game, ReportRow
 
-_TIMEOUT_S = 7200
 _NAMES = 15  # nomes citados no log por motivo (o relatório tem todos)
 
 
@@ -62,6 +61,7 @@ class RomManager(WholeRunStep):
     ) -> None:
         super().__init__("RomManager", mode=mode, audit=audit)
         self._roms = self.config.get("roms")
+        self._timeout = limits.seconds(self._roms.igir_timeout_min)
         self._igir = ""
         self._began = 0.0
 
@@ -164,7 +164,13 @@ class RomManager(WholeRunStep):
             if subfolders:
                 cmd.append("--dir-dat-name")
         self.logger.info("IGIR: copiando…" if copy else "IGIR: lendo a pasta de ROMs…")
-        if not self.run_subprocess(cmd, timeout=_TIMEOUT_S, src_name="igir", stderr_tail=500):
+        if not self.run_subprocess(
+            cmd,
+            timeout=self._timeout,
+            limit_key="roms.igir_timeout_min",
+            src_name="igir",
+            stderr_tail=500,
+        ):
             self.update_stat("error")
             return None
         try:

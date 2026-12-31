@@ -496,6 +496,28 @@ class TestSummaryAndCli:
         assert "Apagado: velho" in capsys.readouterr().out
         assert main(["restore", "nao-existe"]) == 2
 
+    @pytest.mark.parametrize("dry", [True, False])
+    def test_purge_with_the_disk_unplugged_does_not_say_deleted(
+        self, config_factory, tmp_project: Path, capsys, dry: bool
+    ) -> None:
+        """Antes: "Apagado … 0 B liberados", e os arquivos continuavam no disco desligado."""
+        from emupipeline.core import state
+        from emupipeline.trash.cli import main
+
+        config_factory()
+        Trash(tmp_project, "velho").discard(
+            _file(tmp_project / "a.png", b"x"), step="s", reason="x"
+        )
+        kept = tmp_project / ".emupipeline-original"
+        kept.rename(tmp_project / "desligado")
+        with state.connect(tmp_project) as conn:
+            conn.execute("UPDATE trash_dirs SET created = '2020-01-01T00:00:00'")
+        assert main(["purge", "--older-than", "1", *(["--dry-run"] if dry else [])]) == 0
+        out = capsys.readouterr().out
+        assert "Apaga" not in out and "liberados" not in out and "a liberar" not in out
+        assert "velho" in out and "não encontrada (disco desligado?)" in out and str(kept) in out
+        assert "continua" in out
+
 
 class TestCliNonUtf8Names:
     """Nome latin-1 (surrogate) num terminal UTF-8: o comando não quebra no meio."""

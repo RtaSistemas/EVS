@@ -390,7 +390,7 @@ class TestRunFfmpegTimeout:
             result = opt.process_file(video)
 
         assert result == "error"
-        assert "Timeout ao processar: game.avi" in error.call_args.args[0]
+        assert "game.avi: passou do limite de 60 min" in error.call_args.args[0]
         assert video.read_bytes() == b"X" * 100
 
 
@@ -674,3 +674,88 @@ class TestInterrupted:
     def test_other_endings_are_errors(self, programs, optimizer, tmp_path, rc, stderr):
         result, errors, _ = TestFfmpegFailureText()._fail(programs, optimizer, tmp_path, rc, stderr)
         assert result == "error" and len(errors) == 1
+
+
+class TestWhatTheMp4CannotHold:
+    """Fontes anexadas e faixas de dados não cabem no MP4: o usuário fica sabendo."""
+
+    STREAMS = (
+        '{"streams": ['
+        '{"codec_type": "video", "codec_name": "h264"},'
+        '{"codec_type": "attachment", "tags": {"filename": "fonte.ttf"}},'
+        '{"codec_type": "attachment"},'
+        '{"codec_type": "data", "codec_name": "bin_data"},'
+        '{"codec_type": "data", "codec_tag_string": "tmcd"},'
+        '{"codec_type": "data", "codec_tag_string": "gpmd"}]}'
+    )
+
+    def _probe(self, answer):
+        def probe(cmd):
+            return answer if "json" in cmd else (0, "h264\n", "")
+
+        return probe
+
+    def _run(self, programs, config_factory, tmp_path, answer, mode=ExecutionMode.NORMAL):
+        config_factory()
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        programs.on("ffprobe", self._probe(answer))
+        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"novo") and None)
+        video = tmp_path / "a.mkv"
+        video.write_bytes(b"X" * 100)
+        step = VideoOptimizer(mode=mode)
+        with (
+            patch("emupipeline.steps.step_optimize.verify.video", return_value=_OK),
+            patch.object(step.logger, "warning") as warning,
+        ):
+            result = step.process_file(video)
+        return result, [str(c.args[0]) for c in warning.call_args_list]
+
+    @pytest.mark.parametrize(
+        ("mode", "result"),
+        [(ExecutionMode.NORMAL, "optimized"), (ExecutionMode.DRY_RUN, "dry_run")],
+    )
+    def test_attachments_and_data_are_named(self, programs, config_factory, tmp_path, mode, result):
+        got, said = self._run(programs, config_factory, tmp_path, (0, self.STREAMS, ""), mode)
+        assert got == result
+        (line,) = [s for s in said if "não cabe" in s]
+        assert (
+            "a.mkv" in line and "2 anexo(s) (fonte.ttf)" in line and "1 faixa(s) de dados" in line
+        )
+
+    @pytest.mark.parametrize("answer", [(0, '{"streams": []}', ""), (0, "nada", ""), (1, "", "x")])
+    def test_nothing_to_say(self, programs, config_factory, tmp_path, answer):
+        got, said = self._run(programs, config_factory, tmp_path, answer)
+        assert got == "optimized"
+        assert not [s for s in said if "não cabe" in s]
+
+
+class TestTimeLimit:
+    @pytest.mark.parametrize(("minutes", "seconds"), [(None, 3600), (90, 5400), (0, None)])
+    def test_comes_from_the_config(self, programs, config_factory, tmp_path, minutes, seconds):
+        config_factory({} if minutes is None else {"videos": {"timeout_min": minutes}})
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        VideoOptimizer()._run_ffmpeg(tmp_path / "a.avi", tmp_path / "b.mp4")
+        (at,) = [i for i, c in enumerate(programs.calls) if Path(c[0]).name == "ffmpeg"]
+        assert programs.kwargs[at]["timeout"] == seconds
+
+    def test_the_message_says_the_limit_and_how_to_change_it(
+        self, programs, config_factory, tmp_path
+    ):
+        import subprocess
+
+        config_factory({"videos": {"timeout_min": 90}})
+        from emupipeline.steps.step_optimize import VideoOptimizer
+
+        def slow(cmd):
+            raise subprocess.TimeoutExpired(cmd, 5400)
+
+        programs.on("ffmpeg", slow)
+        video = tmp_path / "a.avi"
+        video.write_bytes(b"X" * 100)
+        step = VideoOptimizer()
+        with patch.object(step.logger, "error") as error:
+            assert step.process_file(video) == "error"
+        said = error.call_args.args[0]
+        assert "90 min" in said and "videos.timeout_min" in said and "0 = sem limite" in said

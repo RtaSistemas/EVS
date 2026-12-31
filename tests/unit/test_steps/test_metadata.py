@@ -358,13 +358,13 @@ class TestExistingGamelist:
         MetadataGenerator(dat=dat).run()
         return xml
 
-    def test_user_fields_are_kept_and_the_step_fields_win(self, dat, config_factory, tmp_project):
+    def test_user_fields_are_kept(self, dat, config_factory, tmp_project):
         """Antes: tree.write apagava favorite/playcount de todos os jogos."""
         xml = self._run(dat, config_factory, tmp_project, self.OLD)
         games = {g.findtext("path"): g for g in _parse(xml).findall("game")}
         sf2 = games["./roms/sf2.zip"]
         assert sf2.findtext("favorite") == "true" and sf2.findtext("playcount") == "42"
-        assert sf2.findtext("name").startswith("Street Fighter")
+        assert sf2.findtext("name") == "Nome do usuário"
         assert len(sf2.findall("name")) == 1
 
     def test_entries_the_step_does_not_generate_are_kept(self, dat, config_factory, tmp_project):
@@ -473,3 +473,90 @@ class TestWhatIsNotReadIsTold:
             remove_global_handler(caplog.handler)
         assert "Não lidos por este step: 1 .7z" in caplog.text
         assert "1 zip(s) fora do DAT não entram no gamelist.xml: homebrew.zip" in caplog.text
+
+
+class TestTheUserTextWins:
+    """O nome, a descrição, o gênero e a imagem do scraper não dão lugar aos do DAT."""
+
+    def _entry(self, dat, config_factory, tmp_project, fields: str, catver: str = ""):
+        paths = {}
+        if catver:
+            ini = tmp_project / "catver.ini"
+            ini.write_text(f"[Category]\n{catver}\n", encoding="utf-8")
+            paths["catver_ini"] = str(ini)
+        config_factory({"paths": paths})
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
+        xml = tmp_project / "output" / "gamelist.xml"
+        xml.write_text(
+            f"<gameList><game><path>./roms/sf2.zip</path>{fields}</game></gameList>",
+            encoding="utf-8",
+        )
+        step = MetadataGenerator(dat=dat)
+        step.run()
+        (game,) = _parse(xml).findall("game")
+        assert len({c.tag for c in game}) == len(list(game))  # nenhum campo repetido
+        return game, step
+
+    def test_name_description_and_genre_are_kept(self, dat, config_factory, tmp_project):
+        game, step = self._entry(
+            dat,
+            config_factory,
+            tmp_project,
+            "<name>Meu nome</name><desc>Meu texto</desc><genre>Luta</genre>",
+            catver="sf2=Fighter / Versus",
+        )
+        assert [game.findtext(t) for t in ("name", "desc", "genre")] == [
+            "Meu nome",
+            "Meu texto",
+            "Luta",
+        ]
+        assert step.get_stats()["kept_texts"] == 1
+
+    def test_empty_fields_and_our_own_description_are_filled(
+        self, dat, config_factory, tmp_project
+    ):
+        game, step = self._entry(
+            dat,
+            config_factory,
+            tmp_project,
+            "<name> </name><desc>Driver: antigo</desc><genre/>",
+            catver="sf2=Fighter / Versus",
+        )
+        assert game.findtext("name").startswith("Street Fighter")
+        assert game.findtext("desc") == "Driver: capcom"
+        assert game.findtext("genre") == "Fighter / Versus"
+        assert "kept_texts" not in step.get_stats()
+
+    @pytest.mark.parametrize("exists", [True, False])
+    def test_an_image_that_exists_is_kept(self, dat, config_factory, tmp_project, exists):
+        """A do scraper fica; a que não existe mais (virou WebP) dá lugar à atual."""
+        ours = tmp_project / "output" / "images" / "capcom" / "sf2.webp"
+        ours.parent.mkdir(parents=True, exist_ok=True)
+        ours.write_bytes(b"RIFF")
+        if exists:
+            (tmp_project / "output" / "minha.png").write_bytes(b"PNG")
+        game, _ = self._entry(dat, config_factory, tmp_project, "<image>./minha.png</image>")
+        assert game.findtext("image") == ("./minha.png" if exists else "./images/capcom/sf2.webp")
+
+
+class TestCatverProblemsAreTold:
+    @pytest.mark.parametrize(
+        ("content", "expected"), [(None, "não existe"), ("sf2=Luta\n", "nenhum gênero")]
+    )
+    def test_warning(self, dat, config_factory, tmp_project, content, expected):
+        """Antes: todos os gêneros saíam vazios, sem uma palavra."""
+        from unittest.mock import patch
+
+        ini = tmp_project / "catver.ini"
+        if content is not None:
+            ini.write_text(content, encoding="utf-8")
+        config_factory({"paths": {"catver_ini": str(ini)}})
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        step = MetadataGenerator(dat=dat)
+        with patch.object(step.logger, "warning") as warning:
+            step.run()
+        said = " ".join(str(c.args[0]) for c in warning.call_args_list)
+        assert str(ini) in said and expected in said

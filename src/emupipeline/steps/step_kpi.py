@@ -21,25 +21,35 @@ from emupipeline.core.step_interface import StepMeta
 ORIGINALS_LABEL = f"Originais ({trash.ORIGINALS_DIRNAME})"
 
 
-def _dir_stats(path: Path) -> tuple[int, int]:
+_NAMES = 5  # pastas citadas no aviso
+
+
+def _dir_stats(path: Path) -> tuple[int, int, list[str]]:
     """
-    Retorna (arquivo_count, bytes_total) — não conta symlinks.
+    Retorna (arquivos, bytes, o que ficou fora da conta) — links não contam.
 
     Arquivo que some ou não abre durante a contagem fica de fora (o resto conta).
     """
-    count = size = 0
+    count = size = unread = 0
+    folders: list[Path] = []
     try:
-        for p in walk_files(path):
+        for p in walk_files(path, on_skip=folders.append):
             try:
                 if p.is_symlink():
                     continue
                 size += p.stat().st_size
             except OSError:
+                unread += 1
                 continue
             count += 1
     except OSError as exc:
         logging.getLogger("KpiReporter").warning(f"Erro ao escanear {path}: {exc}")
-    return count, size
+    left = [str(f) for f in folders if f.name not in trash.RUN_PARENTS]
+    out = [f"{unread} arquivo(s) que não consegui ler"] if unread else []
+    if left:
+        more = f" e mais {len(left) - _NAMES}" if len(left) > _NAMES else ""
+        out.append(f"pastas ocultas, links ou sem permissão: {', '.join(left[:_NAMES])}{more}")
+    return count, size, out
 
 
 @register
@@ -71,11 +81,7 @@ class KpiReporter(WholeRunStep):
         }
 
         # Cada pasta é percorrida uma vez; a tabela, o CSV e a auditoria usam o resultado.
-        scanned: list[tuple[str, str, int, int]] = []  # rótulo, pasta, arquivos, bytes
-        for label, path in targets.items():
-            if path and Path(str(path)).exists():
-                count, size = _dir_stats(Path(str(path)))
-                scanned.append((label, str(path), count, size))
+        scanned = self._scan_targets(targets)
         originals = self._originals()
         if originals is not None:
             scanned.append(originals)
@@ -114,6 +120,21 @@ class KpiReporter(WholeRunStep):
 
         self.update_stat("directories_analyzed", len(rows))
         self._finish_step_metrics()
+
+    def _scan_targets(self, targets: dict[str, Any]) -> list[tuple[str, str, int, int]]:
+        """(rótulo, pasta, arquivos, bytes) de cada pasta; diz o que ficou fora da conta."""
+        scanned: list[tuple[str, str, int, int]] = []
+        for label, path in targets.items():
+            if not path:
+                continue
+            if not Path(str(path)).exists():
+                self.logger.warning(f"{label}: a pasta não existe, ficou fora da tabela: {path}")
+                continue
+            count, size, left = _dir_stats(Path(str(path)))
+            if left:
+                self.logger.warning(f"{label}: não entraram na conta: {'; '.join(left)}")
+            scanned.append((label, str(path), count, size))
+        return scanned
 
     def _originals(self) -> tuple[str, str, int, int] | None:
         """

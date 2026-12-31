@@ -227,12 +227,12 @@ async function loadDats() {
   datsSources = data.sources;
   const bad = data.downloaded.filter((d) => d.state !== "ok").length;
   $("#dats-summary").textContent = data.downloaded.length
-    ? `${data.downloaded.length} DAT(s) em ${shortPath(data.root)}${bad ? ` · ${bad} com problema` : ""}`
+    ? `${data.downloaded.length} DAT(s) em ${shortPath(data.root)}${bad ? ` · ${bad} com problema` : ""}${data.downloaded.filter((d) => d.detail).map((d) => ` · ${d.detail}`).join("")}`
     : `Nenhum DAT baixado. Pasta: ${shortPath(data.root)}`;
   const rows = data.downloaded.map((d) => el("tr", {},
     el("td", { text: d.source }), el("td", { text: d.name }), el("td", { text: d.dat_version }),
     el("td", { class: "num", text: d.games }), el("td", { text: d.fetched_at.slice(0, 10) }),
-    el("td", { text: d.state === "ok" ? "ok" : d.state === "alterado" ? "⚠ alterado" : "⚠ ausente" })));
+    el("td", { text: d.state === "ok" ? "ok" : `⚠ ${d.state}`, title: d.detail || "" })));
   $("#dats-table").replaceChildren(
     el("thead", {}, el("tr", {}, ...["Fonte", "Arquivo", "Versão", "Jogos", "Baixado", "Estado"].map((h) => el("th", { text: h })))),
     el("tbody", {}, ...rows));

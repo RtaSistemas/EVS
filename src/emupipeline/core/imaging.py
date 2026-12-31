@@ -34,11 +34,12 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from types import TracebackType
 
+    from emupipeline.core.config_schema import ImagingLimits
     from emupipeline.core.presets import Chain
 
 POLICY_DIR = Path(__file__).with_name("magick")
 INSTALL_HINT = "Instale com: emupipeline tools install imagemagick"
-TIMEOUT_S = 300
+GRACE_S = 30  # além de imaging.limits.time: o magick para sozinho antes
 
 
 class ImagingError(RuntimeError):
@@ -77,17 +78,21 @@ def _binary() -> str:
     return path
 
 
-def _limits_env(parallel: bool) -> dict[str, str]:
+def _limits() -> ImagingLimits:
+    """Os limites da execução em andamento (um salvar no meio não muda o que ela usa)."""
     from emupipeline.core.run_context import run_config
 
-    # Os limites da execução em andamento (um salvar no meio não muda o que ela usa).
-    limits = run_config().schema.imaging.limits
+    return run_config().schema.imaging.limits
+
+
+def _limits_env(parallel: bool) -> dict[str, str]:
+    limits = _limits()
     env = {
         "MAGICK_CONFIGURE_PATH": str(POLICY_DIR),
         "MAGICK_MEMORY_LIMIT": limits.memory,
         "MAGICK_MAP_LIMIT": limits.map,
         "MAGICK_DISK_LIMIT": limits.disk,
-        "MAGICK_TIME_LIMIT": str(limits.time),
+        "MAGICK_TIME_LIMIT": str(limits.time),  # 0 = sem limite ("unlimited" aborta na hora)
         "MAGICK_WIDTH_LIMIT": str(limits.width),
         "MAGICK_HEIGHT_LIMIT": str(limits.height),
         "MAGICK_AREA_LIMIT": limits.area,
@@ -98,10 +103,16 @@ def _limits_env(parallel: bool) -> dict[str, str]:
 
 
 def run_magick(
-    args: Sequence[str], *, parallel: bool = False, timeout: float = TIMEOUT_S, text: bool = True
+    args: Sequence[str], *, parallel: bool = False, text: bool = True
 ) -> subprocess.CompletedProcess[Any]:
     """Roda `magick <args>` com a política e os limites do projeto."""
-    return run_program([_binary(), *args], timeout=timeout, env=_limits_env(parallel), text=text)
+    limit = _limits().time
+    return run_program(
+        [_binary(), *args],
+        timeout=limit + GRACE_S if limit else None,
+        env=_limits_env(parallel),
+        text=text,
+    )
 
 
 def file_arg(path: Path, *, fmt: str | None = None) -> str:

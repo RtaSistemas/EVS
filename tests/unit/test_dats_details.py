@@ -487,3 +487,31 @@ class TestSpaceBeforeWriting:
         with pytest.raises(space.NotEnoughSpace):
             dats.fetch(FBNEO)
         assert net.asked == []
+
+
+class TestUnreadableLock:
+    @pytest.mark.parametrize("content", ["{quebrado", "[]", '{"entries": ["x"]}'])
+    def test_status_says_so(self, dats: store.DatStore, content: str) -> None:
+        """Antes: "Nenhum DAT baixado ainda", com os DATs na pasta."""
+        dats.root.mkdir(parents=True)
+        dats.lock_path.write_text(content, encoding="utf-8")
+        (row,) = dats.status()
+        assert row == store.StatusRow(
+            "?",
+            store.LOCK_FILE,
+            "ilegível",
+            "",
+            0,
+            "",
+            dats.lock_path,
+            f"{dats.lock_path} está ilegível: não sei o que foi baixado. Conserte ou apague "
+            "o arquivo e baixe de novo; os DATs que estão na pasta não são apagados.",
+        )
+        with pytest.raises(store.DatError, match="ilegível"):
+            dats._entries_for_writing()
+
+    def test_no_lock_and_an_empty_lock_are_not_a_problem(self, dats: store.DatStore) -> None:
+        assert dats.status() == []
+        dats.root.mkdir(parents=True)
+        dats.lock_path.write_text('{"entries": {}}', encoding="utf-8")
+        assert dats.status() == []

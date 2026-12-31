@@ -103,6 +103,7 @@ CrfValue = Annotated[int, Field(ge=0, le=51)]
 FuzzyThresh = Annotated[float, Field(ge=0.0, le=1.0)]
 Quality = Annotated[int, Field(ge=1, le=100)]
 ThreadCount = Annotated[int, Field(ge=1, le=64)]
+Minutes = Annotated[int, Field(ge=0)]  # limite de tempo; 0 = sem limite (core.limits)
 
 
 class Section(BaseModel):
@@ -191,6 +192,8 @@ class RomsConfig(Section):
     exclude_clones: bool = True
     """Um jogo por família: não copia o clone de um jogo que você tem. Sem o principal, fica o
     melhor clone. Desligado: copia todos."""
+    igir_timeout_min: Minutes = 120
+    """Minutos que o IGIR pode levar; passou disso, é parado. 0: sem limite."""
     blacklist: list[str] = Field(default_factory=list)
     """Palavras no título que excluem o jogo (sem diferenciar maiúsculas): mahjong, quiz…"""
 
@@ -255,6 +258,8 @@ class VideosConfig(Section):
     """Pula vídeos que já estão no codec escolhido."""
     extensions: list[str] = Field(default=[".mp4", ".avi", ".mkv", ".mov", ".webm"])
     """Extensões de vídeo lidas."""
+    timeout_min: Minutes = 60
+    """Minutos por vídeo; passou disso, o ffmpeg é parado e o original fica. 0: sem limite."""
 
 
 _OLD_UPSCALE_KEYS = ("engine", "workers", "noise", "recursive", "post_process", "unsharp")
@@ -300,6 +305,8 @@ class UpscaleConfig(Section):
     route: bool = True
     """Mede cada imagem antes: pixel art é ampliada por vizinho mais próximo (a rede neural
     borra sprites). Desligado: tudo pela rede neural."""
+    timeout_min: Minutes = 30
+    """Minutos por imagem; passou disso, o upscayl-bin é parado. 0: sem limite."""
 
     @field_validator("tile")
     @classmethod
@@ -313,14 +320,14 @@ class CompareConfig(Section):
     """Comparar duas pastas de ROMs (step 4)."""
 
     source_a: str = Field(default="", json_schema_extra={"format": "path"})
-    """Primeira pasta."""
+    """Primeira pasta (os arquivos em comum são copiados daqui)."""
     source_b: str = Field(default="", json_schema_extra={"format": "path"})
     """Segunda pasta."""
     output_dir: str = Field(default="output/common_files", json_schema_extra={"format": "path"})
     """Para onde vão os arquivos em comum. ATENÇÃO: apagada e recriada a cada execução;
     fica dentro da pasta base."""
     copy_common: bool = True
-    """Copia os arquivos em comum. Desligado: só lista."""
+    """Copia os arquivos em comum (mesmo nome e mesmo conteúdo). Desligado: só lista."""
 
 
 class CompressConfig(Section):
@@ -348,6 +355,9 @@ class CompressConfig(Section):
     """basic: CHD/RVZ pela própria ferramenta, CSO/ZSO pelo cabeçalho; full: CSO/ZSO também
     descomprimidos e comparados com a origem (lento). Com delete_original, CSO/ZSO é
     sempre conferido por inteiro: a ISO só sai depois disso."""
+    timeout_min: Minutes = 60
+    """Minutos por jogo, para comprimir e para conferir; passou disso, é parado e o original
+    fica. 0: sem limite."""
 
 
 class CatalogConfig(Section):
@@ -478,8 +488,8 @@ class ImagingLimits(Section):
     """Memória mapeada."""
     disk: str = Field(default="4GiB", pattern=_SIZE)
     """Disco temporário."""
-    time: int = Field(default=300, ge=1)
-    """Segundos por chamada."""
+    time: int = Field(default=300, ge=0)
+    """Segundos por chamada. 0: sem limite."""
     width: int = Field(default=32000, ge=1)
     """Largura máxima (pixels)."""
     height: int = Field(default=32000, ge=1)
