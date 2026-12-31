@@ -36,11 +36,13 @@ import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.hashing import file_sha256
+from emupipeline.core.paths import walk_files
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -127,7 +129,7 @@ class ImageOrganizer(BaseProcessor):
         destructive=True,
         needs=("paths.images_inbox", "paths.dat_file"),
     )
-    default_stat_labels = {"placed_for_clones": "imagens para clones da biblioteca"}
+    default_stat_labels = {"placed_for_clones": "imagens para clones e cópias da biblioteca"}
 
     def __init__(
         self,
@@ -169,6 +171,9 @@ class ImageOrganizer(BaseProcessor):
         if src_dir is None:
             return
         out_dir = self._out_dir = self._layout.folder
+        self.logger.debug(
+            f"ROMs na biblioteca: {len(self._layout.library)}"
+        )  # lê antes das threads
         files = self.scan(src_dir, extensions=self._valid_exts)
         if not files:
             self.logger.warning("Nenhum arquivo para processar.")
@@ -213,7 +218,8 @@ class ImageOrganizer(BaseProcessor):
 
     def _place_for_clones(self, plans: list[_Candidate]) -> None:
         """
-        es-de: cada clone que está na pasta das ROMs recebe a imagem dele ou a da família.
+        es-de: cada clone que está na pasta das ROMs recebe a imagem dele ou a da família,
+        e uma ROM repetida em outra subpasta recebe a mesma.
 
         O ES-DE procura a imagem pelo nome da ROM: com sf2ce.zip, a sf2.png não aparece.
         """
@@ -222,7 +228,7 @@ class ImageOrganizer(BaseProcessor):
         for c in plans:
             if self._report_only(c):
                 continue
-            for name, stem in clones.get(c.rom_name, {}).items():
+            for stem, name in clones.get(c.rom_name.lower(), {}).items():
                 dest = stem.with_name(f"{stem.name}{c.dest.suffix}")
                 mine = replace(c, dest=dest, rom_name=name, clone=c.game != name)
                 if dest not in best or mine.rank() < best[dest].rank():
@@ -234,16 +240,22 @@ class ImageOrganizer(BaseProcessor):
             elif status == "error":
                 self.update_stat("error")
 
-    def _library_clones(self) -> dict[str, dict[str, Path]]:
-        """Os clones da pasta das ROMs: parent → {clone: caminho da imagem, sem extensão}."""
-        clones: dict[str, dict[str, Path]] = {}
-        roms = Path(str(self.config.get("paths", "output_roms")))
-        for rom in self.walk(roms) if roms.is_dir() else ():
-            game = self.dat.get_game(rom.stem.lower())
-            stem = self._layout.stem(game, own_name=True) if game else None
-            if game is not None and stem is not None and game.parent not in ("", game.name):
-                clones.setdefault(game.parent, {})[game.name] = stem
-        return clones
+    def _library_clones(self) -> dict[str, dict[Path, str]]:
+        """
+        As ROMs que não usam a imagem principal do jogo: clones, e a mesma ROM noutra pasta.
+
+        parent → {caminho da imagem, sem extensão: nome da ROM}.
+        """
+        places: dict[str, dict[Path, str]] = {}
+        for name, spots in self._layout.library.items():
+            game = self.dat.get_game(name)
+            if game is None:
+                continue
+            for spot in spots:
+                stem = self._layout.folder / spot
+                if stem != self._layout.stem(game):
+                    places.setdefault(game.parent or name, {})[stem] = name
+        return places
 
     def process_file(self, file_path: Path) -> str:
         result = self._match_and_place(file_path, self._out_dir)
@@ -450,6 +462,10 @@ class ImageOrganizer(BaseProcessor):
 _PLACED_IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".avif")
 
 
+# ROM de um jogo de DAT de arcade (o CHD fica numa pasta à parte, com outro nome).
+_ROM_EXTS = frozenset({".zip", ".7z"})
+
+
 def image_stem(
     images_dir: Path, game: GameInfo, organization_mode: str, *, own_name: bool = False
 ) -> Path | None:
@@ -474,20 +490,38 @@ class ImageLayout:
 
     `es-de`: `<imagens>/<sistema>/<tipo>/`, com a mesma subpasta da ROM. O ES-DE ignora o
     `<image>` do gamelist e procura a imagem pelo caminho da ROM; por isso um clone que
-    está na biblioteca precisa de uma imagem com o nome dele.
+    está na biblioteca precisa de uma imagem com o nome dele. Se a ROM já está na
+    biblioteca, vale o lugar dela (subpasta feita à mão, KOF97.zip); senão, o do config.
     """
 
     def __init__(self, config: AppConfig) -> None:
         images = config.get("images")
         self.folder = Path(str(config.get("paths", "images")))
         self.by_rom = images.organization_mode == "es-de"
+        self._roms = Path(str(config.get("paths", "output_roms")))
         self._mode = str(images.organization_mode)
         if self.by_rom:
             self.folder /= images.media_folder
             self._mode = "subfolders" if config.get("roms").organize_subfolders else "flat"
 
+    @cached_property
+    def library(self) -> dict[str, list[Path]]:
+        """es-de: nome da ROM em minúsculas → onde ela está, sem extensão (a mais rasa primeiro)."""
+        found: dict[str, list[Path]] = {}
+        if self.by_rom and self._roms.is_dir():
+            for rom in walk_files(self._roms):
+                if rom.suffix.lower() in _ROM_EXTS:
+                    place = rom.relative_to(self._roms).with_name(rom.stem)
+                    found.setdefault(rom.stem.lower(), []).append(place)
+        for places in found.values():
+            places.sort(key=lambda p: len(p.parts))
+        return found
+
     def stem(self, game: GameInfo, *, own_name: bool = False) -> Path | None:
         """Caminho sem extensão (None: nome que sairia da pasta)."""
+        name = game.parent if game.parent and not own_name else game.name
+        if name in self.library:
+            return self.folder / self.library[name][0]
         return image_stem(self.folder, game, self._mode, own_name=own_name)
 
 

@@ -1052,6 +1052,39 @@ class TestEsDeLayout:
         _, found = self._run(dat, config_factory, tmp_project, organize_subfolders=True)
         assert found == {"arcade/covers/snk/kof97.png": b"KOF"}
 
+    def test_the_place_of_the_rom_wins(self, dat, config_factory, tmp_project):
+        """
+        ROM numa subpasta feita à mão: o ES-DE procura em covers/<mesma subpasta>/.
+
+        Visto no ES-DE 3.5.0: com capcom/dino.zip, a covers/dino.webp não aparece. O nome
+        também é o do arquivo (o Linux diferencia maiúsculas).
+        """
+        roms = tmp_project / "output" / "roms"
+        (roms / "minhas" / "lutas").mkdir(parents=True)
+        (roms / "minhas" / "lutas" / "KOF97.zip").write_bytes(b"ROM")
+        (roms / "minhas" / "sf2ce.zip").write_bytes(b"ROM")
+        inbox = tmp_project / "source" / "images"
+        (inbox / "kof97.png").write_bytes(b"KOF")
+        (inbox / "sf2.png").write_bytes(b"SF2")
+        _, found = self._run(dat, config_factory, tmp_project)
+        assert found == {
+            "arcade/covers/minhas/lutas/KOF97.png": b"KOF",
+            "arcade/covers/minhas/sf2ce.png": b"SF2",
+            "arcade/covers/sf2.png": b"SF2",
+        }
+        step, again = self._run(dat, config_factory, tmp_project)
+        assert again == found and "copied" not in step.get_stats()
+
+    def test_the_same_rom_in_two_folders(self, dat, config_factory, tmp_project):
+        """As duas entradas do ES-DE têm capa."""
+        roms = tmp_project / "output" / "roms"
+        (roms / "favoritos").mkdir(parents=True)
+        for folder in (roms, roms / "favoritos"):
+            (folder / "kof97.zip").write_bytes(b"ROM")
+        (tmp_project / "source" / "images" / "kof97.png").write_bytes(b"KOF")
+        _, found = self._run(dat, config_factory, tmp_project)
+        assert sorted(found) == ["arcade/covers/favoritos/kof97.png", "arcade/covers/kof97.png"]
+
     def test_a_clone_in_the_library_gets_a_picture_too(self, dat, config_factory, tmp_project):
         """O ES-DE procura pelo nome da ROM: com sf2ce.zip, sf2.png não aparece."""
         (tmp_project / "output" / "roms" / "sf2ce.zip").write_bytes(b"ROM")

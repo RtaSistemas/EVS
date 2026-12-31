@@ -14,6 +14,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 **ES-DE e EmuDeck**
 - As imagens vão para onde o ES-DE procura: `paths.images/<sistema>/<tipo>/<nome da ROM>` (`images.organization_mode: es-de`, o novo padrão, com `images.media_folder`). Uma configuração antiga continua em `subfolders`.
 - Um clone que está na sua pasta de ROMs também ganha imagem.
+- ROM em subpasta feita à mão (`capcom/dino.zip`): a capa vai para a mesma subpasta, onde o ES-DE procura.
 - O `gamelist.xml` usa o caminho relativo à pasta de ROMs. Antes era relativo à pasta do próprio arquivo, e o ES-DE não achava os jogos.
 - O emulador escolhido no ES-DE (`<alternativeEmulator>`) não atrapalha mais a leitura e continua no arquivo.
 - Um `gamelist.xml` que não dá para ler não é tocado: o step para com erro. Antes ele era substituído.

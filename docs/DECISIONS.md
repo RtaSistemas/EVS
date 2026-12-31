@@ -402,7 +402,9 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **`gamelist.xml` ilegível não é tocado.** Ele pode ter favoritos e contagem de partidas que não existem em outro lugar.
 - **Pipeline no terminal.** Entrada nunca configurada: o step fica fora, com aviso. Configurada e ausente: erro (`core/needs.py`, a mesma regra da etiqueta do painel).
 - **Acessibilidade é teste.** `tests/e2e/browser/keyboard_check.js` percorre o painel só com o teclado, e com zoom.
-- **Não verificado aqui.** O ES-DE de verdade abrindo a biblioteca, e um leitor de tela real.
+- **O lugar da ROM manda.** Se a ROM já está na biblioteca, a capa segue a subpasta e o nome do arquivo dela, não o `roms.organize_subfolders`.
+- **Conferido no ES-DE 3.5.0** (compilado do código oficial, tela virtual, 2026-12-31): jogos, nomes, capas, clone, ROM em subpasta, Ports com um item só, pastas de originais invisíveis. Um favorito marcado no ES-DE continua depois do step 9. As ROMs e as capas eram de teste, e nenhum jogo foi aberto.
+- **Não verificado.** Um leitor de tela real.
 - **Data.** 2026-12.
 - **Testes.** `test_titles.py`, `test_organize.py::TestEsDeLayout`, `test_metadata.py`, `test_config.py::TestSchema8`, `test_cli.py::TestModesAndOptions`, `test_panel_browser.py::test_everything_works_from_the_keyboard_and_zoomed`.
 

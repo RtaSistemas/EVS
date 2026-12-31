@@ -487,7 +487,7 @@ flowchart TD
 
 | Value | Result |
 |---|---|
-| `es-de` | `paths.images/<images.media_folder>/<ROM name>`, where ES-DE looks. If you have a clone in `paths.output_roms`, it gets a picture too: its own, or the one of its family. **Default.** |
+| `es-de` | `paths.images/<images.media_folder>/<ROM name>`, where ES-DE looks. If the ROM is in a subfolder of `paths.output_roms`, the picture goes to the same subfolder. If you have a clone in `paths.output_roms`, it gets a picture too: its own, or the one of its family. **Default.** |
 | `subfolders` | One folder for each driver (`cps1/sf2.png`). A configuration from an earlier version keeps this value. |
 | `flat` | Everything in `paths.images`. |
 
