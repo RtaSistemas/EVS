@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🗂️ Catálogo e painel: sem travas silenciosas (2026-12-31)
+
+- **Varrer a pasta `Emulation` do EmuDeck** punha todos os jogos num sistema só ("roms"). Agora acha `Emulation/roms`.
+- **`catalog diff`:** o mesmo arquivo grande saía como "outra versão" se só um dispositivo foi varrido com `--full`. Arquivo não lido também; agora sai em "não deu para comparar".
+- **Arquivo com erro** é tentado de novo em toda varredura (antes o aviso sumia, e só `--rescan` relia).
+- **`catalog.full_hash_max_mb: 0`** valia 1024. Agora vale o que a tela diz: só a impressão rápida.
+- **Links** para pastas e arquivos são seguidos (jogos no SD), com proteção contra laços. Com o SD desligado, nada é removido do catálogo.
+- **O que a varredura pula** é dito: extensões, pastas e links. Cartuchos do PICO-8 e faixas de áudio citadas num CUE/GDI passam a ser lidos. `!nome` em `catalog.ignore_dirs` e `ignore_extensions` lê um nome da lista padrão.
+- **Painel:** a triagem avisa se o relatório é de outra pasta de imagens; a prévia diz o total e tem filtro por nome (parava em 500); o catálogo mostra "Só rápido" e varredura não terminada; o log diz quando há linhas mais antigas fora da tela.
+
 ### 🕹️ ROMs: nada some sem aviso (2026-12-31)
 
 - **BIOS:** os steps 1 e 2 a deixavam de fora, e jogos de Neo Geo não abriam. Agora vai sempre, e o log avisa se um jogo precisa de uma BIOS que você não tem.

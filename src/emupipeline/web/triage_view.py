@@ -60,6 +60,7 @@ def summary(cfg: Any) -> dict[str, Any]:
         "counts": {},
         "groups": [],
         "groups_total": 0,
+        "outside": 0,  # linhas de outra pasta de imagens (paths.images mudou)
         "items": {c: [] for c in CLASSES},
     }
     report = _latest(cfg)
@@ -76,6 +77,7 @@ def summary(cfg: Any) -> dict[str, Any]:
         for row in csv.DictReader(fh):
             rel = _relative(library, row.get("arquivo"))
             if rel is None:
+                body["outside"] += 1
                 continue
             if row.get("grupo_duplicado"):
                 groups.setdefault(row["grupo_duplicado"], []).append(rel)

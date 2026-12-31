@@ -52,13 +52,15 @@ def folder_for(cfg: Any, key: str) -> Path:
     return folder.resolve()
 
 
-def list_images(cfg: Any, key: str) -> list[str]:
-    """Imagens da pasta, como caminhos relativos (até LIST_LIMIT)."""
+def list_images(cfg: Any, key: str, text: str = "") -> tuple[list[str], int]:
+    """Até LIST_LIMIT imagens da pasta com `text` no caminho (relativo), e o total delas."""
+    wanted = text.strip().casefold()
     folder = folder_for(cfg, key)
     found = sorted(
         p.relative_to(folder).as_posix() for p in walk_files(folder) if p.suffix.lower() in EXTS
     )
-    return found[:LIST_LIMIT]
+    found = [rel for rel in found if wanted in rel.casefold()]
+    return found[:LIST_LIMIT], len(found)
 
 
 def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:

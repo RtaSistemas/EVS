@@ -14,6 +14,7 @@ from emupipeline.catalog import cli as catalog_cli
 from emupipeline.catalog import scanner as scanner_mod
 from emupipeline.catalog.db import CatalogError, connect
 from emupipeline.catalog.diff import compare
+from emupipeline.catalog.identify import QUICK_SPAN
 from emupipeline.catalog.scanner import Scanner, ScanOptions
 from emupipeline.catalog.volume import VolumeInfo
 
@@ -166,6 +167,51 @@ class TestCompare:
         assert _paths(diff.only_left) == ["ports/A.sh"]
         assert _paths(diff.only_right) == ["ports/B.sh"]
 
+    @pytest.mark.parametrize("full_first", [True, False])
+    def test_a_full_scan_compares_with_a_quick_one(
+        self, conn: Any, pc: Path, deck: Path, full_first: bool
+    ) -> None:
+        same, other = b"z" * (2 * QUICK_SPAN + 9), b"y" * (2 * QUICK_SPAN + 9)
+        _scan(conn, _put(pc, {"gc/Z.rvz": same, "gc/M.rvz": same}), "pc", force_full=full_first)
+        files = {"gc/Z.rvz": same, "gc/M.rvz": other}
+        _scan(conn, _put(deck, files), "deck", force_full=not full_first)
+        diff = compare(conn, "pc", "deck")
+        assert diff.same == {"gc": 1} and diff.unknown == [] and diff.only_right == []
+        assert [a.relpath for a, _ in diff.versions] == [] and len(diff.moved) == 1
+
+    def test_two_full_hashes_beat_an_equal_fingerprint(
+        self, conn: Any, pc: Path, deck: Path
+    ) -> None:
+        """A impressão rápida não vê o meio do arquivo; com os dois hashes, vale o hash."""
+        edge = b"e" * QUICK_SPAN
+        _scan(conn, _put(pc, {"gc/Z.rvz": edge + b"1" + edge}), "pc", force_full=True)
+        _scan(conn, _put(deck, {"gc/Z.rvz": edge + b"2" + edge}), "deck", force_full=True)
+        diff = compare(conn, "pc", "deck")
+        assert len(diff.versions) == 1 and diff.same == {}
+
+    def test_a_full_hash_without_the_fingerprint_is_not_called_another_version(
+        self, conn: Any, pc: Path, deck: Path
+    ) -> None:
+        """Catálogo antigo: a varredura completa não guardava a impressão rápida."""
+        data = b"z" * (2 * QUICK_SPAN + 9)
+        _scan(conn, _put(pc, {"gc/Z.rvz": data, "gc/T.rvz": data + b"+"}), "pc", force_full=True)
+        conn.execute("UPDATE file SET fingerprint = NULL")
+        _scan(conn, _put(deck, {"gc/Z.rvz": data, "gc/T.rvz": data}), "deck")
+        diff = compare(conn, "pc", "deck")
+        assert [a.relpath for a, _ in diff.unknown] == ["gc/Z.rvz"]
+        assert [a.relpath for a, _ in diff.versions] == ["gc/T.rvz"]  # o tamanho já difere
+
+    def test_unread_files_are_not_called_another_version(
+        self, conn: Any, pc: Path, deck: Path
+    ) -> None:
+        _scan(conn, _put(pc, {"psx/f.chd": b"ruim", "snes/z.zip": b"quebrado"}), "pc")
+        _scan(conn, _put(deck, {"psx/f.chd": b"ruim2"}), "deck")
+        make_zip(deck / "snes" / "z.zip", {"z.sfc": b"z"})
+        _scan(conn, deck, "deck")
+        diff = compare(conn, "pc", "deck")
+        assert [a.relpath for a, _ in diff.unknown] == ["psx/f.chd", "snes/z.zip"]
+        assert diff.versions == [] and diff.only_left == [] and diff.only_right == []
+
     def test_all_volumes_of_a_device_count(self, conn: Any, tmp_path: Path, deck: Path) -> None:
         _scan(conn, _put(tmp_path / "ssd", {"snes/A.sfc": b"aa"}), "pc")
         _scan(conn, _put(tmp_path / "hd", {"snes/B.sfc": b"bb"}), "pc")
@@ -261,3 +307,19 @@ class TestCommand:
     def test_unknown_device_exits_2(self, db: str, capsys: Any) -> None:
         assert catalog_cli.main(["--db", db, "diff", "pc", "rg35xx"]) == 2
         assert "rg35xx" in capsys.readouterr().err
+
+    def test_what_could_not_be_compared_is_said(
+        self, tmp_path: Path, pc: Path, deck: Path, capsys: Any
+    ) -> None:
+        path = tmp_path / "u.db"
+        conn = connect(path)
+        _scan(conn, _put(pc, {"psx/f.chd": b"ruim"}), "pc")
+        _scan(conn, _put(deck, {"psx/f.chd": b"ruim2"}), "deck")
+        conn.close()
+        target = tmp_path / "u.csv"
+        assert (
+            catalog_cli.main(["--db", str(path), "diff", "pc", "deck", "--csv", str(target)]) == 0
+        )
+        out = capsys.readouterr().out
+        assert "não deu para comparar: 1 jogo(s)" in out and "--rescan" in out
+        assert "nao deu para comparar" in target.read_text(encoding="utf-8")

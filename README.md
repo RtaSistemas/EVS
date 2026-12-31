@@ -1018,7 +1018,7 @@ emupipeline catalog diff pc handheld-sd --system psx --csv missing.csv
 
 The catalog file is `paths.catalog_db` from the settings, or `<base_dir>/output/catalog.db`. Use `--db FILE` to use a different file. When nothing is set, `--db` is necessary.
 
-Only one scan of a catalog runs at a time (terminal or panel). A second scan stops with an error. The scan reads regular files only: links, FIFOs and devices count as ignored. When a scan finds no files in a folder that had files in the catalog (for example, a network share that is not mounted), it removes nothing and shows a warning.
+Only one scan of a catalog runs at a time (terminal or panel). A second scan stops with an error. The scan follows links to folders and files, for example games on an SD card. It does not follow a link to a folder that the same scan already reads (a loop, or the same games twice). FIFOs and devices count as ignored. If the disk of a link is not connected, the scan shows a warning and removes nothing. When a scan finds no files in a folder that had files in the catalog (for example, a network share that is not mounted), it removes nothing and shows a warning.
 
 ### What the scan does with each file
 
@@ -1035,10 +1035,10 @@ Only one scan of a catalog runs at a time (terminal or panel). A second scan sto
 - Files larger than `catalog.full_hash_max_mb` (default 1024 MB) also get only the quick fingerprint. Use `--full` to get the full hash.
 - A quick fingerprint finds the same file on two devices. It cannot match a DAT.
 - RVZ, CSO and similar formats change the data. Their hash never matches the DAT of the original disc.
-- The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`. Add your own in `catalog.ignore_dirs`, `catalog.ignore_files`, and `catalog.ignore_extensions`. Folder and file names accept `*` (any text) and `?` (one character), without case: `*.bak`, `backup*`. Brackets are plain text, so `Game [USA].zip` is only that name.
+- The scan skips images, videos, text files, saves, hidden folders, and frontend folders such as `media` and `downloaded_media`. The result shows how many files of each extension, which folder names, and which links stayed out. PICO-8 cartridges (`.p8.png`) and the audio tracks that a `.cue` or `.gdi` names are read. Add your own names in `catalog.ignore_dirs`, `catalog.ignore_files`, and `catalog.ignore_extensions`. To read a name of the standard list, write it with `!`: `"!titles"` in `ignore_dirs`, `"!ogg"` in `ignore_extensions`. Folder and file names accept `*` (any text) and `?` (one character), without case: `*.bak`, `backup*`. Brackets are plain text, so `Game [USA].zip` is only that name.
 - A folder that cannot be read is reported, and nothing in it is removed from the catalog. File and folder names that are not valid UTF-8 (for example Latin-1 names from an old disk) are cataloged too: the catalog keeps their original bytes, a new scan finds the same entry, and `status` and `devices` show the bad bytes as `\xe9`.
 
-**Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast.
+**Second scan:** a file with the same size and the same date as in the last scan is not read again. The second scan of a large disk is fast. A file that had an error is read again each time.
 
 **Deleted files:** a file that is not on the device anymore is removed from the catalog after a full scan. An interrupted scan (`Ctrl+C`) does not remove anything.
 
@@ -1051,7 +1051,9 @@ Only one scan of a catalog runs at a time (terminal or panel). A second scan sto
 | Falta em … | Games that are only on the other device, with the space that they need |
 | Iguais, com outro nome ou pasta | The same content with a different file name or in a different folder. You do not need to copy it. |
 | Mesmo nome, mas outro formato ou versão | The same name and system, but different content: for example, `Game.iso` on one device and `Game.chd` on the other, or a different version |
+| Mesmo nome, mas não deu para comparar | The same name and system, but one of the files had an error, or an older `--full` scan did not record the quick fingerprint. Scan both devices again with `--rescan`. |
 
+- A device scanned with `--full` compares correctly with a device scanned without it.
 - A `.cue` or `.gdi` counts as one game with its tracks. A `.m3u` is not a game: its discs are compared one by one.
 - The screen shows the first 20 games of each list. `--csv FILE` writes all of them to a new file. It does not replace a file.
 - If the last scan of a device did not finish, the command shows a warning, because the list can be wrong.
@@ -1201,9 +1203,9 @@ mindmap
 | `paths` | `catalog_db` | not set | File of the ROM catalog. Not set: `<base_dir>/output/catalog.db`. |
 | `catalog` | `full_hash_max_mb` | `1024` | Larger files get only a quick fingerprint. `0`: all files. |
 | `catalog` | `system_aliases` | `{}` | Your folder names, for example `"Jogos PS1": psx`. |
-| `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. `*` and `?` are wildcards. |
+| `catalog` | `ignore_dirs` | `[]` | More folder names that the scan skips. `*` and `?` are wildcards. `!name` reads a folder of the standard list. |
 | `catalog` | `ignore_files` | `[]` | File names that the scan skips, for example `*.bak`. `*` and `?` are wildcards. |
-| `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. |
+| `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. `!ogg` reads an extension of the standard list. |
 
 > **Check delete settings.** Pictures and videos are changed in place, and `compress.delete_original` removes the source disc images. With `safety.delete_mode: trash` (the default), you can put every previous file back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)).
 
@@ -1262,7 +1264,7 @@ In the default setting, log lines are plain text. Set `global.structured_logging
 | Compress step skips a system | The folder name is not in the list. | Rename the folder. |
 | `--web` says that packages are missing | Installed from the source code without the `[web]` extra. | `pip install -e ".[web]"`, or use the binary. |
 | `catalog status` shows 0% identified | No DAT is imported, or the DAT is for a different system or version. | Run `catalog import-dat` with the correct DAT. |
-| `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan with `--rescan`. |
+| `catalog scan` reports "7-Zip não instalado" | The `7z` program is missing. The scan then uses a hash of the whole `.7z` file. | Install `p7zip` or `7zip`, then run the scan again. |
 | The same SD card appears as a new volume after each scan | `findmnt` is missing, or the disk has no UUID (network folders). The catalog then uses the folder path. | Install `util-linux`, or mount the card at the same folder each time. |
 | `tools install` says "precisa de root" | The `system` destination needs administrator rights. | Run the command with `sudo`, or add `--prefix user`. |
 | `tools install` fails with "HTTP Error 403" from api.github.com | The GitHub API allows 60 requests per hour without a token. | Wait one hour, or set `GITHUB_TOKEN` in your environment. For FFmpeg, EmuPipeline then uses a fixed download address. |

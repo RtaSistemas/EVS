@@ -126,16 +126,32 @@ def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
 @pytest.mark.usefixtures("browser_ready")
 def test_catalog_scan_from_the_panel(config_factory, tmp_path) -> None:
     """EVS-WO-007 T4: varre uma pasta pelo painel e o resumo aparece no cartão."""
-    config_factory()
+    cfg = config_factory()
     roms = tmp_path / "Emulation" / "roms" / "snes"
     roms.mkdir(parents=True)
     (roms / "jogo.sfc").write_bytes(b"rom" * 100)
+    images = Path(str(cfg.get("paths", "images")))
+    images.mkdir(parents=True, exist_ok=True)
+    for n in range(502):
+        (images / f"i{n:03}.png").write_bytes(b"x")
+    reports = Path(str(cfg.get("paths", "output_reports")))
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "triagem-20260101-000000.csv").write_text(
+        "arquivo,classes,grupo_duplicado,largura,altura\n/outra/a.png,small,,1,1\n"
+    )
     report = _run_with_panel(CATALOG_SCRIPT, str(roms))
     assert report["problems"] == [], report
     assert "Ainda não existe" in report["before"]
     assert report["benchTitle"] == "Benchmark do upscale" and report["benchFields"] == 4
     assert "Concluído" in report["log"]
     assert report["after"].startswith("1 volume(s)") and report["rows"] >= 1
+    # Nada some sem aviso (D31).
+    assert "outra pasta de imagens" in report["triage"]
+    assert "500 de 502" in report["pvBefore"]
+    assert report["pvOptions"] == 1 and report["pvAfter"] == ""
+    assert "Só rápido" in report["head"]
+    assert report["trimmedBefore"] and not report["trimmedAfter"]
+    assert "não terminou" in report["partial"]
 
 
 @pytest.mark.usefixtures("browser_ready")

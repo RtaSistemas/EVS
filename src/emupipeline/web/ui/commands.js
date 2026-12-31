@@ -206,13 +206,16 @@ async function loadCatalog() {
   const units = data.systems.reduce((n, s) => n + s.units, 0);
   const known = data.systems.reduce((n, s) => n + s.identified, 0);
   summary.textContent = `${data.volumes.length} volume(s) · ${data.dats.length} DAT(s) · ${units ? Math.round(100 * known / units) : 0}% identificado`;
+  const partial = data.volumes.filter((v) => v.last_status !== "done").map((v) => v.device);
+  if (partial.length) summary.textContent += ` · ⚠ a última varredura não terminou: ${partial.join(", ")}`;
   const rows = data.systems.map((s) => el("tr", {},
     el("td", { text: s.device }), el("td", { text: s.system }),
     el("td", { class: "num", text: s.files }), el("td", { class: "num", text: fmtSize(s.bytes) }),
     el("td", { class: "num", text: s.units ? `${Math.round(100 * s.identified / s.units)}%` : "—" }),
+    el("td", { class: "num", text: s.quick_only || "" }),
     el("td", { class: "num", text: s.errors || "" })));
   $("#cat-table").replaceChildren(
-    el("thead", {}, el("tr", {}, ...["Dispositivo", "Sistema", "Arquivos", "Tamanho", "Identif.", "Erros"].map((h) => el("th", { text: h })))),
+    el("thead", {}, el("tr", {}, ...["Dispositivo", "Sistema", "Arquivos", "Tamanho", "Identif.", "Só rápido", "Erros"].map((h) => el("th", { text: h, title: h === "Só rápido" ? "Arquivos grandes lidos só no início e no fim: não casam com DAT" : null })))),
     el("tbody", {}, ...rows));
 }
 

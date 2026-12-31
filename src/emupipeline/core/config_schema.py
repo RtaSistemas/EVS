@@ -360,9 +360,10 @@ class CatalogConfig(Section):
     """Nome da sua pasta → sistema (ex.: "Jogos PS1": psx). Os nomes do ES-DE já são
     conhecidos."""
     ignore_dirs: list[str] = Field(default_factory=list)
-    """Pastas a pular, além das padrão (media, saves…). Aceita * e ? (ex.: "Hacks*")."""
+    """Pastas a pular, além das padrão (media, saves…). Aceita * e ? (ex.: "Hacks*").
+    "!titles" faz o contrário: lê uma pasta da lista padrão."""
     ignore_extensions: list[str] = Field(default_factory=list)
-    """Extensões a pular, além das padrão."""
+    """Extensões a pular, além das padrão. "!ogg" faz o contrário: lê uma da lista padrão."""
     ignore_files: list[str] = Field(default_factory=list)
     """Nomes de arquivo a pular, com * e ? (ex.: "*(Beta)*", "*[BIOS]*"). Colchetes são
     texto, não curinga. Maiúsculas não importam."""
@@ -370,7 +371,12 @@ class CatalogConfig(Section):
     @field_validator("ignore_extensions")
     @classmethod
     def normalize_extensions(cls, v: list[str]) -> list[str]:
-        return [(e if e.startswith(".") else f".{e}").lower() for e in v]
+        """ ".bak" e "bak" valem o mesmo; "!ogg" vira "!.ogg"."""
+        out = []
+        for ext in v:
+            sign, name = ("!", ext[1:]) if ext.startswith("!") else ("", ext)
+            out.append(f"{sign}{name if name.startswith('.') else f'.{name}'}".lower())
+        return out
 
 
 class BreakerOverride(Section):

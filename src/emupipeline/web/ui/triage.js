@@ -24,9 +24,11 @@ async function loadTriage() {
     return;
   }
   const c = data.counts;
+  const outside = data.outside
+    ? `${data.outside} imagem(ns) do relatório são de outra pasta de imagens: rode o step 15 de novo.` : "";
   const parts = Object.entries(TRIAGE_TITLES).filter(([k]) => c[k]).map(([k, t]) => `${t.toLowerCase()}: ${c[k]}`);
   if (c.duplicate) parts.push(`duplicadas: ${data.groups_total} grupo(s)`);
-  sum.textContent = parts.length ? parts.join(" · ") : "Nada a apontar.";
+  sum.textContent = [parts.join(" · ") || (outside ? "" : "Nada a apontar."), outside].filter(Boolean).join(" ");
   $("#btn-tri-open").disabled = false;
   cmdState.triage = data;
 }

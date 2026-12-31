@@ -338,6 +338,16 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_igir_real.py` (igir real), `test_rom_manager.py`, `test_romset.py`.
 
+## D31. Catálogo e painel: nada some nem é dado como diferente sem aviso
+
+- **Decisão (dono, 2026-12-31).** Corrigir as 11 travas silenciosas achadas no catálogo e no painel.
+- **Comparar.** "Outra versão" só quando os dois foram lidos e há uma leitura em comum; senão, "não deu para comparar". O hash completo de arquivo grande guarda também a impressão rápida, que é o que o outro dispositivo pode ter.
+- **`Emulation` do EmuDeck.** `bios` não prova que a pasta é a de ROMs. A varredura antiga da pasta de cima sai do catálogo (só linhas do banco).
+- **Links.** São seguidos, menos os que dão no que a varredura já lê. Link sem destino (SD desligado) impede a remoção, como uma pasta ilegível.
+- **Listas padrão.** Continuam (mídia, saves), mas a varredura diz o que pulou, e `!nome` lê um nome da lista.
+- **Data.** 2026-12.
+- **Testes.** `test_scanner.py` (`TestLinks`, `TestWhatIsSkippedIsTold`, `TestErrorsAreRetried`, `TestEmulationFolder`), `test_diff.py`, `test_panel_browser.py::test_catalog_scan_from_the_panel`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

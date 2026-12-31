@@ -27,7 +27,10 @@ from emupipeline.catalog.identify import DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_EXT
 from emupipeline.core.progress import human_size, printable
 
 if TYPE_CHECKING:
+    from collections import Counter
+
     from emupipeline.catalog.diff import DeviceDiff, Game
+    from emupipeline.catalog.scanner import ScanReport
 
 
 @dataclass
@@ -66,16 +69,21 @@ def _settings(db_arg: str | None) -> _Settings:
 
         settings.db = configured_db_path(cfg)
     section = cfg.get("catalog")
-    settings.full_hash_max_mb = int(getattr(section, "full_hash_max_mb", 1024) or 1024)
+    settings.full_hash_max_mb = int(getattr(section, "full_hash_max_mb", 1024))
     settings.aliases = dict(getattr(section, "system_aliases", None) or {})
     extra_dirs = getattr(section, "ignore_dirs", None) or []
     extra_exts = getattr(section, "ignore_extensions", None) or []
-    settings.ignore_dirs = DEFAULT_IGNORE_DIRS | {d.lower() for d in extra_dirs}
-    settings.ignore_exts = DEFAULT_IGNORE_EXTS | {
-        (e if e.startswith(".") else f".{e}").lower() for e in extra_exts
-    }
+    settings.ignore_dirs = _with_exceptions(DEFAULT_IGNORE_DIRS, extra_dirs)
+    settings.ignore_exts = _with_exceptions(DEFAULT_IGNORE_EXTS, extra_exts)
     settings.ignore_files = tuple(getattr(section, "ignore_files", None) or ())
     return settings
+
+
+def _with_exceptions(defaults: frozenset[str], extra: list[str]) -> frozenset[str]:
+    """A lista padrão com as entradas do usuário; `!nome` tira um nome da lista."""
+    names = [e.lower() for e in extra]
+    kept = {n[1:] for n in names if n.startswith("!")}
+    return (defaults | {n for n in names if not n.startswith("!")}) - kept
 
 
 def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = None) -> str:
@@ -145,6 +153,63 @@ def cmd_import_dat(args: argparse.Namespace, settings: _Settings) -> int:
     return 1 if failed else 0
 
 
+_LINKS_SHOWN = 10
+
+
+def _counts(counter: Counter[str]) -> str:
+    """'.png 12, .txt 3', do mais comum para o menos."""
+    return ", ".join(f"{name} {n}" for name, n in counter.most_common())
+
+
+def _print_scan(report: ScanReport, elapsed: float) -> None:
+    title = "SIMULAÇÃO (nada foi gravado)" if report.dry_run else f"Varredura: {report.status}"
+    print(f"\n{title}")
+    print(printable(f"  Dispositivo : {report.device}"))
+    print(printable(f"  Pasta       : {report.root}"))
+    if report.volume_key:
+        print(printable(f"  Volume      : {report.volume_key}"))
+    by = f" ({_counts(report.ignored_by)})" if report.ignored else ""
+    print(
+        f"  Arquivos    : {report.seen} ({human_size(report.total_bytes)})"
+        f"  ignorados: {report.ignored}{by}"
+    )
+    if not report.dry_run:
+        print(
+            f"  Novos {report.new} · alterados {report.changed} · sem mudança "
+            f"{report.unchanged} · removidos {report.removed}"
+            + (f" · relidos por erro {report.retried}" if report.retried else "")
+        )
+        print(f"  Lidos       : {human_size(report.hashed_bytes)} em {elapsed:.1f}s")
+    if report.by_system:
+        print()
+        print(
+            _table(
+                ["Sistema", "Arquivos"],
+                [[s, n] for s, n in sorted(report.by_system.items())],
+                right={1},
+            )
+        )
+
+
+def _print_left_out(report: ScanReport) -> None:
+    """O que a varredura não leu, e por quê."""
+    if report.skipped_dirs:
+        print(f"\n  Pastas puladas: {_counts(report.skipped_dirs)}")
+        name = next((d for d in report.skipped_dirs if not d.startswith(".")), None)
+        if name:
+            print(f'    Tem jogos numa delas? Ponha "!{name.lower()}" em catalog.ignore_dirs.')
+    if report.unfollowed:
+        print(f"\n  {len(report.unfollowed)} link(s) não seguido(s):")
+        for rel, why in report.unfollowed[:_LINKS_SHOWN]:
+            print(printable(f"    - {rel}: {why}"))
+        if len(report.unfollowed) > _LINKS_SHOWN:
+            print(f"    … e mais {len(report.unfollowed) - _LINKS_SHOWN}")
+    if report.errors:
+        print(f"\n  {report.errors} problema(s). Primeiros:")
+        for msg in report.error_samples[:10]:
+            print(printable(f"    - {msg}"))
+
+
 def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
     from emupipeline.catalog.scanner import ScanError, Scanner, ScanOptions
     from emupipeline.core.logger import setup_logger
@@ -176,34 +241,8 @@ def cmd_scan(args: argparse.Namespace, settings: _Settings) -> int:
             conn.close()
     elapsed = time.monotonic() - start
 
-    title = "SIMULAÇÃO (nada foi gravado)" if report.dry_run else f"Varredura: {report.status}"
-    print(f"\n{title}")
-    print(printable(f"  Dispositivo : {report.device}"))
-    print(printable(f"  Pasta       : {report.root}"))
-    if report.volume_key:
-        print(printable(f"  Volume      : {report.volume_key}"))
-    print(
-        f"  Arquivos    : {report.seen} ({human_size(report.total_bytes)})  ignorados: {report.ignored}"
-    )
-    if not report.dry_run:
-        print(
-            f"  Novos {report.new} · alterados {report.changed} · sem mudança "
-            f"{report.unchanged} · removidos {report.removed}"
-        )
-        print(f"  Lidos       : {human_size(report.hashed_bytes)} em {elapsed:.1f}s")
-    if report.by_system:
-        print()
-        print(
-            _table(
-                ["Sistema", "Arquivos"],
-                [[s, n] for s, n in sorted(report.by_system.items())],
-                right={1},
-            )
-        )
-    if report.errors:
-        print(f"\n  {report.errors} problema(s). Primeiros:")
-        for msg in report.error_samples[:10]:
-            print(printable(f"    - {msg}"))
+    _print_scan(report, elapsed)
+    _print_left_out(report)
     return 0 if report.status in ("done",) else 1
 
 
@@ -330,6 +369,12 @@ def cmd_diff(args: argparse.Namespace, settings: _Settings) -> int:
     _print_missing(diff.left, diff.only_right)
     _print_pairs("Iguais, com outro nome ou pasta", "=", diff.moved)
     _print_pairs("Mesmo nome, mas outro formato ou versão", "≠", diff.versions)
+    _print_pairs("Mesmo nome, mas não deu para comparar", "?", diff.unknown)
+    if diff.unknown:
+        print(
+            "  Um dos dois não foi lido por inteiro (veja os erros da varredura) ou foi lido de "
+            "outro jeito. Varra os dois de novo com --rescan."
+        )
     if args.csv:
         return _write_diff_csv(Path(args.csv).expanduser(), diff)
     return 0
@@ -371,6 +416,7 @@ def _write_diff_csv(target: Path, diff: DeviceDiff) -> int:
     for status, pairs in (
         ("outro nome ou pasta", diff.moved),
         ("outro formato ou versao", diff.versions),
+        ("nao deu para comparar", diff.unknown),
     ):
         rows += [(status, a.system, a.relpath, b.relpath, a.bytes) for a, b in pairs]
     try:

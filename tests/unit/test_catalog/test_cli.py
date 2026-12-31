@@ -208,3 +208,45 @@ class TestDispatch:
             cli.main()
         main.assert_called_once_with(["devices"])
         assert exc.value.code == 0
+
+
+class TestNothingIsSkippedInSilence:
+    def test_scan_says_what_it_left_out(self, tmp_path: Path, capsys: Any) -> None:
+        lib = tmp_path / "lib"
+        (lib / "snes" / "titles").mkdir(parents=True)
+        (lib / "snes" / "a.sfc").write_bytes(b"a")
+        (lib / "snes" / "a.png").write_bytes(b"p")
+        (lib / "snes" / "volta").symlink_to(lib)
+        for n in range(12):
+            (lib / "snes" / f"x{n}.sfc").symlink_to(tmp_path / f"nada{n}")
+        assert (
+            catalog_cli.main(["--db", str(tmp_path / "c.db"), "scan", str(lib), "--device", "pc"])
+            == 0
+        )
+        out = capsys.readouterr().out
+        assert "ignorados: 1 (.png 1)" in out
+        assert "Pastas puladas: titles 1" in out and "!titles" in out
+        assert "snes/volta: " in out and "… e mais 3" in out
+
+    def test_an_error_retried_is_shown(self, tmp_path: Path, capsys: Any) -> None:
+        lib = tmp_path / "lib"
+        (lib / "psx").mkdir(parents=True)
+        (lib / "psx" / "f.chd").write_bytes(b"ruim")
+        cmd = ["--db", str(tmp_path / "c.db"), "scan", str(lib), "--device", "pc"]
+        catalog_cli.main(cmd)
+        capsys.readouterr()
+        catalog_cli.main(cmd)
+        out = capsys.readouterr().out
+        assert "relidos por erro 1" in out and "não é um CHD" in out
+
+    def test_zero_means_only_the_quick_fingerprint(self, config_factory: Any) -> None:
+        config_factory({"catalog": {"full_hash_max_mb": 0}})
+        assert catalog_cli._settings(None).full_hash_max_mb == 0
+
+    def test_an_exclamation_mark_reads_a_default_ignored_name(self, config_factory: Any) -> None:
+        config_factory(
+            {"catalog": {"ignore_dirs": ["!Titles", "lixo"], "ignore_extensions": ["!ogg", "bak"]}}
+        )
+        got = catalog_cli._settings(None)
+        assert "titles" not in got.ignore_dirs and {"lixo", "covers"} <= got.ignore_dirs
+        assert ".ogg" not in got.ignore_exts and {".bak", ".png"} <= got.ignore_exts

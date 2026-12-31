@@ -143,20 +143,27 @@ def detect_roms_root(path: Path) -> Path:
 
     Se `path` for a raiz de um cartão ou HD com a estrutura do EmuDeck/ES-DE,
     devolve `Emulation/roms` ou `roms`. Se `path` já tiver pastas de sistemas
-    conhecidos, devolve `path` sem mudança.
+    conhecidos, devolve `path` sem mudança. `bios` não conta: no EmuDeck ela fica ao
+    lado de `roms`, e a pasta `Emulation` inteira virava um sistema só.
     """
     if _has_system_folders(path):
         return path
+    return roms_folder_inside(path) or path
+
+
+def roms_folder_inside(path: Path) -> Path | None:
+    """`Emulation/roms` ou `roms` com pastas de sistemas dentro de `path`, se houver."""
     for candidate in (path / "Emulation" / "roms", path / "roms", path / "ROMs"):
         if candidate.is_dir() and _has_system_folders(candidate):
             return candidate
-    return path
+    return None
 
 
 def _has_system_folders(path: Path) -> bool:
     try:
         return any(
-            child.is_dir() and normalize_key(child.name) in _ALIASES for child in path.iterdir()
+            child.is_dir() and _ALIASES.get(normalize_key(child.name), "bios") != "bios"
+            for child in path.iterdir()
         )
     except OSError:
         return False

@@ -880,13 +880,14 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         return {"presets": sorted({*preset_mod.BUILTIN, *user}), "error": error}
 
     @app.get("/api/imaging/images", response_model=None)
-    def imaging_images(folder: str) -> dict[str, Any] | JSONResponse:
+    def imaging_images(folder: str, q: str = "") -> dict[str, Any] | JSONResponse:
         """Imagens de uma pasta conhecida do config (caminhos relativos)."""
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": error}, status_code=400)
         try:
-            return {"folder": folder, "images": preview.list_images(cfg, folder)}
+            images, total = preview.list_images(cfg, folder, q)
+            return {"folder": folder, "images": images, "total": total}
         except preview.PreviewError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 

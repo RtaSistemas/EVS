@@ -33,6 +33,31 @@ const { chromium } = require("playwright");
   await page.waitForFunction(() => /volume/.test(document.querySelector("#cat-summary").textContent), null, { timeout: 15000 });
   out.after = await page.textContent("#cat-summary");
   out.rows = await page.locator("#cat-table tbody tr").count();
+  out.head = await page.textContent("#cat-table thead");
+
+  // Nada some sem aviso (D31).
+  await page.waitForFunction(() => /de 502/.test(document.querySelector("#pv-count").textContent));
+  out.triage = await page.textContent("#tri-summary");
+  out.pvBefore = await page.textContent("#pv-count");
+  await page.fill("#pv-filter", "I501");
+  await page.waitForFunction(() => document.querySelectorAll("#pv-image option").length === 1);
+  out.pvOptions = await page.locator("#pv-image option").count();
+  out.pvAfter = await page.textContent("#pv-count");
+  out.trimmedBefore = await page.locator("#log-trimmed").evaluate((n) => n.classList.contains("hidden"));
+  await page.evaluate(() => {
+    for (let i = 0; i < 3005; i++) appendLog({ level: "INFO", logger: "t", msg: `l${i}`, ts: 0 });
+  });
+  await page.waitForFunction(() => document.querySelectorAll("#log-output .log-line").length === 3000);
+  out.trimmedAfter = await page.locator("#log-trimmed").evaluate((n) => n.classList.contains("hidden"));
+  await page.route("**/api/catalog", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.volumes[0].last_status = "cancelled";
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.click("#btn-cat-refresh");
+  await page.waitForFunction(() => /não terminou/.test(document.querySelector("#cat-summary").textContent));
+  out.partial = await page.textContent("#cat-summary");
   await browser.close();
   console.log(JSON.stringify({ ...out, problems }));
   process.exit(problems.length ? 1 : 0);

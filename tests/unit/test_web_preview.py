@@ -13,6 +13,7 @@ pytest.importorskip("httpx", reason="httpx não instalado")
 from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
 from emupipeline.core.hashing import file_sha256  # noqa: E402 — importorskip antes do import
+from emupipeline.web import preview  # noqa: E402 — importorskip antes do import
 from emupipeline.web.runner import JobManager  # noqa: E402 — importorskip antes do import
 from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
 
@@ -184,3 +185,17 @@ class TestCacheIsSafe:
     def test_nul_byte_is_refused(self, setup: Any) -> None:
         client, _, _ = setup
         assert _preview(client, image="arcade/sf2\x00.png").status_code == 400
+
+
+class TestLongList:
+    def test_the_total_is_told_and_the_filter_reaches_the_rest(
+        self, config_factory, monkeypatch
+    ) -> None:
+        cfg = config_factory()
+        folder = Path(str(cfg.get("paths", "images")))
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("a.png", "b.png", "Zelda.png"):
+            (folder / name).write_bytes(b"x")
+        monkeypatch.setattr(preview, "LIST_LIMIT", 2)
+        assert preview.list_images(cfg, "images") == (["Zelda.png", "a.png"], 3)
+        assert preview.list_images(cfg, "images", " ZEL ") == (["Zelda.png"], 1)

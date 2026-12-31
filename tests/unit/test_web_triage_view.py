@@ -56,7 +56,7 @@ class TestPaths:
 class TestSummary:
     def test_no_report_exact_body(self, lib: Any) -> None:
         assert triage_view.summary(lib.cfg) == {
-            "report": None, "counts": {}, "groups": [], "groups_total": 0,
+            "report": None, "counts": {}, "groups": [], "groups_total": 0, "outside": 0,
             "items": {"blank": [], "blurry": [], "small": [], "pixel_art": []},
         }  # fmt: skip
 
@@ -133,6 +133,13 @@ class TestSummary:
         a = _image(lib, "a.png")
         _report(lib, [_row(lib.images.parent / "fora.png", "blank"), _row(a, "blank")])
         assert triage_view.summary(lib.cfg)["counts"] == {"blank": 1}
+
+    def test_rows_of_another_folder_are_counted(self, lib: Any) -> None:
+        """paths.images mudou: a tela dizia "Nada a apontar"."""
+        a = _image(lib, "a.png")
+        outside = [_row(lib.images.parent / f"{n}.png", "blank") for n in "xy"]
+        _report(lib, [*outside, _row(a, "blank")])
+        assert triage_view.summary(lib.cfg)["outside"] == 2
 
     def test_unknown_class_is_ignored(self, lib: Any) -> None:
         a = _image(lib, "a.png")

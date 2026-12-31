@@ -15,6 +15,7 @@ const state = {
   source: null,         // EventSource
   logLines: 0,
   logJob: null,         // execução dona das linhas do log (uma nova limpa o log)
+  logDir: "",           // paths.output_logs, para dizer onde está o log inteiro
   timer: null,
 };
 
@@ -213,6 +214,8 @@ async function loadInfo() {
   base.textContent = shortPath(info.base_dir, 40);
   base.title = info.base_dir || "";
   $("#opt-threads").placeholder = info.threads ? `config: ${info.threads}` : "config";
+
+  state.logDir = (info.paths.find((p) => p.key === "output_logs") || {}).path || "";
 
   const list = $("#path-list");
   list.replaceChildren();
@@ -558,6 +561,7 @@ function updateElapsed() {
 function clearLog() {
   logPending.length = 0;
   $("#log-output").replaceChildren();
+  $("#log-trimmed").classList.add("hidden");
   state.logLines = 0;
 }
 
@@ -575,11 +579,20 @@ function appendLog(ev) {
   if (!logFlush) logFlush = requestAnimationFrame(flushLog);
 }
 
+// A tela guarda só o fim do log: diz isso, e onde está o resto.
+function showLogTrimmed() {
+  const note = $("#log-trimmed");
+  note.textContent = `Há linhas mais antigas que não estão na tela. Elas estão em pipeline.log${state.logDir ? `, em ${state.logDir}` : ""}.`;
+  note.classList.remove("hidden");
+}
+
 function flushLog() {
   logFlush = 0;
   const out = $("#log-output");
   const minLevel = LEVELS[$("#log-level").value];
-  const batch = logPending.splice(0).slice(-MAX_LOG_LINES);
+  const all = logPending.splice(0);
+  const batch = all.slice(-MAX_LOG_LINES);
+  if (state.logLines + all.length > MAX_LOG_LINES) showLogTrimmed();
   const frag = document.createDocumentFragment();
   for (const ev of batch) frag.append(logLine(ev, minLevel));
   out.append(frag);
@@ -781,11 +794,13 @@ async function loadPreviewLists() {
   try {
     const folder = $("#pv-folder").value;
     const [imgs, pres] = await Promise.all([
-      api(`/api/imaging/images?folder=${encodeURIComponent(folder)}`),
+      api(`/api/imaging/images?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent($("#pv-filter").value)}`),
       api("/api/imaging/presets"),
     ]);
     if (mine !== previewListRequest) return;  // trocaram de pasta enquanto carregava
     $("#pv-image").replaceChildren(...imgs.images.map((i) => el("option", { value: i, text: i })));
+    $("#pv-count").textContent = imgs.total > imgs.images.length
+      ? `Mostrando ${imgs.images.length} de ${imgs.total}: filtre pelo nome para achar as outras.` : "";
     const current = $("#pv-preset").value;
     $("#pv-preset").replaceChildren(...pres.presets.map((p) => el("option", { value: p, text: p })));
     if (current) $("#pv-preset").value = current;
@@ -1182,6 +1197,11 @@ function bindEvents() {
   $("#missing-overlay").addEventListener("click", (e) => { if (e.target.id === "missing-overlay") closeMissing(); });
   $("#btn-reports").addEventListener("click", loadReports);
   $("#pv-folder").addEventListener("change", loadPreviewLists);
+  let filterWait = 0;
+  $("#pv-filter").addEventListener("input", () => {
+    clearTimeout(filterWait);
+    filterWait = setTimeout(loadPreviewLists, 250);  // espera parar de digitar
+  });
   $("#btn-preview").addEventListener("click", showPreview);
   $("#pv-slider").addEventListener("input", syncPreviewWidth);
   $("#btn-open-reports").addEventListener("click", () => openFolder("output_reports"));
@@ -1229,7 +1249,11 @@ async function init() {
     const snap = await api("/api/status");
     state.lastSeq = snap.last_seq;
     state.instance = snap.instance || "";
-    if (snap.job) applyJob(snap.job);
+    if (snap.job) {
+      applyJob(snap.job);
+      state.logJob = snap.job.id;  // o começo do log dele saiu antes de esta página abrir
+      showLogTrimmed();
+    }
   } catch { /* servidor fora do ar: o SSE mostra o estado */ }
   connectEvents();
   syncCommandState();

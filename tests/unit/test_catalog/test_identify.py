@@ -190,6 +190,11 @@ class TestRawAndOpaque:
         f.write_bytes(b"a" * (2 * QUICK_SPAN + 10))
         r = identify(f, full_hash_max_bytes=100, force_full=True)
         assert r.hash_quality == "full" and r.sha1
+        # Também a rápida: o outro dispositivo pode só ter essa.
+        assert r.fingerprint == identify(f, full_hash_max_bytes=100).fingerprint
+        small = tmp_path / "s.iso"
+        small.write_bytes(b"s")
+        assert identify(small, full_hash_max_bytes=0, force_full=True).fingerprint is None
 
     def test_opaque_is_quick_by_default(self, tmp_path: Path) -> None:
         f = tmp_path / "g.rvz"

@@ -574,3 +574,128 @@ class TestVolumeKeyMigration:
             )
         )
         assert rows == [("deck", "uuid:U:sd"), ("pc", "uuid:U:/sd")]
+
+
+def _lib(root: Path, files: dict[str, bytes]) -> Path:
+    for rel, data in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return root
+
+
+class TestEmulationFolder:
+    def test_the_wrong_entries_of_an_older_scan_leave(self, conn, tmp_path: Path) -> None:
+        """Antes, `Emulation` inteira entrava como o sistema "roms"."""
+        top = _lib(tmp_path / "Emulation", {"bios/b.bin": b"b", "roms/snes/z.sfc": b"z"})
+        _scan(conn, top, detect_root=False)
+        assert _files(conn)["roms/snes/z.sfc"]["system"] == "roms"
+        report = _scan(conn, top)
+        assert report.root == top / "roms"
+        assert {k: v["system"] for k, v in _files(conn).items()} == {"snes/z.sfc": "snes"}
+
+    def test_a_second_roms_folder_is_told(self, conn, tmp_path: Path, caplog: Any) -> None:
+        top = _lib(tmp_path / "hd", {"pc/a.exe": b"a", "roms/snes/z.sfc": b"z"})
+        with caplog.at_level(logging.WARNING, logger="test-catalog"):
+            assert _scan(conn, top).root == top
+        assert str(top / "roms") in caplog.text
+
+
+class TestErrorsAreRetried:
+    def test_a_file_that_failed_is_read_again(self, conn, tmp_path: Path) -> None:
+        lib = _lib(tmp_path / "lib", {"snes/x.7z": b"7z", "snes/ok.sfc": b"ok"})
+        with patch("emupipeline.catalog.identify.seven_zip_binary", return_value=None):
+            assert _scan(conn, lib).errors == 1
+            again = _scan(conn, lib)
+        assert (again.errors, again.retried, again.unchanged, again.changed) == (1, 1, 1, 0)
+
+
+class TestWhatIsSkippedIsTold:
+    def test_extensions_and_folders_are_counted_by_name(self, conn, tmp_path: Path) -> None:
+        lib = _lib(
+            tmp_path / "lib",
+            {
+                "snes/a.sfc": b"a",
+                "snes/a.png": b"p",
+                "snes/b.PNG": b"q",
+                "snes/.x": b"h",
+                "snes/titles/t.sfc": b"t",
+                "psx/titles/t.bin": b"t",
+                "psx/no.bak": b"n",
+            },
+        )
+        report = _scan(conn, lib, ignore_files=("*.bak",))
+        assert report.ignored_by == {".png": 2, "ocultos": 1, "catalog.ignore_files": 1}
+        assert report.ignored == 4
+        assert report.skipped_dirs == {"titles": 2}
+
+    def test_pico8_carts_are_games(self, conn, tmp_path: Path) -> None:
+        _scan(conn, _lib(tmp_path / "lib", {"pico-8/celeste.p8.png": b"c"}), detect_root=False)
+        assert set(_files(conn)) == {"pico-8/celeste.p8.png"}
+
+    def test_audio_tracks_of_a_cue_are_part_of_the_game(self, conn, tmp_path: Path) -> None:
+        cue = b'FILE "S.bin" BINARY\nFILE "S 02.ogg" OGG\n'
+        lib = _lib(
+            tmp_path / "lib",
+            {"segacd/S.cue": cue, "segacd/S.bin": b"d", "segacd/S 02.OGG": b"m"}
+            | {"segacd/outra.ogg": b"o"},
+        )
+        report = _scan(conn, lib)
+        assert set(_files(conn)) == {"segacd/S.cue", "segacd/S.bin", "segacd/S 02.OGG"}
+        assert report.ignored_by == {".ogg": 1}
+
+    def test_an_unreadable_cue_does_not_stop_the_scan(self, conn, tmp_path: Path) -> None:
+        lib = _lib(tmp_path / "lib", {"segacd/S.cue": b"x", "segacd/m.ogg": b"m"})
+        with patch.object(scanner_mod, "read_index_refs", side_effect=OSError("ruim")):
+            assert _scan(conn, lib).ignored_by == {".ogg": 1}
+
+
+class TestLinks:
+    def test_linked_folders_and_files_are_read(self, conn, tmp_path: Path) -> None:
+        sd = _lib(tmp_path / "sd", {"psx/ff7.bin": b"ff7", "one.sfc": b"1"})
+        lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a"})
+        (lib / "psx").symlink_to(sd / "psx")
+        (lib / "snes" / "one.sfc").symlink_to(sd / "one.sfc")
+        report = _scan(conn, lib)
+        assert set(_files(conn)) == {"psx/ff7.bin", "snes/a.sfc", "snes/one.sfc"}
+        assert _files(conn)["snes/one.sfc"]["size"] == 1
+        assert report.unfollowed == []
+
+    def test_loops_and_repeats_are_not_followed_and_are_told(self, conn, tmp_path: Path) -> None:
+        sd = _lib(tmp_path / "sd", {"psx/ff7.bin": b"ff7"})
+        lib = _lib(tmp_path / "lib", {"genesis/s.md": b"s"})
+        (lib / "genesis" / "volta").symlink_to(lib)  # laço
+        (lib / "megadrive").symlink_to(lib / "genesis")  # a mesma pasta, dentro da biblioteca
+        (lib / "psx").symlink_to(sd / "psx")
+        (lib / "zz").symlink_to(sd)  # contém uma que já foi lida
+        (sd / "psx" / "volta").symlink_to(sd / "psx")  # laço na pasta do link
+        report = _scan(conn, lib)
+        assert set(_files(conn)) == {"genesis/s.md", "psx/ff7.bin"}
+        assert sorted(rel for rel, _ in report.unfollowed) == [
+            "genesis/volta",
+            "megadrive",
+            "psx/volta",
+            "zz",
+        ]
+
+    def test_a_broken_link_keeps_what_was_there(self, conn, tmp_path: Path, caplog: Any) -> None:
+        """SD desmontado: o link quebra, mas os jogos dele não sumiram."""
+        sd = _lib(tmp_path / "sd", {"psx/ff7.bin": b"ff7"})
+        lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a"})
+        (lib / "psx").symlink_to(sd / "psx")
+        _scan(conn, lib)
+        sd.rename(tmp_path / "fora")
+        with caplog.at_level(logging.WARNING, logger="test-catalog"):
+            report = _scan(conn, lib)
+        assert set(_files(conn)) == {"psx/ff7.bin", "snes/a.sfc"}
+        assert report.removed == 0 and report.unfollowed == [("psx", "o destino não existe")]
+        assert "psx" in caplog.text
+
+    def test_a_broken_link_with_nothing_cataloged_does_not_stop_the_cleanup(
+        self, conn, tmp_path: Path
+    ) -> None:
+        lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a", "snes/b.sfc": b"b"})
+        (lib / "velho").symlink_to(tmp_path / "nada")
+        _scan(conn, lib)
+        (lib / "snes" / "b.sfc").unlink()
+        assert _scan(conn, lib).removed == 1

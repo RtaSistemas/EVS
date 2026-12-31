@@ -181,7 +181,7 @@ button, input, select { font: inherit; color: inherit; }
   letter-spacing: .08em;
 }
 
-.field input, .field select, .title-actions select, .preview-form select {
+.field input, .field select, .title-actions select, .preview-form select, .preview-form input {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 3px;
@@ -573,7 +573,8 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Prévia de preset (WO-003 T11): "depois" por cima, recortado pelo controle. */
 .preview-form { display: grid; gap: 6px; }
-.preview-form select { width: 100%; }
+.preview-form select, .preview-form input { width: 100%; }
+.preview-form .hint:empty { display: none; }
 .pv-compare { position: relative; margin-top: 8px; }
 .pv-compare img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .pv-after { position: absolute; top: 0; left: 0; overflow: hidden; width: 50%; }

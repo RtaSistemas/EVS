@@ -105,6 +105,12 @@ class TestDetectRomsRoot:
         (tmp_path / "roms" / "gba").mkdir(parents=True)
         assert detect_roms_root(tmp_path) == tmp_path
 
+    def test_a_bios_folder_does_not_hide_the_roms(self, tmp_path: Path) -> None:
+        """A pasta Emulation do EmuDeck tem `bios` ao lado de `roms`."""
+        (tmp_path / "bios").mkdir()
+        (tmp_path / "roms" / "snes").mkdir(parents=True)
+        assert detect_roms_root(tmp_path) == tmp_path / "roms"
+
     def test_keeps_path_when_nothing_found(self, tmp_path: Path) -> None:
         (tmp_path / "misc").mkdir()
         assert detect_roms_root(tmp_path) == tmp_path

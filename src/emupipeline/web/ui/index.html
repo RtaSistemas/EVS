@@ -128,6 +128,7 @@
           </span>
         </div>
         <div id="log-container" tabindex="0" aria-label="Log da execução">
+          <div id="log-trimmed" class="hint hidden"></div>
           <div id="log-output" aria-live="polite"></div>
         </div>
       </section>
@@ -159,8 +160,10 @@
             <option value="images">Imagens</option>
             <option value="images_inbox">Caixa de entrada</option>
           </select>
+          <input id="pv-filter" type="search" aria-label="Filtrar imagens pelo nome" placeholder="Filtrar pelo nome…">
           <select id="pv-image" aria-label="Imagem"></select>
           <select id="pv-preset" aria-label="Preset"></select>
+          <div id="pv-count" class="hint" aria-live="polite"></div>
         </div>
         <div id="pv-compare" class="pv-compare hidden">
           <img id="pv-before" alt="Antes">
