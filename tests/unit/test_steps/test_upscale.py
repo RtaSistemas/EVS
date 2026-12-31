@@ -86,6 +86,11 @@ def _calls(env: Any) -> list[list[str]]:
     return env.programs.called("upscayl-bin")
 
 
+def _given(cmd: list[str]) -> str:
+    """A imagem de uma chamada do upscayl-bin (`.sf2.src.png`: a cópia sem marca de rotação)."""
+    return Path(cmd[cmd.index("-i") + 1]).name.removeprefix(".").removesuffix(".src.png")
+
+
 def _visible(env: Any) -> list[str]:
     """Arquivos da biblioteca, fora da pasta de originais."""
     return sorted(
@@ -104,13 +109,13 @@ class TestCommand:
         up = env.make(model="realesrgan-x4plus", scale=2, tile=256, gpu_id="0", threads="1:2:2")
         up().run()
         calls = _calls(env)
-        assert sorted(Path(c[c.index("-i") + 1]).name for c in calls) == ["kof97.png", "sf2.png"]
+        assert sorted(map(_given, calls)) == ["kof97", "sf2"]
         cmd = calls[0]
         opts = {cmd[i]: cmd[i + 1] for i in range(1, len(cmd) - 1) if cmd[i].startswith("-")}
         assert opts["-n"] == "realesrgan-x4plus"
         assert opts["-m"] == str(env.models)
         assert (opts["-z"], opts["-s"]) == ("4", "2")  # escala do modelo e da saída
-        assert (opts["-t"], opts["-g"], opts["-j"], opts["-f"]) == ("256", "0", "1:2:2", "webp")
+        assert (opts["-t"], opts["-g"], opts["-j"], opts["-f"]) == ("256", "0", "1:2:2", "png")
 
     def test_auto_gpu_is_not_passed(self, env: Any) -> None:
         env.make()().run()
@@ -164,6 +169,17 @@ class TestTrustNothingFromTheTool:
         assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
         said = [c.args[0] for c in error.call_args_list]
         assert all("10 min" in m and "upscale.timeout_min" in m for m in said)
+
+    def test_another_picture_is_not_kept(self, env: Any) -> None:
+        """D33: GPU com defeito grava preto ou lixo, que decodifica sem erro."""
+        env.magick.difference = 0.4
+        up = env.make()()
+        with patch.object(up.logger, "error") as error:
+            up.run()
+        assert up.get_stats().get("error") == 2
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
+        assert all("não parece a mesma imagem" in c.args[0] for c in error.call_args_list)
+        assert not [p.name for p in env.src.rglob(".*.png") if p.is_file()]  # nada sobrou
 
     def test_no_gpu_is_an_error(self, env: Any) -> None:
         env.programs.on("upscayl-bin", lambda cmd: (255, "🚨 Error: Invalid GPU Device", ""))
@@ -238,7 +254,7 @@ class TestNotTwice:
         (env.src / "sf2.webp").write_bytes(PNG + b"editada")  # o usuário trocou a imagem
         up = env.make(post_preset=None)()
         up.run()
-        assert [Path(c[c.index("-i") + 1]).name for c in _calls(env)[2:]] == ["sf2.webp"]
+        assert [_given(c) for c in _calls(env)[2:]] == ["sf2"]
 
     def test_other_settings_do_not_enlarge_its_own_output(self, env: Any) -> None:
         """Escala nova não amplia de novo o que o upscale já ampliou (2× viraria 6×)."""
@@ -318,11 +334,14 @@ class TestRoute:
         """nome → (largura, altura, cores, desvio, nitidez) que o magick simulado responde."""
 
         # Conteúdos diferentes: o cache da triagem é por conteúdo (iguais = mesma medida).
-        def answer(cmd: list[str]) -> Any:
+        def answer(cmd: list[str]) -> Any:  # noqa: PLR0911 — uma resposta por tipo de comando
             if cmd[1] == "-version":
                 return (0, "Version: ImageMagick 7.1.2-35", "")
             name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
+            own = name.startswith(".")  # .sf2.src.png e .sf2.raw.png: o step mede as dele
             w, h, colors, sd, sharp = sizes.get(name, (320, 240, 5000, "0.2", "0.03"))
+            if own:
+                return env.magick(cmd)
             if cmd[1] == "identify":
                 if "%k" in cmd:  # só a contagem de cores (amostra)
                     return (0, str(colors), "")
@@ -405,8 +424,8 @@ class TestRoute:
         self._measures(env, {"sf2.png": (320, 224, 40, "0.3", "0.12")})
         up = env.make(post_preset=None, route=True, scale=3)()
         up.run()
-        called = [Path(c[c.index("-i") + 1]).name for c in _calls(env)]
-        assert called == ["kof97.png"]  # só a imagem comum vai para a rede neural
+        called = [_given(c) for c in _calls(env)]
+        assert called == ["kof97"]  # só a imagem comum vai para a rede neural
         scale = [c for c in env.programs.called("magick") if "-scale" in c]
         assert len(scale) == 1 and scale[0][scale[0].index("-scale") + 1] == "300%"
         assert "point" in scale[0]

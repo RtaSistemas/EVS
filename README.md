@@ -370,7 +370,7 @@ Run `emupipeline --list-steps` to see this table from your installed version.
 
 **Input:** `paths.dat_file` · **Output:** `paths.output_dats`
 
-DATs that the step wrote in an earlier run and did not write again go to the originals folder (a hidden `.emupipeline-dat-split.json` file lists what the step wrote). Other `*.dat` files in the folder stay. The master DAT cannot be inside `paths.output_dats`: the configuration refuses it.
+DATs that the step wrote in an earlier run and did not write again go to the originals folder (a hidden `.emupipeline-dat-split.json` file lists what the step wrote). Other `*.dat` files in the folder stay. If a file with the same name but other content is there (for example one of yours), it goes to `.emupipeline-original/` first. The master DAT cannot be inside `paths.output_dats`: the configuration refuses it.
 
 ```mermaid
 flowchart TD
@@ -432,7 +432,7 @@ It compares the names of the `.zip` files in `paths.input_roms` with the names i
 
 Two files are the same if they have the same name **and the same content** (SHA-256; only files of equal size are read). A file with the same name and other content is counted apart, not as common. The log names the first 15 files of each group. The per-file report has every file.
 
-If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`.
+If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`. If that folder has a file that the step did not write, or a copy that you changed, the step stops, names it, and deletes nothing.
 
 > **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. When `copy_common` is `true`, the configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file), an empty folder, or a folder from an older version that only has files with the names it will copy again; otherwise it stops and deletes nothing. Simulate and audit say when the folder would be refused.
 
@@ -475,8 +475,14 @@ flowchart TD
 - The step uses many processes at the same time. This makes it fast.
 - It works in `paths.images`. The `.webp` file goes in the same folder. The PNG or JPG goes to `.emupipeline-original/` only after ImageMagick reads the whole WebP without an error.
 - If a good `.webp` file already exists, it keeps the PNG or JPG in `.emupipeline-original/` and does not convert again. If the `.webp` file is broken, it converts again.
-- `webp.quality` is a number from 1 to 100. The default is 85.
+- `webp.quality` is a number from 1 to 100. The default is 85. Upscale, presets, and normalize use it too when they write a `.webp`. Pixel art that upscale enlarges is written without loss.
 - Transparency is kept. A logo with a transparent background stays transparent in the WebP file.
+
+**In every picture step** (WebP, upscale, presets, normalize):
+
+- An animation (GIF, animated WebP, APNG) is not touched, because the result would be only its first frame. The summary counts them.
+- A photo with a rotation mark (EXIF) is really turned, so it does not lie on its side after the mark is gone.
+- The color profile stays in the picture. A CMYK picture becomes sRGB.
 
 ### 7.7 Upscale pictures (`upscale_images`) — manual
 
@@ -502,9 +508,10 @@ How the step works with each picture:
 
 1. It checks that the model files exist. (The program itself accepts a wrong model name and reports success.)
 2. It runs `upscayl-bin` on one picture.
-3. It runs the `post_preset` on the result (ImageMagick).
-4. It reads the whole result. Only a result that reads without errors replaces the picture in `paths.images`. The previous picture goes to `.emupipeline-original/`.
-5. It records the result. The next run does not enlarge it again (2× does not become 4×). This is also true with a different model or scale, because the sizes would multiply. To enlarge a picture with other settings, restore the original first (`emupipeline trash restore`).
+3. It compares the result with the original: the size must be exactly 2×, 3× or 4×, and it must be the same picture. A GPU with a problem can write a black picture and report success; such a result is an error and the original stays.
+4. It runs the `post_preset` on the result (ImageMagick). Until here nothing is compressed: the only loss is in the final file.
+5. It reads the whole result. Only a result that reads without errors replaces the picture in `paths.images`. The previous picture goes to `.emupipeline-original/`.
+6. It records the result. The next run does not enlarge it again (2× does not become 4×). This is also true with a different model or scale, because the sizes would multiply. To enlarge a picture with other settings, restore the original first (`emupipeline trash restore`).
 
 If the program is missing, the step stops with the command that installs it. To find the best `model` and `tile` for your GPU, see [the benchmark](#upscale-benchmark).
 
@@ -557,7 +564,7 @@ flowchart TD
 - Every video, audio, and subtitle track goes into the new `.mp4` (text subtitles become `mov_text`). If the new file has a different number of tracks of any of these kinds, it fails the check and the original stays. Attachments (for example fonts in an MKV) and data tracks are not copied: MP4 cannot hold them. A warning names them for each video. Picture subtitles (PGS, VobSub) do not fit in MP4, so such a video stays as it is (error in the summary).
 - The program writes the new file first and replaces the old file only at the end. A crash cannot leave a broken video.
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
-- Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is larger than the old file, the line is a warning.
+- Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is not smaller, it is thrown away and the old video stays (`ficaram como estavam — o novo não sairia menor` in the summary). The same settings are not tried again on that video.
 - Skipped videos do not get a log line. The summary at the end counts them and gives the reason, for example `pulados — já estão em H.265`.
 - The summary also shows the space that you saved, and the name of the per-file report (see [section 14](#14-output-files-and-logs)).
 
@@ -612,6 +619,7 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 - A `.bin` or track file that a `.cue` or `.gdi` lists is not compressed alone. It goes into the CHD of its `.cue` or `.gdi`, and with `delete_original` it is removed together with it.
 - `chdman` cannot read `.img`, `.mdf`, `.pbp`, or `.cdi` files alone. The step skips them ("skipped_unsupported" in the summary, not an error). Convert them to CUE/BIN or GDI first. A `.img` that a `.cue` lists goes in through the `.cue`.
 - A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
+- A `.cue` or `.gdi` that names a track that is not in the folder is an error that names the track, and nothing is changed. (Without this check, `chdman` runs forever.)
 - Track names in a `.cue` or `.gdi` can have spaces, with or without quotes.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 

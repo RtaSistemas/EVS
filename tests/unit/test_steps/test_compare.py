@@ -129,7 +129,8 @@ class TestFolderComparatorBasic:
         assert not out.exists()
 
     def test_copy_common_removes_existing_output_dir(self, config_factory, tmp_project):
-        """Se output_dir já existe, deve ser removido antes de recriar."""
+        """A pasta que o step gravou é refeita: a cópia que não é mais comum sai (D33: um arquivo
+        do usuário nela não: test_transaction)."""
         config_factory({"compare": {"copy_common": True, "output_dir": "output/common_existing"}})
         from emupipeline.steps.step_compare import FolderComparator
 
@@ -140,17 +141,16 @@ class TestFolderComparatorBasic:
         (dir_a / "sf2.png").write_bytes(b"fresh")
         (dir_b / "sf2.png").write_bytes(b"fresh")
 
-        # Uma execução anterior criou o output_dir; depois apareceu um arquivo antigo nele
         out_dir = tmp_project / "output" / "common_existing"
         FolderComparator(mode=ExecutionMode.NORMAL).run(dir_a=str(dir_a), dir_b=str(dir_b))
-        (out_dir / "old_file.txt").write_bytes(b"old")
+        (dir_a / "sf2.png").rename(dir_a / "kof.png")
+        (dir_b / "sf2.png").rename(dir_b / "kof.png")
 
         comparator = FolderComparator(mode=ExecutionMode.NORMAL)
         comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
 
-        # Arquivo antigo deve ter sido removido, novo copiado
-        assert not (out_dir / "old_file.txt").exists()
-        assert (out_dir / "sf2.png").exists()
+        assert not (out_dir / "sf2.png").exists()
+        assert (out_dir / "kof.png").exists()
 
     def test_stats_reset_on_each_run(self, config_factory, tmp_project):
         """Cada chamada a run() produz stats independentes."""
@@ -199,13 +199,12 @@ class TestSafeOutputDir:
         a, b = self._dirs(tmp_project)
         out = tmp_project / "output" / "common"
         FolderComparator().run(dir_a=str(a), dir_b=str(b))
-        (out / "old.txt").write_text("antigo", encoding="utf-8")
         with (
             patch("emupipeline.steps.step_compare.shutil.copy2", side_effect=OSError("disco")),
             pytest.raises(OSError),
         ):
             FolderComparator().run(dir_a=str(a), dir_b=str(b))
-        assert (out / "old.txt").read_text(encoding="utf-8") == "antigo"
+        assert (out / "deep.bin").read_bytes() == b"deep"
         assert not [p for p in out.parent.iterdir() if p.name.startswith((".txn_", ".old_"))]
 
     def test_folder_it_did_not_create_is_kept(self, config_factory, tmp_project):

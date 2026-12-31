@@ -20,7 +20,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import limits, verify
+from emupipeline.core import done, limits, space, verify
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
@@ -133,6 +133,12 @@ class VideoOptimizer(BaseProcessor):
                 self.note(detail=f"codec atual: {current}")
                 return "skipped_codec"
 
+        # Uma tentativa anterior com estas opções já saiu maior: não gasta horas de novo.
+        key = done.settings_key({"codec": self.codec, "crf": self.crf, "preset": self.preset})
+        if self.already_done(file_path, key):
+            self.note(detail="numa tentativa anterior, o novo saiu maior")
+            return "kept_smaller"
+
         left_out = self._left_out(file_path)
         if left_out:
             self.logger.warning(
@@ -168,6 +174,9 @@ class VideoOptimizer(BaseProcessor):
                 if not checked:
                     raise RuntimeError(f"a saída não passou na conferência: {checked}")
 
+                if tmp.stat().st_size >= before:
+                    raise _NotSmaller(f"o novo teria {size_change(before, tmp.stat().st_size)}")
+
             # No lugar (WO-005): o vídeo anterior (mesmo .mp4, ou o .avi/.mkv) vai para
             # .emupipeline-original só depois de o novo passar na conferência.
             self.replace_in_place(file_path, final_out, write, reason=reason)
@@ -175,6 +184,11 @@ class VideoOptimizer(BaseProcessor):
             self._report_done(file_path, before, after, current, time.monotonic() - start)
             return "optimized"
 
+        except _NotSmaller as exc:
+            self.mark_done(file_path, key)
+            self.logger.info(f"{file_path.name}: {exc}; o original ficou")
+            self.note(detail=str(exc))
+            return "kept_smaller"
         except _Interrupted:
             # Ctrl+C (ou SIGTERM) chega também ao ffmpeg: não é um defeito do arquivo.
             self.logger.warning(f"{file_path.name}: interrompido (Ctrl+C); o original ficou")
@@ -185,7 +199,7 @@ class VideoOptimizer(BaseProcessor):
             self.logger.error(f"{file_path.name}: {why}")
             self.note(detail=why)
             return "error"
-        except RuntimeError as exc:
+        except (RuntimeError, space.NotEnoughSpace) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             self.note(detail=str(exc)[:200])
             return "error"
@@ -200,11 +214,7 @@ class VideoOptimizer(BaseProcessor):
         """Uma linha no log e os tamanhos para o resumo e o relatório."""
         pretty = _CODEC_PRETTY.get(self.codec, self.codec)
         self.note(before=before, after=after, detail=f"{codec_in or '?'} → {pretty}")
-        line = f"{src.name}: {size_change(before, after)} em {human_duration(seconds)}"
-        if after > before:
-            self.logger.warning(f"{line} — ficou maior que o original")
-        else:
-            self.logger.info(line)
+        self.logger.info(f"{src.name}: {size_change(before, after)} em {human_duration(seconds)}")
 
     def _left_out(self, path: Path) -> str:
         """O que o arquivo tem e o MP4 não guarda: anexos (fontes) e faixas de dados."""
@@ -311,6 +321,10 @@ _SIGNAL_LINE = re.compile(r"received signal (\d+)")
 
 class _Interrupted(Exception):  # noqa: N818 — é um estado, não um erro do arquivo
     """O ffmpeg parou por Ctrl+C (SIGINT) ou SIGTERM."""
+
+
+class _NotSmaller(Exception):  # noqa: N818 — é um estado, não um erro do arquivo
+    """O vídeo novo não ficou menor: trocar perderia qualidade e espaço."""
 
 
 def _interrupted(returncode: int, stderr: str) -> bool:

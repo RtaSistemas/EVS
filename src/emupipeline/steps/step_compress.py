@@ -300,6 +300,12 @@ class RomCompressor(WholeRunStep):
                 self.discard(dest, reason=f"falhou na conferência: {checked}")
                 self.update_stat("reverified_bad")
 
+            broken = _sheet_problem(rom_file)
+            if broken:  # o chdman giraria para sempre atrás da faixa que falta
+                self.logger.error(f"{rom_file.name}: {broken}. Nada foi alterado.")
+                self.record_file(rom_file, "error", detail=broken)
+                continue
+
             if self._mode == ExecutionMode.AUDIT:
                 self._audit_record(
                     action=f"compress_{fmt}",
@@ -544,6 +550,19 @@ def _updated_playlist(data: bytes, folder: Path, leaving: dict[Path, Path]) -> b
         if new is not None:
             lines[i] = line.replace(cited, cited[: -len(disc.suffix)] + new.suffix, 1)
     return "".join(lines).encode("utf-8", "surrogateescape")
+
+
+def _sheet_problem(sheet: Path) -> str:
+    """Por que o CUE/GDI não pode ser comprimido (faixa que não está na pasta), ou vazio."""
+    if sheet.suffix.lower() not in (".cue", ".gdi"):
+        return ""
+    tracks = _sheet_tracks(sheet)
+    if not tracks:
+        return "não cita nenhuma faixa (arquivo estragado?)"
+    missing = [name for name in tracks if not (sheet.parent / name).is_file()]
+    if missing:
+        return f"cita {', '.join(missing[:_NAMES])}, que não está na pasta"
+    return ""
 
 
 def _sheet_tracks(sheet: Path) -> list[str]:

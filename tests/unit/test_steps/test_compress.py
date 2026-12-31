@@ -1488,3 +1488,36 @@ class TestTimeLimit:
         src = tmp_project / "a.iso"
         RomCompressor()._compress("chd", src, src, "chdman", "zstd", 5, "cso")
         assert [k["timeout"] for k in programs.kwargs] == [seconds]
+
+
+class TestSheetWithMissingTracks:
+    """D33: o chdman gira para sempre num .cue cuja faixa não está na pasta."""
+
+    @pytest.mark.parametrize(
+        ("name", "text", "said"),
+        [
+            ("a.cue", 'FILE "falta.bin" BINARY\n  TRACK 01 MODE2/2352\n', "falta.bin"),
+            ("a.cue", "lixo", "nenhuma faixa"),
+            ("a.gdi", "1\n1 0 4 2352 track01.bin 0\n", "track01.bin"),
+        ],
+    )
+    def test_is_an_error_before_the_program_runs(
+        self, config_factory, tmp_project, programs, name, text, said
+    ):
+        config_factory()
+        system = "dreamcast" if name.endswith(".gdi") else "psx"
+        folder = tmp_project / "source" / "roms" / system
+        folder.mkdir(parents=True)
+        (folder / name).write_text(text)
+        from emupipeline.steps.step_compress import RomCompressor
+
+        step = RomCompressor()
+        with (
+            patch("emupipeline.steps.step_compress.binary_path", return_value="/bin/chdman"),
+            patch.object(step.logger, "error") as error,
+        ):
+            step.run()
+        assert programs.called("chdman") == []
+        assert step.get_stats()["error"] == 1
+        assert any(said in c.args[0] for c in error.call_args_list)
+        assert (folder / name).read_text() == text

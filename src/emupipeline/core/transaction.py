@@ -22,6 +22,7 @@ cópia + verificação + deleção como fallback.
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import shutil
@@ -30,6 +31,8 @@ import tempfile
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from emupipeline.core.hashing import file_sha256
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Iterable
@@ -61,8 +64,16 @@ class StagingTransaction:
         # Se não chamar commit() ou ocorrer exceção → rollback automático
     """
 
-    def __init__(self, dest_dir: Path, verify_nonempty: bool = True) -> None:
+    def __init__(
+        self,
+        dest_dir: Path,
+        verify_nonempty: bool = True,
+        *,
+        discard_existing: Callable[[Path], object] | None = None,
+    ) -> None:
+        """`discard_existing`: guarda o arquivo diferente que já está no destino."""
         self._dest_dir = dest_dir
+        self._discard = discard_existing
         self._verify = verify_nonempty
         self._staging: Path | None = None
         self._staged: list[tuple[Path, Path]] = []  # (staged, final)
@@ -97,6 +108,10 @@ class StagingTransaction:
                 continue
             if self._verify and staged.stat().st_size == 0:
                 raise ValueError(f"Arquivo staged vazio, abortando commit: {staged.name}")
+            if self._discard is not None and final.is_file():
+                if file_sha256(final) == file_sha256(staged):
+                    continue
+                self._discard(final)
             try:
                 staged.replace(final)  # atômico no mesmo fs
             except OSError:
@@ -185,20 +200,44 @@ def atomic_write(
         raise
 
 
-def is_foreign_directory(dest_dir: Path, *, adopt_names: Collection[str] = ()) -> bool:
-    """
-    replace_directory recusaria `dest_dir` (tem conteúdo e não foi criada por ela)?
+def _files_of(folder: Path) -> dict[str, list[int]]:
+    """Caminho relativo → [tamanho, data] de cada arquivo ou link (pasta: vazio), sem a marca."""
+    found: dict[str, list[int]] = {}
+    for entry in os.scandir(folder):
+        if entry.is_dir(follow_symlinks=False):
+            found[f"{entry.name}/"] = []
+            inside = _files_of(Path(entry.path))
+            found.update({f"{entry.name}/{name}": state for name, state in inside.items()})
+        elif entry.name != DIR_MARKER:
+            st = entry.stat(follow_symlinks=False)
+            found[entry.name] = [st.st_size, st.st_mtime_ns]
+    return found
 
-    Pasta sem a marca, feita pela versão anterior (o compare não deixava marca):
-    assumida se tudo nela é arquivo comum com um nome de `adopt_names` (o que esta
-    execução vai gravar de novo). Qualquer outra coisa (pasta, link, outro nome) recusa.
+
+def foreign_files(dest_dir: Path, *, adopt_names: Collection[str] = ()) -> list[str]:
     """
-    if not dest_dir.is_dir() or (dest_dir / DIR_MARKER).is_file():
-        return False
-    return not all(
-        entry.is_file(follow_symlinks=False) and entry.name in adopt_names
-        for entry in os.scandir(dest_dir)
-    )
+    Os arquivos de `dest_dir` que replace_directory não pode apagar (vazio: pode trocar).
+
+    A marca (`DIR_MARKER`) lista o que o programa gravou, com tamanho e data: o que não
+    está nela, ou mudou, é do usuário. Pasta de uma versão anterior (sem marca, ou com a
+    marca sem lista): só passam nomes de `adopt_names`, que esta execução grava de novo.
+    """
+    if not dest_dir.is_dir():
+        return []
+    try:
+        ours = json.loads((dest_dir / DIR_MARKER).read_text(encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        ours = None
+    now = _files_of(dest_dir)
+    if not isinstance(ours, dict):
+        links = [n for n in now if (dest_dir / n).is_symlink()]
+        return sorted({n for n in now if n not in adopt_names} | set(links))
+    return [name for name, state in now.items() if ours.get(name) != state]
+
+
+def is_foreign_directory(dest_dir: Path, *, adopt_names: Collection[str] = ()) -> bool:
+    """replace_directory recusaria `dest_dir` (tem arquivo que não é do programa)?"""
+    return bool(foreign_files(dest_dir, adopt_names=adopt_names))
 
 
 @contextmanager
@@ -222,19 +261,20 @@ def replace_directory(
     ForeignDirectoryError antes de qualquer escrita (o antigo seria apagado sem ir
     para a pasta de originais).
     """
-    if is_foreign_directory(dest_dir, adopt_names=adopt_names):
+    foreign = foreign_files(dest_dir, adopt_names=adopt_names)
+    if foreign:
         raise ForeignDirectoryError(
-            f"{dest_dir} já tem arquivos e não foi criada por este programa; nada foi "
-            "apagado. Esvazie a pasta ou escolha outra (ela é apagada e recriada)."
+            f"{dest_dir} tem arquivos que este programa não gravou, ou que mudaram depois "
+            f"({', '.join(foreign[:5])}{'…' if len(foreign) > 5 else ''}); nada "
+            "foi apagado. Tire-os da pasta ou escolha outra (ela é apagada e recriada)."
         )
     dest_dir.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".txn_{dest_dir.name}_", dir=dest_dir.parent))
     try:
-        (staging / DIR_MARKER).write_text(
-            "Pasta criada pelo EmuPipeline: é apagada e recriada a cada execução.\n",
-            encoding="utf-8",
-        )
         yield staging
+        note = "Pasta criada pelo EmuPipeline: é apagada e recriada a cada execução."
+        marker = json.dumps({"note": note, "files": _files_of(staging)}, ensure_ascii=True)
+        (staging / DIR_MARKER).write_text(marker + "\n", encoding="utf-8")
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

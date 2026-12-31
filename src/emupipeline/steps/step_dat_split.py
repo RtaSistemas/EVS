@@ -132,7 +132,13 @@ class DatSplitter(WholeRunStep):
         # Escrita atômica via StagingTransaction
         previous = self._read_manifest(Path(out_dir))
         written: set[str] = set()
-        with StagingTransaction(Path(out_dir)) as txn:
+
+        # Um DAT diferente com o mesmo nome (talvez do usuário) vai para os originais.
+        def keep(old: Path) -> None:
+            if old.name != MANIFEST_NAME:
+                self.discard(old, reason="DAT gerado de novo")
+
+        with StagingTransaction(Path(out_dir), discard_existing=keep) as txn:
             if split:
                 for driver, machines in groups.items():
                     fname = f"{driver}.dat"

@@ -260,16 +260,31 @@ class FakeMagick:
       fixtures/truncated.webp, ou se o nome está em `bad`;
     - conversão (`… webp:/destino`): grava fixtures/valid.webp no destino;
     - outras saídas com formato (`png:/destino`): copia a origem;
-    - `identify`: responde "PNG 10 10".
+    - `identify`: responde "PNG 10 10" (e a saída do upscayl-bin, 2× isso); 1 quadro, sRGB;
+    - comparar duas imagens: iguais (`difference`), numa original de variação 0,2.
     """
 
     def __init__(self) -> None:
         self.bad: set[str] = set()
+        self.scale = 2
+        self.difference = 0.0
         self._truncated = (_FIXTURES / "truncated.webp").read_bytes()
 
-    def __call__(self, cmd: list[str]) -> tuple[int, str, str] | None:
+    def __call__(  # noqa: PLR0911 — uma resposta por tipo de comando
+        self, cmd: list[str]
+    ) -> tuple[int, str, str] | None:
         files = [Path(a.split("[")[0]) for a in cmd[1:] if a.startswith("/")]
+        if cmd[-1] == "info:" and "%[fx:standard_deviation]" in cmd:
+            return (0, "0.2", "")
+        if cmd[-1] == "info:" and "-compare" in cmd and "-blur" not in cmd:
+            return (0, str(self.difference), "")
+        if cmd[1] == "identify" and "%[colorspace]\n" in cmd:
+            return (0, "sRGB\n", "")
+        if cmd[1] == "identify" and "%n\n" in cmd:
+            return (0, "1\n", "")
         if cmd[1] == "identify":
+            if files and ".raw." in files[0].name:
+                return (0, f"PNG {10 * self.scale} {10 * self.scale}\n", "")
             return (0, "PNG 10 10\n", "")
         if cmd[-1] == "null:":
             f = files[0]

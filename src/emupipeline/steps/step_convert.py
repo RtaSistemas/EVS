@@ -74,6 +74,8 @@ class WebPConverter(BaseProcessor):
 
     def process_file(self, file_path: Path) -> str:
         dest = file_path.with_suffix(".webp")
+        if imaging.is_animated(file_path):  # viraria o primeiro quadro
+            return "skipped_animated"
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="convert_to_webp",

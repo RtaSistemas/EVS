@@ -239,6 +239,18 @@ class TestModesAndOptions:
         assert exc.value.code == 130
         assert "Saindo." in capsys.readouterr().out
 
+    def test_full_disk_is_said_without_a_traceback(self, config_factory, capsys) -> None:
+        config_factory()
+        full = OSError(28, "No space left on device")
+        with (
+            patch.object(cli, "interactive_menu", side_effect=full),
+            pytest.raises(SystemExit) as exc,
+        ):
+            _main()
+        err = capsys.readouterr().err
+        assert exc.value.code == 1
+        assert "disco cheio" in err and "Traceback" not in err
+
     def test_unexpected_error_exits_1(self, config_factory, capsys) -> None:
         config_factory()
         with (

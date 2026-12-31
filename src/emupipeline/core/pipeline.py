@@ -33,6 +33,7 @@ from emupipeline.core.context import run_overrides
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.progress import human_size, progress_sink, savings_line, stat_label
 from emupipeline.core.run_context import RunContext, activate
+from emupipeline.core.space import disk_full
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -321,7 +322,7 @@ class Pipeline:
                 collector.register(metrics)
         except Exception as exc:  # noqa: BLE001 — o erro vira estado do step
             step.state = "error"
-            step.error = f"{type(exc).__name__}: {exc}"
+            step.error = disk_full(exc) or f"{type(exc).__name__}: {exc}"
             self.log.error(f"Erro em '{step.label}': {step.error}")
         finally:
             step.finished = time.time()

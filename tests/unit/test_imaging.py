@@ -240,7 +240,7 @@ class TestCommandContract:
             ),
             (
                 lambda p, par: imaging.to_webp(p, p.with_suffix(".o"), quality=85, parallel=par),
-                lambda p: [f"{p}[0]", "-quality", "85", "-define", "webp:method=4",
+                lambda p: [f"{p}[0]", "-auto-orient", "-quality", "85", "-define", "webp:method=4",
                            f"webp:{p.with_suffix('.o')}"],  # fmt: skip
                 (0, "", ""),
             ),
@@ -254,7 +254,8 @@ class TestCommandContract:
                 lambda p, par: imaging.apply(
                     p, p.with_suffix(".o"), __import__("emupipeline.core.presets").core.presets
                     .parse(["strip"]), fmt="png", parallel=par),
-                lambda p: [f"{p}[0]", "-strip", f"png:{p.with_suffix('.o')}"],
+                lambda p: [f"{p}[0]", "-auto-orient", "+profile", "!icc,*", "+set", "comment",
+                           f"png:{p.with_suffix('.o')}"],
                 (0, "", ""),
             ),
         ],
@@ -858,3 +859,182 @@ class TestTimeLimit:
         imaging.run_magick(["-version"])
         assert programs.kwargs[-1]["timeout"] == timeout
         assert programs.envs[-1]["MAGICK_TIME_LIMIT"] == env
+
+
+def _png(*chunks: bytes) -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + b"".join(chunks)
+
+
+def _webp(flags: int, kind: bytes = b"VP8X") -> bytes:
+    return b"RIFF\0\0\0\0WEBP" + kind + b"\x0a\0\0\0" + bytes([flags]) + bytes(9)
+
+
+class TestIsAnimated:
+    """D33: uma animação viraria o primeiro quadro, sem aviso."""
+
+    @pytest.mark.parametrize(
+        ("data", "animated"),
+        [
+            (_png(b"IHDR", b"acTL", b"IDAT"), True),
+            (_png(b"IHDR", b"IDAT", b"acTL"), False),  # depois dos dados não vale
+            (_png(b"IHDR", b"IDAT", b"acTL", b"IDAT"), False),
+            (_webp(0x01), False),
+            (_webp(0x02), True),
+            (_webp(0x12), True),
+            (_webp(0x10), False),
+            (_webp(0x02, b"VP8 "), False),
+            (b"xIFF" + _webp(0x02)[4:], False),
+            (b"\xff\xd8 acTL", False),
+            (b"", False),
+        ],
+    )
+    def test_by_the_header_without_the_program(
+        self, magick: Path, programs: Any, tmp_path: Path, data: bytes, animated: bool
+    ) -> None:
+        path = tmp_path / "a.png"
+        path.write_bytes(data)
+        assert imaging.is_animated(path) is animated
+        assert programs.calls == []
+
+    @pytest.mark.parametrize(("frames", "animated"), [("1\n", False), ("2\n2\n", True)])
+    def test_gif_counts_the_frames(
+        self, magick: Path, programs: Any, tmp_path: Path, frames: str, animated: bool
+    ) -> None:
+        path = tmp_path / "a.gif"
+        path.write_bytes(b"GIF89a")
+        programs.on("magick", out=frames)
+        assert imaging.is_animated(path) is animated
+        assert programs.calls[-1][1:] == ["identify", "-ping", "-format", "%n\n", str(path)]
+        assert "MAGICK_THREAD_LIMIT" in programs.envs[-1]
+
+    def test_broken_gif_is_an_error(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        path = tmp_path / "a.gif"
+        path.write_bytes(b"GIF89a")
+        programs.on("magick", lambda cmd: (1, "", "quebrado"))
+        with pytest.raises(imaging.ImagingError, match="quebrado"):
+            imaging.is_animated(path)
+
+
+class TestSourceAsItIsSeen:
+    @pytest.mark.parametrize("parallel", [False, True])
+    @pytest.mark.parametrize(("space", "cmyk"), [("CMYK\n", True), ("sRGB\n", False)])
+    def test_only_a_cmyk_jpeg_is_converted(
+        self, magick: Path, programs: Any, tmp_path: Path, space: str, cmyk: bool, parallel: bool
+    ) -> None:
+        path = tmp_path / "a.jpg"
+        path.write_bytes(b"\xff\xd8\xff")
+        programs.on("magick", lambda cmd: (0, space, "") if cmd[1] == "identify" else None)
+        imaging.to_webp(path, tmp_path / "o.webp", quality=80, parallel=parallel)
+        ask, convert = (c[1:] for c in programs.calls)
+        assert ask == ["identify", "-ping", "-format", "%[colorspace]\n", f"{path}[0]"]
+        extra = ["+profile", "icc", "-colorspace", "sRGB"] if cmyk else []
+        assert convert[:-1] == [f"{path}[0]", "-auto-orient", *extra, "-quality", "80",
+                                "-define", "webp:method=4"]  # fmt: skip
+        assert ["MAGICK_THREAD_LIMIT" in env for env in programs.envs] == [parallel, parallel]
+
+    def test_an_unreadable_file_is_left_for_the_program_to_explain(
+        self, magick: Path, programs: Any, tmp_path: Path
+    ) -> None:
+        programs.on("magick", lambda cmd: (1, "", "não abre"))
+        with pytest.raises(imaging.ImagingError, match="não abre"):
+            imaging.to_webp(tmp_path / "sumiu.jpg", tmp_path / "o", quality=80)
+        assert [c[1] for c in programs.calls] == [f"{tmp_path / 'sumiu.jpg'}[0]"]
+
+
+class TestOutputArguments:
+    @pytest.mark.parametrize(
+        ("fmt", "lossless", "args"),
+        [
+            ("webp", False, ["-quality", "77"]),
+            ("webp", True, ["-define", "webp:lossless=true"]),
+            ("jpg", False, ["-background", "white", "-alpha", "remove"]),
+            ("jpeg", False, ["-background", "white", "-alpha", "remove"]),
+            ("png", True, []),
+        ],
+    )
+    def test_by_format(  # noqa: PLR0913 — fixtures e parâmetros
+        self, magick: Path, programs: Any, tmp_path: Path, config_factory: Any,
+        fmt: str, lossless: bool, args: list[str],
+    ) -> None:  # fmt: skip
+        from emupipeline.core import presets
+
+        tools = {"imagemagick": {"path": str(magick)}}
+        config_factory({"tools": tools, "webp": {"quality": 77}})
+        path = _file(tmp_path)
+        imaging.apply(path, tmp_path / "o", presets.Chain(), fmt=fmt, lossless=lossless)
+        assert programs.calls[-1][1:] == [
+            f"{path}[0]", "-auto-orient", *args, f"{fmt}:{tmp_path / 'o'}"
+        ]  # fmt: skip
+
+    def test_lossy_webp_is_the_default(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        from emupipeline.core import presets
+
+        imaging.apply(_file(tmp_path), tmp_path / "o", presets.Chain(), fmt="webp")
+        assert "-quality" in programs.calls[-1]
+
+    def test_parallel_reaches_every_call(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        from emupipeline.core import presets
+
+        path = tmp_path / "a.jpg"
+        path.write_bytes(b"\xff\xd8\xff")
+        imaging.apply(path, tmp_path / "o", presets.Chain(), fmt="png", parallel=True)
+        assert ["MAGICK_THREAD_LIMIT" in env for env in programs.envs] == [True, True]
+
+
+class TestSamePicture:
+    """D33: a imagem ampliada tem de ser a original (o real fica em integration)."""
+
+    def _check(  # noqa: PLR0913 — as três respostas do magick simulado
+        self, programs: Any, tmp_path: Path, *,
+        size: str = "30 60", spread: str = "0.5", diff: str = "0.1",
+    ) -> Any:  # fmt: skip
+        def answer(cmd: list[str]) -> Any:
+            if cmd[1] == "identify":
+                return (0, f"PNG {size if 'out' in cmd[-1] else '10 20'}\n", "")
+            return (0, diff if "-compare" in cmd else spread, "")
+
+        programs.on("magick", answer)
+        return imaging.same_picture(tmp_path / "src.png", tmp_path / "out.png", scale=3)
+
+    def test_the_commands(self, magick: Path, programs: Any, tmp_path: Path) -> None:
+        checked = self._check(programs, tmp_path)
+        assert checked and str(checked) == "mesma imagem (diferença 0.100)"
+        view = ["-background", "#808080", "-alpha", "remove", "-alpha", "off",
+                "-colorspace", "sRGB", "-resize", "128x128!"]  # fmt: skip
+        a, b = f"{tmp_path / 'src.png'}[0]", f"{tmp_path / 'out.png'}[0]"
+        assert [c[1:] for c in programs.calls[2:]] == [
+            [a, *view, "-format", "%[fx:standard_deviation]", "info:"],
+            ["(", a, *view, ")", "(", b, *view, ")", "-metric", "RMSE", "-compare",
+             "-format", "%[distortion]", "info:"],
+        ]  # fmt: skip
+        assert all("MAGICK_THREAD_LIMIT" in env for env in programs.envs)
+
+    @pytest.mark.parametrize("size", ["30 59", "29 60", "10 20"])
+    def test_wrong_size(self, magick: Path, programs: Any, tmp_path: Path, size: str) -> None:
+        checked = self._check(programs, tmp_path, size=size)
+        assert not checked
+        got = size.replace(" ", "x")
+        assert str(checked) == f"saiu com {got}; esperava 30x60"
+
+    @pytest.mark.parametrize(
+        ("spread", "diff", "same"),
+        [
+            ("0.5", "0.3", True),  # 60% da variação da original
+            ("0.5", "0.31", False),
+            ("0.01", "0.05", True),  # quase lisa: vale o piso
+            ("0.01", "0.051", False),
+        ],
+    )
+    def test_the_limit(  # noqa: PLR0913 — fixtures e parâmetros
+        self, magick: Path, programs: Any, tmp_path: Path, spread: str, diff: str, same: bool
+    ) -> None:
+        checked = self._check(programs, tmp_path, spread=spread, diff=diff)
+        assert bool(checked) is same
+
+    def test_the_refusal_says_the_numbers(
+        self, magick: Path, programs: Any, tmp_path: Path
+    ) -> None:
+        checked = self._check(programs, tmp_path, diff="0.4")
+        assert str(checked) == (
+            "a saída não parece a mesma imagem (diferença 0.40; aceito até 0.30)"
+        )

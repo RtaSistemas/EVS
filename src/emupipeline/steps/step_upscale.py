@@ -20,7 +20,6 @@ Para ampliar com outro modelo, restaure o original (emupipeline trash restore).
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -237,13 +236,15 @@ class Upscaler(BaseProcessor):
             model=self._model,
             models_dir=Path(str(self._models_dir)),
             scale=self._scale,
-            fmt=self._fmt,
+            fmt="png",  # sem perda até o fim: a única compressão é a do arquivo final
             tile=self._tile,
             **self._device,
         )
 
     def _route_for(self, file_path: Path) -> str:
-        """neural | nearest | skipped_large_enough."""
+        """neural | nearest | skipped_large_enough | skipped_animated."""
+        if imaging.is_animated(file_path):  # viraria o primeiro quadro
+            return "skipped_animated"
         if self._max_side:  # pelo cabeçalho: medir uma imagem enorme só para pular é caro
             info = imaging.identify(file_path.absolute(), parallel=True)
             if max(info.width, info.height) > self._max_side:
@@ -262,7 +263,12 @@ class Upscaler(BaseProcessor):
 
         def write(tmp: Path) -> None:
             imaging.apply(
-                file_path.absolute(), tmp.absolute(), self._pixel, fmt=self._fmt, parallel=True
+                file_path.absolute(),
+                tmp.absolute(),
+                self._pixel,
+                fmt=self._fmt,
+                parallel=True,
+                lossless=True,
             )
             _must_decode(tmp)
 
@@ -276,7 +282,7 @@ class Upscaler(BaseProcessor):
         self.note(before=before, after=dest.stat().st_size, detail=f"vizinho x{self._scale}")
         return "nearest_scaled"
 
-    def process_file(self, file_path: Path) -> str:
+    def process_file(self, file_path: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
         # Sem chave: o que o upscale já ampliou não é ampliado de novo, nem com outra
         # escala ou modelo (a ampliação somaria).
         if self.already_done(file_path):
@@ -284,7 +290,12 @@ class Upscaler(BaseProcessor):
         dest = file_path.with_suffix(f".{self._fmt}")
 
         # Só leitura e em todo modo: a simulação conta o que a execução real vai fazer.
-        route = self._route_for(file_path)
+        try:
+            route = self._route_for(file_path)
+        except (imaging.ImagingError, OSError) as exc:  # ilegível: não vira imagem ampliada
+            self.logger.error(f"{file_path.name}: {exc}")
+            self.note(detail=str(exc)[:200])
+            return "error"
         if route.startswith("skipped"):
             return route
         how = "vizinho mais próximo" if route == "nearest" else self._model
@@ -309,9 +320,12 @@ class Upscaler(BaseProcessor):
     def _neural(self, file_path: Path, dest: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
         """upscayl-bin → preset (opcional) → decodifica → no lugar (o anterior é guardado)."""
         before = freed_size(file_path)
-        raw = dest.with_name(f".{dest.stem}.raw.{self._fmt}")
+        raw = dest.with_name(f".{dest.stem}.raw.png")
+        # O upscayl-bin não lê a marca de rotação nem CMYK: recebe a imagem já pronta.
+        ready = dest.with_name(f".{dest.stem}.src.png")
         try:
-            result = run_program(self._command(file_path, raw), timeout=limits.seconds(self._limit))
+            imaging.apply(file_path.absolute(), ready.absolute(), _AS_IS, fmt="png", parallel=True)
+            result = run_program(self._command(ready, raw), timeout=limits.seconds(self._limit))
             said = " ".join(f"{result.stdout or ''} {result.stderr or ''}".split())[-200:]
             if result.returncode != 0:
                 self.logger.error(
@@ -322,11 +336,17 @@ class Upscaler(BaseProcessor):
                 self.logger.error(f"{file_path.name}: upscayl-bin não gravou a saída ({said})")
                 return "error"
 
+            _must_decode(raw)
+            checked = imaging.same_picture(ready.absolute(), raw.absolute(), scale=self._scale)
+            if not checked:
+                raise imaging.ImagingError(
+                    f"{checked}. O original ficou. Pode ser a memória ou o driver da GPU: "
+                    "tente um upscale.tile menor (ex.: 128)"
+                )
+
             def write(tmp: Path) -> None:
-                if self._post is not None:
-                    imaging.apply(raw, tmp.absolute(), self._post, fmt=self._fmt, parallel=True)
-                else:
-                    shutil.copyfile(raw, tmp)
+                post = self._post if self._post is not None else _AS_IS
+                imaging.apply(raw.absolute(), tmp.absolute(), post, fmt=self._fmt, parallel=True)
                 _must_decode(tmp)
 
             self.replace_in_place(
@@ -343,10 +363,14 @@ class Upscaler(BaseProcessor):
             return "error"
         finally:
             raw.unlink(missing_ok=True)
+            ready.unlink(missing_ok=True)
 
         self.note(before=before, after=dest.stat().st_size, detail=f"{self._model} x{self._scale}")
         self.logger.info(f"{file_path.name} → {dest.name} (ampliada no lugar)")
         return "upscaled"
+
+
+_AS_IS = presets.Chain()  # nenhuma operação: só troca o formato
 
 
 def _must_decode(tmp: Path) -> None:

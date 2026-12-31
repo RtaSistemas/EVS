@@ -359,6 +359,18 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_metadata.py::TestTheUserTextWins`, `test_ports.py::TestEditedLaunchers`, `test_compare.py::TestContent`, `test_compress.py::TestWhatIsNotCompressedIsTold`, `::TestTwoDiscsOneName`, `test_optimize.py::TestWhatTheMp4CannotHold`, `::TestTimeLimit`, `test_locate.py::TestConfiguredName`, `test_imaging.py::TestTimeLimit`.
 
+## D33. Nenhum arquivo se perde: provado por simulação, e a imagem continua a mesma imagem
+
+- **Decisão (dono, 2026-12-31).** Simular todos os fluxos, garantir que nada se perde, sem trava silenciosa.
+- **A prova.** Uma coleção com arquivos do usuário em toda pasta que algum step toca; o programa roda como no terminal, com as ferramentas reais. Depois de cada step, o SHA-256 de cada arquivo tem de estar em algum lugar do disco; no fim, restaurar devolve tudo. O mesmo com o processo morto antes da N-ésima operação de arquivo (audit hook do Python). Ler o código não tinha achado as duas perdas (steps 1 e 4).
+- **Pasta recriada (step 4).** A marca lista o que o programa gravou, com tamanho e data. O resto é do usuário: recusa. Marca antiga, sem a lista: só passam os nomes que serão gravados de novo.
+- **Animação.** Fica de fora de todo step de imagem: os steps gravam uma imagem só.
+- **Metadados.** `strip` tira tudo menos o perfil de cor; a rotação é aplicada antes. Os argumentos do preset não mudaram, então nada já feito é refeito.
+- **Upscale.** A saída tem de ter o tamanho exato e parecer a original: diferença de até 60% da variação da original (uma imagem de uma cor só erra pelo menos 100%), com piso de 0,05.
+- **Vídeo.** O step existe para diminuir. O que não diminui fica, e a tentativa é lembrada.
+- **Data.** 2026-12.
+- **Testes.** `test_no_file_loss.py`, `test_image_safety_real.py`, `test_transaction.py::TestReplaceDirectoryKeepsTheUsersFiles`, `test_compress.py::TestSheetWithMissingTracks`, `test_space.py::TestDiskFull`, `test_imaging.py::TestSamePicture`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

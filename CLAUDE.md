@@ -169,6 +169,8 @@ Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
 | Caminho vindo do config passa por `core.paths` (`resolve_user_path`, `ensure_within`); pasta que um step apaga fica dentro do `base_dir`; `/` e a home são recusados | `tests/unit/test_paths.py` |
 | Organize: planejar → decidir → colocar; exato vence aproximado; aproximado nunca sobrescreve arquivo que não colocamos | `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace` |
 | Uma execução que muda arquivos por vez, entre processos (`core.runlock`); gravar no lugar confere o espaço antes (`core.space`, reserva de 1 GB) | `tests/unit/test_runlock.py`, `tests/unit/test_pipeline.py::TestRunLock`, `tests/unit/test_space.py`, `tests/unit/test_steps/test_convert.py::TestNoSpace` |
+| Nada se perde, em nenhum step e em nenhum momento (D33): step novo ou que muda arquivos entra na simulação com um arquivo do usuário em cada pasta que ele toca | `tests/integration/test_no_file_loss.py` |
+| Step de imagem: animação fica de fora, a rotação é aplicada, o perfil de cor fica; o upscale confere que é a mesma imagem | `tests/integration/test_image_safety_real.py`, `tests/unit/test_imaging.py::TestSamePicture` |
 | Lote em que tudo falha para sozinho (disjuntor, `safety.breaker`); mensagem começa com `aborted_by_breaker:` | `tests/unit/test_processor.py::TestBreaker`, `tests/unit/test_steps/test_compress.py::TestBreaker` |
 | Ferramenta externa: versão e SHA-256 fixados em `tools/manifest.py`; sem checksum, recusa (a não ser `--allow-unverified` no terminal) | `tests/unit/test_tools/test_installer.py::TestPinnedVersions` |
 | Programa externo só por `tools.locate` | `test_rules.py::test_external_programs_only_through_locate` |

@@ -463,9 +463,12 @@ class TestFileDetails:
         assert rows["intro.mkv"]["detalhe"] == "codec atual: hevc"
         assert rows["game.mkv"]["detalhe"] == "h264 → H.265"
 
-    def test_bigger_output_is_a_warning(self, config_factory, tmp_path):
-        _, _, warnings = self._run(config_factory, tmp_path, out_size=2000)
-        assert any("ficou maior que o original" in m for m in warnings)
+    def test_a_bigger_result_does_not_replace_the_video(self, config_factory, tmp_path):
+        opt, _, _ = self._run(config_factory, tmp_path, out_size=2000)
+        assert opt.get_stats()["kept_smaller"] == 1
+        assert opt.get_stats().get("optimized", 0) == 0
+        kept = [p.name for p in tmp_path.rglob("game.*") if p.is_file()]
+        assert kept == ["game.mkv"]  # no lugar, e nada na pasta de originais
 
     def test_labels_follow_configured_codec(self, config_factory):
         config_factory({"videos": {"codec": "libx264"}})

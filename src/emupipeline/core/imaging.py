@@ -207,6 +207,10 @@ def _error(result: subprocess.CompletedProcess[str]) -> str:
     return text[-300:] or f"magick saiu com código {result.returncode}"
 
 
+# same_picture: diferença aceita (0 a 1) = esta parte da variação da original, com um piso.
+_SAME_SHARE = 0.6
+_SAME_FLOOR = 0.05
+
 _SAMPLE_SIDE = 512  # amostra para contar cores (pixels de lado)
 _FEW_COLORS = 4096  # até aqui, conta as da imagem inteira (limite de pixel_art_max_colors)
 
@@ -261,14 +265,89 @@ def decode_check(path: Path, *, parallel: bool = False) -> Result:
     return Verified(f"{fmt} {width}x{height}")
 
 
-def _run_or_fail(args: Sequence[str], *, parallel: bool) -> None:
-    """Roda o magick para gravar um arquivo; qualquer falha vira ImagingError."""
+def is_animated(path: Path) -> bool:
+    """
+    A imagem tem mais de um quadro (GIF, WebP animado, APNG)?
+
+    Pelo conteúdo, não pela extensão. Os steps gravam uma imagem só: uma animação viraria
+    o primeiro quadro, e por isso eles a deixam como está.
+    """
+    with path.open("rb") as fh:
+        head = fh.read(65536)  # pragma: no mutate — só o começo interessa; 1 byte a mais é igual
+    if head.startswith(b"\x89PNG"):  # APNG: o acTL vem antes dos dados; o magick não o lê
+        return b"acTL" in head.partition(b"IDAT")[0]
+    if head[:4] == b"RIFF" and head[8:16] == b"WEBPVP8X":
+        return bool(head[20] & 0x02)
+    if not head.startswith(b"GIF8"):
+        return False
+    with _SafeNames() as names:
+        args = ["identify", "-ping", "-format", "%n\n", file_arg(names.src(path))]
+        result = _checked(args, parallel=True)
+    return int(result.stdout.split()[0]) > 1
+
+
+def _source(names: _SafeNames, path: Path, *, parallel: bool) -> list[str]:
+    """
+    A imagem como ela é vista: girada conforme a marca de rotação (EXIF) e em sRGB.
+
+    Quem lê a saída (ES-DE, upscayl-bin) ignora a marca, e o `-strip` a apagava: a foto
+    ficava deitada. CMYK (JPEG de gráfica) sai sem o perfil dele, que não vale em RGB.
+    """
+    first = file_arg(names.src(path)) + "[0]"
+    args = [first, "-auto-orient"]
+    if _is_jpeg(path):  # dos formatos lidos, só o JPEG guarda CMYK
+        ask = ["identify", "-ping", "-format", "%[colorspace]\n", first]
+        if "CMYK" in _checked(ask, parallel=parallel).stdout:
+            args += ["+profile", "icc", "-colorspace", "sRGB"]
+    return args
+
+
+def _is_jpeg(path: Path) -> bool:
+    try:
+        with path.open("rb") as fh:
+            return fh.read(2) == b"\xff\xd8"
+    except OSError:
+        return False  # o magick diz o que houve com o arquivo
+
+
+def same_picture(src: Path, out: Path, *, scale: int) -> Result:
+    """
+    `out` é a imagem `src` ampliada `scale` vezes? Compara o tamanho e o desenho.
+
+    Uma GPU com defeito (ou sem memória) grava uma imagem preta ou com lixo, que decodifica
+    sem erro. As duas são reduzidas ao mesmo tamanho: o erro entre elas tem de ser bem
+    menor que a variação da original (uma saída de uma cor só erra pelo menos isso).
+    """
+    before, after = identify(src, parallel=True), identify(out, parallel=True)
+    want = (before.width * scale, before.height * scale)
+    if (after.width, after.height) != want:
+        return Failed(f"saiu com {after.width}x{after.height}; esperava {want[0]}x{want[1]}")
+    view = ["-background", "#808080", "-alpha", "remove", "-alpha", "off"]
+    view += ["-colorspace", "sRGB", "-resize", "128x128!"]
+    with _SafeNames() as names:
+        a, b = file_arg(names.src(src)) + "[0]", file_arg(names.src(out)) + "[0]"
+        spread = _checked([a, *view, "-format", "%[fx:standard_deviation]", "info:"], parallel=True)
+        diff = _checked(
+            ["(", a, *view, ")", "(", b, *view, ")", "-metric", "RMSE", "-compare",
+             "-format", "%[distortion]", "info:"], parallel=True,
+        )  # fmt: skip
+    error, limit = float(diff.stdout), max(_SAME_FLOOR, _SAME_SHARE * float(spread.stdout))
+    if error > limit:
+        return Failed(
+            f"a saída não parece a mesma imagem (diferença {error:.2f}; aceito até {limit:.2f})"
+        )
+    return Verified(f"mesma imagem (diferença {error:.3f})")
+
+
+def _checked(args: Sequence[str], *, parallel: bool) -> subprocess.CompletedProcess[str]:
+    """Roda o magick; qualquer falha (código, tempo, programa) vira ImagingError."""
     try:
         result = run_magick(args, parallel=parallel)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ImagingError(f"magick não rodou: {exc}") from None
     if result.returncode != 0:
         raise ImagingError(_error(result))
+    return result
 
 
 def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> None:
@@ -278,9 +357,9 @@ def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> N
     A transparência é mantida (o WebP guarda canal alfa): um logo continua sem fundo.
     """
     with _SafeNames() as names:
-        _run_or_fail(
+        _checked(
             [
-                file_arg(names.src(src)) + "[0]",
+                *_source(names, src, parallel=parallel),
                 "-quality",
                 str(int(quality)),
                 "-define",
@@ -297,7 +376,7 @@ def resize(
     """Grava em `dest` (formato `fmt`) o primeiro quadro de `src` no tamanho `geometry`."""
     with _SafeNames() as names:
         args = [file_arg(names.src(src)) + "[0]", "-resize", geometry]
-        _run_or_fail([*args, file_arg(names.dest(dest), fmt=fmt)], parallel=parallel)
+        _checked([*args, file_arg(names.dest(dest), fmt=fmt)], parallel=parallel)
 
 
 def rmse(a: Path, b: Path) -> float:
@@ -418,12 +497,38 @@ def version() -> str:
     return match.group(1) if match else "desconhecida"
 
 
-def apply(src: Path, dest: Path, chain: Chain, *, fmt: str, parallel: bool = False) -> None:
-    """Grava em `dest` (formato `fmt`) a imagem `src` com as operações do preset validado."""
+# O `-strip` do magick apaga também o perfil de cor, e as cores mudavam na tela: os outros
+# metadados saem, o perfil fica.
+_STRIP = ("+profile", "!icc,*", "+set", "comment")
+
+
+def _output_args(fmt: str, *, lossless: bool) -> list[str]:
+    """Qualidade do WebP (a de `webp.quality`; sem ela o magick usava 75) e o fundo do JPEG."""
+    from emupipeline.core.run_context import run_config
+
+    if fmt == "webp" and lossless:
+        return ["-define", "webp:lossless=true"]
+    if fmt == "webp":
+        return ["-quality", str(run_config().schema.webp.quality)]
+    if fmt in ("jpg", "jpeg"):  # não guarda transparência: branco no lugar de preto
+        return ["-background", "white", "-alpha", "remove"]
+    return []
+
+
+def apply(
+    src: Path, dest: Path, chain: Chain, *, fmt: str, parallel: bool = False, lossless: bool = False
+) -> None:
+    """
+    Grava em `dest` (formato `fmt`) a imagem `src` com as operações do preset validado.
+
+    `lossless`: WebP sem perda (pixel art: a compressão comum borra as bordas).
+    """
     with _SafeNames() as names:
+        steps = [a for arg in chain.args() for a in (_STRIP if arg == "-strip" else (arg,))]
         args = [
-            file_arg(names.src(src)) + "[0]",
-            *chain.args(),
+            *_source(names, src, parallel=parallel),
+            *steps,
+            *_output_args(fmt, lossless=lossless),
             file_arg(names.dest(dest), fmt=fmt),
         ]
-        _run_or_fail(args, parallel=parallel)
+        _checked(args, parallel=parallel)

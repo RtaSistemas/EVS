@@ -102,13 +102,15 @@ class ImageNormalize(BaseProcessor):
             return file_path.with_suffix(".png")
         return file_path
 
-    def process_file(self, file_path: Path) -> str:
+    def process_file(self, file_path: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
         profile = self._profile(file_path)
         if profile is None:
             return "no_profile"
         name, chain, key = profile
         if self.already_done(file_path, key):
             return "up_to_date"
+        if imaging.is_animated(file_path):  # viraria o primeiro quadro
+            return "skipped_animated"
         dest = self._dest_of(file_path)
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(

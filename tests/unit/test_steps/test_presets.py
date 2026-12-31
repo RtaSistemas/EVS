@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -106,3 +108,15 @@ class TestModes:
     def test_normal_mode_writes(self, preset_env: Any) -> None:
         preset_env.make()(mode=ExecutionMode.NORMAL).run()
         assert _kept(preset_env)
+
+
+class TestCrashBetweenWritingAndRecording:
+    def test_the_preset_is_not_applied_twice(self, preset_env: Any) -> None:
+        """D33: o registro vem antes da troca; uma queda logo depois não repete a nitidez."""
+        cls = preset_env.make()
+        with (
+            patch.object(cls, "mark_done", side_effect=KeyboardInterrupt),
+            suppress(KeyboardInterrupt),
+        ):
+            cls().process_file(preset_env.src / "sf2.png")
+        assert cls().process_file(preset_env.src / "sf2.png") == "already_done"

@@ -36,6 +36,9 @@ class Verified:
 
     detail: str = ""
 
+    def __str__(self) -> str:
+        return self.detail  # vai nas mensagens para o usuário
+
     def __bool__(self) -> bool:
         return True
 
@@ -45,6 +48,9 @@ class Failed:
     """O arquivo não passou; `reason` explica por quê."""
 
     reason: str
+
+    def __str__(self) -> str:
+        return self.reason  # vai nas mensagens para o usuário
 
     def __bool__(self) -> bool:
         return False

@@ -111,6 +111,8 @@ STAT_LABELS: dict[str, str] = {
     "different": "mesmo nome, conteúdo diferente",
     "skipped": "pulados",
     "skipped_exists": "pulados — o destino já existe",
+    "kept_smaller": "ficaram como estavam — o novo não sairia menor",
+    "skipped_animated": "pulados — animação (ficaria só o primeiro quadro)",
     "skipped_ext": "pulados — extensão não tratada",
     "skipped_codec": "pulados — já estão no codec alvo",
     "skipped_no_bin": "pulados — falta o programa",

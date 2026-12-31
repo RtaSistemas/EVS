@@ -158,7 +158,7 @@ class TestHtmlThumbnails:
         assert len(calls) == 3  # uma miniatura por imagem
         for cmd in calls:
             assert cmd[cmd.index("-resize") + 1] == "160x160>"  # só reduz, lado maior 160
-            assert "-strip" in cmd
+            assert "!icc,*" in cmd  # sem os metadados
             assert Path(cmd[-1].split(":", 1)[1]).parent != triage_env  # nada na biblioteca
 
     def test_number_of_embedded_images_is_capped(

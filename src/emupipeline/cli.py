@@ -461,6 +461,12 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         print(f"\n{exc}", file=sys.stderr)
         sys.exit(2)
     except Exception as exc:  # noqa: BLE001 — última barreira: mostra o erro e sai com código 1
+        from emupipeline.core.space import disk_full
+
+        full = disk_full(exc)
+        if full:
+            print(f"\nParou: {full}", file=sys.stderr)
+            sys.exit(1)
         print(f"\nErro fatal: {exc}", file=sys.stderr)
         traceback.print_exc()
         sys.exit(1)

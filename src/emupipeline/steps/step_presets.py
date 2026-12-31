@@ -71,6 +71,8 @@ class ImagePresets(BaseProcessor):
     def process_file(self, file_path: Path) -> str:
         if self.already_done(file_path, self._key):
             return "already_done"
+        if imaging.is_animated(file_path):  # viraria o primeiro quadro
+            return "skipped_animated"
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="apply_preset",
@@ -92,10 +94,11 @@ class ImagePresets(BaseProcessor):
 
         before = freed_size(file_path)
         try:
-            self.replace_in_place(file_path, file_path, write, reason=f"preset {self._name}")
+            self.replace_in_place(
+                file_path, file_path, write, reason=f"preset {self._name}", done_key=self._key
+            )
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.mark_done(file_path, self._key)
         self.note(before=before, after=file_path.stat().st_size, detail=self._name)
         return "applied"

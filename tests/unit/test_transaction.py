@@ -183,7 +183,7 @@ class TestReplaceDirectory:
         (dest / "jogo.png").write_text("do usuário")
         ran = []
         with (
-            pytest.raises(ForeignDirectoryError, match="não foi criada por este programa"),
+            pytest.raises(ForeignDirectoryError, match="este programa não gravou"),
             replace_directory(dest) as staging,
         ):
             ran.append(staging)
@@ -270,8 +270,9 @@ class TestReplaceDirectory:
         assert is_foreign_directory(dest)
         assert is_foreign_directory(dest, adopt_names={"b.png"})
         assert not is_foreign_directory(dest, adopt_names={"a.png"})
-        (dest / DIR_MARKER).write_text("")
-        assert not is_foreign_directory(dest)
+        (dest / DIR_MARKER).write_text("")  # marca de versão anterior: sem a lista
+        assert is_foreign_directory(dest)
+        assert not is_foreign_directory(dest, adopt_names={"a.png"})
 
     def test_creates_when_missing(self, tmp_path):
         from emupipeline.core.transaction import replace_directory
@@ -567,3 +568,43 @@ class TestPercentInPartialNames:
             assert "%" not in tmp.name
             tmp.write_bytes(b"x")
         assert dest.read_bytes() == b"x"
+
+
+class TestReplaceDirectoryKeepsTheUsersFiles:
+    """D33: a pasta é nossa, mas o que o usuário pôs ou mudou nela não é."""
+
+    def _made(self, tmp_path):
+        from emupipeline.core.transaction import replace_directory
+
+        dest = tmp_path / "comum"
+        with replace_directory(dest) as staging:
+            (staging / "sub").mkdir()
+            (staging / "sub" / "a.rom").write_text("a")
+        return dest
+
+    def test_a_file_the_user_added_is_kept(self, tmp_path):
+        from emupipeline.core.transaction import ForeignDirectoryError, replace_directory
+
+        dest = self._made(tmp_path)
+        (dest / "sub" / "meu.txt").write_text("meu")
+        with pytest.raises(ForeignDirectoryError, match="meu.txt"), replace_directory(dest):
+            pass
+        assert (dest / "sub" / "meu.txt").read_text() == "meu"
+
+    def test_a_copy_the_user_changed_is_kept(self, tmp_path):
+        from emupipeline.core.transaction import ForeignDirectoryError, replace_directory
+
+        dest = self._made(tmp_path)
+        (dest / "sub" / "a.rom").write_text("editado")
+        with pytest.raises(ForeignDirectoryError, match="a.rom"), replace_directory(dest):
+            pass
+        assert (dest / "sub" / "a.rom").read_text() == "editado"
+
+    def test_what_we_made_is_replaced(self, tmp_path):
+        from emupipeline.core.transaction import replace_directory
+
+        dest = self._made(tmp_path)
+        with replace_directory(dest) as staging:
+            (staging / "b.rom").write_text("b")
+        assert not (dest / "sub").exists()
+        assert (dest / "b.rom").read_text() == "b"

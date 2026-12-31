@@ -603,7 +603,10 @@ class BaseProcessor(ABC):
             with hashing.remember():
                 status = self.process_file(file_path)
         except Exception as exc:
-            self.logger.error(f"Erro em {file_path.name}: {exc}", exc_info=True)
+            full = space.disk_full(exc)
+            if full:  # o próximo falharia igual: o lote para
+                self._stop_for_space(full)
+            self.logger.error(f"Erro em {file_path.name}: {full or exc}", exc_info=not full)
             _file_note.info.setdefault("detail", f"{type(exc).__name__}: {exc}")
             status = "error"
         info: dict[str, Any] = _file_note.info

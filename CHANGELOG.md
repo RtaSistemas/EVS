@@ -9,6 +9,27 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🛡️ Simulação de todos os fluxos: perdas e imagens (2026-12-31)
+
+**Perda de arquivo, corrigida**
+- **Dividir o DAT (step 1)** gravava por cima de um DAT seu com o mesmo nome. Agora o seu vai para os originais.
+- **Comparar pastas (step 4), com cópia:** um arquivo seu posto na pasta de saída era apagado na execução seguinte. Agora o step para, diz qual é e não apaga nada.
+
+**Imagens**
+- Animação (GIF, WebP animado, APNG) virava o primeiro quadro, sem aviso. Agora fica como está e é contada.
+- Foto com marca de rotação ficava deitada depois do normalizar e do upscale.
+- O perfil de cor era apagado e as cores podiam mudar; CMYK passa a sair em sRGB.
+- Os presets e o upscale gravavam WebP com a qualidade 75 do ImageMagick; agora vale `webp.quality`. O upscale trabalha sem perda até o arquivo final, e a pixel art ampliada é gravada sem perda.
+- O upscale compara a saída com a original: imagem preta ou com lixo (GPU com defeito) não toma o lugar.
+- Uma queda logo depois de gravar não faz mais o preset ser aplicado duas vezes.
+
+**Travas e mensagens**
+- Um `.cue`/`.gdi` com uma faixa que não está na pasta fazia o `chdman` rodar sem fim. Agora é um erro que diz a faixa.
+- Vídeo que não ficaria menor não troca mais o original.
+- Disco cheio é dito com essas palavras. Os motivos de recusa não aparecem mais como `Failed(reason=…)`.
+
+**Prova:** `tests/integration/test_no_file_loss.py` roda todos os steps com os programas reais, mata o processo antes de cada operação de arquivo e confere pelo SHA-256 que nada se perdeu e que tudo volta.
+
 ### 🔎 Steps e comandos: sem travas silenciosas (2026-12-31)
 
 - **gamelist.xml:** o nome, a descrição, o gênero e a imagem que já estavam no arquivo (seus ou do scraper) não são mais trocados pelos do DAT. `catver.ini` que não existe, ou sem gêneros, vira aviso.
