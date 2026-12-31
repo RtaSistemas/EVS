@@ -81,7 +81,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
-            "schema_version": 5,
+            "schema_version": 6,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",

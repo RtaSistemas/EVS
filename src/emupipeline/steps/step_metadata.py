@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 _IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif")
 
 
+_NAMES = 15  # nomes citados no aviso
+
+
 @register
 class MetadataGenerator(WholeRunStep):
     meta = StepMeta(
@@ -55,7 +58,17 @@ class MetadataGenerator(WholeRunStep):
         super().__init__("MetadataGenerator", mode=mode, audit=audit)
         self._dat = dat
 
-    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:  # noqa: C901 — função longa já existente; dividir pede testes por ramo (pendente)
+    def _warn_unknown(self, unknown: list[str]) -> None:
+        """Diz o que não entrou no gamelist: outros formatos e zips fora do DAT."""
+        self._log_notes()
+        if unknown:
+            more = f" e mais {len(unknown) - _NAMES}" if len(unknown) > _NAMES else ""
+            self.logger.warning(
+                f"{len(unknown)} zip(s) fora do DAT não entram no gamelist.xml: "
+                f"{', '.join(unknown[:_NAMES])}{more}"
+            )
+
+    def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:  # noqa: C901, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         if not self._resolve_dat(dat):
             return
 
@@ -76,10 +89,12 @@ class MetadataGenerator(WholeRunStep):
         # <path> como versões antigas gravavam (relativo à pasta acima das ROMs) → o novo.
         legacy: dict[str, str] = {}
 
-        for rom_path in (p for p in self.walk(roms_dir) if p.suffix.lower() == ".zip"):
+        unknown: list[str] = []
+        for rom_path in self.scan(roms_dir, extensions={".zip"}):
             rom_name = rom_path.stem.lower()
             game = self.dat.get_game(rom_name)
             if game is None:
+                unknown.append(rom_path.name)
                 continue
 
             img_path = _find_image(image_stem(imgs_dir, game, org_mode))
@@ -97,6 +112,8 @@ class MetadataGenerator(WholeRunStep):
             if img_path:
                 ET.SubElement(game_el, "image").text = _gamelist_path(img_path, xml_out.parent)
             count += 1
+
+        self._warn_unknown(unknown)
 
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():

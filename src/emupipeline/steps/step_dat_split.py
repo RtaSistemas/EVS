@@ -2,7 +2,7 @@
 Step 1 — Split DAT por driver.
 
 Divide o DAT Mestre em arquivos por driver (cps1, neogeo…)
-aplicando filtros de blacklist, clones e BIOS.
+aplicando a blacklist. A BIOS fica sempre; os clones, quem escolhe é o step 2 (D30).
 
 Mudanças v5:
   - @register + StepMeta (autodiscovery)
@@ -27,6 +27,7 @@ from emupipeline.core.dat_manager import resolve_driver
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
+from emupipeline.core.romset import blacklisted, read_games, write_dat
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import StagingTransaction, atomic_write
 
@@ -41,7 +42,7 @@ class DatSplitter(WholeRunStep):
         menu_number=1,
         label="Split DAT por driver (+ filtros)",
         group="ROMs & DATs",
-        description="Divide o DAT Mestre em arquivos por driver com blacklist/clones.",
+        description="Divide o DAT Mestre em arquivos por driver com blacklist.",
         pipeline_order=10,
         destructive=True,
     )
@@ -64,7 +65,7 @@ class DatSplitter(WholeRunStep):
             self.logger.error(f"DAT não encontrado: {dat_path}")
             return
 
-        blacklist = [b.lower() for b in getattr(roms_cfg, "blacklist", [])]
+        blacklist = getattr(roms_cfg, "blacklist", [])
         exclude_clones = getattr(roms_cfg, "exclude_clones", True)
         split = getattr(roms_cfg, "split_by_driver", True)
         gen_bios = getattr(roms_cfg, "generate_bios_file", False)
@@ -72,48 +73,38 @@ class DatSplitter(WholeRunStep):
         bios_name = getattr(roms_cfg, "bios_filename", "00_BIOS_Global.dat")
 
         self.logger.info(f"Lendo DAT: {Path(dat_path).name}")
-        raw = Path(dat_path).read_bytes()
-        raw = raw.lstrip(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
         try:
-            root = ET.fromstring(raw)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
+            machines_in, header_el = read_games(Path(dat_path))
         except ET.ParseError as exc:
             self.logger.error(f"Erro de parse: {exc}")
             return
 
-        header_el = root.find("header")
-
         groups: dict[str, list[ET.Element]] = {}
         bios_list: list[ET.Element] = []
-        total = kept = 0
+        total = len(machines_in)
+        clones = 0
 
-        for machine in root:
-            if machine.tag not in ("game", "machine"):
+        for game in machines_in:
+            # A BIOS vai sempre: sem ela os jogos do sistema não abrem (D30).
+            if game.is_bios and gen_bios:
+                bios_list.append(game.element)
                 continue
-            total += 1
-            machine.get("name", "")
-            is_bios = machine.get("isbios", "no") == "yes"
-            desc_el = machine.find("description")
-            desc = (desc_el.text or "").lower() if desc_el is not None else ""
-
-            # Filtros
-            if any(b in desc for b in blacklist):
+            if blacklisted(game, blacklist):
                 self.update_stat("blacklisted")
                 continue
-            if exclude_clones and machine.get("cloneof"):
-                self.update_stat("clone_excluded")
-                continue
+            clones += bool(game.parent)
+            driver = resolve_driver(game.element.get("sourcefile", ""))
+            groups.setdefault(driver, []).append(game.element)
 
-            if is_bios:
-                if gen_bios:
-                    bios_list.append(machine)
-                self.update_stat("bios_excluded")
-                continue
-
-            driver = resolve_driver(machine.get("sourcefile", ""))
-            groups.setdefault(driver, []).append(machine)
-            kept += 1
-
-        self.logger.info(f"Total: {total} | Mantidos: {kept} | Excluídos: {total - kept}")
+        barred = self.get_stats().get("blacklisted", 0)
+        self.logger.info(f"Total: {total} | Mantidos: {total - barred} | Excluídos: {barred}")
+        if barred:
+            self.logger.info(f"  → {barred} com palavra de roms.blacklist no título")
+        if exclude_clones and clones:
+            self.logger.info(
+                f"  → {clones} clones continuam no DAT: o step 2 deixa de fora os de jogos "
+                "que você tem (roms.exclude_clones)"
+            )
 
         if self._mode == ExecutionMode.AUDIT:
             if not self._require_audit():
@@ -146,19 +137,19 @@ class DatSplitter(WholeRunStep):
                 for driver, machines in groups.items():
                     fname = f"{driver}.dat"
                     dest = txn.stage_path(fname)
-                    self._write_dat(dest, machines, header_el)
+                    write_dat(dest, machines, header_el)
                     written.add(fname)
                     self.update_stat("dats_created")
             else:
                 all_machines = [m for ms in groups.values() for m in ms]
                 dest = txn.stage_path(combined_name)
-                self._write_dat(dest, all_machines, header_el)
+                write_dat(dest, all_machines, header_el)
                 written.add(combined_name)
                 self.update_stat("dats_created")
 
             if gen_bios and bios_list:
                 dest = txn.stage_path(bios_name)
-                self._write_dat(dest, bios_list, header_el)
+                write_dat(dest, bios_list, header_el)
                 written.add(bios_name)
                 self.update_stat("dats_created")
 
@@ -209,18 +200,3 @@ class DatSplitter(WholeRunStep):
         """Regrava o manifesto com os nomes desta execução (arquivo do próprio step)."""
         with atomic_write(out_dir / MANIFEST_NAME) as tmp:
             tmp.write_text(self._manifest_text(names), encoding="utf-8")
-
-    @staticmethod
-    def _write_dat(
-        path: Path,
-        machines: list[ET.Element],
-        header: ET.Element | None,
-    ) -> None:
-        root = ET.Element("datafile")
-        if header is not None:
-            root.append(header)
-        for m in machines:
-            root.append(m)
-        tree = ET.ElementTree(root)
-        ET.indent(tree, space="\t")
-        tree.write(path, encoding="utf-8", xml_declaration=True)

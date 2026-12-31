@@ -9,6 +9,18 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🕹️ ROMs: nada some sem aviso (2026-12-31)
+
+- **BIOS:** os steps 1 e 2 a deixavam de fora, e jogos de Neo Geo não abriam. Agora vai sempre, e o log avisa se um jogo precisa de uma BIOS que você não tem.
+- **Clones:** quem só tinha o clone ficava sem jogo nenhum. Agora fica o melhor clone (oficial antes de hack, depois `roms.filter_regions`); com o principal na pasta, só ele vai.
+- **O que ficou de fora:** o step 2 dizia só "concluído com sucesso". Agora lista no log e em `rom_manager-<data>.csv` cada arquivo não copiado e o motivo. Simular e auditar mostram os mesmos números.
+- **Zips completos recusados:** o igir recusava o jogo se o DAT citasse uma ROM que ninguém tem (`nodump`), se o zip tivesse um arquivo a mais ou, em DATs como o do MAME, se não repetisse a BIOS.
+- **Originais guardados** em `.emupipeline-original` dentro da pasta de ROMs voltavam para a biblioteca. Não são mais lidos.
+- **`roms.organize_subfolders`** não fazia nada. Agora cria uma pasta por driver; vem desligada.
+- **`igir.cache`** ficava na pasta de onde o programa era aberto. Agora fica em `<base_dir>/.cache`.
+- **Validar e gamelist (steps 3 e 9):** dizem quantos arquivos não são `.zip`; o 9 cita os zips fora do DAT.
+- **Ports (step 11):** com vários executáveis, a escolha é sempre a mesma, e o log diz qual foi e quais são os outros.
+
 ### 🔎 Nada é pulado em silêncio (2026-12-30)
 
 - **Upscale, tamanho:** imagem com lado maior a partir de 640 px era pulada (quase toda capa). Agora só acima de 4K: `upscale.max_long_side`, padrão 3840, 0 = sem limite. Imagem quase de uma cor só também deixa de ser pulada; a triagem continua a apontá-la no relatório.

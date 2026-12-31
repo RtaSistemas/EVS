@@ -452,3 +452,24 @@ class TestImageLookup:
         (tmp_project / "output" / "images" / "capcom" / "sf2.png").write_bytes(b"P")
         found = self._image(dat, config_factory, tmp_project, "sf2", "capcom/sf2.webp")
         assert found == "./images/capcom/sf2.webp"
+
+
+class TestWhatIsNotReadIsTold:
+    def test_other_formats_are_in_the_log(self, config_factory, sample_dat, tmp_project, caplog):
+        """Só .zip conta; um .7z sumia sem uma palavra."""
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        config_factory()
+        folder = tmp_project / "output/roms"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("sf2.zip", "homebrew.zip", "kof97.7z"):
+            (folder / name).write_bytes(b"x")
+        add_global_handler(caplog.handler)
+        try:
+            MetadataGenerator().run(dat=DatMaster(sample_dat))
+        finally:
+            remove_global_handler(caplog.handler)
+        assert "Não lidos por este step: 1 .7z" in caplog.text
+        assert "1 zip(s) fora do DAT não entram no gamelist.xml: homebrew.zip" in caplog.text

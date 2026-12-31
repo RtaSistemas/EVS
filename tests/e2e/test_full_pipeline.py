@@ -202,27 +202,23 @@ class TestDatSplitterE2E:
         assert "cps1" in names
         assert "neogeo" in names
 
-    def test_excludes_clones(self, e2e_env):
-        """sf2ce (clone de sf2) não deve aparecer em nenhum DAT."""
+    def test_keeps_clones_for_step_2(self, e2e_env):
+        """sf2ce (clone de sf2) fica: quem escolhe é o step 2, que vê as ROMs (D30)."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         DatSplitter().run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
-        for dat_file in dats_dir.glob("*.dat"):
-            content = dat_file.read_text(encoding="utf-8")
-            assert "sf2ce" not in content, f"{dat_file.name} não deve conter clone sf2ce"
+        assert "sf2ce" in "".join(f.read_text(encoding="utf-8") for f in dats_dir.glob("*.dat"))
 
-    def test_excludes_bios(self, e2e_env):
-        """neobios (isbios=yes) não deve aparecer quando generate_bios_file=false."""
+    def test_keeps_bios(self, e2e_env):
+        """neobios (isbios=yes) fica no DAT do driver quando generate_bios_file=false."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         DatSplitter().run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
-        for dat_file in dats_dir.glob("*.dat"):
-            content = dat_file.read_text(encoding="utf-8")
-            assert "neobios" not in content
+        assert "neobios" in "".join(f.read_text(encoding="utf-8") for f in dats_dir.glob("*.dat"))
 
     def test_dry_run_writes_nothing(self, e2e_env):
         """DRY_RUN não cria nenhum arquivo em dats/."""

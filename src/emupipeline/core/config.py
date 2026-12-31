@@ -37,7 +37,7 @@ from emupipeline.core.config_schema import (
 )
 
 # Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 class _Refused(Exception):
@@ -188,6 +188,18 @@ def _migrate_4_to_5(raw: dict[str, Any]) -> str:
     return "; ".join(notes) or "config na versão 4, lido como versão 5 (nada a mudar)"
 
 
+def _migrate_5_to_6(raw: dict[str, Any]) -> str:
+    """`roms.organize_subfolders` passou a funcionar (D30): ligada antes, não fazia nada."""
+    raw["schema_version"] = 6
+    roms = raw.get("roms")
+    if isinstance(roms, dict) and roms.pop("organize_subfolders", False):
+        return (
+            "roms.organize_subfolders desligada: ligada, ela não fazia nada; agora criaria uma "
+            "pasta por driver (ligue de novo se quiser)"
+        )
+    return ""  # nada a dizer
+
+
 # versão de origem → migração para a seguinte (em memória; o arquivo não muda)
 _MIGRATIONS = {
     0: _migrate_0_to_1,
@@ -195,6 +207,7 @@ _MIGRATIONS = {
     2: _migrate_2_to_3,
     3: _migrate_3_to_4,
     4: _migrate_4_to_5,
+    5: _migrate_5_to_6,
 }
 
 
@@ -418,7 +431,9 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
     notes = []
     try:
         while version < SCHEMA_VERSION:
-            notes.append(_MIGRATIONS[version](raw))
+            note = _MIGRATIONS[version](raw)
+            if note:
+                notes.append(note)
             version += 1
     except _Refused as exc:
         raise ConfigError(origin, [exc.error]) from None

@@ -105,11 +105,17 @@ class PortsAutomator(WholeRunStep):
                 self.update_stat("skipped_bad_name")
                 continue
 
-            executable = self._find_executable(port_dir, win_exts)
-            if not executable:
+            candidates = self._executables(port_dir, win_exts)
+            if not candidates:
                 self.logger.warning(f"Sem executável em: {port_dir.name}")
                 self.update_stat("skipped_no_exec")
                 continue
+            executable, *others = candidates
+            if others:
+                self.logger.warning(
+                    f"{port_dir.name}: usei {executable.name}. Também podem abrir: "
+                    f"{', '.join(p.name for p in others)}. Se for outro, tire os demais da pasta."
+                )
 
             is_windows = executable.suffix.lower() in win_exts
             port_name = port_dir.name.replace("_", " ")
@@ -165,17 +171,13 @@ class PortsAutomator(WholeRunStep):
         self.logger.info(f"Launchers criados: {total}")
 
     @staticmethod
-    def _find_executable(port_dir: Path, win_exts: set[str]) -> Path | None:
-        for p in port_dir.iterdir():
-            if p.is_file() and not p.suffix and p.stat().st_mode & 0o111:
-                return p
-        for p in port_dir.iterdir():
-            if p.is_file() and p.suffix.lower() in _LINUX_EXTS:
-                return p
-        for p in port_dir.iterdir():
-            if p.is_file() and p.suffix.lower() in win_exts:
-                return p
-        return None
+    def _executables(port_dir: Path, win_exts: set[str]) -> list[Path]:
+        """Os que podem abrir o jogo, do preferido ao último: Linux, script, Windows."""
+        files = sorted(p for p in port_dir.iterdir() if p.is_file())
+        native = [p for p in files if not p.suffix and p.stat().st_mode & 0o111]
+        scripts = [p for p in files if p.suffix.lower() in _LINUX_EXTS]
+        windows = [p for p in files if p.suffix.lower() in win_exts]
+        return [*native, *scripts, *windows]
 
 
 def _linux_command(executable: str, gamemode: bool, mangohud: bool) -> list[str]:

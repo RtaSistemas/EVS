@@ -97,8 +97,6 @@ STAT_LABELS: dict[str, str] = {
     "no_webp": "sem WebP",
     "dats_created": "DATs gerados",
     "dat_total": "jogos no DAT",
-    "clone_excluded": "clones excluídos",
-    "bios_excluded": "BIOS excluídas",
     "blacklisted": "na lista de exclusão",
     "directories_analyzed": "pastas analisadas",
     "invalid_webp": "mantidos — o WebP não decodifica",

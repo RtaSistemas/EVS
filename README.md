@@ -366,7 +366,7 @@ Run `emupipeline --list-steps` to see this table from your installed version.
 
 ### 7.1 Split DAT (`dat_split`)
 
-**Goal:** Cut the large master DAT into small DAT files, one for each driver. Remove games that you do not want.
+**Goal:** Cut the large master DAT into small DAT files, one for each driver. Remove games with a blacklist word in the title.
 
 **Input:** `paths.dat_file` · **Output:** `paths.output_dats`
 
@@ -376,14 +376,14 @@ DATs that the step wrote in an earlier run and did not write again go to the ori
 flowchart TD
     A["Read each game<br/>in the master DAT"] --> B{"Does the title contain<br/>a blacklist word?"}
     B -- Yes --> X1["Remove it<br/>count: blacklisted"]
-    B -- No --> C{"Is it a clone and<br/>exclude_clones is true?"}
-    C -- Yes --> X2["Remove it<br/>count: clone_excluded"]
-    C -- No --> D{"split_by_driver<br/>is true?"}
+    B -- No --> D{"split_by_driver<br/>is true?"}
     D -- Yes --> E["Write one DAT<br/>for each driver"]
     D -- No --> F["Write one DAT<br/>with all games"]
 ```
 
-**Settings:** `roms.split_by_driver`, `roms.blacklist`, `roms.exclude_clones`, `roms.generate_bios_file`, `roms.combined_filename`.
+BIOS files always stay, also when the title has a blacklist word: without them the games of that system do not start. `roms.generate_bios_file` only puts them in a DAT of their own. Clones stay too: step 2 chooses, because it can see which ROMs you have.
+
+**Settings:** `roms.split_by_driver`, `roms.blacklist`, `roms.generate_bios_file`, `roms.combined_filename`.
 
 ### 7.2 Organize ROMs (`rom_manager`)
 
@@ -391,7 +391,26 @@ flowchart TD
 
 **Input:** `paths.input_roms` and the DAT files · **Output:** `paths.output_roms`
 
-The setting `roms.merge_mode` controls how clones are stored:
+**What goes to the output folder** (your input files are only copied, never changed):
+
+- Every BIOS that you have. If a game needs a BIOS that is not there, the log tells you.
+- With `roms.exclude_clones: true` (the default), one game for each family: the parent if you have it. If you do not have it, the best clone that you have: official versions before hacks and bootlegs, then the order in `roms.filter_regions`.
+- With `roms.exclude_clones: false`, all the clones.
+- With `roms.organize_subfolders: true`, one subfolder for each driver. The default is `false`, because EmuDeck expects the ZIP files directly in the system folder.
+
+**What stays out is always told.** The log and the report `rom_manager-<date>.csv` list each file that was not copied, and why:
+
+| Reason | What to do |
+|---|---|
+| Clone of a game that goes | Set `roms.exclude_clones: false` to copy all. |
+| Blacklist word in the title | Change `roms.blacklist`. |
+| Different content | The name is in the DAT, but the version is different or a file is missing in the ZIP. Use a ROM set of the same version as the DAT. |
+| Not in the DAT | Homebrew, hacks, other files. Copy them yourself if you want them. |
+| Repeated | The same game was found in another file. |
+
+Simulate and audit read the ROMs and show the same numbers as the real run.
+
+With `exclude_clones: false`, the setting `roms.merge_mode` controls how clones are stored:
 
 | Mode | Meaning |
 |---|---|
@@ -405,7 +424,7 @@ If `igir` is not installed, the step writes an error and stops. Set `roms.enable
 
 **Goal:** Tell you which games are missing from your collection and which files are not in the DAT.
 
-It compares the names of the `.zip` files in `paths.input_roms` with the names in the DAT. It writes `validation_report.txt` to `paths.output_reports`.
+It compares the names of the `.zip` files in `paths.input_roms` with the names in the DAT. It writes `validation_report.txt` to `paths.output_reports`. Other formats (`.7z`, `.chd`) are not compared; the log shows how many there are.
 
 ### 7.4 Compare folders (`compare_folders`) — manual
 
@@ -1146,8 +1165,9 @@ mindmap
 | `global` | `threads` | `4` | Number of parallel workers. Use your CPU core count. |
 | `global` | `structured_logging` | `false` | `true` writes the log file as JSON. |
 | `roms` | `merge_mode` | `nonmerged` | `nonmerged`, `split`, or `merged`. |
-| `roms` | `filter_regions` | `WORLD,USA` | Region order of preference: comma-separated codes of 2–5 letters (normalized to upper case). It is used only when `exclude_clones` is `true`. |
-| `roms` | `exclude_clones` | `true` | Remove clone games. |
+| `roms` | `filter_regions` | `WORLD,USA` | Which clone stays when you do not have the parent: comma-separated codes of 2–5 letters (normalized to upper case). It is used only when `exclude_clones` is `true`. |
+| `roms` | `exclude_clones` | `true` | Do not copy the clone of a game that you have. |
+| `roms` | `organize_subfolders` | `false` | One subfolder for each driver. |
 | `roms` | `blacklist` | empty | Remove games with these words in the title. |
 | `roms` | `threads_io` | `4` | IGIR threads. Use 2–4 for an HDD, up to 8 for an SSD. |
 | `images` | `mode` | `symlink` | `symlink` or `copy`. Use `copy` for external disks. |

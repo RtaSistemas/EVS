@@ -193,3 +193,23 @@ def test_kept_originals_do_not_count_as_present(dat, config_factory, tmp_project
     v = RomValidator(dat=dat)
     v.run()
     assert v.get_stats()["found"] == 1
+
+
+class TestWhatIsNotReadIsTold:
+    def test_other_formats_are_in_the_log(self, config_factory, sample_dat, tmp_project, caplog):
+        """Só .zip conta; um .7z sumia sem uma palavra."""
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+        from emupipeline.steps.step_validate import RomValidator
+
+        config_factory()
+        folder = tmp_project / "source/roms"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("sf2.zip", "homebrew.zip", "kof97.7z"):
+            (folder / name).write_bytes(b"x")
+        add_global_handler(caplog.handler)
+        try:
+            RomValidator().run(dat=DatMaster(sample_dat))
+        finally:
+            remove_global_handler(caplog.handler)
+        assert "Não lidos por este step: 1 .7z" in caplog.text

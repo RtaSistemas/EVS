@@ -932,3 +932,24 @@ class TestFilterRegions:
         from emupipeline.core.config_schema import RomsConfig
 
         assert RomsConfig().filter_regions == "WORLD,USA"
+
+
+class TestSubfoldersMigration:
+    """v5 → v6: roms.organize_subfolders ligada não fazia nada; agora criaria pastas."""
+
+    @pytest.mark.parametrize(("old", "told"), [(True, True), (False, False), (None, False)])
+    def test_it_starts_off(self, old, told):
+        from emupipeline.core.config import _migrate_5_to_6
+
+        raw = {"schema_version": 5, "roms": {} if old is None else {"organize_subfolders": old}}
+        note = _migrate_5_to_6(raw)
+        assert raw == {"schema_version": 6, "roms": {}}
+        assert ("roms.organize_subfolders desligada" in note) is told
+
+    def test_without_the_section(self):
+        from emupipeline.core.config import _migrate_5_to_6
+
+        assert _migrate_5_to_6({"schema_version": 5}) == ""
+
+    def test_default_is_off(self, config_factory):
+        assert config_factory().schema.roms.organize_subfolders is False

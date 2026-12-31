@@ -46,7 +46,7 @@ class RomValidator(WholeRunStep):
         if roms_dir is None:
             return
 
-        local_names = {p.stem.lower() for p in self.walk(roms_dir) if p.suffix.lower() == ".zip"}
+        local_names = {p.stem.lower() for p in self.scan(roms_dir, extensions={".zip"})}
         dat_names = set(self.dat.rom_map.keys())
 
         missing = sorted(dat_names - local_names)
@@ -61,6 +61,8 @@ class RomValidator(WholeRunStep):
         self.logger.info(f"Faltantes     : {len(missing)}")
         self.logger.info(f"Extras        : {len(extras)}")
         self.logger.info("=" * 50)
+
+        self._log_notes()  # .7z, .chd…: não contam nem como faltantes nem como extras
 
         self.update_stat("dat_total", len(dat_names))
         self.update_stat("found", found)

@@ -173,22 +173,24 @@ class RomsConfig(Section):
     """Um DAT por driver (cps1.dat, neogeo.dat…). Desligado: um DAT só com todos os jogos."""
     combined_filename: str = "FBNeo_Optimized.dat"
     """Nome do DAT único (quando não divide por driver)."""
-    organize_subfolders: bool = True
-    """Uma subpasta por driver: output/roms/cps1/sf2.zip."""
+    organize_subfolders: bool = False
+    """Uma subpasta por driver: output/roms/cps1/sf2.zip. Desligado: todos na mesma pasta,
+    como o EmuDeck espera."""
     merge_mode: str = Field(default="nonmerged", pattern="^(nonmerged|split|merged)$")
     """nonmerged: cada ZIP completo (recomendado para EmuDeck); split: clones apontam para o
     pai; merged: clones e pai no mesmo ZIP."""
     filter_regions: str = "WORLD,USA"
-    """Ordem de preferência das regiões no desempate (ex.: WORLD,BRA,USA,EUR,JPN).
+    """Sem o jogo principal, qual clone fica: ordem das regiões (ex.: WORLD,BRA,USA,EUR,JPN).
     Só vale com exclude_clones ligado."""
     threads_io: int = Field(default=4, ge=1, le=16)
     """Leituras e gravações do IGIR ao mesmo tempo (2–4 em HD, até 8 em SSD NVMe)."""
     generate_bios_file: bool = False
-    """Grava as BIOS num DAT separado."""
+    """Grava as BIOS num DAT separado. Desligado: vão no DAT do driver. São sempre copiadas."""
     bios_filename: str = "00_BIOS_Global.dat"
     """Nome do DAT de BIOS."""
     exclude_clones: bool = True
-    """Tira do DAT gerado os jogos que são clones."""
+    """Um jogo por família: não copia o clone de um jogo que você tem. Sem o principal, fica o
+    melhor clone. Desligado: copia todos."""
     blacklist: list[str] = Field(default_factory=list)
     """Palavras no título que excluem o jogo (sem diferenciar maiúsculas): mahjong, quiz…"""
 

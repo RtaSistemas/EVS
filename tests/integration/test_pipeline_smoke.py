@@ -125,10 +125,8 @@ class TestDatSplitterIntegration:
         assert "mjmahjng" not in all_content
         assert "hackgame" not in all_content
 
-    def test_dat_split_excludes_clones_when_configured(
-        self, full_project, sample_dat, config_factory
-    ):
-        """Com exclude_clones=True, sf2ce e sf2hf não devem aparecer."""
+    def test_dat_split_keeps_clones_for_step_2(self, full_project, sample_dat, config_factory):
+        """Mesmo com exclude_clones=True: quem escolhe é o step 2, que vê as ROMs (D30)."""
         config_factory(
             {
                 "roms": {
@@ -154,8 +152,7 @@ class TestDatSplitterIntegration:
 
         out_dir = full_project / "output" / "dats"
         all_content = " ".join(f.read_text(errors="replace") for f in out_dir.glob("*.dat"))
-        assert "sf2ce" not in all_content
-        assert "sf2hf" not in all_content
+        assert "sf2ce" in all_content
         assert "sf2" in all_content  # parent permanece
 
 

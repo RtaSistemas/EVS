@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import stat
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -652,7 +653,7 @@ class TestFindExecutable:
         exe.write_bytes(b"#!/bin/bash")
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
 
-        result = PortsAutomator._find_executable(port_dir, {".exe"})
+        result = next(iter(PortsAutomator._executables(port_dir, {".exe"})), None)
         assert result == exe
 
     def test_finds_sh_script(self, tmp_path):
@@ -663,7 +664,7 @@ class TestFindExecutable:
         script = port_dir / "run.sh"
         script.write_bytes(b"#!/bin/bash")
 
-        result = PortsAutomator._find_executable(port_dir, {".exe"})
+        result = next(iter(PortsAutomator._executables(port_dir, {".exe"})), None)
         assert result == script
 
     def test_finds_exe_when_no_linux_exec(self, tmp_path):
@@ -674,7 +675,7 @@ class TestFindExecutable:
         exe = port_dir / "game.exe"
         exe.write_bytes(b"MZ")
 
-        result = PortsAutomator._find_executable(port_dir, {".exe"})
+        result = next(iter(PortsAutomator._executables(port_dir, {".exe"})), None)
         assert result == exe
 
     def test_returns_none_for_empty_dir(self, tmp_path):
@@ -683,7 +684,7 @@ class TestFindExecutable:
         port_dir = tmp_path / "empty"
         port_dir.mkdir()
 
-        result = PortsAutomator._find_executable(port_dir, {".exe"})
+        result = next(iter(PortsAutomator._executables(port_dir, {".exe"})), None)
         assert result is None
 
 
@@ -785,4 +786,34 @@ class TestAppImage:
         port_dir = tmp_path / "Game"
         port_dir.mkdir()
         (port_dir / filename).write_bytes(b"\x7fELF")
-        assert PortsAutomator._find_executable(port_dir, {".exe"}) == port_dir / filename
+        assert PortsAutomator._executables(port_dir, {".exe"}) == [port_dir / filename]
+
+
+class TestSeveralExecutables:
+    def test_the_choice_is_told_and_does_not_change(self, tmp_path: Path) -> None:
+        """Pegava o primeiro que o disco devolvesse, sem dizer que havia outros."""
+        from emupipeline.steps.step_ports import PortsAutomator
+
+        for name in ("setup.exe", "jogo.exe", "abrir.sh"):
+            (tmp_path / name).write_bytes(b"x")
+        found = PortsAutomator._executables(tmp_path, {".exe"})
+        assert [p.name for p in found] == ["abrir.sh", "jogo.exe", "setup.exe"]
+
+    def test_the_log_names_the_others(
+        self, config_factory: Any, tmp_project: Path, caplog: Any
+    ) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+        from emupipeline.steps.step_ports import PortsAutomator
+
+        source = tmp_project / "ports_src"
+        for name in ("setup.exe", "jogo.exe"):
+            (source / "Meu_Jogo").mkdir(parents=True, exist_ok=True)
+            (source / "Meu_Jogo" / name).write_bytes(b"x")
+        config_factory({"ports": {"source_dir": str(source), "output_dir": str(tmp_project / "o")}})
+        add_global_handler(caplog.handler)
+        try:
+            PortsAutomator(mode=ExecutionMode.DRY_RUN).run()
+        finally:
+            remove_global_handler(caplog.handler)
+        assert "Meu_Jogo: usei jogo.exe. Também podem abrir: setup.exe" in caplog.text

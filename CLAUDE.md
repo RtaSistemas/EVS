@@ -60,6 +60,7 @@ src/emupipeline/
 │   ├── hashing.py          hash de arquivo (único lugar); remember() = um hash por conteúdo por arquivo do lote
 │   ├── exec.py             programa externo (único lugar): run, lines, spawn
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
+│   ├── romset.py           quais jogos do DAT vão (BIOS, clones, nodump) + relatório do igir (D30)
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write(discard_existing=…)
 │   └── env_checker.py      Verificação de dependências externas

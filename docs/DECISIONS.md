@@ -329,6 +329,15 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_upscale.py::TestRoute`, `::TestSimulationMatchesTheRealRun`; `test_processor.py::TestSkipsAreExplained`; `test_imaging.py::TestColorsOfALargePicture`.
 
+## D30. ROMs: a BIOS vai sempre, o clone fica quando falta o principal, e o que não vai é dito
+
+- **Decisão (dono, 2026-12-31).** A BIOS nunca é filtrada. Um jogo por família, mas pelo que o usuário tem: o principal; sem ele, o melhor clone (oficial antes de hack e bootleg, depois a região). Todo arquivo que não vai sai no log e no relatório, com o motivo.
+- **Por que não o `--single` do igir.** Ele escolhe o principal antes de ver o que há na pasta: quem só tinha o clone ficava sem os dois. O step roda `igir report` (só lê), escolhe em `core.romset` e passa ao igir um DAT com os escolhidos.
+- **O que sai do DAT antes do igir.** ROMs da BIOS repetidas nos jogos e as `nodump` (ninguém as tem): por falta delas o igir recusava zips completos (6% numa amostra de 2.004 jogos do FBNeo). `--allow-excess-sets`: arquivo a mais no zip não o recusa. Pastas ocultas (originais guardados) não são lidas.
+- **`roms.organize_subfolders`** não fazia nada. Agora funciona, desligada por padrão (o EmuDeck quer os zips na pasta do sistema); o schema 6 desliga quem a tinha ligada.
+- **Data.** 2026-12.
+- **Testes.** `test_igir_real.py` (igir real), `test_rom_manager.py`, `test_romset.py`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

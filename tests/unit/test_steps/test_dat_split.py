@@ -9,7 +9,10 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
+
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.romset import write_dat
 from emupipeline.steps.step_dat_split import DatSplitter
 
 
@@ -36,18 +39,25 @@ class TestDatSplitter:
                 desc = (machine.findtext("description") or "").lower()
                 assert "mahjong" not in desc, f"Jogo blacklistado encontrado em {dat_file.name}"
 
-    def test_exclude_clones_removes_sf2ce(self, config_factory, sample_dat, tmp_project):
-        config_factory()
-        splitter = DatSplitter()
-        splitter.run()
-
+    def test_clones_stay_for_step_2_to_choose(self, config_factory, sample_dat, tmp_project):
+        """Tirados aqui, quem só tinha o clone ficava sem jogo nenhum (D30)."""
+        config_factory({"roms": {"exclude_clones": True}})
+        DatSplitter().run()
         out_dir = tmp_project / "output" / "dats"
-        for dat_file in out_dir.glob("*.dat"):
-            root = ET.parse(dat_file).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
-            for machine in root:
-                assert machine.get("name") != "sf2ce", (
-                    f"Clone sf2ce não deveria estar em {dat_file.name}"
-                )
+        assert 'name="sf2ce"' in "".join(f.read_text() for f in out_dir.glob("*.dat"))
+
+    @pytest.mark.parametrize("separate", [True, False])
+    def test_bios_always_goes(self, config_factory, tmp_project, separate):
+        """Antes ela sumia, e os jogos de Neo Geo não abriam. Nem a blacklist a tira."""
+        (tmp_project / "dats" / "test.dat").write_text(
+            '<datafile><game name="neogeo" isbios="yes" sourcefile="snk/neogeo.cpp">'
+            "<description>Neo-Geo BIOS</description></game></datafile>"
+        )
+        config_factory({"roms": {"generate_bios_file": separate, "blacklist": ["bios"]}})
+        DatSplitter().run()
+        (dat,) = (tmp_project / "output" / "dats").glob("*.dat")
+        assert dat.name == ("00_BIOS_Global.dat" if separate else "snk.dat")
+        assert 'name="neogeo"' in dat.read_text()
 
     def test_stats_count_dats_created(self, config_factory, sample_dat):
         config_factory()
@@ -130,7 +140,7 @@ class TestDatSplitterEdgeCases:
         """_write_dat com header=None deve gerar XML válido sem <header>."""
         dest = tmp_path / "no_header.dat"
         machine = ET.Element("game", attrib={"name": "test_game"})
-        DatSplitter._write_dat(dest, [machine], None)
+        write_dat(dest, [machine], None)
         assert dest.exists()
         root = ET.parse(dest).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         assert root.tag == "datafile"
