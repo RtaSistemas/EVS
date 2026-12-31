@@ -407,7 +407,7 @@ function openConfirm(payload) {
   const chosen = state.steps.filter((s) => payload.steps.includes(s.id));
   const risky = chosen.filter((s) => s.warnings.length);
   if (!risky.length) {
-    list.append(el("li", {}, "Nenhum step escolhido apaga arquivos com a config atual. Ainda assim, ROMs, imagens e vídeos podem ser criados ou alterados."));
+    list.append(el("li", {}, "Os steps escolhidos gravam o resultado nas pastas de saída. Os arquivos de entrada não mudam."));
   }
   for (const s of risky) {
     for (const w of s.warnings) {

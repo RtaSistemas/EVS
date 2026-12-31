@@ -64,7 +64,7 @@ def _current() -> Any:
     if rev is None:
         raise _Refused(
             f"nada configurado em {settings.settings_path()}.\n"
-            "  Abra o painel (emupipeline --web) ou use: emupipeline config import <arquivo>"
+            "  Abra o painel (emupipeline --web) ou use: emupipeline config set\n  global.base_dir=<pasta>, ou emupipeline config import <arquivo>"
         )
     return rev
 
@@ -123,8 +123,8 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _edit(changes: list[tuple[list[str], Any]]) -> int:
     from emupipeline.core import settings
 
-    rev = _current()
-    data = copy.deepcopy(rev.data)
+    rev = settings.current()  # máquina nova: o primeiro `set` cria a configuração
+    data = copy.deepcopy(rev.data) if rev else {}
     for parts, value in changes:
         holder = data
         for part in parts[:-1]:
@@ -139,7 +139,7 @@ def _edit(changes: list[tuple[list[str], Any]]) -> int:
                 holder.pop(parts[-1], None)
             else:
                 holder[parts[-1]] = value
-    return _saved(settings.save(data, source="cli", expected=rev.id))
+    return _saved(settings.save(data, source="cli", expected=rev.id if rev else 0))
 
 
 def _cmd_set(args: argparse.Namespace) -> int:

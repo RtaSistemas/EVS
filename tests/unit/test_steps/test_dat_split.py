@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -322,3 +323,175 @@ class TestOnlyOwnDatsAreDiscarded:
         DatSplitter().run()
         assert (dats / "test.dat").exists()
         assert not (dats / "velho.dat").exists()
+
+
+_TWO_GAMES = (
+    '<datafile><game name="neogeo" isbios="yes" sourcefile="snk/neogeo.cpp">'
+    "<description>Neo-Geo BIOS</description></game>"
+    '<game name="shackled" sourcefile="dataeast/dec8.cpp">'
+    "<description>Shackled (US)</description></game>"
+    '<game name="sf2h" sourcefile="capcom/cps1.cpp">'
+    "<description>Street Fighter II (Hack)</description></game></datafile>"
+)
+
+
+class TestSimulationTellsTheTruth:
+    """Simular dizia 21 DATs; executar gravava 22 (com BIOS à parte) ou 2 (um DAT só)."""
+
+    @pytest.mark.parametrize("split", [True, False])
+    @pytest.mark.parametrize("bios", [True, False])
+    def test_the_same_files_in_every_mode(self, config_factory, tmp_project, split, bios):
+        (tmp_project / "dats" / "test.dat").write_text(_TWO_GAMES)
+        config_factory({"roms": {"split_by_driver": split, "generate_bios_file": bios}})
+        audit = AuditReport()
+        DatSplitter(mode=ExecutionMode.AUDIT, audit=audit).run()
+        dry = DatSplitter(mode=ExecutionMode.DRY_RUN)
+        with patch.object(dry.logger, "info") as info:
+            dry.run()
+        DatSplitter().run()
+        written = {f.name for f in (tmp_project / "output" / "dats").glob("*.dat")}
+        assert {Path(e.dest).name for e in audit.entries()} == written
+        said = " ".join(str(c.args[0]) for c in info.call_args_list)
+        assert f"Geraria {len(written)} DAT" in said
+
+
+class TestBigDat:
+    """O DAT do MAME tem centenas de MB: ler e gravar jogo a jogo (antes, 2 GB de memória)."""
+
+    def test_memory_does_not_grow_with_the_dat(self, config_factory, tmp_project):
+        import tracemalloc
+
+        rom = '<rom name="a.bin" size="4" crc="01020304"/>' * 40
+        with (tmp_project / "dats" / "test.dat").open("w") as fh:
+            fh.write("<mame>")
+            for i in range(4000):
+                fh.write(
+                    f'<machine name="g{i}" sourcefile="maker{i % 9}/x.cpp">'
+                    f"<description>Game {i}</description>{rom}</machine>"
+                )
+            fh.write("</mame>")
+        size = (tmp_project / "dats" / "test.dat").stat().st_size
+        config_factory()
+        step = DatSplitter()
+        tracemalloc.start()
+        step.run()
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        out = tmp_project / "output" / "dats"
+        names = [m.get("name") for f in out.glob("*.dat") for m in ET.parse(f).getroot()]  # noqa: S314 — XML do teste
+        assert sorted(names) == sorted(f"g{i}" for i in range(4000))
+        assert peak < size  # com a árvore inteira na memória: 10 vezes o arquivo
+
+    def test_the_result_is_the_same_as_writing_at_once(
+        self, config_factory, sample_dat, tmp_project
+    ):
+        config_factory({"roms": {"split_by_driver": False, "blacklist": []}})
+        DatSplitter().run()
+        root = ET.parse(sample_dat).getroot()  # noqa: S314 — XML do teste
+        whole = tmp_project / "whole.dat"
+        write_dat(whole, [m for m in root if m.tag != "header"], root.find("header"))
+        (dat,) = (tmp_project / "output" / "dats").glob("*.dat")
+        assert dat.read_bytes() == whole.read_bytes()
+
+
+class TestBlacklist:
+    def test_a_word_not_a_piece_of_a_word(self, config_factory, tmp_project):
+        """No FBNeo, "hack" tirava Shackled, Chack'n Pop e Nunchackun."""
+        (tmp_project / "dats" / "test.dat").write_text(_TWO_GAMES)
+        config_factory({"roms": {"blacklist": ["HACK"]}})
+        DatSplitter().run()
+        names = {f.name for f in (tmp_project / "output" / "dats").glob("*.dat")}
+        assert names == {"dataeast.dat", "snk.dat"}
+
+    def test_says_which_games_are_out(self, config_factory, tmp_project):
+        (tmp_project / "dats" / "test.dat").write_text(_TWO_GAMES)
+        config_factory({"roms": {"blacklist": ["hack"]}})
+        step = DatSplitter()
+        with patch.object(step.logger, "info") as info:
+            step.run()
+        assert any("Street Fighter II (Hack)" in str(c.args[0]) for c in info.call_args_list)
+        report = tmp_project / "output" / "reports" / "blacklisted_games.txt"
+        assert report.read_text(encoding="utf-8") == "sf2h\tStreet Fighter II (Hack)\n"
+
+
+class TestBadMaster:
+    """O arquivo errado não pode custar os DATs da última execução."""
+
+    @pytest.mark.parametrize(
+        ("content", "says"),
+        [
+            (b"<html><body>404 Not Found</body></html>", "página da internet"),
+            (b"<!DOCTYPE html>\n<html><br></html>", "página da internet"),
+            (b"clrmamepro (\n)\ngame (\n)", "formato antigo"),
+            (b"PK\x03\x04lixo", "compactado"),
+            (b"7z\xbc\xaf\x27\x1clixo", "compactado"),
+            (b"", "vazio"),
+            (b'<datafile><game name="a">', "cortado"),
+            (b"<datafile><header/></datafile>", "nenhum jogo"),
+        ],
+    )
+    def test_is_an_error_and_keeps_the_old_dats(
+        self, config_factory, sample_dat, tmp_project, content, says
+    ):
+        config_factory()
+        DatSplitter().run()
+        out = tmp_project / "output" / "dats"
+        before = {f.name: f.read_bytes() for f in out.glob("*.dat")}
+        (tmp_project / "dats" / "test.dat").write_bytes(content)
+        step = DatSplitter()
+        with patch.object(step.logger, "error") as error:
+            step.run()
+        assert before and {f.name: f.read_bytes() for f in out.glob("*.dat")} == before
+        assert says in error.call_args.args[0] and "test.dat" in error.call_args.args[0]
+
+    def test_a_folder(self, config_factory, tmp_project):
+        (tmp_project / "dats" / "test.dat").mkdir(parents=True)
+        config_factory()
+        step = DatSplitter()
+        with patch.object(step.logger, "error") as error:
+            step.run()
+        assert "test.dat é uma pasta" in error.call_args.args[0]
+
+    def test_a_blacklist_that_takes_everything(self, config_factory, sample_dat, tmp_project):
+        config_factory()
+        DatSplitter().run()
+        out = tmp_project / "output" / "dats"
+        before = sorted(f.name for f in out.glob("*.dat"))
+        config_factory({"roms": {"blacklist": ["the", "street", "king", "mahjong"]}})
+        step = DatSplitter()
+        with patch.object(step.logger, "error") as error:
+            step.run()
+        assert sorted(f.name for f in out.glob("*.dat")) == before
+        assert "roms.blacklist" in error.call_args.args[0]
+
+    def test_a_driver_that_would_be_a_hidden_file(self, config_factory, tmp_project):
+        (tmp_project / "dats" / "test.dat").write_text(
+            '<datafile><game name="a" sourcefile="../../x.cpp"><description>A</description>'
+            "</game></datafile>"
+        )
+        config_factory()
+        DatSplitter().run()
+        out = tmp_project / "output" / "dats"
+        assert [f.name for f in out.glob("*.dat")] == ["misc.dat"]
+
+
+class TestUndo:
+    def test_the_command_at_the_end_of_the_run_works(self, config_factory, sample_dat, tmp_project):
+        """O comando mostrado recusava todo arquivo de mesmo nome: "0 arquivo(s) restaurados"."""
+        import re
+        import shlex
+
+        from emupipeline.core.pipeline import Pipeline, trash_summary_line
+        from emupipeline.trash.cli import main
+
+        out = tmp_project / "output" / "dats"
+        config_factory({"roms": {"blacklist": []}})
+        Pipeline([DatSplitter]).run()
+        before = {f.name: f.read_bytes() for f in out.glob("*.dat")}
+        config_factory({"roms": {"blacklist": ["champion", "mahjong"]}})
+        Pipeline([DatSplitter]).run()
+        assert {f.name: f.read_bytes() for f in out.glob("*.dat")} != before
+        (kept,) = (d.name for d in (out / ".emupipeline-original").iterdir() if d.is_dir())
+        found = re.search(r"emupipeline trash (restore .*)", trash_summary_line(2, 9, kept) or "")
+        assert found and main(shlex.split(found[1])) == 0
+        assert {f.name: f.read_bytes() for f in out.glob("*.dat")} == before

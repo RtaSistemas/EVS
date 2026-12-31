@@ -144,6 +144,11 @@ def _step_warnings(step_id: str, cfg: Any) -> list[str]:
         warnings.append(
             "Grava no lugar; o arquivo anterior fica em .emupipeline-original (restaurável)."
         )
+    if step_id == "dat_split":
+        warnings.append(
+            "Grava os DATs de novo. Os que mudarem ficam em .emupipeline-original (restaurável); "
+            "o DAT mestre não muda."
+        )
     if cfg is None:
         return warnings
     if step_id == "compress_roms" and cfg.get("compress", "delete_original", False):

@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 1, dividir o DAT (2026-12-31)
+
+- Um arquivo que não é DAT (página da internet, zip, formato antigo) ou sem jogos agora é erro, e os DATs anteriores ficam. Antes, uma página salva como `.dat` terminava com ✓ e tirava todos os DATs da pasta.
+- `roms.blacklist` vale pelo começo da palavra: `hack` tirava *Shackled* e *Chack'n Pop*. Os jogos que saem aparecem no log e em `blacklisted_games.txt`.
+- Simular e auditar mostram exatamente os DATs que a execução grava.
+- Memória com um DAT do tamanho do MAME: de 2 GB para 55 MB.
+- Uma execução interrompida à força não deixa mais pastas ocultas `.txn_…`.
+- `emupipeline config set` funciona numa máquina nova.
+- O comando "Para desfazer" mostrado no fim da execução desfaz mesmo. Antes, ele recusava todo arquivo que manteve o nome (vale para todos os steps que gravam no lugar).
+
 ### 🎯 Faz o que promete: ES-DE, capa certa, teclado (2026-12-31)
 
 **ES-DE e EmuDeck**

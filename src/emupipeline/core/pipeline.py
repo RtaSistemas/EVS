@@ -101,7 +101,8 @@ def trash_summary_line(files: int, size: int, run_id: str) -> str | None:
     return (
         f"{files} arquivo(s) na pasta de originais ({human_size(size)}), em "
         f".emupipeline-original ao lado de cada arquivo. O espaço só é liberado com "
-        f"emupipeline trash purge. Para desfazer: emupipeline trash restore {run_id}"
+        f"emupipeline trash purge. Para desfazer: emupipeline trash restore {run_id} "
+        "--replace-existing"
     )
 
 

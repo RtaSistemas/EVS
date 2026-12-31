@@ -103,6 +103,17 @@ class TestSet:
         assert code == 2 and "você quis dizer videos.crf?" in err
         assert settings.current() == before
 
+    def test_the_first_set_starts_the_configuration(
+        self, tmp_path: Any, monkeypatch: Any, capsys: Any
+    ) -> None:
+        """Máquina nova, só o terminal: antes, "nada configurado" e não havia por onde começar."""
+        from emupipeline.core import settings
+
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "novo" / "settings.db"))
+        assert main(["set", f"global.base_dir={tmp_path}"]) == 0
+        rev = settings.current()
+        assert rev is not None and rev.data["global"]["base_dir"] == str(tmp_path)
+
     def test_unset_goes_back_to_the_default(self, config_factory: Any, capsys: Any) -> None:
         config_factory({"videos": {"crf": 20}})
         assert _run(capsys, "unset", "videos.crf")[0] == 0

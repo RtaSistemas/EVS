@@ -376,9 +376,11 @@ Run `emupipeline --list-steps` to see this table from your installed version.
 
 ### 7.1 Split DAT (`dat_split`)
 
-**Goal:** Cut the large master DAT into small DAT files, one for each driver. Remove games with a blacklist word in the title.
+**Goal:** Cut the large master DAT into small DAT files, one for each driver. Remove games with a blacklist word in the title. The word counts at the start of a word: `hack` removes "(Hack)", not "Shackled". The log shows some of the removed games, and `blacklisted_games.txt` in `paths.output_reports` lists all of them.
 
 **Input:** `paths.dat_file` · **Output:** `paths.output_dats`
+
+If the master file is not a DAT in XML (a web page, a ZIP file, the old ClrMamePro text format, a file that is cut), has no game, or the blacklist removes every game, the step stops with an error and the DATs of the earlier run stay.
 
 DATs that the step wrote in an earlier run and did not write again go to the originals folder (a hidden `.emupipeline-dat-split.json` file lists what the step wrote). Other `*.dat` files in the folder stay. If a file with the same name but other content is there (for example one of yours), it goes to `.emupipeline-original/` first. The master DAT cannot be inside `paths.output_dats`: the configuration refuses it.
 
@@ -782,7 +784,7 @@ Each run has an ID, for example `20261204-153012-a1b2c3`. At the end of a run, E
 ```text
 12 arquivo(s) na pasta de originais (3.4 GB), em .emupipeline-original ao lado de cada
 arquivo. O espaço só é liberado com emupipeline trash purge. Para desfazer:
-emupipeline trash restore 20261204-153012-a1b2c3
+emupipeline trash restore 20261204-153012-a1b2c3 --replace-existing
 ```
 
 > **Important: the disk space is not free yet.** The kept originals use the same space as before. The space becomes free only after you purge them (step 4 below).

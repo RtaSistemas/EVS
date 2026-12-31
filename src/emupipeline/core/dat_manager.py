@@ -52,7 +52,8 @@ def resolve_driver(sourcefile: str) -> str:
         return "misc"
     sf = sourcefile.replace("\\", "/")
     if "/" in sf:
-        return sf.split("/")[0]
+        folder = sf.split("/")[0]
+        return "misc" if not folder or folder.startswith(".") else folder  # vira nome de arquivo
     stem = sf.split(".")[0]
     _ALIASES = {
         "cps1": "cps1",
@@ -210,7 +211,7 @@ class DatMaster:
                     )
                 )
         except DatParseError as exc:
-            log.error(f"Erro de parse XML: {exc}")
+            log.error(str(exc))
             self.rom_map, self.title_map = {}, {}
             self._titles, self._joined = {}, {}
             return

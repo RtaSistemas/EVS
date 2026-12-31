@@ -214,7 +214,8 @@ class RomsConfig(Section):
     igir_timeout_min: Minutes = 120
     """Minutos que o IGIR pode levar; passou disso, é parado. 0: sem limite."""
     blacklist: list[str] = Field(default_factory=list)
-    """Palavras no título que excluem o jogo (sem diferenciar maiúsculas): mahjong, quiz…"""
+    """Palavras no título que excluem o jogo: mahjong, quiz… Vale o começo da palavra, sem
+    diferenciar maiúsculas: hack tira "Hacks", não "Shackled"."""
 
     @field_validator("filter_regions")
     @classmethod

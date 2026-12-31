@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core import limits, romset
+from emupipeline.core.dat_parser import DatParseError
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
@@ -98,7 +99,7 @@ class RomManager(WholeRunStep):
         for path in paths:
             try:
                 games += romset.read_games(path)[0]
-            except (OSError, ET.ParseError) as exc:
+            except (OSError, DatParseError) as exc:
                 self.logger.error(f"DAT ilegível: {path}: {exc}")
         return games
 
@@ -250,7 +251,7 @@ class RomManager(WholeRunStep):
             return set()
         try:
             games = games + romset.read_games(Path(self.config.get("paths", "dat_file")))[0]
-        except (OSError, ET.ParseError):
+        except (OSError, DatParseError):
             self.logger.warning("DAT mestre ilegível: não sei quais ROMs a blacklist barrou.")
         return {g.name for g in games if romset.blacklisted(g, words)}
 

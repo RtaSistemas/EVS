@@ -19,20 +19,26 @@ Mudanças v5:
 from __future__ import annotations
 
 import json
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
 from emupipeline.core.dat_manager import resolve_driver
+from emupipeline.core.dat_parser import DatParseError
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
-from emupipeline.core.romset import blacklisted, read_games, write_dat
+from emupipeline.core.romset import DatStream, DatWriter, blacklisted
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import StagingTransaction, atomic_write
 
 # Nomes que o step gravou na última execução: só esses podem sair da pasta depois.
 MANIFEST_NAME = ".emupipeline-dat-split.json"
+# Quantos jogos barrados o log mostra (o relatório tem todos).
+_SHOWN = 10
+
+
+class _NothingLeft(Exception):
+    """A lista de palavras tirou todos os jogos."""
 
 
 @register
@@ -47,7 +53,9 @@ class DatSplitter(WholeRunStep):
         destructive=True,
         needs=("paths.dat_file",),
     )
-    default_stat_labels = {"stale_dats_removed": "DATs de execuções anteriores guardados"}
+    default_stat_labels = {
+        "stale_dats_removed": "DATs de execuções anteriores guardados",
+    }
 
     def __init__(
         self,
@@ -56,110 +64,119 @@ class DatSplitter(WholeRunStep):
     ) -> None:
         super().__init__("DatSplitter", mode=mode, audit=audit)
 
-    def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
+    def run(self, **kwargs: Any) -> None:
         self._start_step_metrics()
-        dat_path = self.config.get("paths", "dat_file")
-        out_dir = self.config.get("paths", "output_dats")
-        roms_cfg = self.config.get("roms")
-
-        if not Path(dat_path).exists():
+        dat_path = Path(self.config.get("paths", "dat_file"))
+        out_dir = Path(self.config.get("paths", "output_dats"))
+        if not dat_path.exists():
             self.logger.error(f"DAT não encontrado: {dat_path}")
             return
-
-        blacklist = getattr(roms_cfg, "blacklist", [])
-        exclude_clones = getattr(roms_cfg, "exclude_clones", True)
-        split = getattr(roms_cfg, "split_by_driver", True)
-        gen_bios = getattr(roms_cfg, "generate_bios_file", False)
-        combined_name = getattr(roms_cfg, "combined_filename", "FBNeo_Optimized.dat")
-        bios_name = getattr(roms_cfg, "bios_filename", "00_BIOS_Global.dat")
-
-        self.logger.info(f"Lendo DAT: {Path(dat_path).name}")
-        try:
-            machines_in, header_el = read_games(Path(dat_path))
-        except ET.ParseError as exc:
-            self.logger.error(f"Erro de parse: {exc}")
+        if dat_path.is_dir():
+            self.logger.error(f"{dat_path} é uma pasta: escolha o arquivo do DAT (paths.dat_file)")
             return
 
-        groups: dict[str, list[ET.Element]] = {}
-        bios_list: list[ET.Element] = []
-        total = len(machines_in)
-        clones = 0
+        self.logger.info(f"Lendo DAT: {dat_path.name}")
+        normal = self._mode == ExecutionMode.NORMAL
+        try:
+            counts = self._write(dat_path, out_dir) if normal else self._split(dat_path, None)
+        except (DatParseError, _NothingLeft, OSError) as exc:
+            # Nada foi trocado: os DATs da última execução continuam lá.
+            self.logger.error(str(exc))
+            return
 
-        for game in machines_in:
+        if self._mode == ExecutionMode.AUDIT:
+            if self._require_audit():
+                for fname, games in counts.items():
+                    self.audit.record(
+                        step=self.name,
+                        action="create_dat",
+                        source=str(dat_path),
+                        dest=str(out_dir / fname),
+                        reason=f"{games} jogos",
+                    )
+        elif self._mode == ExecutionMode.DRY_RUN:
+            self.logger.info(f"[DRY] Geraria {len(counts)} DAT(s) em {out_dir}")
+        else:
+            self.update_stat("dats_created", len(counts))
+            self.logger.info(f"{len(counts)} DAT(s) em: {out_dir}")
+            self._finish_step_metrics()
+
+    def _split(self, dat_path: Path, writer: DatWriter | None) -> dict[str, int]:
+        """
+        Nome de cada DAT → quantos jogos; com `writer`, grava. Igual em todos os modos.
+
+        Raises:
+            DatParseError: o DAT mestre não serve.
+            _NothingLeft: a lista de palavras tira todos os jogos.
+        """
+        roms = self.config.get("roms")
+        counts: dict[str, int] = {}
+        barred: list[tuple[str, str]] = []
+        total = clones = 0
+        stream = DatStream(dat_path)
+        for game in stream:
+            total += 1
             # A BIOS vai sempre: sem ela os jogos do sistema não abrem (D30).
-            if game.is_bios and gen_bios:
-                bios_list.append(game.element)
+            if game.is_bios and roms.generate_bios_file:
+                fname = roms.bios_filename
+            elif blacklisted(game, roms.blacklist):
+                barred.append((game.name, game.description))
                 continue
-            if blacklisted(game, blacklist):
-                self.update_stat("blacklisted")
-                continue
+            elif roms.split_by_driver:
+                fname = f"{resolve_driver(game.element.get('sourcefile', ''))}.dat"
+            else:
+                fname = roms.combined_filename
             clones += bool(game.parent)
-            driver = resolve_driver(game.element.get("sourcefile", ""))
-            groups.setdefault(driver, []).append(game.element)
+            counts[fname] = counts.get(fname, 0) + 1
+            if writer is not None:
+                writer.add(fname, game.element, stream.header)
 
-        barred = self.get_stats().get("blacklisted", 0)
-        self.logger.info(f"Total: {total} | Mantidos: {total - barred} | Excluídos: {barred}")
-        if barred:
-            self.logger.info(f"  → {barred} com palavra de roms.blacklist no título")
-        if exclude_clones and clones:
+        if not counts:
+            raise _NothingLeft(
+                f"A lista roms.blacklist tira todos os {total} jogos de {dat_path.name}. "
+                "Nada foi gravado."
+            )
+        self.logger.info(
+            f"Total: {total} | Mantidos: {total - len(barred)} | Excluídos: {len(barred)}"
+        )
+        self._tell_barred(barred)
+        if roms.exclude_clones and clones:
             self.logger.info(
                 f"  → {clones} clones continuam no DAT: o step 2 deixa de fora os de jogos "
                 "que você tem (roms.exclude_clones)"
             )
+        return counts
 
-        if self._mode == ExecutionMode.AUDIT:
-            if not self._require_audit():
-                return
-            records = (
-                groups.items()
-                if split
-                else [("combined", [m for ms in groups.values() for m in ms])]
-            )
-            for driver, machines in records:
-                fname = f"{driver}.dat" if split else combined_name
-                self.audit.record(
-                    step=self.name,
-                    action="create_dat",
-                    source=str(dat_path),
-                    dest=str(Path(out_dir) / fname),
-                    reason=f"{len(machines)} jogos",
-                )
+    def _tell_barred(self, barred: list[tuple[str, str]]) -> None:
+        """Diz quais jogos a lista tirou: alguns no log, todos no relatório."""
+        if not barred:
             return
+        self.update_stat("blacklisted", len(barred))
+        some = "; ".join(title for _, title in barred[:_SHOWN])
+        more = f"; e mais {len(barred) - _SHOWN}" if len(barred) > _SHOWN else ""
+        self.logger.info(f"  → {len(barred)} com palavra de roms.blacklist no título: {some}{more}")
+        reports = self.config.get("paths", "output_reports")
+        if reports and self._mode == ExecutionMode.NORMAL:
+            report = Path(reports) / "blacklisted_games.txt"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            lines = "".join(f"{name}\t{title}\n" for name, title in barred)
+            report.write_text(lines, encoding="utf-8")
+            self.logger.info(f"  → a lista inteira: {report}")
 
-        if self._mode == ExecutionMode.DRY_RUN:
-            self.logger.info(f"[DRY] Geraria {len(groups)} DATs em {out_dir}")
-            return
-
-        # Escrita atômica via StagingTransaction
-        previous = self._read_manifest(Path(out_dir))
-        written: set[str] = set()
+    def _write(self, dat_path: Path, out_dir: Path) -> dict[str, int]:
+        """Grava os DATs de uma vez (StagingTransaction) e tira os de execuções anteriores."""
+        previous = self._read_manifest(out_dir)
 
         # Um DAT diferente com o mesmo nome (talvez do usuário) vai para os originais.
         def keep(old: Path) -> None:
             if old.name != MANIFEST_NAME:
                 self.discard(old, reason="DAT gerado de novo")
 
-        with StagingTransaction(Path(out_dir), discard_existing=keep) as txn:
-            if split:
-                for driver, machines in groups.items():
-                    fname = f"{driver}.dat"
-                    dest = txn.stage_path(fname)
-                    write_dat(dest, machines, header_el)
-                    written.add(fname)
-                    self.update_stat("dats_created")
-            else:
-                all_machines = [m for ms in groups.values() for m in ms]
-                dest = txn.stage_path(combined_name)
-                write_dat(dest, all_machines, header_el)
-                written.add(combined_name)
-                self.update_stat("dats_created")
-
-            if gen_bios and bios_list:
-                dest = txn.stage_path(bios_name)
-                write_dat(dest, bios_list, header_el)
-                written.add(bios_name)
-                self.update_stat("dats_created")
-
+        with StagingTransaction(out_dir, discard_existing=keep) as txn:
+            writer = DatWriter(txn.stage_path)
+            counts = self._split(dat_path, writer)
+            writer.close()
+            written = set(counts)
             # Até os antigos saírem, eles continuam sendo nossos (queda no meio).
             txn.stage_path(MANIFEST_NAME).write_text(
                 self._manifest_text(written | previous), encoding="utf-8"
@@ -168,16 +185,14 @@ class DatSplitter(WholeRunStep):
 
         # O que esta execução não gerou não pode chegar ao igir (step 2). Só sai o que o
         # step gerou antes: um DAT do usuário na pasta, e o DAT mestre, ficam.
-        master = Path(dat_path).resolve()
+        master = dat_path.resolve()
         for name in sorted(previous - written):
-            stale = Path(out_dir) / name
+            stale = out_dir / name
             if stale.is_file() and stale.resolve() != master:
                 self.discard(stale, reason="não faz parte da divisão desta execução")
                 self.update_stat("stale_dats_removed")
-        self._write_manifest(Path(out_dir), written)
-
-        self.logger.info(f"DATs gerados em: {out_dir}")
-        self._finish_step_metrics()
+        self._write_manifest(out_dir, written)
+        return counts
 
     @staticmethod
     def _manifest_text(names: set[str]) -> str:

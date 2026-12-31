@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from emupipeline.core.dat_manager import resolve_driver
-from emupipeline.core.dat_parser import GAME_TAGS
+from emupipeline.core.dat_parser import GAME_TAGS, NO_GAMES, DatParseError, why_not_a_dat
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
 # Código da região (como no igir) → como ela aparece nos títulos: "(US 911003)".
 _REGION_WORDS = {
@@ -99,11 +99,106 @@ def read_games(path: Path) -> tuple[list[Game], ET.Element | None]:
     Jogos e cabeçalho de um DAT XML.
 
     Raises:
-        ET.ParseError: o arquivo não é XML válido.
+        DatParseError: o arquivo não é um DAT em XML, ou não tem nenhum jogo.
     """
     raw = path.read_bytes().lstrip(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
-    root = ET.fromstring(raw)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
-    return [Game(m, path.stem) for m in root if m.tag in GAME_TAGS], root.find("header")
+    try:
+        root = ET.fromstring(raw)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
+    except ET.ParseError as exc:
+        raise DatParseError(why_not_a_dat(path, exc)) from exc
+    games = [Game(m, path.stem) for m in root if m.tag in GAME_TAGS]
+    if not games:
+        raise DatParseError(why_not_a_dat(path, NO_GAMES))
+    return games, root.find("header")
+
+
+class DatStream:
+    """
+    Os jogos de um DAT XML, um por vez; `header` vale depois do primeiro.
+
+    O XML do MAME tem centenas de MB: inteiro na memória, passava de 2 GB. Cada
+    elemento é descartado quando o próximo é pedido.
+
+    Raises (ao percorrer):
+        DatParseError: o arquivo não é um DAT em XML, ou não tem nenhum jogo.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self.header: ET.Element | None = None
+
+    def __iter__(self) -> Iterator[Game]:
+        depth = found = 0
+        root: ET.Element | None = None
+        try:
+            with self._path.open("rb") as fh:
+                for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
+                    if event == "start":
+                        root = elem if root is None else root
+                        depth += 1
+                        continue
+                    depth -= 1
+                    if depth != 1 or root is None:
+                        continue
+                    if elem.tag == "header" and self.header is None:
+                        self.header = elem
+                    elif elem.tag in GAME_TAGS:
+                        found += 1
+                        yield Game(elem, self._path.stem)
+                    root.clear()
+        except ET.ParseError as exc:
+            raise DatParseError(why_not_a_dat(self._path, exc)) from exc
+        if not found:
+            raise DatParseError(why_not_a_dat(self._path, NO_GAMES))
+
+
+class DatWriter:
+    """
+    Grava vários DATs ao mesmo tempo, jogo a jogo, com o mesmo texto do `write_dat`.
+
+    Não deixa os arquivos abertos: o MAME tem mais drivers do que o sistema deixa abrir.
+    """
+
+    _FLUSH = 1 << 18
+
+    def __init__(self, place: Callable[[str], Path]) -> None:
+        """`place`: onde gravar o DAT de cada nome."""
+        self._place = place
+        self._paths: dict[str, Path] = {}
+        self._pending: dict[str, list[str]] = {}
+        self._size: dict[str, int] = {}
+
+    def add(self, name: str, element: ET.Element, header: ET.Element | None) -> None:
+        """Acrescenta um jogo ao DAT `name` (`header`: o cabeçalho, no primeiro)."""
+        if name not in self._paths:
+            self._paths[name] = self._place(name)
+            self._pending[name] = ["<?xml version='1.0' encoding='utf-8'?>\n<datafile>\n"]
+            self._size[name] = 0
+            if header is not None:
+                self._pending[name].append(_indented(header))
+        text = _indented(element)
+        self._pending[name].append(text)
+        self._size[name] += len(text)
+        if self._size[name] >= self._FLUSH:
+            self._flush(name)
+
+    def close(self) -> None:
+        """Fecha todos os DATs."""
+        for name in self._paths:
+            self._pending[name].append("</datafile>")
+            self._flush(name)
+
+    def _flush(self, name: str) -> None:
+        with self._paths[name].open("a", encoding="utf-8", newline="\n") as fh:
+            fh.writelines(self._pending[name])
+        self._pending[name], self._size[name] = [], 0
+
+
+def _indented(element: ET.Element) -> str:
+    """O elemento como filho da raiz, no recuo do `write_dat`."""
+    ET.indent(element, space="\t", level=1)
+    element.tail = "\n"
+    return "\t" + ET.tostring(element, encoding="unicode")
 
 
 def write_dat(path: Path, machines: Iterable[ET.Element], header: ET.Element | None) -> None:
@@ -118,9 +213,14 @@ def write_dat(path: Path, machines: Iterable[ET.Element], header: ET.Element | N
 
 
 def blacklisted(game: Game, words: Sequence[str]) -> bool:
-    """O título tem uma palavra proibida (`roms.blacklist`)? BIOS nunca é barrada."""
-    title = game.description.lower()
-    return not game.is_bios and any(w.lower() in title for w in words)
+    """
+    O título tem uma palavra proibida (`roms.blacklist`)? BIOS nunca é barrada.
+
+    Vale o começo de uma palavra: "hack" barra "(Hack)" e "Hacks", não "Shackled".
+    """
+    return not game.is_bios and any(
+        re.search(rf"(?<!\w){re.escape(w)}", game.description, re.IGNORECASE) for w in words
+    )
 
 
 def region_rank(description: str, order: Sequence[str]) -> int:

@@ -7,9 +7,14 @@ e que falhas não corrompem o destino.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from emupipeline.core.transaction import StagingTransaction, atomic_write
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class TestStagingTransaction:
@@ -426,3 +431,16 @@ class TestPercentInPartialNames:
             assert "%" not in tmp.name
             tmp.write_bytes(b"x")
         assert dest.read_bytes() == b"x"
+
+
+class TestLeftoversOfAKill:
+    def test_the_next_transaction_cleans_them(self, tmp_path: Path) -> None:
+        """24 mortes no meio do step 1 deixavam 24 pastas ocultas (233 MB)."""
+        for name in (".txn_ad5h_osd", ".emupipeline-txn-ad5h_osd"):
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "capcom.dat").write_text("x")
+        (tmp_path / ".txn_minha_pasta").mkdir()  # não é nome nosso
+        with StagingTransaction(tmp_path) as txn:
+            txn.stage_path("a.dat").write_text("a")
+            txn.commit()
+        assert sorted(p.name for p in tmp_path.iterdir()) == [".txn_minha_pasta", "a.dat"]

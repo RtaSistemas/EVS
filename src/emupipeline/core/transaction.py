@@ -18,6 +18,7 @@ cópia + verificação + deleção como fallback.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -37,6 +38,10 @@ PARTIAL_PREFIX = ".emupipeline-partial-"
 # Maior nome de arquivo (bytes) no Linux (ext4, btrfs, xfs…).
 NAME_MAX = 255
 _MAX_SUFFIX = 32
+
+
+# Pasta de preparo (mkdtemp: 8 caracteres). ".txn_": o nome até a 5.0.
+_STAGING_NAME = re.compile(r"\.(?:emupipeline-txn-|txn_)[a-z0-9_]{8}")
 
 
 class StagingTransaction:
@@ -68,7 +73,11 @@ class StagingTransaction:
 
     def __enter__(self) -> StagingTransaction:
         self._dest_dir.mkdir(parents=True, exist_ok=True)
-        self._staging = Path(tempfile.mkdtemp(prefix=".txn_", dir=self._dest_dir))
+        # O que uma execução morta (kill, queda de energia) deixou: só há uma por vez (runlock).
+        for old in self._dest_dir.iterdir():
+            if _STAGING_NAME.fullmatch(old.name) and old.is_dir() and not old.is_symlink():
+                shutil.rmtree(old, ignore_errors=True)
+        self._staging = Path(tempfile.mkdtemp(prefix=".emupipeline-txn-", dir=self._dest_dir))
         return self
 
     def __exit__(self, exc_type: type | None, *_: object) -> None:

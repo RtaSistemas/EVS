@@ -90,6 +90,8 @@ class TestInfo:
                         "optimize_videos"):  # fmt: skip
             assert any(".emupipeline-original" in w for w in steps[step_id]["warnings"]), step_id
         assert steps["compare_folders"]["warnings"] == []
+        (dats,) = steps["dat_split"]["warnings"]  # grava DATs, não "ROMs, imagens e vídeos"
+        assert "DATs" in dats and ".emupipeline-original" in dats
 
     def test_a_step_says_which_input_it_lacks(self, client, tmp_project: Path) -> None:
         import shutil
