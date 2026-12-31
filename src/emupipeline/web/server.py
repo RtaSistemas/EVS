@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from emupipeline.core import presets as preset_mod
+from emupipeline.core.config_labels import LABELS
 from emupipeline.core.exec import spawn
 from emupipeline.tools.locate import binary_or_name
 from emupipeline.web import originals_api, preview, settings_api, triage_view
@@ -115,6 +116,19 @@ def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[
     return [{"id": t.id, "label": t.label} for t in needed if not found.get(t.id, False)]
 
 
+def _missing_paths(needs: tuple[str, ...], cfg: Any) -> list[dict[str, str]]:
+    """Entradas do step (StepMeta.needs) sem valor ou que não existem no disco."""
+    if cfg is None:
+        return []
+    missing = []
+    for key in needs:
+        section, _, field = key.partition(".")
+        raw = cfg.get(section, field)
+        if not raw or not Path(str(raw)).expanduser().exists():
+            missing.append({"key": key, "label": LABELS.get(key, key)})
+    return missing
+
+
 # /api/open-folder sem o xdg-open: o que instalar, e a pasta para abrir à mão.
 _NO_XDG_OPEN = (
     "Não achei o xdg-open, que abre a pasta no gerenciador de arquivos. Ele vem no pacote "
@@ -139,7 +153,10 @@ def _step_warnings(step_id: str, cfg: Any) -> list[str]:
     if cfg is None:
         return warnings
     if step_id == "compress_roms" and cfg.get("compress", "delete_original", False):
-        warnings.append("compress.delete_original = true: apaga a imagem de disco original.")
+        warnings.append(
+            "Depois de conferir, tira a imagem de disco original; ela fica em "
+            ".emupipeline-original (restaurável)."
+        )
     return warnings
 
 
@@ -349,14 +366,10 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             path = Path(str(raw)).expanduser() if raw else None
             if path is None:
                 status = "unset"
-            elif kind == "dir":
-                status = "ok" if path.is_dir() else "missing"
-            else:
-                status = (
-                    "ok"
-                    if path.is_file()
-                    else ("pending" if key == "output_xml" and path.parent.is_dir() else "missing")
-                )
+            elif path.is_dir() if kind == "dir" else path.is_file():
+                status = "ok"
+            else:  # a saída é criada pelo step
+                status = "pending" if key.startswith("output_") else "missing"
             data["paths"].append(
                 {
                     "key": key,
@@ -648,6 +661,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                     "in_pipeline": meta.pipeline_order < 999,
                     "warnings": _step_warnings(meta.id, cfg),
                     "missing_tools": _missing_tools(meta.id, cfg, found),
+                    "missing_paths": _missing_paths(meta.needs, cfg),
                 }
             )
         return {"steps": items}

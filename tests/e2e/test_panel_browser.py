@@ -29,6 +29,7 @@ DIALOGS_SCRIPT = Path(__file__).with_name("browser") / "dialogs_check.js"
 FIXES_SCRIPT = Path(__file__).with_name("browser") / "fixes_check.js"
 RECONNECT_SCRIPT = Path(__file__).with_name("browser") / "reconnect_check.js"
 A11Y_SCRIPT = Path(__file__).with_name("browser") / "a11y_check.js"
+FIRST_RUN_SCRIPT = Path(__file__).with_name("browser") / "first_run_check.js"
 PC_WINDOWS = [("1366", "768"), ("1920", "1080")]  # D27: só tamanhos de janela de PC
 
 
@@ -113,6 +114,37 @@ def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatc
     report = _run_with_panel(SETTINGS_SCRIPT, "empty")
     assert report["problems"] == [], report
     assert report["opened"] is True and "Nada configurado" in report["alert"]
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.skipif(shutil.which("magick") is None, reason="precisa do ImageMagick (há no CI)")
+def test_first_run_from_settings_to_undo(tmp_path, monkeypatch) -> None:
+    """Quem só quer converter capas: um campo, um clique, e o Desfazer no resultado."""
+    monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+    base = tmp_path / "jogos"
+    covers = base / "media" / "covers"
+    covers.mkdir(parents=True)
+    pictures = {}
+    for n in range(3):
+        path = covers / f"Ação {n}.png"
+        picture = f"gradient:rgb({n * 40},9,9)-white"
+        subprocess.run([shutil.which("magick"), "-size", "64x64", picture, str(path)], check=True)
+        pictures[path] = path.read_bytes()
+
+    report = _run_with_panel(FIRST_RUN_SCRIPT, str(base))
+    assert report["problems"] == [], report
+    assert len(report["fields"]) <= 6 and "Pasta base" in report["fields"]
+    assert "paths.images" in report["keys"]  # a chave do terminal continua à vista
+    assert report["selected"] == ["convert_webp"]
+    assert report["listTop"] < 300  # sem rolar
+    assert "falta: DAT mestre" in report["splitTags"]
+    assert report["webpTags"] == ["muda arquivos"]
+    assert "Dividir o DAT" in report["leftOut"]  # o que ficou de fora é dito
+    assert "3 arquivo(s)" in report["note"] and "emupipeline trash" not in report["note"]
+    assert "Execução concluída" in report["log"]
+    assert "Desfeito" in report["after"]
+    assert {p: p.read_bytes() for p in covers.glob("*.png")} == pictures
+    assert list(covers.glob("*.webp")) == []
 
 
 @pytest.mark.usefixtures("browser_ready")
@@ -232,7 +264,7 @@ def test_dialogs_work_from_the_keyboard(config_factory) -> None:
         assert result == {"focusInside": True, "escCloses": True, "focusBack": True}, opener
     assert report["tabStaysInSettings"] is True  # Tab num campo vai ao próximo, não ao topo
     # A confirmação de "Executar" lê a config de agora (mudada depois de a página abrir).
-    assert "apaga a imagem de disco original" in report["confirm"], report["confirm"]
+    assert "tira a imagem de disco original; ela fica em" in report["confirm"], report["confirm"]
 
 
 @pytest.mark.usefixtures("browser_ready")

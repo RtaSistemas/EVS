@@ -384,6 +384,16 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_config.py::TestRemovedInSchema7`, `test_compare.py::TestOnlyReads`.
 
+## D35. A pessoa preenche só o que usa
+
+- **Decisão.** Nenhum caminho é obrigatório: `paths.*` tem padrão dentro de `global.base_dir`. Cada step declara as entradas de que precisa (`StepMeta.needs`); o painel mostra o que falta e não marca o step.
+- **Motivo.** Eram 8 campos obrigatórios em duas abas para converter capas, e 7 steps vinham marcados mesmo sem ter como rodar.
+- **Sem trava silenciosa.** O step que fica de fora diz por quê, e continua podendo ser marcado à mão (ele para com o próprio erro).
+- **Fila curta no executor.** `run_parallel` mantém até 4 arquivos por worker na fila. Enviar todos fazia o laço revisitar a lista inteira a cada arquivo.
+- **Arquivos ao mesmo tempo.** Um por núcleo, até 8: cada ImageMagick pode usar 1 GB.
+- **Data.** 2026-12.
+- **Testes.** `test_config.py::TestDescriptions`, `::TestRefusalInPortuguese`, `test_processor.py::TestLargeBatch`, `test_web_server.py::TestInfo`, `test_panel_browser.py::test_first_run_from_settings_to_undo`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

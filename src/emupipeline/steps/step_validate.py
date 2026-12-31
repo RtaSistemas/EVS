@@ -22,11 +22,12 @@ class RomValidator(WholeRunStep):
     meta = StepMeta(
         id="validate_roms",
         menu_number=3,
-        label="Validar Romset vs DAT",
+        label="Conferir ROMs com o DAT",
         group="ROMs & DATs",
         description="Compara ROMs locais com o DAT. Gera relatório de faltantes e extras.",
         requires_dat=True,
         pipeline_order=999,
+        needs=("paths.input_roms", "paths.dat_file"),
     )
 
     def __init__(

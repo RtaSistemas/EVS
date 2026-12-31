@@ -38,17 +38,19 @@ function describeRestore(res) {
 // Um restaurar/apagar por vez: clique duplo abriria duas confirmações seguidas.
 let originalsBusy = false;
 
+/* true se todos os arquivos da execução voltaram. */
 async function restoreOriginals(run) {
-  if (originalsBusy) return;
+  if (originalsBusy) return false;
   originalsBusy = true;
+  let complete = false;
   try {
     const plan = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id, dry_run: true } });
     const changed = (r) => (r.changed_outputs || []).length;
     if (!plan.restored.length && !plan.conflicts.length && !changed(plan)) {
       toast(`Nada a restaurar em ${run.run_id}: ${describeRestore(plan)}.`);
-      return;
+      return false;
     }
-    if (!window.confirm(`Restaurar ${run.run_id}?\n${describeRestore(plan)}`)) return;
+    if (!window.confirm(`Restaurar ${run.run_id}?\n${describeRestore(plan)}`)) return false;
     let res = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id } });
     const stuck = res.conflicts.length + changed(res);
     if (stuck && window.confirm(
@@ -56,12 +58,14 @@ async function restoreOriginals(run) {
       "Trocar pelos originais? O arquivo atual fica guardado antes (dá para desfazer).")) {
       res = await api("/api/originals/restore", { method: "POST", body: { run_id: run.run_id, replace_existing: true } });
     }
+    complete = res.restored.length > 0 && !res.conflicts.length && !changed(res) && !res.corrupt.length;
     const removed = (res.removed_outputs || []).length;
     toast(`Restaurado: ${res.restored.length} arquivo(s)` +
       (removed ? `; ${removed} saída(s) da execução guardada(s) nos originais.` : "."));
   } catch (e) { toast(e.message, true); }
   finally { originalsBusy = false; }
   loadOriginals();
+  return complete;
 }
 
 async function purgeOriginals() {

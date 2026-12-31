@@ -58,11 +58,12 @@ class PortsAutomator(WholeRunStep):
     meta = StepMeta(
         id="ports_launchers",
         menu_number=11,
-        label="Gerar launchers de Ports (.desktop)",
+        label="Criar atalhos de Ports (.desktop)",
         group="Extras",
         description="Cria autorun.sh e .desktop para ports Linux e Windows (Wine).",
         pipeline_order=999,
         destructive=True,
+        needs=("ports.source_dir",),
     )
 
     default_stat_labels = {

@@ -35,6 +35,7 @@ class ImagePresets(BaseProcessor):
         description="Nitidez, restauração, transparência… numa pasta de imagens.",
         pipeline_order=999,
         destructive=True,
+        needs=("paths.images",),
     )
     default_stat_labels = {"applied": "processadas", "already_done": "já tinham este preset"}
 

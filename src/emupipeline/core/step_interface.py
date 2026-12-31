@@ -25,6 +25,9 @@ class StepMeta:
     # True se o step escreve, move ou apaga arquivos do usuário. Exige testes nos
     # 3 modos e guarda de modo antes de I/O (tests/conventions/test_rules.py).
     destructive: bool = False
+    # Campos do config com a pasta ou o arquivo de entrada ("paths.images"): sem ele o
+    # step não tem o que fazer, e o painel avisa antes de rodar.
+    needs: tuple[str, ...] = ()
 
 
 @runtime_checkable

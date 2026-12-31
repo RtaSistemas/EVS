@@ -35,6 +35,7 @@ class WebPConverter(BaseProcessor):
         description="Converte PNG/JPG para WebP no lugar; o original vai para .emupipeline-original.",
         pipeline_order=60,
         destructive=True,
+        needs=("paths.images",),
     )
     default_stat_labels = {
         "converted": "convertidas",

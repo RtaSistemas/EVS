@@ -259,6 +259,8 @@ This is a typical layout:
     └── gamelist.xml              <- paths.output_xml
 ```
 
+**You set only what you use.** The first screen of the Control Center (**Comece aqui**) asks for the base folder, your pictures, your ROMs, your videos, and the DAT. A path that you do not set uses a folder in `global.base_dir`: `media`, `roms`, `dats/arcade.dat`, and `output/…` for the results. A step whose input folder does not exist says so in the step list (`falta: …`) and is not selected.
+
 **How deep the steps read.** `scan.recursive` (default `true`) and `scan.max_depth` (default: no limit; `0` = only the folder, `1` = also its direct subfolders). For ES-DE (`downloaded_media/<system>/<type>/file`), `2` is enough. A step never reads a hidden folder (a name that starts with `.`).
 
 **A file is not processed twice.** EmuPipeline records, by content, each file that a step made and the settings it used (`.emupipeline/state.db`). The next run skips these files. When another step changes the file in place (a preset after the upscale, WebP after normalize), the new file keeps these records. A file that you change, or a different setting (for example a different normalize device), is processed again. Exception: the upscale never enlarges a picture that it enlarged before, also with a different model or scale (the sizes would multiply). To upscale with other settings, restore the original first (`emupipeline trash restore`).
@@ -914,11 +916,11 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 |---|---|---|
 | Header | Version, external tools status, server status | Open **Settings** |
 | **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field (an error of the whole configuration shows at the top), and nothing is saved. JSON that is not finished stays in its box until you fix it. In **History**: see what changed in a version, and put it back. |
+| **Steps** (left) | All steps in groups, with tags: `manual`, `muda arquivos` (changes files; the previous ones are kept), `falta: …` (a folder or a program that the step needs) | Select steps, or click **Prontos** for the automatic steps that can run now. A message names the ones that stay out, and why |
+| **Mode** and **Options** (left) | Simulate, Audit, or Execute, always visible above the run button | Set how many files run at the same time, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
+| **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: the program will make it (results). | Open a folder in the file manager |
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
-| **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
-| **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
-| **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 7 automatic steps |
-| **Progress** (center) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run |
+| **Progress** (center) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run. After it, **Desfazer** puts back every file that the run replaced |
 | **Log** (center) | Live log lines | Filter by level, follow, clear |
 | **Tools** (right) | Result of the external tools check | Check again, or click **Manage** |
 | **Tools window** (badge at the top, or **Manage**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
@@ -1170,7 +1172,7 @@ mindmap
 |---|---|---|---|
 | `global` | `base_dir` | `~/emupipeline` | Root folder. Relative paths start here. |
 | `global` | `logging_level` | `INFO` | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. |
-| `global` | `threads` | `4` | Number of parallel workers. Use your CPU core count. |
+| `global` | `threads` | one for each CPU core, maximum 8 | Number of files processed at the same time. |
 | `global` | `structured_logging` | `false` | `true` writes the log file as JSON. |
 | `roms` | `merge_mode` | `nonmerged` | `nonmerged`, `split`, or `merged`. |
 | `roms` | `filter_regions` | `WORLD,USA` | Which clone stays when you do not have the parent: comma-separated codes of 2–5 letters (normalized to upper case). It is used only when `exclude_clones` is `true`. |
@@ -1201,7 +1203,7 @@ mindmap
 | `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
 | `safety` | `breaker.steps` | `{}` | Different limits for one step, by step id. Example: `{optimize_videos: {max_consecutive_errors: 5}}`. Only the four `breaker` keys above; an unknown step id or key is refused. |
 | `safety` | `breaker.enabled` | `true` | `false`: never stop a step for errors. |
-| `paths` | `images` | must be set | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
+| `paths` | `images` | `media` | The picture library. Steps 6, 7, 13, 15 and 16 work here, in place. |
 | `paths` | `images_inbox` | not set | Loose pictures that step 5 puts into `paths.images`. Not set: step 5 does not run. |
 | `paths` | `videos` | not set | Videos. Step 8 works here, in place. |
 | `paths` | `dats_dir` | not set | Where `emupipeline dats fetch` saves DATs. Not set: `<base_dir>/dats`. |

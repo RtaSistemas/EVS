@@ -40,11 +40,12 @@ class DatSplitter(WholeRunStep):
     meta = StepMeta(
         id="dat_split",
         menu_number=1,
-        label="Split DAT por driver (+ filtros)",
+        label="Dividir o DAT por sistema",
         group="ROMs & DATs",
         description="Divide o DAT Mestre em arquivos por driver com blacklist.",
         pipeline_order=10,
         destructive=True,
+        needs=("paths.dat_file",),
     )
     default_stat_labels = {"stale_dats_removed": "DATs de execuções anteriores guardados"}
 

@@ -122,6 +122,11 @@ class Section(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True, extra="forbid")
 
 
+def default_threads() -> int:
+    """Um arquivo por núcleo, até 8: cada ImageMagick pode usar 1 GB (imaging.limits.memory)."""
+    return min(8, os.cpu_count() or 4)
+
+
 class GlobalConfig(Section):
     """Geral: pasta base, log e quantas tarefas ao mesmo tempo."""
 
@@ -129,43 +134,47 @@ class GlobalConfig(Section):
     """Pasta raiz. Caminhos relativos da seção Pastas partem daqui."""
     logging_level: str = Field(default="INFO", pattern="^(DEBUG|INFO|WARNING|ERROR|CRITICAL)$")
     """Detalhe do log: DEBUG, INFO, WARNING, ERROR ou CRITICAL."""
-    threads: ThreadCount = 4
-    """Arquivos processados ao mesmo tempo. Bom valor: o número de núcleos da CPU."""
+    threads: ThreadCount = Field(default_factory=default_threads)
+    """Arquivos processados ao mesmo tempo. Vazio: um por núcleo da CPU, até 8."""
     structured_logging: bool = False
     """Log em JSON (para ELK/Grafana) em vez de texto."""
 
 
 class PathsConfig(Section):
     """Pastas e arquivos. Imagens e vídeos mudam no lugar; o anterior fica em
-    .emupipeline-original/ na mesma pasta (EVS-WO-005)."""
+    .emupipeline-original/ na mesma pasta."""
 
     @model_validator(mode="before")
     @classmethod
     def _moved_binary_keys(cls, data: Any) -> Any:
         return _refuse_moved(data, "paths")
 
-    dat_file: ExpandedPath = Field(json_schema_extra={"kind": "file"})
+    dat_file: ExpandedPath = Field(
+        default=Path("dats/arcade.dat"), json_schema_extra={"kind": "file"}
+    )
     """DAT mestre no formato ClrMame Pro XML (FinalBurn Neo, MAME…)."""
     catver_ini: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
     """catver.ini com os gêneros (opcional; enriquece o gamelist.xml)."""
-    input_roms: ExpandedPath
+    input_roms: ExpandedPath = Path("roms")
     """Seus ROMs como estão (entrada do IGIR)."""
-    output_roms: ExpandedPath
+    output_roms: ExpandedPath = Path("output/roms")
     """Onde o IGIR grava os ROMs organizados."""
-    images: ExpandedPath
+    images: ExpandedPath = Path("media")
     """Biblioteca de imagens: a pasta downloaded_media do ES-DE."""
     images_inbox: ExpandedPath | None = None
     """Caixa de entrada: imagens soltas que o step 5 organiza para dentro da biblioteca.
     Vazio: o step 5 não roda."""
     videos: ExpandedPath | None = None
     """Pasta dos vídeos (pode ficar fora da pasta base)."""
-    output_xml: ExpandedPath = Field(json_schema_extra={"kind": "file"})
+    output_xml: ExpandedPath = Field(
+        default=Path("output/gamelist.xml"), json_schema_extra={"kind": "file"}
+    )
     """gamelist.xml gerado para o ES-DE."""
-    output_dats: ExpandedPath
+    output_dats: ExpandedPath = Path("output/dats")
     """Onde ficam os DATs gerados (um por driver)."""
-    output_reports: ExpandedPath
+    output_reports: ExpandedPath = Path("output/reports")
     """Relatórios (CSV por arquivo, auditoria, triagem)."""
-    output_logs: ExpandedPath
+    output_logs: ExpandedPath = Path("output/logs")
     """Arquivos de log."""
     catalog_db: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
     """Banco do catálogo de ROMs (emupipeline catalog). Vazio: <base>/output/catalog.db."""
@@ -469,7 +478,7 @@ _SIZE = r"^\d+(\.\d+)?(B|KiB|MiB|GiB|TiB|KP|MP|GP)?$"
 
 
 class ScanConfig(Section):
-    """Como os steps leem as pastas (EVS-WO-005 T0)."""
+    """Como os steps leem as pastas."""
 
     model_config = {"extra": "forbid"}
     recursive: bool = True
@@ -499,7 +508,7 @@ class ImagingLimits(Section):
 
 
 class TriageConfig(Section):
-    """Triagem (step 15): só relata, nunca muda imagem. Padrões medidos (D12)."""
+    """Triagem (step 15): só relata, nunca muda imagem. Padrões medidos."""
 
     min_long_side: int = Field(default=640, ge=1)
     """Lado maior abaixo disto: "small" (só no relatório; o limite do upscale é outro)."""
@@ -543,7 +552,7 @@ class NormalizeConfig(Section):
 
 
 class ImagingConfig(Section):
-    """ImageMagick, o único motor de imagem (D7)."""
+    """ImageMagick, o único motor de imagem."""
 
     limits: ImagingLimits = Field(default_factory=ImagingLimits)
     """Limites de cada chamada."""
@@ -597,11 +606,11 @@ class ToolOverride(Section):
 
 
 class ConfigSchema(Section):
-    """A configuração inteira (EVS-WO-006: mora no banco; a tela é gerada daqui)."""
+    """A configuração inteira (mora no banco; a tela é gerada daqui)."""
 
     global_: GlobalConfig = Field(alias="global", default_factory=GlobalConfig)
     """Geral."""
-    paths: PathsConfig
+    paths: PathsConfig = Field(default_factory=PathsConfig)
     """Pastas."""
     scan: ScanConfig = Field(default_factory=ScanConfig)
     """Leitura das pastas."""

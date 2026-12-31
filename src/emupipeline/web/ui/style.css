@@ -267,11 +267,16 @@ button, input, select { font: inherit; color: inherit; }
 .run-bar {
   position: sticky;
   bottom: 0;
+  z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   gap: .5rem;
+  margin-top: auto;
   padding: .75rem 0 1rem;
-  background: linear-gradient(transparent, var(--panel) 30%);
+  background: var(--panel);
+  border-top: 1px solid var(--border);
 }
+.run-bar .segmented, .run-bar .hint { flex: 1 0 100%; margin: 0; }
 
 .btn-primary, .btn-danger {
   flex: 1;
@@ -609,7 +614,7 @@ button, input, select { font: inherit; color: inherit; }
 textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .cfg-path { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; align-items: center; }
 .cfg-help { font-size: .7rem; line-height: 1.4; color: var(--text-dim); }
-.cfg-default, .cfg-hint { font-family: var(--font-mono); font-size: .64rem; color: var(--text-dim); }
+.cfg-key, .cfg-default, .cfg-hint { font-family: var(--font-mono); font-size: .64rem; color: var(--text-dim); }
 .cfg-error { font-size: .72rem; color: var(--error); }
 .cfg-banner { margin: 0 0 .8rem; padding: .5rem .7rem; border: 1px solid var(--error); border-radius: 4px; font-size: .78rem; color: var(--error); }
 .cfg-banner ul { margin: .3rem 0 0; padding-left: 1.2rem; }

@@ -117,12 +117,13 @@ class ImageOrganizer(BaseProcessor):
     meta = StepMeta(
         id="organize_images",
         menu_number=5,
-        label="Organizar imagens (fuzzy match DAT)",
+        label="Organizar imagens pelo DAT",
         group="Imagens",
         description="Associa imagens a ROMs via DAT. Cria symlinks ou cópias.",
         requires_dat=True,
         pipeline_order=50,
         destructive=True,
+        needs=("paths.images_inbox", "paths.dat_file"),
     )
 
     def __init__(

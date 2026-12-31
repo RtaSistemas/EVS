@@ -248,11 +248,26 @@ async function openFolder(key) {
 
 /* ── steps ──────────────────────────────────────────────────────── */
 
+/* Step automático que tem a pasta e o programa de que precisa. */
+function stepReady(s) {
+  return s.in_pipeline && !s.missing_paths.length && !s.missing_tools.length;
+}
+
+/* Marca os prontos e diz o que ficou de fora e por quê. */
+function selectReady() {
+  setSelection(state.steps.filter(stepReady).map((s) => s.id));
+  const left = state.steps.filter((s) => s.in_pipeline && !stepReady(s));
+  if (left.length) {
+    toast(`Ficaram de fora: ${left.map((s) => `${s.label} (falta ${
+      [...s.missing_paths, ...s.missing_tools].map((m) => m.label).join(", ")})`).join("; ")}.`);
+  }
+}
+
 async function loadSteps() {
   const data = await api("/api/steps");
   state.steps = data.steps;
   const prefs = loadPrefs();
-  const selected = new Set(prefs.selected || state.steps.filter((s) => s.in_pipeline).map((s) => s.id));
+  const selected = new Set(prefs.selected || state.steps.filter(stepReady).map((s) => s.id));
 
   // Grupos na ordem do menor número de menu de cada grupo.
   const groups = new Map();
@@ -267,8 +282,10 @@ async function loadSteps() {
     for (const s of items) {
       const tags = [];
       if (!s.in_pipeline) tags.push(el("span", { class: "tag tag-manual", text: "manual" }));
-      if (s.requires_dat) tags.push(el("span", { class: "tag tag-dat", text: "precisa do DAT" }));
-      if (s.warnings.length) tags.push(el("span", { class: "tag tag-danger", title: s.warnings.join("\n"), text: "apaga arquivos" }));
+      if (s.warnings.length) tags.push(el("span", { class: "tag tag-danger", title: s.warnings.join("\n"), text: "muda arquivos" }));
+      for (const m of s.missing_paths) {
+        tags.push(el("span", { class: "tag tag-missing", title: `${m.key} não está configurado ou não existe`, text: `falta: ${m.label}` }));
+      }
       for (const t of s.missing_tools || []) {
         tags.push(el("span", { class: "tag tag-missing", title: `${t.label} não foi encontrado`, text: `falta ${t.id}` }));
       }
@@ -345,7 +362,7 @@ async function onRunClick() {
   if (!payload.steps.length) return;
   state.preparing = true;
   try {
-    // Avisos ("apaga arquivos") e ferramentas que faltam vêm da config de AGORA:
+    // Avisos ("muda arquivos") e ferramentas que faltam vêm da config de AGORA:
     // ela pode ter mudado depois que a página abriu (Configurações, outra aba, terminal).
     await loadSteps();
   } catch (e) {
@@ -499,11 +516,20 @@ function renderTrash(job) {
   const box = $("#job-trash");
   const t = job.trash || {};
   if (!t.files) { box.classList.add("hidden"); return; }
-  box.textContent = `🗑 ${t.files} arquivo(s) na pasta de originais (${fmtSize(t.bytes || 0)}), ` +
-    "em .emupipeline-original ao lado de cada arquivo. O espaço só é liberado com " +
-    "emupipeline trash purge. " +
-    `Para desfazer: emupipeline trash restore ${job.run_id}`;
   box.classList.remove("hidden");
+  if (state.undone === job.run_id) {
+    box.textContent = "↩ Desfeito: os originais voltaram ao lugar.";
+    return;
+  }
+  box.replaceChildren(
+    el("span", { text: `Os ${t.files} arquivo(s) de antes estão guardados (${fmtSize(t.bytes || 0)}). ` +
+      "Para liberar o espaço, apague-os no cartão Originais. " }),
+    el("button", { id: "btn-job-undo", type: "button", class: "btn-chip",
+                   onclick: async () => {
+                     if (!await restoreOriginals({ run_id: job.run_id })) return;
+                     state.undone = job.run_id;
+                     renderTrash(job);
+                   } }, "↩ Desfazer"));
 }
 
 /** Andamento (step rodando) ou resultado (step terminado) de um step. */
@@ -1199,8 +1225,7 @@ function bindEvents() {
   $("#btn-preview").addEventListener("click", showPreview);
   $("#pv-slider").addEventListener("input", syncPreviewWidth);
   $("#btn-open-reports").addEventListener("click", () => openFolder("output_reports"));
-  $("#btn-preset-pipeline").addEventListener("click",
-    () => setSelection(state.steps.filter((s) => s.in_pipeline).map((s) => s.id)));
+  $("#btn-preset-pipeline").addEventListener("click", selectReady);
   $("#btn-preset-none").addEventListener("click", () => setSelection([]));
   $("#btn-clear-log").addEventListener("click", clearLog);
   $("#log-level").addEventListener("change", filterLog);
@@ -1238,7 +1263,7 @@ async function init() {
     toast(`Falha ao carregar: ${e.message}`, true);
   }
   // Sem configuração: abre direto nas Configurações (EVS-WO-006).
-  if (info && info.configured === false) openSettings("paths").catch((e) => toast(e.message, true));
+  if (info && info.configured === false) openSettings(ESSENTIALS).catch((e) => toast(e.message, true));
   try {
     const snap = await api("/api/status");
     state.lastSeq = snap.last_seq;

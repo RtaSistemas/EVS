@@ -51,6 +51,7 @@ class MetadataGenerator(WholeRunStep):
         requires_dat=True,
         pipeline_order=90,
         destructive=True,
+        needs=("paths.dat_file",),
     )
 
     def __init__(

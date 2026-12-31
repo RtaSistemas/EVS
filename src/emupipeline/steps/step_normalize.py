@@ -29,11 +29,12 @@ class ImageNormalize(BaseProcessor):
     meta = StepMeta(
         id="image_normalize",
         menu_number=16,
-        label="Normalizar imagens para o frontend",
+        label="Normalizar imagens para a tela",
         group="Imagens",
         description="Capas, logos e telas no tamanho da tela (1920x1080).",
         pipeline_order=999,
         destructive=True,
+        needs=("paths.images",),
     )
     default_stat_labels = {
         "normalized": "normalizadas",

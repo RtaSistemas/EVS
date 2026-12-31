@@ -52,6 +52,7 @@ class ImageTriage(BaseProcessor):
         group="Imagens",
         description="Acha imagens pequenas, vazias, borradas, pixel art e duplicadas.",
         pipeline_order=999,
+        needs=("paths.images",),
     )
     default_stat_labels = {"measured": "medidas", "cached": "do cache", **CLASS_LABELS}
 

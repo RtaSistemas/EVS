@@ -48,11 +48,12 @@ class VideoOptimizer(BaseProcessor):
     meta = StepMeta(
         id="optimize_videos",
         menu_number=8,
-        label="Otimizar vídeos (FFmpeg H.265)",
+        label="Reduzir vídeos (H.265)",
         group="Vídeo & Metadados",
         description="Reencoda vídeos para H.265/H.264 com smart-skip.",
         pipeline_order=80,
         destructive=True,
+        needs=("paths.videos",),
     )
 
     def __init__(

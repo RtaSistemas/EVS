@@ -42,6 +42,7 @@ class FolderComparator(WholeRunStep):
         group="ROMs & DATs",
         description="Lista o que é igual, diferente ou só existe em uma das duas pastas.",
         pipeline_order=999,
+        needs=("compare.source_a", "compare.source_b"),
     )
 
     def __init__(

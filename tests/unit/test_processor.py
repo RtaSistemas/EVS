@@ -24,7 +24,7 @@ class ConcreteProcessor(BaseProcessor):
         return "processed"
 
 
-class SlowProcessor(BaseProcessor):
+class QuickProcessor(BaseProcessor):
     """Simula processamento com delay."""
 
     def process_file(self, file_path: Path) -> str:
@@ -83,7 +83,7 @@ class TestBaseProcessorStats:
             f.write_text("x")
             files.append(f)
 
-        proc = SlowProcessor("test", mode=ExecutionMode.NORMAL)
+        proc = QuickProcessor("test", mode=ExecutionMode.NORMAL)
         proc.run_parallel(files, threads=8)
         assert proc.get_stats()["processed"] == 100
 
@@ -1098,6 +1098,46 @@ class CancelTwoInFlight(BaseProcessor):
         self.both_started.wait(timeout=5)
         self.context.cancel.set()
         time.sleep(0.2 if file_path.name == "f1.png" else 0.05)
+        return "processed"
+
+
+class TestLargeBatch:
+    """O laço paralelo não revisita a fila inteira a cada arquivo (era quadrático)."""
+
+    def test_only_a_few_files_wait_in_the_executor(
+        self, config_factory: Any, tmp_project: Path
+    ) -> None:
+        from concurrent.futures import Future, ThreadPoolExecutor
+
+        config_factory()
+        lock = threading.Lock()
+        open_now = [0, 0]  # agora, máximo
+
+        class Counting(ThreadPoolExecutor):
+            def submit(self, *args: Any, **kwargs: Any) -> Future[Any]:
+                with lock:
+                    open_now[0] += 1
+                    open_now[1] = max(open_now)
+                future = super().submit(*args, **kwargs)
+                future.add_done_callback(self._closed)
+                return future
+
+            def _closed(self, _: Any) -> None:
+                with lock:
+                    open_now[0] -= 1
+
+        p = InstantProcessor("Lote")
+        files = [tmp_project / f"f{i:03}.png" for i in range(200)]
+        p._make_executor = lambda n: Counting(max_workers=n)  # type: ignore[method-assign]  # — conta os envios
+        p.run_parallel(files, threads=2)
+        assert p.get_stats() == {"processed": 200}
+        assert open_now[1] <= 8
+
+
+class InstantProcessor(BaseProcessor):
+    """Responde na hora."""
+
+    def process_file(self, file_path: Path) -> str:
         return "processed"
 
 

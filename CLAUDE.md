@@ -37,6 +37,7 @@ src/emupipeline/
 ├── core/           biblioteca interna — não editar sem testes
 │   ├── config.py           parse() valida; load_config() → AppConfig imutável (do banco)
 │   ├── config_schema.py    schema pydantic: cada campo com descrição (a tela é gerada daqui)
+│   ├── config_labels.py    nome em português de cada campo (a tela mostra; campo novo entra aqui)
 │   ├── settings.py         banco de configurações com histórico (~/.config/emupipeline, D23)
 │   ├── dat_manager.py      DatMaster: busca exata/fuzzy (search_scored) + identity
 │   ├── dat_cache.py        cache de DAT em SQLite (.cache/dat-cache.db)
@@ -234,6 +235,7 @@ class MeuStep(BaseProcessor):
         label="Meu Step",
         group="Grupo",
         pipeline_order=120,
+        needs=("paths.images",),  # entradas: sem elas o painel mostra "falta: …" (D35)
     )
 
     def __init__(

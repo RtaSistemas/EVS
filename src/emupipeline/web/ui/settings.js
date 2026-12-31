@@ -5,6 +5,10 @@
    ============================================================ */
 "use strict";
 
+/* "Comece aqui": o que quase todo mundo precisa preencher; o resto tem um padrão que serve. */
+const ESSENTIALS = "(essencial)";
+const ESSENTIAL_FIELDS = ["global.base_dir", "paths.images", "paths.input_roms", "paths.videos", "paths.dat_file"];
+
 const cfgState = {
   schema: null,      // JSON Schema da configuração
   saved: {},         // valores gravados na versão atual
@@ -33,7 +37,7 @@ function cfgUnwrap(spec) {
   if (Array.isArray(s.anyOf)) {
     const real = s.anyOf.filter((x) => x.type !== "null");
     if (real.length === 1) {
-      return [{ ...cfgResolve(real[0]), description: s.description, default: s.default, kind: s.kind }, true];
+      return [{ ...cfgResolve(real[0]), description: s.description, default: s.default, kind: s.kind, label: s.label }, true];
     }
   }
   return [s, false];
@@ -131,9 +135,7 @@ function applySettings(data) {
   cfgState.errors = {};
   cfgState.drafts = {};
   for (const e of data.error || []) cfgState.errors[e.field] = e.message;
-  if (!cfgState.section || !cfgSectionOf(cfgState.section)) {
-    cfgState.section = Object.keys(data.schema.properties)[0];
-  }
+  if (cfgState.section !== ESSENTIALS && !cfgSectionOf(cfgState.section)) cfgState.section = ESSENTIALS;
   $("#settings-where").textContent = data.revision
     ? `Versão ${data.revision} · gravada ${fmtStamp(data.saved_at)} (${data.source}) · ${data.settings_path}`
     : `Nada gravado ainda · ${data.settings_path}`;
@@ -158,6 +160,7 @@ async function saveSettings() {
   }
   const btn = $("#btn-settings-save");
   btn.disabled = true;
+  const firstTime = cfgState.revision === null;
   try {
     const res = await fetch("/api/settings", {
       method: "POST",
@@ -170,7 +173,9 @@ async function saveSettings() {
       for (const e of data.errors || []) cfgState.errors[e.field] = e.message;
       // Vai à seção do primeiro erro que é de uma seção; os outros vão para o aviso.
       const first = Object.keys(cfgState.errors).map(cfgSectionOf).find(Boolean);
-      if (first) { cfgState.view = "edit"; cfgState.section = first; }
+      const here = cfgState.section === ESSENTIALS
+        && Object.keys(cfgState.errors).every((f) => ESSENTIAL_FIELDS.includes(f));
+      if (first && !here) { cfgState.view = "edit"; cfgState.section = first; }
       renderSettings();
       toast(`Nada gravado: ${Object.keys(cfgState.errors).length} campo(s) recusado(s).`, true);
       return;
@@ -184,6 +189,7 @@ async function saveSettings() {
       ? `Versão ${data.revision} gravada. Vale a partir da próxima execução.`
       : `Versão ${data.revision} gravada.`);
     await afterNewVersion();
+    if (firstTime) closeSettings();  // configurado: a tela principal é o próximo passo
   } catch (e) {
     toast(e.message, true);
   } finally {
@@ -210,7 +216,7 @@ async function afterNewVersion() {
   await loadSettings();
   renderSettings();
   await loadInfo();
-  // Tudo o que depende da config: avisos dos steps ("apaga arquivos"), ferramentas
+  // Tudo o que depende da config: avisos dos steps ("muda arquivos"), ferramentas
   // que faltam e os cartões (que ficavam em "Carregando…" sem config).
   for (const load of [loadSteps, loadReports, loadEnv, loadPreviewLists, loadOriginals, loadCatalog, loadDats, loadTriage]) {
     Promise.resolve().then(load).catch((e) => toast(e.message, true));
@@ -223,6 +229,11 @@ function renderSettings() {
   const nav = $("#settings-nav");
   nav.replaceChildren();
   const props = cfgState.schema.properties;
+  nav.append(el("button", {
+    type: "button",
+    class: `nav-item${cfgState.view === "edit" && cfgState.section === ESSENTIALS ? " active" : ""}`,
+    onclick: () => { cfgState.view = "edit"; cfgState.section = ESSENTIALS; renderSettings(); },
+  }, "Comece aqui"));
   for (const [key, spec] of Object.entries(props)) {
     const bad = Object.keys(cfgState.errors).some((f) => f === key || f.startsWith(`${key}.`));
     nav.append(el("button", {
@@ -241,6 +252,8 @@ function renderSettings() {
   cfgState.shown = new Set();
   if (cfgState.view === "history") {
     renderHistory(body);
+  } else if (cfgState.section === ESSENTIALS) {
+    renderEssentials(body);
   } else {
     const [spec] = cfgUnwrap(props[cfgState.section]);
     if (spec.properties) {
@@ -256,6 +269,19 @@ function renderSettings() {
   $("#btn-settings-save").disabled = !dirty && cfgState.revision !== null;
   $("#btn-settings-discard").disabled = !dirty;
   $("#settings-dirty").classList.toggle("hidden", !dirty);
+}
+
+function renderEssentials(body) {
+  body.append(el("p", { class: "cfg-intro", text:
+    "Escolha a pasta base e diga onde estão suas coisas. Preencha só o que você usa: "
+    + "um step sem a pasta dele fica desmarcado, e o resto já tem um padrão." }));
+  const box = el("div", { class: "cfg-group" });
+  for (const dotted of ESSENTIAL_FIELDS) {
+    const path = dotted.split(".");
+    const [section] = cfgUnwrap(cfgState.schema.properties[path[0]]);
+    box.append(renderField(section.properties[path[1]], path, false));
+  }
+  body.append(box);
 }
 
 /* Erros que nenhum campo da tela mostra: sem seção ("(config)", nome desconhecido)
@@ -323,12 +349,13 @@ function renderField(rawSpec, path, required) {
                        renderSettings();
                      } }, "↺")
     : null;
-  const label = path[path.length - 1];
+  const label = rawSpec.label || spec.label || path[path.length - 1];
   return el("div", { class: `cfg-field${error ? " has-error" : ""}${stored !== undefined ? " is-set" : ""}` },
     el("div", { class: "cfg-head" },
-      el("label", { for: id, class: "cfg-label mono", text: required ? `${label} *` : label }),
+      el("label", { for: id, class: "cfg-label", text: required ? `${label} *` : label }),
       reset),
     control,
+    el("div", { class: "cfg-key", text: dotted }),
     rawSpec.description || spec.description
       ? el("div", { class: "cfg-help", text: rawSpec.description || spec.description }) : null,
     el("div", { class: "cfg-default", text: stored === undefined

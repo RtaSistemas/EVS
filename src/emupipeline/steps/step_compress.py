@@ -104,6 +104,7 @@ class RomCompressor(WholeRunStep):
         ),
         pipeline_order=25,
         destructive=True,
+        needs=("paths.input_roms",),
     )
     default_skip_hints = {
         "skipped_exists": (

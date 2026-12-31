@@ -50,6 +50,16 @@ class TestInfo:
         assert paths["dat_file"]["status"] == "missing"
         assert paths["output_xml"]["status"] == "pending"
 
+    def test_an_output_folder_is_not_reported_as_a_problem(self, client, tmp_project: Path) -> None:
+        """O programa cria a pasta de saída: vermelho ali parecia erro de configuração."""
+        import shutil
+
+        shutil.rmtree(tmp_project / "output")
+        paths = {p["key"]: p["status"] for p in client.get("/api/info").json()["paths"]}
+        outputs = {key: status for key, status in paths.items() if key.startswith("output_")}
+        assert len(outputs) == 5 and set(outputs.values()) == {"pending"}
+        assert paths["images"] == "missing"
+
     def test_info_without_config_reports_error(self, client) -> None:
         with patch("emupipeline.web.server._load_cfg", return_value=(None, "sem config")):
             data = client.get("/api/info").json()
@@ -80,6 +90,29 @@ class TestInfo:
                         "optimize_videos"):  # fmt: skip
             assert any(".emupipeline-original" in w for w in steps[step_id]["warnings"]), step_id
         assert steps["compare_folders"]["warnings"] == []
+
+    def test_a_step_says_which_input_it_lacks(self, client, tmp_project: Path) -> None:
+        import shutil
+
+        def lacks() -> dict[str, list[str]]:
+            steps = client.get("/api/steps").json()["steps"]
+            return {s["id"]: [m["key"] for m in s["missing_paths"]] for s in steps}
+
+        assert lacks()["rom_manager"] == ["paths.dat_file"]
+        shutil.rmtree(tmp_project / "source" / "roms")
+        assert lacks()["rom_manager"] == ["paths.input_roms", "paths.dat_file"]
+        assert lacks()["ports_launchers"] == ["ports.source_dir"]  # não configurado
+        labels = {s["id"]: s["missing_paths"] for s in client.get("/api/steps").json()["steps"]}
+        assert labels["dat_split"] == [{"key": "paths.dat_file", "label": "DAT mestre"}]
+
+    def test_every_step_input_is_a_real_field(self) -> None:
+        from emupipeline.core.config_labels import LABELS
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        autodiscover()
+        needs = {cls.meta.id: cls.meta.needs for cls in get_all_steps().values()}
+        assert all(needs.values()), needs
+        assert {key for keys in needs.values() for key in keys} <= set(LABELS)
 
     def test_env_lists_tools(self, client) -> None:
         with patch("shutil.which", return_value=None):

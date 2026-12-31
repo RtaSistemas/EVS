@@ -14,11 +14,12 @@ from typing import Any
 
 from emupipeline.core import settings
 from emupipeline.core.config import parse
-from emupipeline.core.config_schema import ConfigError, ConfigSchema
+from emupipeline.core.config_labels import labelled_schema
+from emupipeline.core.config_schema import ConfigError
 
 
 def _schema() -> dict[str, Any]:
-    return ConfigSchema.model_json_schema(by_alias=True)
+    return labelled_schema()
 
 
 def _revision_body(rev: settings.Revision) -> dict[str, Any]:

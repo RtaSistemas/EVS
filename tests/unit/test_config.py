@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -541,6 +542,44 @@ class TestOneFolderPerMedia:
 class TestDescriptions:
     """A tela de Configurações explica cada campo pelo próprio schema (EVS-WO-006 T4)."""
 
+    def test_no_internal_reference_reaches_the_screen(self) -> None:
+        """ "(EVS-WO-005)" e "(D12)" são nossos; para quem usa o programa não dizem nada."""
+        import json
+        import re
+
+        from emupipeline.core.config_schema import ConfigSchema
+
+        text = json.dumps(ConfigSchema.model_json_schema(by_alias=True), ensure_ascii=False)
+        assert re.findall(r"EVS-WO-\d+|\(D\d+\)", text) == []
+
+    def test_every_field_has_a_readable_name(self) -> None:
+        """`crf`, `smart_skip`: a tela mostra um nome; a chave fica ao lado."""
+        from emupipeline.core.config_labels import LABELS, labelled_schema
+
+        def fields(spec: dict[str, Any], prefix: str = "") -> dict[str, str | None]:
+            found: dict[str, str | None] = {}
+            for key, prop in spec.get("properties", {}).items():
+                ref = prop.get("$ref")
+                if ref:
+                    found |= fields(schema["$defs"][ref.rsplit("/", 1)[1]], f"{prefix}{key}.")
+                else:
+                    found[prefix + key] = prop.get("label")
+            return found
+
+        schema = labelled_schema()
+        shown = fields(schema)
+        assert [k for k, label in shown.items() if not label] == []
+        assert sorted(LABELS) == sorted(shown)  # nem falta, nem sobra
+
+    def test_threads_follow_the_machine(self) -> None:
+        from unittest.mock import patch
+
+        from emupipeline.core.config_schema import GlobalConfig
+
+        for cores, threads in ((1, 1), (6, 6), (16, 8), (None, 4)):
+            with patch("os.cpu_count", return_value=cores):
+                assert GlobalConfig().threads == threads
+
     def test_every_field_and_section_has_a_description(self) -> None:
         from emupipeline.core.config_schema import ConfigSchema
 
@@ -615,13 +654,22 @@ class TestRefusalInPortuguese:
         assert error.field == field
         assert message in error.message
 
-    def test_missing_required_path(self, tmp_path) -> None:
+    @pytest.mark.parametrize("paths", [None, {}, {"images": "/srv/fotos"}])
+    def test_only_what_the_user_needs_has_to_be_filled(self, tmp_path, paths) -> None:
+        """Quem só quer ampliar capas não preenche DAT, ROMs e pastas de saída."""
         import emupipeline.core.config as m
 
-        with pytest.raises(m.ConfigError) as info:
-            m.parse({"schema_version": m.SCHEMA_VERSION, "paths": {}}, "teste")
-        missing = {e.field: e.message for e in info.value.errors}
-        assert missing["paths.images"] == "obrigatório"
+        raw = {"schema_version": m.SCHEMA_VERSION, "global": {"base_dir": str(tmp_path)}}
+        if paths is not None:
+            raw["paths"] = paths
+        schema, saved, _ = m.parse(raw, "teste")
+        assert schema.paths.images == Path((paths or {}).get("images", tmp_path / "media"))
+        assert schema.paths.input_roms == tmp_path / "roms"
+        assert schema.paths.dat_file == tmp_path / "dats" / "arcade.dat"
+        assert schema.paths.output_xml == tmp_path / "output" / "gamelist.xml"
+        assert schema.paths.output_logs == tmp_path / "output" / "logs"
+        assert schema.paths.videos is None  # opcional continua desligado
+        assert saved.get("paths") == paths  # o que se guarda é só o que a pessoa escreveu
 
 
 class TestBreakerStepOverrides:

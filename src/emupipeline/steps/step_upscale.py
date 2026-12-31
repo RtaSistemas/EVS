@@ -107,11 +107,12 @@ class Upscaler(BaseProcessor):
     meta = StepMeta(
         id="upscale_images",
         menu_number=7,
-        label="Upscaling de imagens (upscayl / Real-ESRGAN)",
+        label="Ampliar imagens (upscale)",
         group="Imagens",
         description="Aumenta a resolução das imagens com redes neurais (GPU com Vulkan).",
         pipeline_order=999,
         destructive=True,
+        needs=("paths.images",),
     )
     default_stat_labels = {
         "upscaled": "ampliadas (rede neural)",

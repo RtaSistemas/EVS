@@ -26,8 +26,9 @@ from emupipeline.core.pipeline import StepRun, sort_steps
 # Quantos eventos ficam em memória. Um cliente que reconecta depois disso
 # recebe o estado atual por /api/status, não o histórico completo.
 MAX_EVENTS = 5000
-
-# Palavra que o usuário deve digitar para liberar o step de limpeza.
+# O log do painel fala com o usuário: nada de "dry-run" e "failed".
+_MODE_WORDS = {"dry-run": "Simulação", "audit": "Auditoria", "normal": "Execução"}
+_STATUS_WORDS = {"done": "concluída", "failed": "terminou com erro", "cancelled": "cancelada"}
 
 MODES: dict[str, ExecutionMode] = {
     "normal": ExecutionMode.NORMAL,
@@ -325,7 +326,7 @@ class JobManager:
         job.status = "running"
         job.started = time.time()
         self._publish_job(job)
-        log.info(f"Execução {job.id} iniciada no modo {job.mode} com {len(classes)} step(s).")
+        log.info(f"{_MODE_WORDS[job.mode]} iniciada: {len(classes)} step(s).")
         try:
             result = pipeline.run()
             job.status = result.status
@@ -338,6 +339,6 @@ class JobManager:
             log.error(f"Falha geral na execução: {job.error}")
         finally:
             job.finished = time.time()
-            log.info(f"Execução {job.id} terminou: {job.status}.")
+            log.info(f"{_MODE_WORDS[job.mode]} {_STATUS_WORDS.get(job.status, job.status)}.")
             self._publish_job(job)
             remove_global_handler(handler)

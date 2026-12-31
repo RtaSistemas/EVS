@@ -12,6 +12,7 @@ Mudanças em relação à v4:
 from __future__ import annotations
 
 import contextvars
+import itertools
 import logging
 import os
 import subprocess
@@ -74,6 +75,8 @@ _NOT_PROCESSED = frozenset({"error", "dry_run", "audit_recorded", "not_applicabl
 _ALREADY_FINE = NOTHING_TO_DO | {"skipped_exists", "skipped_codec"}
 _MAX_FOLDERS = 10  # pastas não lidas citadas no resumo
 # Resultado interno de run_parallel: o arquivo nem começou (cancelamento); não é contado.
+# Arquivos na fila do executor por worker: nenhum worker espera, e a fila fica curta.
+_QUEUE_PER_WORKER = 4
 _NOT_STARTED = "_not_started"
 
 
@@ -549,31 +552,25 @@ class BaseProcessor(ABC):
         tracker = self.begin_files(total)
 
         with self._make_executor(n_threads) as executor:
-            # Threads não herdam ContextVars: cada tarefa roda numa cópia do contexto
-            # de quem chamou (a execução ativa: config, run_id). Num processo filho o
-            # contexto vem pelo pickle do step (__setstate__).
-            in_threads = isinstance(executor, ThreadPoolExecutor)
-            future_map: dict[Future[tuple[str, float, dict[str, Any]]], Path] = {
-                (
-                    executor.submit(contextvars.copy_context().run, self._safe_process, f)
-                    if in_threads
-                    else executor.submit(self._safe_process, f)
-                ): f
-                for f in files
-            }
-            pending = set(future_map)
-            while pending:
+            future_map: dict[Future[tuple[str, float, dict[str, Any]]], Path] = {}
+            queue = iter(files)
+            pending: set[Future[tuple[str, float, dict[str, Any]]]] = set()
+            while True:
+                # Poucos na fila por vez: esperar por todos revisitaria a lista inteira a
+                # cada arquivo (10 mil arquivos: 50 milhões de visitas).
+                if tracker.tripped is None and not self.cancelled:
+                    room = _QUEUE_PER_WORKER * n_threads - len(pending)
+                    new = {self._submit(executor, f): f for f in itertools.islice(queue, room)}
+                    future_map |= new
+                    pending |= new.keys()
+                if not pending:
+                    break
                 done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
                 for fut in pending:
                     if fut.running():
                         tracker.start(str(future_map[fut]))
                 for fut in done:
-                    if fut.cancelled():
-                        continue
-                    status, seconds, info = fut.result()
-                    if status == _NOT_STARTED:
-                        continue  # cancelado antes de começar: fica fora das contagens
-                    self._finish_file(future_map[fut], status, seconds, info)
+                    self._finish_future(future_map.pop(fut), fut)
                 if tracker.tripped is not None or self.cancelled:
                     # Disjuntor ou cancelamento: os que não começaram são cancelados; os
                     # que estão rodando terminam e são contados normalmente.
@@ -583,6 +580,30 @@ class BaseProcessor(ABC):
                 tracker.tick()
 
         self.end_files()
+
+    def _finish_future(
+        self, file_path: Path, future: Future[tuple[str, float, dict[str, Any]]]
+    ) -> None:
+        """Conta o resultado de uma tarefa (a que nem começou fica fora das contagens)."""
+        if future.cancelled():
+            return
+        status, seconds, info = future.result()
+        if status != _NOT_STARTED:
+            self._finish_file(file_path, status, seconds, info)
+
+    def _submit(
+        self, executor: Executor, file_path: Path
+    ) -> Future[tuple[str, float, dict[str, Any]]]:
+        """
+        Põe um arquivo na fila do executor.
+
+        Threads não herdam ContextVars: cada tarefa roda numa cópia do contexto de quem
+        chamou (a execução ativa: config, run_id). Num processo filho o contexto vem pelo
+        pickle do step (__setstate__).
+        """
+        if isinstance(executor, ThreadPoolExecutor):
+            return executor.submit(contextvars.copy_context().run, self._safe_process, file_path)
+        return executor.submit(self._safe_process, file_path)
 
     def _safe_process(self, file_path: Path) -> tuple[str, float, dict[str, Any]]:
         """Roda `process_file` e devolve (resultado, segundos, detalhes de `note()`)."""

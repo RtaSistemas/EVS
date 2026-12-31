@@ -33,6 +33,7 @@ from emupipeline.core.config_schema import (
     ConfigError,
     ConfigSchema,
     FieldError,
+    PathsConfig,
     load_and_validate,
 )
 
@@ -387,7 +388,10 @@ def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any
     base_dir_raw = (work.get("global") or {}).get("base_dir", "~/emupipeline")
     # $VAR como no schema (config_schema._expand_path) e em core.paths.resolve_user_path.
     base = Path(os.path.expandvars(str(base_dir_raw))).expanduser().resolve()
-    paths_raw = work.get("paths") or {}
+    paths_raw = work["paths"] = work.get("paths") or {}
+    for key, field in PathsConfig.model_fields.items():
+        if field.default is not None:  # a pasta padrão também parte do base_dir
+            paths_raw.setdefault(key, str(field.default))
     for key, val in paths_raw.items():
         # Vazio fica como está: o schema recusa (base / "" seria o próprio base_dir).
         if not (isinstance(val, str) and val.strip()):

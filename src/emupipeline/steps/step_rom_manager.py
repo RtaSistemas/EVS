@@ -37,6 +37,7 @@ class RomManager(WholeRunStep):
         description="Usa IGIR para organizar, verificar e renomear ROMs.",
         pipeline_order=20,
         destructive=True,
+        needs=("paths.input_roms", "paths.dat_file"),
     )
     default_stat_labels = {
         "in_library": "na pasta de saída",

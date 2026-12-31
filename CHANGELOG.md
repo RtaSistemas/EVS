@@ -9,6 +9,22 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🚀 Desempenho e uso do painel (2026-12-31)
+
+**Desempenho**
+- **Lotes grandes:** o controle dos arquivos em paralelo ficava mais lento a cada arquivo da lista. Simular 5.000 imagens caiu de 13,4 s para 1,9 s.
+- **Arquivos ao mesmo tempo:** o padrão é um por núcleo da CPU, até 8 (era sempre 4).
+
+**Primeira configuração**
+- A tela abre em **Comece aqui**, com 5 campos. Nenhum caminho é obrigatório: o que ficar vazio usa uma pasta dentro da pasta base.
+- Cada campo tem um nome em português; a chave usada no terminal fica ao lado.
+
+**Steps**
+- Só vem marcado o que dá para rodar. O step diz o que falta (`falta: DAT mestre`), e o botão **Prontos** (antes "Pipeline") diz o que ficou de fora e por quê.
+- A lista de steps vem primeiro, e Simular/Auditar/Executar fica sempre à vista, junto do botão.
+- "apaga arquivos" virou "muda arquivos": os anteriores ficam guardados. A pasta de saída que o programa ainda vai criar não aparece mais em vermelho.
+- **Desfazer** no resultado da execução, sem terminal.
+
 ### ✂️ Removido (2026-12-31)
 
 - **`safety.delete_mode: permanent`:** nada mais é apagado sem volta. O espaço só é liberado com `emupipeline trash purge`.
