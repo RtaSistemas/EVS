@@ -14,7 +14,7 @@ from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import atomic_write
-from emupipeline.core.trash import TrashError
+from emupipeline.core.trash import NOLOAD, TrashError
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -160,6 +160,8 @@ class PortsAutomator(WholeRunStep):
                     )
 
                 changed = self._write(autorun_path, content)
+                # O ES-DE mostra só o .desktop: sem isto, a pasta do autorun.sh seria outro "jogo".
+                (autorun_path.parent / NOLOAD).touch()
                 autorun_path.chmod(0o755)
                 desktop_content = _DESKTOP.format(
                     name=_desktop_string(port_name), autorun=_desktop_arg(str(autorun_path))

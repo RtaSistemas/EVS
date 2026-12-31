@@ -38,7 +38,7 @@ from emupipeline.core.config_schema import (
 )
 
 # Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 class _Refused(Exception):
@@ -247,6 +247,18 @@ def _migrate_6_to_7(raw: dict[str, Any]) -> str:
 
 
 # versão de origem → migração para a seguinte (em memória; o arquivo não muda)
+def _migrate_7_to_8(raw: dict[str, Any]) -> str:
+    """O padrão passou a ser a divisão do ES-DE; quem já tinha config fica como estava (D36)."""
+    raw["schema_version"] = 8
+    _dict_at(raw, "ports").pop("rename_plus_folders", None)  # nenhum step a lia
+    if raw.get("images") is None:
+        raw["images"] = {}
+    if not isinstance(raw["images"], dict) or "organization_mode" in raw["images"]:
+        return ""
+    raw["images"]["organization_mode"] = "subfolders"
+    return "images.organization_mode continua subfolders; para o ES-DE achar as imagens: es-de"
+
+
 _MIGRATIONS = {
     0: _migrate_0_to_1,
     1: _migrate_1_to_2,
@@ -255,6 +267,7 @@ _MIGRATIONS = {
     4: _migrate_4_to_5,
     5: _migrate_5_to_6,
     6: _migrate_6_to_7,
+    7: _migrate_7_to_8,
 }
 
 

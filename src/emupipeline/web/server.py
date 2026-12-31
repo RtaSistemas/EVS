@@ -41,8 +41,8 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from emupipeline.core import presets as preset_mod
-from emupipeline.core.config_labels import LABELS
 from emupipeline.core.exec import spawn
+from emupipeline.core.needs import missing_inputs
 from emupipeline.tools.locate import binary_or_name
 from emupipeline.web import originals_api, preview, settings_api, triage_view
 from emupipeline.web.command_jobs import CommandError, CommandJobs
@@ -117,16 +117,10 @@ def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[
 
 
 def _missing_paths(needs: tuple[str, ...], cfg: Any) -> list[dict[str, str]]:
-    """Entradas do step (StepMeta.needs) sem valor ou que não existem no disco."""
+    """Entradas do step que não existem (core.needs), para a etiqueta "falta: …"."""
     if cfg is None:
         return []
-    missing = []
-    for key in needs:
-        section, _, field = key.partition(".")
-        raw = cfg.get(section, field)
-        if not raw or not Path(str(raw)).expanduser().exists():
-            missing.append({"key": key, "label": LABELS.get(key, key)})
-    return missing
+    return [{"key": m.key, "label": m.label} for m in missing_inputs(needs, cfg)]
 
 
 # /api/open-folder sem o xdg-open: o que instalar, e a pasta para abrir à mão.

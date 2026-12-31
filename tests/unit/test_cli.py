@@ -219,6 +219,59 @@ class TestModesAndOptions:
         assert kwargs["skip_steps"] == {1, 2}
         assert kwargs["stop_on_error"] is False
 
+    def test_pipeline_leaves_out_what_was_never_configured(
+        self, config_factory, tmp_project, sample_dat, capsys
+    ) -> None:
+        """Sem vídeos, o step 8 falhava e o pipeline parava antes do gamelist."""
+        from emupipeline import cli
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory({"paths": {"videos": None}})
+        with (
+            patch("emupipeline.core.pipeline.Pipeline.run") as run,
+            patch("emupipeline.core.pipeline.Pipeline.__init__", return_value=None) as init,
+        ):
+            cli._run_pipeline(mode=ExecutionMode.DRY_RUN)
+        run.assert_called_once()
+        ids = [c.meta.id for c in init.call_args.args[0]]
+        assert "optimize_videos" not in ids and "generate_metadata" in ids
+        assert "Vídeos (paths.videos)" in capsys.readouterr().out
+
+    def test_a_configured_folder_that_is_gone_still_fails(
+        self, config_factory, tmp_project, sample_dat
+    ) -> None:
+        """Disco desligado não pode virar "nada a fazer"."""
+        from emupipeline import cli
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory({"paths": {"videos": str(tmp_project / "disco" / "videos")}})
+        result = cli._run_pipeline(mode=ExecutionMode.DRY_RUN, stop_on_error=False)
+        states = {s.id: s.state for s in result.steps}
+        assert states["optimize_videos"] == "error"
+
+    def test_nothing_configured_says_what_to_do(self, config_factory, tmp_path) -> None:
+        import emupipeline.core.config as m
+        from emupipeline import cli
+        from emupipeline.core import settings
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        base = str(tmp_path / "vazia")
+        settings.save(
+            {"schema_version": m.SCHEMA_VERSION, "global": {"base_dir": base}}, source="teste"
+        )
+        m.reset_config()
+        with pytest.raises(SystemExit, match="emupipeline --web"):
+            cli._run_pipeline(mode=ExecutionMode.DRY_RUN)
+
+    def test_help_lists_the_other_commands(self, capsys) -> None:
+        from emupipeline import cli
+
+        with patch("sys.argv", ["emupipeline", "--help"]), pytest.raises(SystemExit):
+            cli.main()
+        text = capsys.readouterr().out
+        for name in ("config", "tools", "trash", "catalog", "dats", "archive", "upscale-bench"):
+            assert f"emupipeline {name} " in text
+
     def test_run_pipeline_skips_steps(self, config_factory) -> None:
         from emupipeline.core.execution_mode import ExecutionMode
 

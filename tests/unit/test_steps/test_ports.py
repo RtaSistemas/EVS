@@ -857,3 +857,14 @@ class TestEditedLaunchers:
         assert [f.stat().st_ino for f in files] == inodes
         assert not list(out.rglob(".emupipeline-original"))
         assert again.get_stats() == {"up_to_date": 1}
+
+
+class TestEsDe:
+    def test_the_autorun_folder_is_not_listed_as_a_game(self, automator, ports_dir):
+        """O ES-DE mostra .desktop e .sh da pasta ports: o autorun.sh aparecia como outro jogo."""
+        _make_linux_port(ports_dir)
+        automator.run()
+        out = Path(str(automator.config.get("ports", "output_dir")))
+        assert (out / "MyGame.desktop").is_file()
+        assert (out / "MyGame" / "noload.txt").is_file()
+        assert not (out / "noload.txt").exists()  # a pasta dos atalhos é lida

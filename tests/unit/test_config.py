@@ -571,6 +571,23 @@ class TestDescriptions:
         assert [k for k, label in shown.items() if not label] == []
         assert sorted(LABELS) == sorted(shown)  # nem falta, nem sobra
 
+    def test_every_setting_does_something(self) -> None:
+        """`ports.rename_plus_folders` aparecia na tela e nenhum step a lia."""
+        import re
+
+        import emupipeline
+        from emupipeline.core.config_labels import LABELS
+
+        root = Path(emupipeline.__file__).parent
+        schema_only = {"config_schema.py", "config_labels.py", "config.py"}
+        code = "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in root.rglob("*.py")
+            if p.name not in schema_only or p.parent.name != "core"
+        )
+        words = set(re.findall(r"\w+", code))
+        assert [key for key in LABELS if key.rsplit(".", 1)[-1] not in words] == []
+
     def test_threads_follow_the_machine(self) -> None:
         from unittest.mock import patch
 
@@ -999,6 +1016,47 @@ class TestSubfoldersMigration:
 
     def test_default_is_off(self, config_factory):
         assert config_factory().schema.roms.organize_subfolders is False
+
+
+class TestSchema8:
+    """v7 → v8 (D36): quem já tinha a biblioteca organizada continua com a mesma divisão."""
+
+    @pytest.mark.parametrize(
+        ("images", "mode"),
+        [(None, "subfolders"), ({}, "subfolders"), ({"organization_mode": "flat"}, "flat")],
+    )
+    def test_the_layout_does_not_change_alone(self, tmp_path, images, mode) -> None:
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": 7, "global": {"base_dir": str(tmp_path)}}
+        if images is not None:
+            raw["images"] = images
+        schema, saved, _ = m.parse(raw, "teste")
+        assert schema.images.organization_mode == mode
+        assert saved["images"]["organization_mode"] == mode
+
+    def test_a_setting_that_did_nothing_is_gone(self, tmp_path) -> None:
+        import emupipeline.core.config as m
+
+        old = {"schema_version": 7, "ports": {"rename_plus_folders": True, "windows_runner": "w"}}
+        _, saved, _ = m.parse(old | {"global": {"base_dir": str(tmp_path)}}, "teste")
+        assert saved["ports"] == {"windows_runner": "w"}
+
+    def test_new_configuration_follows_es_de(self, tmp_path) -> None:
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": m.SCHEMA_VERSION, "global": {"base_dir": str(tmp_path)}}
+        schema, _, _ = m.parse(raw, "teste")
+        assert schema.images.organization_mode == "es-de"
+        assert schema.images.media_folder == "arcade/covers"
+
+    @pytest.mark.parametrize("bad", ["../fora", "/abs", "a/../b", "", " ", "a//b", ".oculta/x"])
+    def test_media_folder_stays_inside_the_pictures(self, tmp_path, bad) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            m.parse({"schema_version": m.SCHEMA_VERSION, "images": {"media_folder": bad}}, "t")
+        assert [e.field for e in info.value.errors] == ["images.media_folder"]
 
 
 class TestRemovedInSchema7:

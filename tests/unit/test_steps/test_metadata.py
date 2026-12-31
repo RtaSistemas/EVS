@@ -117,9 +117,7 @@ class TestNormalMode:
         game = _parse(roms / "gamelist.xml").find("game")
         assert game is not None and game.findtext("path") == "./sf2.zip"
 
-    def test_rom_outside_the_gamelist_folder_uses_the_full_path(
-        self, dat, config_factory, tmp_project, tmp_path
-    ):
+    def test_paths_are_relative_to_the_rom_folder(self, dat, config_factory, tmp_project, tmp_path):
         xml = tmp_path / "gamelists" / "mame" / "gamelist.xml"
         xml.parent.mkdir(parents=True)
         config_factory({"paths": {"output_xml": str(xml)}})
@@ -129,7 +127,36 @@ class TestNormalMode:
 
         MetadataGenerator(dat=dat).run()
         game = _parse(xml).find("game")
-        assert game is not None and game.findtext("path") == str(rom)
+        # O ES-DE resolve "./" pela pasta do sistema (as ROMs), e grava de volta assim.
+        assert game is not None and game.findtext("path") == "./sf2.zip"
+
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_alternative_emulator_of_es_de(self, dat, config_factory, tmp_project, wrapped):
+        """O ES-DE grava <alternativeEmulator> fora do <gameList>: não é XML de uma raiz só.
+
+        Antes: "ilegível"; o arquivo era trocado e os favoritos sumiam do ES-DE.
+        """
+        xml = tmp_project / "gamelists" / "arcade" / "gamelist.xml"
+        xml.parent.mkdir(parents=True)
+        config_factory({"paths": {"output_xml": str(xml)}})
+        (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
+        choice = "<alternativeEmulator>\n\t<label>FinalBurn Neo</label>\n</alternativeEmulator>"
+        game = "<game><path>./sf2.zip</path><favorite>true</favorite></game>"
+        body = f"<gameList>{choice}{game}</gameList>" if wrapped else (
+            f"{choice}<gameList>{game}</gameList>"
+        )  # fmt: skip
+        xml.write_text(f'<?xml version="1.0"?>\n{body}', encoding="utf-8")
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        MetadataGenerator(dat=dat).run()
+        written = xml.read_text(encoding="utf-8")
+        assert written.count("FinalBurn Neo") == 1 and written.count("<path>") == 1
+        # Fica onde o ES-DE a pôs; as duas formas são lidas por ele.
+        outside = written.index("<alternativeEmulator>") < written.index("<gameList>")
+        assert outside is not wrapped
+        assert "<favorite>true</favorite>" in written and written.startswith("<?xml")
+        MetadataGenerator(dat=dat).run()
+        assert xml.read_text(encoding="utf-8") == written
 
     def test_entry_written_with_the_old_path_is_merged(self, dat, config_factory, tmp_project):
         """Gamelist gravado antes da correção (./roms/sf2.zip): os campos do usuário vêm junto."""
@@ -348,21 +375,23 @@ class TestExistingGamelist:
         "</gameList>"
     )
 
-    def _run(self, dat, config_factory, tmp_project, old: str):
+    def _run(self, dat, config_factory, tmp_project, old: str, errors: int = 0):
         config_factory()
         from emupipeline.steps.step_metadata import MetadataGenerator
 
         (tmp_project / "output" / "roms" / "sf2.zip").write_bytes(b"ROM")
         xml = tmp_project / "output" / "gamelist.xml"
         xml.write_text(old, encoding="utf-8")
-        MetadataGenerator(dat=dat).run()
+        step = MetadataGenerator(dat=dat)
+        step.run()
+        assert step.get_stats().get("error", 0) == errors
         return xml
 
     def test_user_fields_are_kept(self, dat, config_factory, tmp_project):
         """Antes: tree.write apagava favorite/playcount de todos os jogos."""
         xml = self._run(dat, config_factory, tmp_project, self.OLD)
         games = {g.findtext("path"): g for g in _parse(xml).findall("game")}
-        sf2 = games["./roms/sf2.zip"]
+        sf2 = games["./sf2.zip"]
         assert sf2.findtext("favorite") == "true" and sf2.findtext("playcount") == "42"
         assert sf2.findtext("name") == "Nome do usuário"
         assert len(sf2.findall("name")) == 1
@@ -377,11 +406,26 @@ class TestExistingGamelist:
         (kept,) = xml.parent.glob(".emupipeline-original/*/files/gamelist.xml")
         assert kept.read_text(encoding="utf-8") == self.OLD
 
-    def test_unreadable_gamelist_is_kept_and_replaced(self, dat, config_factory, tmp_project):
-        xml = self._run(dat, config_factory, tmp_project, "<gameList><game>")
-        assert [g.findtext("path") for g in _parse(xml).findall("game")] == ["./roms/sf2.zip"]
-        (kept,) = xml.parent.glob(".emupipeline-original/*/files/gamelist.xml")
-        assert kept.read_text(encoding="utf-8") == "<gameList><game>"
+    def test_other_encoding(self, dat, config_factory, tmp_project):
+        config_factory()
+        xml = tmp_project / "output" / "gamelist.xml"
+        text = '<?xml version="1.0" encoding="ISO-8859-1"?><{0}><game><path>./é.chd</path></game></{0}>'
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        xml.write_bytes(text.format("gameList").encode("latin-1"))
+        MetadataGenerator(dat=dat).run()
+        assert [g.findtext("path") for g in _parse(xml).findall("game")] == ["./é.chd"]
+        xml.write_bytes(text.format("outra").encode("latin-1"))
+        step = MetadataGenerator(dat=dat)
+        step.run()
+        assert step.get_stats()["error"] == 1
+
+    @pytest.mark.parametrize("broken", ["<gameList><game>", "<outra/>", ""])
+    def test_unreadable_gamelist_is_not_touched(self, dat, config_factory, tmp_project, broken):
+        """Ele pode ter os favoritos do usuário: o step para e diz o que fazer."""
+        xml = self._run(dat, config_factory, tmp_project, broken, errors=1)
+        assert xml.read_text(encoding="utf-8") == broken
+        assert not (xml.parent / ".emupipeline-original").exists()
 
     def test_second_run_with_nothing_new_does_not_rewrite(self, dat, config_factory, tmp_project):
         """Antes: cada execução regravava o gamelist e guardava uma cópia nos originais."""
@@ -403,7 +447,7 @@ class TestExistingGamelist:
         from emupipeline.steps.step_metadata import MetadataGenerator
 
         MetadataGenerator(dat=dat).run()
-        assert "./roms/kof97.zip" in {g.findtext("path") for g in _parse(xml).findall("game")}
+        assert "./kof97.zip" in {g.findtext("path") for g in _parse(xml).findall("game")}
         assert len(list(xml.parent.glob(".emupipeline-original/*/files/gamelist.xml"))) == 2
 
     def test_no_previous_gamelist_keeps_nothing(self, generator, tmp_project):
@@ -436,22 +480,22 @@ class TestImageLookup:
         found = self._image(
             dat, config_factory, tmp_project, "sf2", "sf2.webp", organization_mode="flat"
         )
-        assert found == "./images/sf2.webp"
+        assert found == str(tmp_project / "output" / "images") + "/sf2.webp"
 
     def test_clone_uses_the_parent_image(self, dat, config_factory, tmp_project):
         found = self._image(dat, config_factory, tmp_project, "sf2ce", "capcom/sf2.png")
-        assert found == "./images/capcom/sf2.png"
+        assert found == str(tmp_project / "output" / "images") + "/capcom/sf2.png"
 
     @pytest.mark.parametrize("ext", [".jpeg", ".gif"])
     def test_other_image_extensions(self, dat, config_factory, tmp_project, ext):
         found = self._image(dat, config_factory, tmp_project, "sf2", f"capcom/sf2{ext}")
-        assert found == f"./images/capcom/sf2{ext}"
+        assert found == str(tmp_project / "output" / "images") + f"/capcom/sf2{ext}"
 
     def test_webp_comes_first(self, dat, config_factory, tmp_project):
         (tmp_project / "output" / "images" / "capcom").mkdir(parents=True, exist_ok=True)
         (tmp_project / "output" / "images" / "capcom" / "sf2.png").write_bytes(b"P")
         found = self._image(dat, config_factory, tmp_project, "sf2", "capcom/sf2.webp")
-        assert found == "./images/capcom/sf2.webp"
+        assert found == str(tmp_project / "output" / "images") + "/capcom/sf2.webp"
 
 
 class TestWhatIsNotReadIsTold:
@@ -538,7 +582,9 @@ class TestTheUserTextWins:
         if exists:
             (tmp_project / "output" / "minha.png").write_bytes(b"PNG")
         game, _ = self._entry(dat, config_factory, tmp_project, "<image>./minha.png</image>")
-        assert game.findtext("image") == ("./minha.png" if exists else "./images/capcom/sf2.webp")
+        assert game.findtext("image") == (
+            "./minha.png" if exists else str(tmp_project / "output/images/capcom/sf2.webp")
+        )
 
 
 class TestCatverProblemsAreTold:

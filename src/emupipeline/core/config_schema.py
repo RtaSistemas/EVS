@@ -52,6 +52,9 @@ RENAMED_V5: dict[tuple[str, ...], str] = {
     ("paths", "input_imgs"): "paths.images_inbox",
     ("paths", "videos_dir"): "paths.videos",
 }
+REMOVED_V8: dict[tuple[str, ...], str] = {
+    ("ports", "rename_plus_folders"): "nunca fez nada",
+}
 REMOVED_V7: dict[tuple[str, ...], str] = {
     ("safety", "delete_mode"): "o que um step substitui sempre fica em .emupipeline-original",
     ("compare", "copy_common"): "o step 4 só compara",
@@ -84,12 +87,12 @@ def _refuse_old_keys(data: Any) -> Any:
     for keys, new in RENAMED_V5.items():
         holder = _dig(data, keys)
         if holder is not None and keys[-1] in holder:
-            raise ValueError(f"{'.'.join(keys)} não existe mais; use {new} (EVS-WO-005)")
-    for removed, ref in ((REMOVED_V5, "EVS-WO-005"), (REMOVED_V7, "D34")):
+            raise ValueError(f"{'.'.join(keys)} não existe mais; use {new}")
+    for removed in (REMOVED_V5, REMOVED_V7, REMOVED_V8):
         for keys, why in removed.items():
             holder = _dig(data, keys)
             if holder is not None and keys[-1] in holder:
-                raise ValueError(f"{'.'.join(keys)} não existe mais: {why} ({ref})")
+                raise ValueError(f"{'.'.join(keys)} não existe mais: {why}")
     return data
 
 
@@ -97,9 +100,7 @@ def _refuse_moved(data: Any, section: str) -> Any:
     if isinstance(data, dict):
         for (sec, key), tool in MOVED_BINARY_KEYS.items():
             if sec == section and key in data:
-                raise ValueError(
-                    f"{section}.{key} não existe mais; use tools.{tool}.path (EVS-WO-003)"
-                )
+                raise ValueError(f"{section}.{key} não existe mais; use tools.{tool}.path")
     return data
 
 
@@ -158,7 +159,7 @@ class PathsConfig(Section):
     input_roms: ExpandedPath = Path("roms")
     """Seus ROMs como estão (entrada do IGIR)."""
     output_roms: ExpandedPath = Path("output/roms")
-    """Onde o IGIR grava os ROMs organizados."""
+    """Onde o IGIR grava os ROMs organizados. No ES-DE: a pasta do sistema (ROMs/arcade)."""
     images: ExpandedPath = Path("media")
     """Biblioteca de imagens: a pasta downloaded_media do ES-DE."""
     images_inbox: ExpandedPath | None = None
@@ -169,7 +170,8 @@ class PathsConfig(Section):
     output_xml: ExpandedPath = Field(
         default=Path("output/gamelist.xml"), json_schema_extra={"kind": "file"}
     )
-    """gamelist.xml gerado para o ES-DE."""
+    """Lista de jogos do step 9. No ES-DE: ~/ES-DE/gamelists/<sistema>/gamelist.xml, com o
+    ES-DE fechado (ao sair ele grava por cima; o que está na pasta das ROMs ele ignora)."""
     output_dats: ExpandedPath = Path("output/dats")
     """Onde ficam os DATs gerados (um por driver)."""
     output_reports: ExpandedPath = Path("output/reports")
@@ -229,8 +231,13 @@ class RomsConfig(Section):
 class ImagesConfig(Section):
     """Organizar imagens (step 5): da caixa de entrada para a biblioteca."""
 
-    organization_mode: str = Field(default="subfolders", pattern="^(subfolders|flat)$")
-    """subfolders: uma pasta por driver (cps1/sf2.png); flat: tudo na mesma pasta."""
+    organization_mode: str = Field(default="es-de", pattern="^(es-de|subfolders|flat)$")
+    """es-de: onde o ES-DE procura (Imagens/arcade/covers), com o mesmo nome e a mesma
+    subpasta da ROM; subfolders: uma pasta por driver (cps1/sf2.png); flat: tudo na mesma pasta."""
+    media_folder: str = "arcade/covers"
+    """Com es-de: a pasta do sistema e o tipo de imagem, dentro de Imagens. O sistema tem o
+    nome da pasta das ROMs (arcade, fbneo, mame, neogeo…); o tipo: covers, screenshots,
+    marquees, titlescreens…"""
     mode: str = Field(default="symlink", pattern="^(symlink|copy)$")
     """symlink: link (não ocupa espaço); copy: cópia (para discos externos)."""
     overwrite: bool = False
@@ -242,6 +249,14 @@ class ImagesConfig(Section):
     fuzzy_action: str = Field(default="place", pattern="^(place|report_only)$")
     """place: coloca os acertos aproximados (o exato sempre vence, e o aproximado nunca
     substitui arquivo que não fomos nós que pusemos); report_only: só relata."""
+
+    @field_validator("media_folder")
+    @classmethod
+    def _relative_folder(cls, v: str) -> str:
+        """Só pastas dentro de `paths.images`, e nenhuma oculta (os steps não leem)."""
+        if any(not part.strip() or part.startswith(".") for part in v.split("/")):
+            raise ValueError("use sistema/tipo, por exemplo arcade/covers (sem / no começo)")
+        return v
 
     @field_validator("valid_extensions")
     @classmethod
@@ -362,7 +377,7 @@ class CompressConfig(Section):
     rvz_level: int = Field(default=5, ge=1, le=9)
     """Nível da compressão do RVZ (1–9)."""
     psp_format: str = Field(default="cso", pattern="^(cso|zso)$")
-    """Formato dos jogos de PSP."""
+    """Formato dos jogos de PSP. O ES-DE lista .cso na pasta psp; .zso não."""
     verify_level: str = Field(default="basic", pattern="^(basic|full)$")
     """basic: CHD/RVZ pela própria ferramenta, CSO/ZSO pelo cabeçalho; full: CSO/ZSO também
     descomprimidos e comparados com a origem (lento). Com delete_original, CSO/ZSO é
@@ -459,9 +474,7 @@ class PortsConfig(Section):
     source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))
     """Pasta com uma pasta por port."""
     output_dir: ExpandedPath = Field(default=Path("~/Emulation/tools/ports_launchers"))
-    """Onde gravar os .desktop."""
-    rename_plus_folders: bool = False
-    """Tira ".plus" do nome das pastas (EmuDeck)."""
+    """Onde gravar os .desktop. Para aparecerem no ES-DE: a pasta ports das ROMs."""
     windows_runner: str = "wine"
     """Programa para executáveis Windows (wine, ou o caminho do WineGE/Proton)."""
     enable_gamemode: bool = False

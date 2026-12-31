@@ -9,6 +9,33 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🎯 Faz o que promete: ES-DE, capa certa, teclado (2026-12-31)
+
+**ES-DE e EmuDeck**
+- As imagens vão para onde o ES-DE procura: `paths.images/<sistema>/<tipo>/<nome da ROM>` (`images.organization_mode: es-de`, o novo padrão, com `images.media_folder`). Uma configuração antiga continua em `subfolders`.
+- Um clone que está na sua pasta de ROMs também ganha imagem.
+- O `gamelist.xml` usa o caminho relativo à pasta de ROMs. Antes era relativo à pasta do próprio arquivo, e o ES-DE não achava os jogos.
+- O emulador escolhido no ES-DE (`<alternativeEmulator>`) não atrapalha mais a leitura e continua no arquivo.
+- Um `gamelist.xml` que não dá para ler não é tocado: o step para com erro. Antes ele era substituído.
+- Atalhos de Ports: o ES-DE mostra só o `.desktop`, não o `autorun.sh` junto.
+
+**Capa no jogo certo** (medido no DAT do FBNeo, 9.355 jogos)
+- Número diferente é outro jogo. A capa de KOF 98 ia para o KOF 97, e a de Mortal Kombat 2 para o 3.
+- O título vale sem o subtítulo e pelo outro nome: Metal Slug, Street Fighter II, Samurai Shodown e Darkstalkers agora casam.
+- O jogo original vence o hack, o bootleg e o homebrew com o mesmo título.
+
+**Terminal**
+- `--pipeline` deixa de fora, com aviso, o step cuja entrada nunca foi configurada. Quem não tinha vídeos ficava sem o `gamelist.xml`. Uma pasta configurada que sumiu continua sendo erro.
+- `emupipeline --help` lista os outros comandos.
+
+**Acessibilidade do painel**
+- Tudo funciona só com o teclado e com zoom de 200%: o foco está sempre visível e nunca atrás da barra.
+- O leitor de tela ouve o andamento e os erros; todo botão tem nome; a página tem títulos.
+- A mensagem de erro fica até ser fechada.
+
+**Removido**
+- `ports.rename_plus_folders`: não fazia nada (schema 8).
+
 ### 🚀 Desempenho e uso do painel (2026-12-31)
 
 **Desempenho**

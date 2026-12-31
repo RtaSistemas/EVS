@@ -12,9 +12,7 @@ Melhorias em relação à v4:
 from __future__ import annotations
 
 import difflib
-import re
 import sqlite3
-import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +21,13 @@ from emupipeline.core import dat_cache
 from emupipeline.core.dat_parser import DatParseError, DatRom, iter_dat, read_header
 from emupipeline.core.hashing import file_sha256
 from emupipeline.core.logger import setup_logger
+from emupipeline.core.titles import (
+    canonical,
+    could_be_same,
+    is_unofficial,
+    normalize_string,
+    variants,
+)
 
 log = setup_logger("DatMaster")
 
@@ -33,21 +38,6 @@ log = setup_logger("DatMaster")
 # ---------------------------------------------------------------------------
 # Funções utilitárias de módulo (reutilizáveis em steps)
 # ---------------------------------------------------------------------------
-
-
-def normalize_string(text: str) -> str:
-    """
-    Normaliza título para comparação case-insensitive sem tags regionais.
-
-    'Street Fighter II (USA) [Rev B]' → 'street fighter ii'
-    """
-    if not text:
-        return ""
-    text = re.sub(r"\s*[\(\[].*?[\)\]]", "", text)
-    text = unicodedata.normalize("NFKD", text).encode("ASCII", "ignore").decode("ASCII")
-    text = text.lower().replace("&", "and")
-    text = re.sub(r"[^a-z0-9\s]", "", text)
-    return re.sub(r"\s+", " ", text).strip()
 
 
 def resolve_driver(sourcefile: str) -> str:
@@ -123,6 +113,11 @@ def _default_cache_db() -> Path | None:
         return None
 
 
+def _title_rank(game: GameInfo) -> tuple[bool, bool, int]:
+    """Quem fica com um título que serve a vários (menor vence; no empate, a ordem do DAT)."""
+    return (is_unofficial(game.description), game.parent != game.name, len(game.name))
+
+
 class DatMaster:
     """
     Carrega DAT XML, constrói índices em memória e responde consultas.
@@ -130,7 +125,9 @@ class DatMaster:
     Índices:
       rom_map   : {rom_name_lower: GameInfo}
       title_map : {clean_title:   GameInfo}   (aponta para parent)
-      _bigrams  : {bigram: set[title]}        (aceleração fuzzy)
+      _titles   : {título canônico: (GameInfo, inteiro?)} — inteiro, ou sem o subtítulo
+      _joined   : {título canônico sem espaços: título canônico}  ("out run" = "outrun")
+      _bigrams  : {bigram: set[título canônico]}        (aceleração fuzzy)
     """
 
     def __init__(self, dat_path: str | Path, cache_dir: str | Path | None = None) -> None:
@@ -143,6 +140,8 @@ class DatMaster:
         self.header_version = ""
         self.rom_map: dict[str, GameInfo] = {}
         self.title_map: dict[str, GameInfo] = {}
+        self._titles: dict[str, tuple[GameInfo, bool]] = {}
+        self._joined: dict[str, str] = {}
         self._bigrams: dict[str, set[str]] = defaultdict(set)
         self._sha1_index: dict[str, list[tuple[GameInfo, DatRom]]] | None = None
         self._crc_index: dict[tuple[int, str], list[tuple[GameInfo, DatRom]]] | None = None
@@ -178,7 +177,7 @@ class DatMaster:
             if cached:
                 for g in cached:
                     self._index_game(GameInfo(**g))
-                self._build_bigram_index()
+                self._build_title_index()
                 log.info(f"Cache válido — {len(self.rom_map)} ROMs carregadas sem ler o XML.")
                 return
         self._parse_xml()
@@ -213,16 +212,42 @@ class DatMaster:
         except DatParseError as exc:
             log.error(f"Erro de parse XML: {exc}")
             self.rom_map, self.title_map = {}, {}
+            self._titles, self._joined = {}, {}
             return
 
-        self._build_bigram_index()
+        self._build_title_index()
         self._save_cache()
         log.info(f"Índice: {len(self.rom_map)} ROMs, {len(self.title_map)} títulos.")
+
+    def _build_title_index(self) -> None:
+        """Um jogo por título: o oficial antes do hack, o parent antes do clone, sf2 antes de sf2ce."""
+        whole: dict[str, list[GameInfo]] = defaultdict(list)
+        short: dict[str, list[GameInfo]] = defaultdict(list)
+        for game in self.rom_map.values():
+            full, cut = variants(game.description)
+            for title in full:
+                whole[title].append(game)
+            for title in cut:
+                short[title].append(game)
+        self._titles = {}
+        for index, is_whole in ((whole, True), (short, False)):
+            for title, games in index.items():
+                if title in self._titles:
+                    continue  # o título inteiro de um jogo vence o cortado de outro
+                ranked = sorted(games, key=_title_rank)
+                best = ranked[0]
+                tied = {g.parent for g in ranked if _title_rank(g) == _title_rank(best)}
+                if is_whole or len(tied) == 1:  # "Dungeons & Dragons" serve a dois: nenhum
+                    self._titles[title] = (best, is_whole)
+        self._joined = {}
+        for title in self._titles:  # os inteiros vêm primeiro
+            self._joined.setdefault(title.replace(" ", ""), title)
+        self._build_bigram_index()
 
     def _build_bigram_index(self) -> None:
         self._bigrams = defaultdict(set)
         self._bigram_len: dict[str, int] = {}
-        for title in self.title_map:
+        for title in self._titles:
             grams = self._bigrams_of(title)
             self._bigram_len[title] = len(grams)  # calculado uma vez, não a cada busca
             for bg in grams:
@@ -297,7 +322,7 @@ class DatMaster:
         fuzzy_threshold: float = 0.80,
     ) -> tuple[GameInfo | None, str | None]:
         """
-        Busca em 3 camadas: exata ROM → exata título → fuzzy.
+        Busca em 3 camadas: exata ROM → exata título → fuzzy (core.titles).
         Retorna (GameInfo, match_type) ou (None, None). O GameInfo é o do jogo casado:
         um clone continua clone (`game.parent` dá o parent).
         """
@@ -323,15 +348,20 @@ class DatMaster:
                 # (step 5: image_stem) e sabe se a imagem é do jogo ou de um clone.
                 return self.rom_map[key], "exact_rom", 1.0
 
-        # 2. Match exato pelo título limpo
-        if stem in self.title_map:
-            return self.title_map[stem], "exact_title", 1.0
+        # 2. O título: inteiro (1.0) ou sem o subtítulo (0.99: perde para o inteiro).
+        name = canonical(Path(filename).stem)
+        title = self._joined.get(name.replace(" ", ""))
+        if title:
+            game, whole = self._titles[title]
+            return game, "exact_title", 1.0 if whole else 0.99
 
-        # 3. Fuzzy com pré-filtragem por bi-gramas
-        scored = self._fuzzy_candidates(stem, fuzzy_threshold)
+        # 3. Fuzzy com pré-filtragem por bi-gramas; número ou palavra diferente é outro jogo
+        scored = [
+            c for c in self._fuzzy_candidates(name, fuzzy_threshold) if could_be_same(name, c[1])
+        ]
         if scored:
             score, best = max(scored)
-            return self.title_map[best], "fuzzy", round(score, 4)
+            return self._titles[best][0], "fuzzy", round(score, 4)
 
         return None, None, 0.0
 

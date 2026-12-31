@@ -90,7 +90,7 @@ class TestMatchLayers:
 
     def test_fuzzy_match(self, organizer, tmp_path):
         """Título com variação pequena deve casar via fuzzy."""
-        src = tmp_path / "King of Fighters 97.png"  # sem "The" → fuzzy match
+        src = tmp_path / "King of Fighterss 97.png"  # sem "The" → fuzzy match
         src.write_bytes(b"PNG")
         out_dir = tmp_path / "out"
         out_dir.mkdir()
@@ -335,7 +335,7 @@ class TestAuditWithoutReport:
 # ---------------------------------------------------------------------------
 
 EXACT = "The King of Fighters 97.png"  # exact_title
-FUZZY_HI = "King of Fighters 97.png"  # fuzzy 0.90
+FUZZY_HI = "King of Fighterss 97.png"  # fuzzy 0.90
 FUZZY_LO = "King of Fighter 97.png"  # fuzzy 0.88
 
 
@@ -1025,6 +1025,57 @@ class TestImageDestination:
         bad_driver = SimpleNamespace(name="ok", parent="", driver="..")
         assert image_stem(tmp_path, bad_driver, "subfolders") is None
         assert image_stem(tmp_path, bad_driver, "flat") == tmp_path / "ok"
+
+
+class TestEsDeLayout:
+    """organization_mode es-de: a imagem fica onde o ES-DE procura, com o nome da ROM."""
+
+    def _run(self, dat, config_factory, tmp_project, **roms):
+        from emupipeline.steps.step_organize import ImageOrganizer
+
+        config_factory({"images": {"organization_mode": "es-de", "mode": "copy"}, "roms": roms})
+        step = ImageOrganizer(dat=dat)
+        step.run()
+        media = tmp_project / "output" / "images"
+        kept = ".emupipeline-original"
+        pictures = [p for p in media.rglob("*.png") if kept not in p.parts]
+        found = {str(p.relative_to(media)): p.read_bytes() for p in pictures}
+        return step, found
+
+    def test_system_and_media_type_folder(self, dat, config_factory, tmp_project):
+        (tmp_project / "source" / "images" / "kof97.png").write_bytes(b"KOF")
+        _, found = self._run(dat, config_factory, tmp_project)
+        assert found == {"arcade/covers/kof97.png": b"KOF"}
+
+    def test_follows_the_subfolders_of_the_roms(self, dat, config_factory, tmp_project):
+        (tmp_project / "source" / "images" / "kof97.png").write_bytes(b"KOF")
+        _, found = self._run(dat, config_factory, tmp_project, organize_subfolders=True)
+        assert found == {"arcade/covers/snk/kof97.png": b"KOF"}
+
+    def test_a_clone_in_the_library_gets_a_picture_too(self, dat, config_factory, tmp_project):
+        """O ES-DE procura pelo nome da ROM: com sf2ce.zip, sf2.png não aparece."""
+        (tmp_project / "output" / "roms" / "sf2ce.zip").write_bytes(b"ROM")
+        inbox = tmp_project / "source" / "images"
+        (inbox / "sf2.png").write_bytes(b"SF2")
+        step, found = self._run(dat, config_factory, tmp_project)
+        assert found == {"arcade/covers/sf2.png": b"SF2", "arcade/covers/sf2ce.png": b"SF2"}
+        assert step.get_stats()["placed_for_clones"] == 1
+        # A imagem própria do clone vence a do parent; de novo, nada muda.
+        (inbox / "sf2ce.png").write_bytes(b"CE")
+        _, found = self._run(dat, config_factory, tmp_project)
+        assert found == {"arcade/covers/sf2.png": b"SF2", "arcade/covers/sf2ce.png": b"CE"}
+        step, again = self._run(dat, config_factory, tmp_project)
+        assert again == found and "placed_for_clones" not in step.get_stats()
+
+    def test_gamelist_finds_the_same_picture(self, dat, config_factory, tmp_project):
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        (tmp_project / "output" / "roms" / "sf2ce.zip").write_bytes(b"ROM")
+        (tmp_project / "source" / "images" / "sf2.png").write_bytes(b"SF2")
+        self._run(dat, config_factory, tmp_project)
+        MetadataGenerator(dat=dat).run()
+        xml = (tmp_project / "output" / "gamelist.xml").read_text(encoding="utf-8")
+        assert "output/images/arcade/covers/sf2ce.png</image>" in xml
 
 
 class TestCancel:

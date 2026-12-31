@@ -17,6 +17,7 @@ from emupipeline import __version__
 if TYPE_CHECKING:
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
     from emupipeline.core.pipeline import PipelineResult
+    from emupipeline.core.step_interface import StepProtocol
 
 
 def _build_menu() -> str:
@@ -101,6 +102,33 @@ def _run_step_by_number(
     return result
 
 
+def _without_unused(steps: list[type[StepProtocol]]) -> list[type[StepProtocol]]:
+    """
+    Tira do pipeline os steps cuja entrada a pessoa nunca configurou, e diz quais.
+
+    Quem não tem vídeos parava no step 8 e ficava sem o gamelist (step 9). Uma pasta
+    configurada que não existe (disco desligado?) continua sendo erro do step.
+    """
+    from emupipeline.core.config import get_config
+    from emupipeline.core.needs import missing_inputs
+
+    cfg = get_config()
+    kept = []
+    for cls in steps:
+        unused = [m for m in missing_inputs(cls.meta.needs, cfg) if m.unused]
+        if not unused:
+            kept.append(cls)
+            continue
+        what = ", ".join(f"{m.label} ({m.key})" for m in unused)
+        print(f"  – {cls.meta.menu_number:>3}. {cls.meta.label}: fora, falta configurar {what}")
+    if not kept:
+        raise SystemExit(
+            "\nNenhum step do pipeline tem o que precisa. Configure as pastas: "
+            "emupipeline --web, ou emupipeline config set"
+        )
+    return kept
+
+
 def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
     dat: Any = None,
     mode: ExecutionMode | None = None,
@@ -116,7 +144,8 @@ def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções
     from emupipeline.core.registry import autodiscover, get_pipeline_steps
 
     autodiscover()
-    steps = [c for c in get_pipeline_steps() if c.meta.menu_number not in (skip_steps or set())]
+    chosen = [c for c in get_pipeline_steps() if c.meta.menu_number not in (skip_steps or set())]
+    steps = _without_unused(chosen)
     return Pipeline(
         steps,
         mode or _EM.NORMAL,
@@ -153,7 +182,7 @@ def run_full_pipeline(
         return resp == "s"
 
     result = Pipeline(
-        get_pipeline_steps(),
+        _without_unused(get_pipeline_steps()),
         mode,
         audit=audit,
         threads=threads,
@@ -248,10 +277,26 @@ def _check_step_numbers(parser: argparse.ArgumentParser, args: argparse.Namespac
             parser.error(f"--skip: o step {number} não faz parte do pipeline (veja --list-steps)")
 
 
+_COMMANDS = """\
+sem opções, abre o menu numerado. Outros comandos (cada um tem --help):
+  emupipeline config         ver e mudar a configuração, com histórico
+  emupipeline tools          verificar e instalar os programas externos
+  emupipeline trash          listar, restaurar e apagar os originais guardados
+  emupipeline catalog        catálogo das ROMs de cada dispositivo
+  emupipeline dats           baixar e conferir DATs
+  emupipeline archive        empacotar DATs e conferir o pacote
+  emupipeline upscale-bench  medir os modelos de upscale na sua placa
+
+para começar: emupipeline --web
+"""
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="emupipeline",
         description="EmuPipeline v5 — Gerenciador de biblioteca de emulação",
+        epilog=_COMMANDS,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     # O que rodar: um só por vez (antes, --step com --pipeline rodava o pipeline inteiro).
     what = parser.add_mutually_exclusive_group()

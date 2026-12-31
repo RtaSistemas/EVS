@@ -259,6 +259,17 @@ This is a typical layout:
     └── gamelist.xml              <- paths.output_xml
 ```
 
+**To use the program with ES-DE or EmuDeck,** set these paths (the example is for the system `arcade`):
+
+| Key | Value |
+|---|---|
+| `paths.output_roms` | The ROM folder of the system: `~/ROMs/arcade` (EmuDeck: `~/Emulation/roms/arcade`) |
+| `paths.images` | The media folder: `~/ES-DE/downloaded_media` (EmuDeck: `~/Emulation/tools/downloaded_media`) |
+| `images.media_folder` | `arcade/covers` (default): the system, then the type of picture |
+| `paths.output_xml` | `~/ES-DE/gamelists/arcade/gamelist.xml` |
+
+The name of the system is the name of its ROM folder. Close ES-DE before the step that makes `gamelist.xml`.
+
 **You set only what you use.** The first screen of the Control Center (**Comece aqui**) asks for the base folder, your pictures, your ROMs, your videos, and the DAT. A path that you do not set uses a folder in `global.base_dir`: `media`, `roms`, `dats/arcade.dat`, and `output/…` for the results. A step whose input folder does not exist says so in the step list (`falta: …`) and is not selected.
 
 **How deep the steps read.** `scan.recursive` (default `true`) and `scan.max_depth` (default: no limit; `0` = only the folder, `1` = also its direct subfolders). For ES-DE (`downloaded_media/<system>/<type>/file`), `2` is enough. A step never reads a hidden folder (a name that starts with `.`).
@@ -465,6 +476,21 @@ flowchart TD
 | `0.80` | Good balance. **Default.** |
 | `0.0` | Everything matches. Many wrong matches. Do not use. |
 
+**A wrong picture is worse than no picture.** The rules for titles:
+
+- A title in the DAT also counts without its subtitle, and by each of its names: "Metal Slug" finds *Metal Slug - Super Vehicle-001*, and "Samurai Spirits" finds *Samurai Shodown / Samurai Spirits*. A short title that two games share ("Dungeons & Dragons") finds none of them.
+- `2` and `II` are the same, and so are "The Simpsons" and "Simpsons, The".
+- A close match forgives a typing error in a word. It never forgives a different number or an extra word: "KOF 98" is never KOF 97.
+- When several games have the same title, the original game wins over a hack, a bootleg, or a homebrew game.
+
+**Where the picture goes (`images.organization_mode`):**
+
+| Value | Result |
+|---|---|
+| `es-de` | `paths.images/<images.media_folder>/<ROM name>`, where ES-DE looks. If you have a clone in `paths.output_roms`, it gets a picture too: its own, or the one of its family. **Default.** |
+| `subfolders` | One folder for each driver (`cps1/sf2.png`). A configuration from an earlier version keeps this value. |
+| `flat` | Everything in `paths.images`. |
+
 ### 7.6 Convert to WebP (`convert_webp`)
 
 **Goal:** Change PNG and JPG pictures to WebP. The result is about 70% smaller and looks the same.
@@ -571,7 +597,10 @@ flowchart TD
 
 **Output:** `paths.output_xml`
 
-- The game path and the picture path are relative to the folder of `gamelist.xml` (`./sf2.zip`, as EmulationStation reads them). A file outside that folder gets its full path. Put `gamelist.xml` in the ROM folder of the system.
+- The game path is relative to the ROM folder, `paths.output_roms` (`./sf2.zip`), as ES-DE reads it. A picture outside that folder gets its full path.
+- ES-DE reads the file from `~/ES-DE/gamelists/<system>/gamelist.xml`. **Close ES-DE before you run this step:** when it closes, it writes the file again and your new entries are lost.
+- Favorites, play counts, and the emulator that you chose in ES-DE stay in the file.
+- A `gamelist.xml` that the step cannot read is not touched. The step stops with an error.
 - If nothing changed, the file is not written again.
 - **Your text stays.** A name, description, category, or picture that is already in the file (yours, or from a scraper) wins over the one from the DAT. The step fills only what is empty, its own old description (`Driver: …`), and a picture that does not exist any more. To use the text of the DAT, delete the field.
 - If `paths.catver_ini` is set but the file does not exist or has no categories, a warning says so.
@@ -588,6 +617,8 @@ Each sub-folder of `ports.source_dir` is one port. For each port, the step finds
 | Windows | A file in `ports.windows_extensions` (default `.exe`) | The file with `ports.windows_runner` (default `wine`) |
 
 Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` and `mangohud` before the command. For Windows ports, `ports.windows_environment` sets extra variables such as `ESYNC` and `FSYNC`.
+
+Each launcher folder gets a `noload.txt`, so that ES-DE shows the `.desktop` file only and not `autorun.sh` too.
 
 If you edited a launcher, the step makes it again and keeps yours in `.emupipeline-original/`, with a warning. A launcher that did not change is not written.
 
@@ -809,7 +840,7 @@ emupipeline [options]
 | Option | Meaning |
 |---|---|
 | *(no option)* | Open the menu. |
-| `--pipeline` | Run the 7 automatic steps. |
+| `--pipeline` | Run the 7 automatic steps. A step whose folder or file you never set is left out, with a message. A folder that you set but does not exist (a disk that is not connected?) is an error. |
 | `--step N` | Run one step. `N` is the menu number. |
 | `--list-steps` | Show all steps and exit. |
 | `--skip N[,N...]` | With `--pipeline` only: skip these steps. Example: `--skip 6,8`. Each number must be a step of the pipeline. |
@@ -1181,7 +1212,8 @@ mindmap
 | `roms` | `blacklist` | empty | Remove games with these words in the title. |
 | `roms` | `threads_io` | `4` | IGIR threads. Use 2–4 for an HDD, up to 8 for an SSD. |
 | `images` | `mode` | `symlink` | `symlink` or `copy`. Use `copy` for external disks. |
-| `images` | `organization_mode` | `subfolders` | `subfolders` (by driver) or `flat`. |
+| `images` | `organization_mode` | `es-de` | `es-de` (where ES-DE looks), `subfolders` (by driver), or `flat`. |
+| `images` | `media_folder` | `arcade/covers` | With `es-de`: `<system>/<type of picture>` in `paths.images`. |
 | `images` | `fuzzy_threshold` | `0.80` | From 0.0 to 1.0. |
 | `images` | `fuzzy_action` | `place` | `place`: use close matches too. `report_only`: only write close matches in the report. An exact match always wins over a close match. |
 | `webp` | `quality` | `85` | From 1 to 100. |

@@ -61,7 +61,9 @@ class TestRead:
             },
         }  # fmt: skip
         settings.save(old, source="teste")
-        assert settings_api.read()["notes"] == ["paths.output_imgs → paths.images"]
+        notes = settings_api.read()["notes"]
+        assert notes[0] == "paths.output_imgs → paths.images"
+        assert len(notes) == 2 and "organization_mode continua subfolders" in notes[1]
 
 
 class TestSave:

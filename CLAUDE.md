@@ -40,6 +40,8 @@ src/emupipeline/
 │   ├── config_labels.py    nome em português de cada campo (a tela mostra; campo novo entra aqui)
 │   ├── settings.py         banco de configurações com histórico (~/.config/emupipeline, D23)
 │   ├── dat_manager.py      DatMaster: busca exata/fuzzy (search_scored) + identity
+│   ├── titles.py           título de capa × DAT: subtítulo, outro nome, número (D36)
+│   ├── needs.py            o que falta para um step rodar (painel e --pipeline)
 │   ├── dat_cache.py        cache de DAT em SQLite (.cache/dat-cache.db)
 │   ├── dat_parser.py       Leitor de DAT em streaming (rom/disk com size/crc/sha1/md5)
 │   ├── execution_mode.py   ExecutionMode enum + AuditReport thread-safe

@@ -394,6 +394,18 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_config.py::TestDescriptions`, `::TestRefusalInPortuguese`, `test_processor.py::TestLargeBatch`, `test_web_server.py::TestInfo`, `test_panel_browser.py::test_first_run_from_settings_to_undo`.
 
+## D36. O resultado tem que aparecer no ES-DE, no jogo certo
+
+- **Decisão.** O padrão segue o que o ES-DE lê, conferido no código dele: imagem em `<mídia>/<sistema>/<tipo>/<nome da ROM>`, `<path>` relativo à pasta de ROMs do sistema. Configuração anterior ao schema 8 continua em `subfolders`.
+- **Motivo.** Os steps terminavam verdes, e o ES-DE não mostrava nem os jogos nem as capas.
+- **Título (`core/titles.py`).** Uma capa no jogo errado é pior que nenhuma. No aproximado, um erro de digitação passa; número ou palavra diferente, não. O título vale também sem o subtítulo, se só um jogo o tiver, e pelo outro nome (depois de ` / `).
+- **`gamelist.xml` ilegível não é tocado.** Ele pode ter favoritos e contagem de partidas que não existem em outro lugar.
+- **Pipeline no terminal.** Entrada nunca configurada: o step fica fora, com aviso. Configurada e ausente: erro (`core/needs.py`, a mesma regra da etiqueta do painel).
+- **Acessibilidade é teste.** `tests/e2e/browser/keyboard_check.js` percorre o painel só com o teclado, e com zoom.
+- **Não verificado aqui.** O ES-DE de verdade abrindo a biblioteca, e um leitor de tela real.
+- **Data.** 2026-12.
+- **Testes.** `test_titles.py`, `test_organize.py::TestEsDeLayout`, `test_metadata.py`, `test_config.py::TestSchema8`, `test_cli.py::TestModesAndOptions`, `test_panel_browser.py::test_everything_works_from_the_keyboard_and_zoomed`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |
