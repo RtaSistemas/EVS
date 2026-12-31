@@ -56,6 +56,12 @@ button, input, select { font: inherit; color: inherit; }
 .mono { font-family: var(--font-mono); }
 .muted { color: var(--text-dim); }
 .hidden { display: none !important; }
+/* Só para leitor de tela */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:where(h2, h3) { font: inherit; letter-spacing: inherit; margin: 0; }
+h2.card-title::before, .card-title h2::before { content: "▸ " / ""; }
+/* O foco pelo teclado não fica atrás da barra fixa (WCAG 2.4.11) */
+#config-panel { scroll-padding-bottom: 9.5rem; }
 
 /* ── Estrutura ─────────────────────────────────────────────────── */
 
@@ -189,7 +195,6 @@ button, input, select { font: inherit; color: inherit; }
   font-family: var(--font-mono);
   font-size: .8rem;
   padding: .3rem .5rem;
-  outline: none;
   transition: border-color var(--transition);
   width: 100%;
 }
@@ -537,10 +542,13 @@ button, input, select { font: inherit; color: inherit; }
 /* ── Aviso flutuante ───────────────────────────────────────────── */
 
 .toast {
+  /* No alto e no meio: um erro fica até ser fechado, e embaixo cobriria Gravar e Executar. */
   position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  max-width: 420px;
+  top: .6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(420px, calc(100vw - 2rem));
   padding: .6rem .9rem;
   background: var(--panel);
   border: 1px solid var(--border-hi);
@@ -550,6 +558,7 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 6px 24px rgba(0,0,0,.5);
   z-index: 200;
 }
+.toast.error { display: flex; gap: .6rem; align-items: flex-start; }
 .toast.error { border-left-color: var(--error); }
 
 /* ── Telas menores ─────────────────────────────────────────────── */
@@ -560,6 +569,7 @@ button, input, select { font: inherit; color: inherit; }
 
 @media (max-width: 960px) {
   body { overflow: auto; }
+  html { scroll-padding-bottom: 9.5rem; }
   #app { height: auto; min-height: 100vh; }
   #main { grid-template-columns: 1fr; }
   #config-panel, #progress-panel, #side-panel { overflow: visible; border: 0; }
@@ -610,7 +620,7 @@ button, input, select { font: inherit; color: inherit; }
 .cfg-head { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
 .cfg-label { font-size: .76rem; color: var(--text); }
 .cfg-input { width: 100%; background: var(--bg); border: 1px solid var(--border-hi); border-radius: var(--radius); padding: .3rem .45rem; font-size: .76rem; color: var(--text); }
-.cfg-input:focus { outline: none; border-color: var(--accent); }
+.cfg-input:focus { border-color: var(--accent); }
 textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .cfg-path { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; align-items: center; }
 .cfg-help { font-size: .7rem; line-height: 1.4; color: var(--text-dim); }

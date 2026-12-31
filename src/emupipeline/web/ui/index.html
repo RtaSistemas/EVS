@@ -30,17 +30,17 @@
 
       <section class="card">
         <div class="card-title card-title-row">
-          <span>▸ Steps</span>
+          <h2>Steps</h2>
           <span class="title-actions">
-            <button id="btn-preset-pipeline" class="btn-chip" type="button" title="Marca os steps automáticos que têm a pasta e o programa de que precisam">Prontos</button>
-            <button id="btn-preset-none" class="btn-chip" type="button">Nenhum</button>
+            <button id="btn-preset-pipeline" aria-label="Prontos: marcar os steps que dão para rodar" class="btn-chip" type="button" title="Marca os steps automáticos que têm a pasta e o programa de que precisam">Prontos</button>
+            <button id="btn-preset-none" aria-label="Nenhum: desmarcar todos os steps" class="btn-chip" type="button">Nenhum</button>
           </span>
         </div>
         <div id="step-list" class="step-list"><p class="muted">Carregando…</p></div>
       </section>
 
       <section class="card">
-        <div class="card-title">▸ Opções</div>
+        <h2 class="card-title">Opções</h2>
         <label class="checkbox-label" title="Só vale no step 12 (comprimir): confere os CHD, RVZ e CSO que já existem e refaz o que não passar. Os outros steps não leem esta opção.">
           <input id="opt-reverify" type="checkbox"> Conferir de novo os CHD/RVZ/CSO (step 12)
         </label>
@@ -60,13 +60,13 @@
       </section>
 
       <section class="card">
-        <div class="card-title">▸ Pastas</div>
+        <h2 class="card-title">Pastas</h2>
         <ul id="path-list" class="path-list"><li class="muted">Carregando…</li></ul>
         <p class="hint">Para mudar uma pasta: ⚙ Editar.</p>
       </section>
 
       <section class="card">
-        <div class="card-title">▸ Configuração</div>
+        <h2 class="card-title">Configuração</h2>
         <div class="kv">
           <span class="kv-label">Origem</span>
           <span id="config-path" class="kv-value mono" title="">—</span>
@@ -98,7 +98,7 @@
 
       <section class="card">
         <div class="card-title card-title-row">
-          <span>▸ Andamento</span>
+          <h2>Andamento</h2>
           <span id="job-badge" class="badge badge-dim">SEM EXECUÇÃO</span>
         </div>
         <div id="idle-msg" class="idle-msg">
@@ -107,7 +107,7 @@
         </div>
         <div id="job-view" class="hidden">
           <div class="progress-meta"><span id="progress-text">—</span><span id="elapsed" class="mono"></span></div>
-          <div class="progress-track" aria-hidden="true"><div id="progress-fill" class="progress-fill"></div></div>
+          <div id="progress-bar" class="progress-track" role="progressbar" aria-label="Andamento da execução" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill" class="progress-fill"></div></div>
           <ol id="timeline" class="timeline"></ol>
           <p id="job-error" class="job-error hidden" role="alert"></p>
           <p id="job-trash" class="trash-note hidden" role="note"></p>
@@ -116,7 +116,7 @@
 
       <section class="card card-grow log-card">
         <div class="card-title card-title-row">
-          <span>▸ Log</span>
+          <h2>Log</h2>
           <span class="title-actions">
             <select id="log-level" aria-label="Filtrar log">
               <option value="INFO">Tudo</option>
@@ -124,12 +124,12 @@
               <option value="ERROR">Só erros</option>
             </select>
             <label class="checkbox-label"><input id="log-follow" type="checkbox" checked> Seguir</label>
-            <button id="btn-clear-log" class="btn-chip" type="button">Limpar</button>
+            <button id="btn-clear-log" aria-label="Limpar o log" class="btn-chip" type="button">Limpar</button>
           </span>
         </div>
         <div id="log-container" tabindex="0" role="region" aria-label="Log da execução">
           <div id="log-trimmed" class="hint hidden"></div>
-          <div id="log-output" aria-live="polite"></div>
+          <div id="log-output"></div>
         </div>
       </section>
     </main>
@@ -139,10 +139,10 @@
 
       <section class="card">
         <div class="card-title card-title-row">
-          <span>▸ Ferramentas</span>
+          <h2>Ferramentas</h2>
           <span class="title-actions">
-            <button id="btn-env" class="btn-chip" type="button">Verificar</button>
-            <button id="btn-tools-open" class="btn-chip" type="button">Gerenciar</button>
+            <button id="btn-env" aria-label="Verificar as ferramentas" class="btn-chip" type="button">Verificar</button>
+            <button id="btn-tools-open" aria-label="Gerenciar as ferramentas" class="btn-chip" type="button">Gerenciar</button>
           </span>
         </div>
         <ul id="env-list" class="tool-list"><li class="muted">Clique em Verificar.</li></ul>
@@ -150,9 +150,9 @@
 
       <section class="card" id="preview-card">
         <div class="card-title card-title-row">
-          <span>▸ Prévia de preset</span>
+          <h2>Prévia de preset</h2>
           <span class="title-actions">
-            <button id="btn-preview" class="btn-chip" type="button">Ver</button>
+            <button id="btn-preview" aria-label="Ver a prévia" class="btn-chip" type="button">Ver</button>
           </span>
         </div>
         <div class="preview-form">
@@ -175,10 +175,10 @@
 
       <section class="card" id="triage-card">
         <div class="card-title card-title-row">
-          <span>▸ Triagem de imagens</span>
+          <h2>Triagem de imagens</h2>
           <span class="title-actions">
-            <button id="btn-tri-refresh" class="btn-chip" type="button">↻</button>
-            <button id="btn-tri-open" class="btn-chip" type="button" disabled>Ver</button>
+            <button id="btn-tri-refresh" aria-label="Atualizar a triagem" class="btn-chip" type="button">↻</button>
+            <button id="btn-tri-open" aria-label="Ver a triagem" class="btn-chip" type="button" disabled>Ver</button>
           </span>
         </div>
         <p id="tri-summary" class="hint">Carregando…</p>
@@ -186,11 +186,11 @@
 
       <section class="card" id="catalog-card">
         <div class="card-title card-title-row">
-          <span>▸ Catálogo</span>
+          <h2>Catálogo</h2>
           <span class="title-actions">
-            <button id="btn-cat-refresh" class="btn-chip" type="button">↻</button>
-            <button id="btn-cat-dat" class="btn-chip" type="button">DAT…</button>
-            <button id="btn-cat-scan" class="btn-chip" type="button">Varrer…</button>
+            <button id="btn-cat-refresh" aria-label="Atualizar o catálogo" class="btn-chip" type="button">↻</button>
+            <button id="btn-cat-dat" aria-label="DAT… (importar para o catálogo)" class="btn-chip" type="button">DAT…</button>
+            <button id="btn-cat-scan" aria-label="Varrer… (ler um dispositivo para o catálogo)" class="btn-chip" type="button">Varrer…</button>
           </span>
         </div>
         <p id="cat-summary" class="hint">Carregando…</p>
@@ -199,9 +199,9 @@
 
       <section class="card" id="dats-card">
         <div class="card-title card-title-row">
-          <span>▸ DATs da internet</span>
+          <h2>DATs da internet</h2>
           <span class="title-actions">
-            <button id="btn-dats-refresh" class="btn-chip" type="button">↻</button>
+            <button id="btn-dats-refresh" aria-label="Atualizar os DATs" class="btn-chip" type="button">↻</button>
             <button id="btn-dats-fetch" class="btn-chip" type="button">Baixar…</button>
             <button id="btn-dats-pack" class="btn-chip" type="button">Empacotar…</button>
           </span>
@@ -212,9 +212,9 @@
 
       <section class="card" id="bench-card">
         <div class="card-title card-title-row">
-          <span>▸ Benchmark do upscale</span>
+          <h2>Benchmark do upscale</h2>
           <span class="title-actions">
-            <button id="btn-bench-open" class="btn-chip" type="button">Medir…</button>
+            <button id="btn-bench-open" aria-label="Medir… (benchmark do upscale)" class="btn-chip" type="button">Medir…</button>
           </span>
         </div>
         <p class="hint">Mede tempo e fidelidade de cada modelo na sua GPU, para escolher o modelo e o tile.</p>
@@ -222,9 +222,9 @@
 
       <section class="card" id="originals-card">
         <div class="card-title card-title-row">
-          <span>▸ Originais</span>
+          <h2>Originais</h2>
           <span class="title-actions">
-            <button id="btn-orig-refresh" class="btn-chip" type="button">↻</button>
+            <button id="btn-orig-refresh" aria-label="Atualizar os originais" class="btn-chip" type="button">↻</button>
           </span>
         </div>
         <p id="orig-summary" class="hint">Carregando…</p>
@@ -240,10 +240,10 @@
 
       <section class="card card-grow">
         <div class="card-title card-title-row">
-          <span>▸ Relatórios</span>
+          <h2>Relatórios</h2>
           <span class="title-actions">
-            <button id="btn-reports" class="btn-chip" type="button">↻</button>
-            <button id="btn-open-reports" class="btn-chip" type="button" title="Abrir pasta">📂</button>
+            <button id="btn-reports" aria-label="Atualizar os relatórios" class="btn-chip" type="button">↻</button>
+            <button id="btn-open-reports" aria-label="Abrir a pasta de relatórios" class="btn-chip" type="button" title="Abrir pasta">📂</button>
           </span>
         </div>
         <ul id="report-list" class="report-list"><li class="muted">Nenhum relatório.</li></ul>
@@ -255,7 +255,7 @@
 <!-- ── Confirmação de execução real ───────────────────────────────── -->
 <div id="confirm-overlay" class="overlay hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-    <div id="confirm-title" class="modal-title danger">Executar de verdade?</div>
+    <h2 id="confirm-title" class="modal-title danger">Executar de verdade?</h2>
     <p class="modal-text">Neste modo os arquivos mudam. Confira os avisos:</p>
     <ul id="confirm-list" class="warn-list"></ul>
     <div class="modal-actions">
@@ -269,7 +269,7 @@
 <div id="tools-overlay" class="overlay hidden">
   <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="tools-title">
     <div class="modal-head">
-      <div id="tools-title" class="modal-title">Ferramentas</div>
+      <h2 id="tools-title" class="modal-title">Ferramentas</h2>
       <button id="btn-tools-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
     </div>
     <p id="tools-os" class="modal-text muted"></p>
@@ -297,7 +297,7 @@
     <div id="tools-plan" class="tools-plan hidden"></div>
 
     <div id="tools-progress" class="tools-progress hidden">
-      <div class="card-title">▸ Instalação</div>
+      <h2 class="card-title">Instalação</h2>
       <div id="tools-bars"></div>
       <div id="tools-log" class="tools-log mono"></div>
     </div>
@@ -318,7 +318,7 @@
 <!-- ── Faltam ferramentas antes de executar ─────────────────────────── -->
 <div id="missing-overlay" class="overlay hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="missing-title">
-    <div id="missing-title" class="modal-title danger">Faltam ferramentas</div>
+    <h2 id="missing-title" class="modal-title danger">Faltam ferramentas</h2>
     <p class="modal-text">Estes steps não funcionam sem as ferramentas abaixo:</p>
     <ul id="missing-list" class="warn-list"></ul>
     <div class="modal-actions">
@@ -333,7 +333,7 @@
 <div id="settings-overlay" class="overlay hidden">
   <div class="modal modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal-head">
-      <div id="settings-title" class="modal-title">Configurações</div>
+      <h2 id="settings-title" class="modal-title">Configurações</h2>
       <button id="btn-settings-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
     </div>
     <p id="settings-where" class="modal-text muted mono"></p>
@@ -352,7 +352,7 @@
 <div id="tri-overlay" class="overlay hidden">
   <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="tri-title">
     <div class="modal-head">
-      <div id="tri-title" class="modal-title">Triagem de imagens</div>
+      <h2 id="tri-title" class="modal-title">Triagem de imagens</h2>
       <button id="btn-tri-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
     </div>
     <div id="tri-body" class="tri-body"></div>
@@ -363,7 +363,7 @@
 <div id="cmd-overlay" class="overlay hidden">
   <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="cmd-title">
     <div class="modal-head">
-      <div id="cmd-title" class="modal-title">Comando</div>
+      <h2 id="cmd-title" class="modal-title">Comando</h2>
       <button id="btn-cmd-close" class="btn-ghost" type="button" aria-label="Fechar">✕</button>
     </div>
     <div id="cmd-form" class="cmd-form"></div>
@@ -377,7 +377,7 @@
 
 <div id="picker-overlay" class="overlay overlay-top hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
-    <div id="picker-title" class="modal-title">Escolher pasta</div>
+    <h2 id="picker-title" class="modal-title">Escolher pasta</h2>
     <div id="picker-shortcuts" class="picker-shortcuts"></div>
     <input id="picker-goto" class="cfg-input mono" type="text" spellcheck="false" aria-label="Ir para o caminho (Enter)" placeholder="/caminho/completo (Enter)">
     <p id="picker-path" class="modal-text mono"></p>
@@ -391,7 +391,9 @@
   </div>
 </div>
 
-<div id="toast" class="toast hidden" role="status"></div>
+<div id="announce" class="sr-only" role="status"></div>
+<div id="toast" class="toast hidden" role="region" aria-label="Mensagem"><span id="toast-text"></span><button id="btn-toast-close" class="btn-chip hidden" type="button" aria-label="Fechar a mensagem">✕</button></div>
+<div id="announce-error" class="sr-only" role="alert"></div>
 
 <script src="settings.js"></script>
 <script src="originals.js"></script>

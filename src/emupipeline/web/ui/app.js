@@ -124,11 +124,25 @@ function trapTab(e) {
 let toastTimer = null;
 function toast(message, isError = false) {
   const t = $("#toast");
-  t.textContent = message;
+  $("#toast-text").textContent = message;
   t.classList.toggle("error", isError);
   t.classList.remove("hidden");
+  $("#btn-toast-close").classList.toggle("hidden", !isError);
+  announce(message, isError);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add("hidden"), isError ? 7000 : 3500);
+  // Um erro fica até ser fechado; um aviso, o tempo de ler (15 letras por segundo).
+  if (!isError) toastTimer = setTimeout(hideToast, Math.max(4000, message.length * 67));
+}
+
+function hideToast() {
+  $("#toast").classList.add("hidden");
+}
+
+/* Fala com o leitor de tela (a região existe desde o começo: só assim a mudança é lida). */
+function announce(message, isError = false) {
+  const box = $(isError ? "#announce-error" : "#announce");
+  box.textContent = "";
+  setTimeout(() => { box.textContent = message; }, 50);
 }
 
 function fmtTime(ts) {
@@ -278,7 +292,7 @@ async function loadSteps() {
   const box = $("#step-list");
   box.replaceChildren();
   for (const [name, items] of groups) {
-    const g = el("div", { class: "step-group" }, el("div", { class: "step-group-title", text: name }));
+    const g = el("div", { class: "step-group" }, el("h3", { class: "step-group-title", text: name }));
     for (const s of items) {
       const tags = [];
       if (!s.in_pipeline) tags.push(el("span", { class: "tag tag-manual", text: "manual" }));
@@ -482,7 +496,13 @@ function renderJob() {
   const cp = current && current.progress;
   // Dentro do step atual, a barra avança por arquivo.
   const frac = cp && cp.total ? cp.done / cp.total : 0;
-  $("#progress-fill").style.width = `${total ? Math.round(((finished + frac) / total) * 100) : 0}%`;
+  const percent = total ? Math.round(((finished + frac) / total) * 100) : 0;
+  $("#progress-fill").style.width = `${percent}%`;
+  $("#progress-bar").setAttribute("aria-valuenow", percent);
+  // Cada step que começa é anunciado; os arquivos, não (seriam milhares).
+  const speaking = current ? `${job.id}:${current.id}` : "";
+  if (current && state.spoken !== speaking) announce(`Step ${finished + 1} de ${total}: ${current.label}`);
+  state.spoken = speaking;
   let ptext = `${finished}/${total} steps`;
   if (current) {
     ptext = `[${finished + 1}/${total}] ${current.label}`;
@@ -494,7 +514,7 @@ function renderJob() {
   tl.replaceChildren();
   for (const s of job.steps) {
     tl.append(el("li", { class: `tl-item st-${s.state}${s.state === "running" ? " running" : ""}` },
-      el("span", { class: "tl-icon", title: STATE_TEXT[s.state], "aria-label": STATE_TEXT[s.state], text: STATE_ICON[s.state] || "?" }),
+      el("span", { class: "tl-icon", role: "img", title: STATE_TEXT[s.state], "aria-label": STATE_TEXT[s.state], text: STATE_ICON[s.state] || "?" }),
       el("span", { class: "tl-num", text: s.menu_number }),
       el("div", { class: "tl-body" },
         el("div", { class: "tl-label", text: s.label }),
@@ -1060,7 +1080,7 @@ async function requestPlan(action) {
     const needsPassword = data.prefix.needs_root && !toolsState.data.prefix.is_root;
     // O destino e a versão do plano são os que serão instalados (não os da tela na hora do clique).
     toolsState.plan = { action, plans: data.plans, needsPassword, prefix, latest };
-    box.replaceChildren(el("div", { class: "card-title", text: "▸ Plano — confira antes de instalar" }));
+    box.replaceChildren(el("h3", { class: "card-title", text: "Plano: confira antes de instalar" }));
     for (const p of data.plans) {
       const state = p.up_to_date ? "já está na versão mais nova" : (p.installed_version ? `atualiza de ${p.installed_version}` : "nova instalação");
       box.append(el("div", { class: "plan-item" },
@@ -1225,6 +1245,7 @@ function bindEvents() {
   $("#btn-preview").addEventListener("click", showPreview);
   $("#pv-slider").addEventListener("input", syncPreviewWidth);
   $("#btn-open-reports").addEventListener("click", () => openFolder("output_reports"));
+  $("#btn-toast-close").addEventListener("click", hideToast);
   $("#btn-preset-pipeline").addEventListener("click", selectReady);
   $("#btn-preset-none").addEventListener("click", () => setSelection([]));
   $("#btn-clear-log").addEventListener("click", clearLog);

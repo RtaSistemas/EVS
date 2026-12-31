@@ -30,6 +30,7 @@ FIXES_SCRIPT = Path(__file__).with_name("browser") / "fixes_check.js"
 RECONNECT_SCRIPT = Path(__file__).with_name("browser") / "reconnect_check.js"
 A11Y_SCRIPT = Path(__file__).with_name("browser") / "a11y_check.js"
 FIRST_RUN_SCRIPT = Path(__file__).with_name("browser") / "first_run_check.js"
+KEYBOARD_SCRIPT = Path(__file__).with_name("browser") / "keyboard_check.js"
 PC_WINDOWS = [("1366", "768"), ("1920", "1080")]  # D27: só tamanhos de janela de PC
 
 
@@ -145,6 +146,14 @@ def test_first_run_from_settings_to_undo(tmp_path, monkeypatch) -> None:
     assert "Desfeito" in report["after"]
     assert {p: p.read_bytes() for p in covers.glob("*.png")} == pictures
     assert list(covers.glob("*.webp")) == []
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_everything_works_from_the_keyboard_and_zoomed() -> None:
+    """Tab por tudo: nome legível, foco visível e não coberto; leitor de tela; zoom de 400%."""
+    report = _run_with_panel(KEYBOARD_SCRIPT)
+    assert report["problems"] == [], "\n".join(report["problems"])
+    assert report["stops"] > 40
 
 
 @pytest.mark.usefixtures("browser_ready")
