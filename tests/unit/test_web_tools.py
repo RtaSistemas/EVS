@@ -322,7 +322,7 @@ class TestEndpoints:
             assert r.status_code == 202
             client.tool_jobs.wait(5)
         with patch.object(tj.ToolJobs, "running", new=True):
-            r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+            r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
             assert r.status_code == 409
             r = client.post("/api/tools/run", json={"tools": ["chdman"], "prefix": "user"})
             assert r.status_code == 409
@@ -348,7 +348,7 @@ class TestEndpoints:
             steps = {s["id"]: s for s in client.get("/api/steps").json()["steps"]}
         assert [t["id"] for t in steps["optimize_videos"]["missing_tools"]] == ["ffmpeg"]
         assert steps["rom_manager"]["missing_tools"] == []  # enable_igir = false no teste
-        assert steps["kpi_report"]["missing_tools"] == []
+        assert steps["compare_folders"]["missing_tools"] == []
         # D13: ImageMagick e upscayl são obrigatórios para os steps de imagem.
         assert [t["id"] for t in steps["convert_webp"]["missing_tools"]] == ["imagemagick"]
         assert [t["id"] for t in steps["upscale_images"]["missing_tools"]] == [

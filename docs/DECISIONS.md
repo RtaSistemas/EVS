@@ -371,6 +371,18 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_no_file_loss.py`, `test_image_safety_real.py`, `test_transaction.py::TestReplaceDirectoryKeepsTheUsersFiles`, `test_compress.py::TestSheetWithMissingTracks`, `test_space.py::TestDiskFull`, `test_imaging.py::TestSamePicture`.
 
+## D34. Sai o que apaga sem volta e o que não é da função do programa
+
+- **Decisão (dono, 2026-12-31).** De sete sugestões, cinco saíram. Ficaram o step 3 (validar romset) e o step 11 (Ports).
+- **`safety.delete_mode: permanent`.** Era a única opção que apagava arquivo do usuário sem volta (muda a D1). O espaço só volta com `emupipeline trash purge`. Execuções antigas com arquivos apagados de vez ainda aparecem em `trash list`.
+- **Cópia do step 4.** Apagava e recriava uma pasta; foi uma das perdas da D33. O step só lê. `replace_directory` e a marca `.emupipeline-folder` saíram junto.
+- **Step 10 (KPI).** Cada step já mostra o que economizou. O número 10 não é reaproveitado.
+- **Tamanho `deck` do step 16.** Só PC (D27). Os presets perderam o sufixo (`normalizar_capa_tv` → `normalizar_capa`).
+- **PyPI.** O dono prefere o binário; a tag cria só o GitHub Release.
+- **Config.** O esquema 7 tira os campos de quem já os tinha (a nota fica no log de depuração); um preset seu `<nome>_tv` continua em uso.
+- **Data.** 2026-12.
+- **Testes.** `test_config.py::TestRemovedInSchema7`, `test_compare.py::TestOnlyReads`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |

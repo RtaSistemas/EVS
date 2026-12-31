@@ -71,20 +71,14 @@ class TestDiscard:
         assert first.read_bytes() == b"1"
         assert second.name == "a.png.1"
 
-    def test_permanent_mode_deletes_but_records(self, tmp_path: Path) -> None:
-        base = tmp_path / "base"
-        src = _file(base / "a.png")
-        t = Trash(base, "r1", delete_mode="permanent")
-        assert t.discard(src, step="s", reason="x") is None
-        assert not src.exists()
-        (entry,) = _manifest(base / ".emupipeline-original" / "r1")
-        assert entry["trash_path"] is None
-        assert entry["mode"] == "permanent"
-        assert t.summary.permanent == 1
 
-    def test_invalid_mode_refused(self, tmp_path: Path) -> None:
-        with pytest.raises(ValueError, match="delete_mode"):
-            Trash(tmp_path, "r1", delete_mode="shred")
+def _gone(base: Path, run_id: str, src: Path, **kw: Any) -> None:
+    """Como uma versão antiga deixava (`permanent`): apagado, com a linha sem `trash_path`."""
+    held = Trash(base, run_id).discard(src, step="s", reason="x", **kw)
+    held.unlink()
+    manifest = held.parents[1] / "manifest.jsonl"
+    text = manifest.read_text(encoding="utf-8")
+    manifest.write_text(text.replace(json.dumps(str(held)), "null"), encoding="utf-8")
 
 
 class TestRestore:
@@ -248,8 +242,8 @@ class TestListAndPurge:
             pass
 
 
-class TestListRunsReadOnly:
-    """`list_runs(read_only=True)`: lê um banco antigo sem migrar nem ligar o WAL."""
+class TestStateReadOnly:
+    """`state.read_only`: lê um banco antigo sem migrar nem ligar o WAL."""
 
     @staticmethod
     def _old_db(base: Path) -> Path:
@@ -282,10 +276,12 @@ class TestListRunsReadOnly:
         return int(version), str(mode)
 
     def test_read_only_leaves_an_old_database_as_it_is(self, tmp_path: Path) -> None:
+        from emupipeline.core import state
+
         path = self._old_db(tmp_path)
         before = path.read_bytes()
-        (run,) = list_runs(tmp_path, read_only=True)
-        assert (run.run_id, run.files, run.bytes) == ("r1", 1, 8)
+        with state.read_only(tmp_path) as conn:
+            assert conn.execute("SELECT run_id FROM trash_dirs").fetchall() == [("r1",)]
         assert path.read_bytes() == before
         assert self._version_and_mode(path) == (1, "delete")
         assert sorted(p.name for p in path.parent.iterdir()) == ["state.db"]
@@ -301,8 +297,10 @@ class TestListRunsReadOnly:
     def test_read_only_without_a_database_creates_nothing(self, tmp_path: Path) -> None:
         import sqlite3
 
-        with pytest.raises(sqlite3.OperationalError):
-            list_runs(tmp_path, read_only=True)
+        from emupipeline.core import state
+
+        with pytest.raises(sqlite3.OperationalError), state.read_only(tmp_path):
+            pass
         assert list(tmp_path.iterdir()) == []
 
     def test_read_only_refuses_a_newer_database(self, tmp_path: Path) -> None:
@@ -313,8 +311,8 @@ class TestListRunsReadOnly:
         path = self._old_db(tmp_path)
         with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("PRAGMA user_version = 99")
-        with pytest.raises(state.StateError, match="mais nova"):
-            list_runs(tmp_path, read_only=True)
+        with pytest.raises(state.StateError, match="mais nova"), state.read_only(tmp_path):
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -452,8 +450,8 @@ class TestSummaryAndCli:
         def fake_run(self, **kw) -> None:
             self.discard(target, reason="teste")
 
-        with patch.object(get_step("kpi_report"), "run", fake_run):
-            result = Pipeline([get_step("kpi_report")], ExecutionMode.NORMAL).run()
+        with patch.object(get_step("compare_folders"), "run", fake_run):
+            result = Pipeline([get_step("compare_folders")], ExecutionMode.NORMAL).run()
         assert result.trash["files"] == 1
         assert result.trash["bytes"] == 5
         assert result.run_id
@@ -463,8 +461,8 @@ class TestSummaryAndCli:
     def test_summary_line(self) -> None:
         from emupipeline.core.pipeline import trash_summary_line
 
-        assert trash_summary_line(0, 0, 0, "r") is None
-        line = trash_summary_line(3, 2048, 0, "r1")
+        assert trash_summary_line(0, 0, "r") is None
+        line = trash_summary_line(3, 2048, "r1")
         assert line is not None
         assert "3 arquivo(s) na pasta de originais (2.0 KB)" in line
         assert ".emupipeline-original" in line and "lixeira" not in line
@@ -593,7 +591,7 @@ class TestRemainingBranches:
     def test_permanent_entries_are_listed_and_not_restored(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         src = _file(base / "a.png")
-        Trash(base, "r1", delete_mode="permanent").discard(src, step="s", reason="x")
+        _gone(base, "r1", src)
         manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
         manifest.write_text(manifest.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         (info,) = list_runs(base)
@@ -667,13 +665,8 @@ class TestMutationGaps:
         assert t.summary.to_dict() == {
             "files": 2,
             "bytes": 8,
-            "permanent": 0,
             "trash_dirs": [str(base / ".emupipeline-original" / "r1")],
         }
-        p = Trash(base, "r2", delete_mode="permanent")
-        p.discard(_file(base / "c"), step="s", reason="x")
-        p.discard(_file(base / "d"), step="s", reason="x")
-        assert (p.summary.files, p.summary.permanent, p.summary.bytes) == (2, 2, 0)
 
     def test_dangling_symlink_is_moved_without_hash(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -734,9 +727,8 @@ class TestMutationGapsListRestorePurge:
 
     def test_list_counts_permanent_and_entries_without_size(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
-        p = Trash(base, "r1", delete_mode="permanent")
-        p.discard(_file(base / "a"), step="s", reason="x")
-        p.discard(_file(base / "b"), step="s", reason="x")
+        _gone(base, "r1", _file(base / "a"))
+        _gone(base, "r1", _file(base / "b"))
         t = Trash(base, "r2")
         t.discard(_file(base / "c"), step="s", reason="x")
         manifest = base / ".emupipeline-original" / "r2" / "manifest.jsonl"
@@ -751,8 +743,10 @@ class TestMutationGapsListRestorePurge:
     def test_one_skipped_entry_does_not_stop_the_rest(self, tmp_path: Path, first: str) -> None:
         base = tmp_path / "base"
         a, b = _file(base / "a"), _file(base / "b")
-        mode = "permanent" if first == "permanent" else "trash"
-        held = Trash(base, "r1", delete_mode=mode).discard(a, step="s", reason="x")
+        if first == "permanent":
+            _gone(base, "r1", a)
+        else:
+            held = Trash(base, "r1").discard(a, step="s", reason="x")
         if first == "conflict":
             _file(a, b"novo")
         if first == "corrupt":
@@ -831,11 +825,6 @@ class TestOriginalsFolder:
         t.discard(_file(base / "b.zip"), step="s", reason="x")
         marker = base / ".emupipeline-original" / "noload.txt"
         assert marker.is_file() and marker.read_bytes() == b""
-
-    def test_permanent_mode_also_marks_the_folder(self, tmp_path: Path) -> None:
-        base = tmp_path / "base"
-        Trash(base, "r1", delete_mode="permanent").discard(_file(base / "a"), step="s", reason="x")
-        assert (base / ".emupipeline-original" / "noload.txt").is_file()
 
     def test_file_anywhere_stays_in_its_own_folder(self, tmp_path: Path) -> None:
         """Na home, num HD externo, fora do base_dir: sempre ao lado (mesmo disco)."""
@@ -1052,17 +1041,6 @@ class TestRecordedOrNotMoved:
         with patch.object(Trash, "_register", side_effect=boom), pytest.raises(sqlite3.Error):
             Trash(base, "r1").discard(src, step="s", reason="x")
         assert src.read_bytes() == b"conteudo original"
-
-    def test_permanent_mode_records_before_deleting(self, tmp_path: Path) -> None:
-        base = tmp_path / "base"
-        src = _file(base / "a.png")
-        t = Trash(base, "r1", delete_mode="permanent")
-        with (
-            patch.object(Trash, "_write_manifest", side_effect=OSError(errno.ENOSPC, "cheio")),
-            pytest.raises(TrashError, match="não consegui registrar"),
-        ):
-            t.discard(src, step="s", reason="x")
-        assert src.exists() and t.summary.files == 0
 
     def test_in_place_write_of_a_non_utf8_name_keeps_both(self, tmp_path: Path) -> None:
         import os
@@ -1540,9 +1518,7 @@ class TestReplacedByOtherName:
         base = tmp_path / "base"
         avi = _file(base / "kof97.avi", b"avi")
         mp4 = _file(base / "kof97.mp4", b"mp4")
-        Trash(base, "r1", delete_mode="permanent").discard(
-            avi, step="s", reason="x", replaced_by=mp4
-        )
+        _gone(base, "r1", avi, replaced_by=mp4)
         res = restore(base, "r1")
         assert res.permanent == [str(avi)] and res.removed_outputs == []
         assert mp4.exists()

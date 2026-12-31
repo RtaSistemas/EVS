@@ -37,7 +37,7 @@ from emupipeline.core.config_schema import (
 )
 
 # Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 class _Refused(Exception):
@@ -200,6 +200,51 @@ def _migrate_5_to_6(raw: dict[str, Any]) -> str:
     return ""  # nada a dizer
 
 
+def _without_device(name: Any, user: dict[str, Any]) -> Any:
+    """normalizar_capa_deck/_tv → normalizar_capa (um preset seu com o nome antigo fica)."""
+    old = isinstance(name, str) and name.startswith("normalizar_") and name not in user
+    return name.removesuffix("_deck").removesuffix("_tv") if old else name
+
+
+def _dict_at(raw: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """O dicionário em `keys`; um vazio (solto) se não houver."""
+    data: Any = raw
+    for key in keys:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def _migrate_6_to_7(raw: dict[str, Any]) -> str:
+    """Saíram: apagar de vez, a cópia do step 4, o step 10 (KPI) e o tamanho `deck` (D34)."""
+    raw["schema_version"] = 7
+    notes = []
+    if _dict_at(raw, "safety").pop("delete_mode", None) == "permanent":
+        notes.append(
+            "safety.delete_mode: permanent não existe mais: o que um step substitui fica em "
+            ".emupipeline-original e ocupa espaço até emupipeline trash purge"
+        )
+    compare = _dict_at(raw, "compare")
+    copied = compare.pop("copy_common", False)
+    folder = compare.pop("output_dir", None)
+    if copied and folder:
+        notes.append(f"compare.copy_common não existe mais: a pasta {folder} fica como está")
+    _dict_at(raw, "safety", "breaker", "steps").pop("kpi_report", None)
+
+    user = _dict_at(raw, "imaging", "presets")
+    device = _dict_at(raw, "imaging", "normalize").pop("device", "deck")
+    profiles = _dict_at(raw, "imaging", "normalize", "profiles")
+    for media, preset in profiles.items():
+        own = f"{preset}_{device}"
+        profiles[media] = own if own in user else _without_device(preset, user)
+    for keys, field in ((("imaging", "apply"), "preset"), (("upscale",), "post_preset")):
+        holder = _dict_at(raw, *keys)
+        if field in holder:
+            holder[field] = _without_device(holder[field], user)
+    if device == "deck" and _dict_at(raw, "imaging").get("normalize") is not None:
+        notes.append("imaging.normalize.device não existe mais: normalizar usa o de 1920x1080")
+    return "; ".join(notes)
+
+
 # versão de origem → migração para a seguinte (em memória; o arquivo não muda)
 _MIGRATIONS = {
     0: _migrate_0_to_1,
@@ -208,6 +253,7 @@ _MIGRATIONS = {
     3: _migrate_3_to_4,
     4: _migrate_4_to_5,
     5: _migrate_5_to_6,
+    6: _migrate_6_to_7,
 }
 
 
@@ -511,14 +557,11 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
     Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
 
     - Toda pasta pode ficar fora do base_dir, mas nunca ser `/` ou a home inteira.
-    - Pastas que um step apaga ou recria (compare.output_dir, com compare.copy_common)
-      ficam dentro do base_dir e não são, não contêm nem ficam dentro de uma pasta com
-      arquivos do usuário.
+    - O DAT mestre não fica na pasta que o step 1 regrava.
     """
     from emupipeline.core.paths import (
         UnsafePathError,
         ensure_not_root,
-        ensure_within,
         resolve_user_path,
     )
 
@@ -527,64 +570,11 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
         ensure_not_root(base, key="global.base_dir")
         for key, value in _iter_dirs(schema):
             ensure_not_root(resolve_user_path(base, value), key=key)
-        out = str(getattr(schema.compare, "output_dir", "") or "")
-        if out:
-            ensure_within(base, resolve_user_path(base, out), key="compare.output_dir")
     except UnsafePathError as exc:
         raise ConfigError(origin, [FieldError(exc.key, exc.value, exc.reason)]) from None
     master = _master_dat_inside_output_dats(schema, base)
     if master:
         raise ConfigError(origin, master)
-    # Só copiando os arquivos em comum o step apaga e recria compare.output_dir;
-    # desligado, a pasta (sempre preenchida, padrão output/common_files) nem é usada.
-    if out and getattr(schema.compare, "copy_common", False):
-        errors = _compare_output_overlaps(schema, base, out)
-        if errors:
-            raise ConfigError(origin, errors)
-
-
-# Pastas com arquivos do usuário: compare.output_dir (apagada e recriada) não encosta nelas.
-_USER_DATA_DIRS = (
-    ("paths", "images"),
-    ("paths", "images_inbox"),
-    ("paths", "input_roms"),
-    ("paths", "output_roms"),
-    ("paths", "videos"),
-    ("compare", "source_a"),
-    ("compare", "source_b"),
-    ("compress", "output_dir"),
-    ("ports", "source_dir"),
-    ("ports", "output_dir"),
-)
-
-
-def _compare_output_overlaps(schema: Any, base: Path, out: str) -> list[FieldError]:
-    """Um FieldError por pasta de dados que compare.output_dir é, contém ou tem por dentro."""
-    from emupipeline.core.paths import resolve_user_path
-
-    target = resolve_user_path(base, out)
-    errors: list[FieldError] = []
-    for section, name in _USER_DATA_DIRS:
-        value = getattr(getattr(schema, section, None), name, None)
-        if not value:
-            continue
-        other = resolve_user_path(base, value)
-        if other == target:
-            how = "é a mesma pasta que"
-        elif target in other.parents:
-            how = "contém"
-        elif other in target.parents:
-            how = "fica dentro de"
-        else:
-            continue
-        errors.append(
-            FieldError(
-                "compare.output_dir",
-                out,
-                f"{how} {section}.{name} ({other}); o step apaga e recria esta pasta",
-            )
-        )
-    return errors
 
 
 def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:

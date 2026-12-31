@@ -93,7 +93,7 @@ You do not need earlier knowledge. These six words appear in the whole document.
 | **DAT file** | An XML file that lists every correct game and its checksum. FBNeo, MAME, and Redump publish them. |
 | **Driver** | The hardware that a game runs on, for example `cps1` or `neogeo`. The DAT file gives the driver. |
 | **Clone** | A game that is a copy of another game (the *parent*) with small changes. |
-| **Step** | One task in the pipeline, for example "convert pictures". There are 15 steps. |
+| **Step** | One task in the pipeline, for example "convert pictures". There are 14 steps. |
 | **Pipeline** | A group of steps that run one after the other. |
 
 More terms are in the [glossary](#17-glossary).
@@ -283,8 +283,7 @@ flowchart TD
     D --> E["5. Convert to WebP<br/>order 60"]
     E --> F["6. Optimize videos<br/>order 80"]
     F --> G["7. Make gamelist.xml<br/>order 90"]
-    G --> H["8. KPI report<br/>order 100"]
-    H --> Z([Done])
+    G --> Z([Done])
 
     style S fill:#27ae60,color:#fff
     style Z fill:#27ae60,color:#fff
@@ -306,7 +305,7 @@ flowchart LR
         P["11. Port launchers<br/>make .desktop files"]
         R["13. Image presets<br/>sharpen, restore, logo"]
         T["15. Image triage<br/>report only"]
-        N["16. Normalize pictures<br/>size for Deck or TV"]
+        N["16. Normalize pictures<br/>size for a 1080p screen"]
     end
 ```
 
@@ -325,7 +324,6 @@ flowchart LR
     S6 --> S9
     S8 --> S9
     DAT --> S9
-    S9 -->|"gamelist.xml"| S10["KPI report"]
 ```
 
 ### What happens when a step fails
@@ -353,7 +351,6 @@ Each step has a **menu number**. Use it with `--step N`.
 | 7 | Upscale pictures | `upscale_images` | No | No | Images |
 | 8 | Optimize videos | `optimize_videos` | Yes (80) | No | Video & Metadata |
 | 9 | Make gamelist.xml | `generate_metadata` | Yes (90) | Yes | Video & Metadata |
-| 10 | KPI report | `kpi_report` | Yes (100) | No | Video & Metadata |
 | 11 | Port launchers | `ports_launchers` | No | No | Extras |
 | 12 | Compress ROMs | `compress_roms` | Yes (25) | No | ROMs & DATs |
 | 13 | Image presets | `image_presets` | No | No | Images |
@@ -432,9 +429,7 @@ It compares the names of the `.zip` files in `paths.input_roms` with the names i
 
 Two files are the same if they have the same name **and the same content** (SHA-256; only files of equal size are read). A file with the same name and other content is counted apart, not as common. The log names the first 15 files of each group. The per-file report has every file.
 
-If `compare.copy_common` is `true`, the step copies the common files to `compare.output_dir`. If that folder has a file that the step did not write, or a copy that you changed, the step stops, names it, and deletes nothing.
-
-> **Warning:** The step **deletes** `compare.output_dir` and makes it again each time it runs. Do not put your own files in that folder. When `copy_common` is `true`, the configuration refuses an output folder that is, contains or is inside a folder with your files (images, ROMs, videos, the compared folders). The step only replaces a folder that it made itself (it has a hidden `.emupipeline-folder` file), an empty folder, or a folder from an older version that only has files with the names it will copy again; otherwise it stops and deletes nothing. Simulate and audit say when the folder would be refused.
+The step only reads the two folders. It copies nothing and deletes nothing.
 
 ### 7.5 Organize pictures (`organize_images`)
 
@@ -498,7 +493,7 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | `upscale.tile` | `0` (automatic). A smaller number, for example `128`, uses less video memory. |
 | `upscale.gpu_id` | `auto`, or the number of the GPU. |
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
-| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#714-image-presets-image_presets--manual). |
+| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#713-image-presets-image_presets--manual). |
 | `upscale.max_long_side` | A picture with a longer side than this, in pixels, is not enlarged. Default `3840` (4K). `0`: no limit. |
 | `upscale.route` | `true`: measure each picture first. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (`false`: the neural network enlarges every picture). |
 
@@ -579,11 +574,7 @@ flowchart TD
 - **Your text stays.** A name, description, category, or picture that is already in the file (yours, or from a scraper) wins over the one from the DAT. The step fills only what is empty, its own old description (`Driver: …`), and a picture that does not exist any more. To use the text of the DAT, delete the field.
 - If `paths.catver_ini` is set but the file does not exist or has no categories, a warning says so.
 
-### 7.10 KPI report (`kpi_report`)
-
-**Goal:** Show how many files each folder has and how much disk space it uses. It writes `kpi.csv` to `paths.output_reports`. A warning names each folder that does not exist and what could not be counted.
-
-### 7.11 Port launchers (`ports_launchers`) — manual
+### 7.10 Port launchers (`ports_launchers`) — manual
 
 **Goal:** Make a launcher for each "port" (a native Linux game or a Windows game that runs with Wine).
 
@@ -600,7 +591,7 @@ If you edited a launcher, the step makes it again and keeps yours in `.emupipeli
 
 Each name and value goes into `autorun.sh` quoted, so a folder name with spaces, quotes, or `$(…)` cannot run a command. A Linux program runs as `./name` from its folder. A folder whose name has a control character (for example a line break) is skipped with a warning.
 
-### 7.12 Compress ROMs (`compress_roms`)
+### 7.11 Compress ROMs (`compress_roms`)
 
 **Goal:** Change large disc images into small formats, as EmuDeck does. The step finds the system from the **name of the sub-folder** in `paths.input_roms`.
 
@@ -623,7 +614,7 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 - Track names in a `.cue` or `.gdi` can have spaces, with or without quotes.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 
-### 7.13 Image triage (`image_triage`) — manual
+### 7.12 Image triage (`image_triage`) — manual
 
 **Goal:** Find pictures that have a problem. **This step only reads.** It does not change, move, or delete a picture.
 
@@ -641,7 +632,7 @@ The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `tri
 
 The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from a test set of generated pictures (`tests/integration/test_triage_real.py`).
 
-### 7.14 Image presets (`image_presets`) — manual
+### 7.13 Image presets (`image_presets`) — manual
 
 **Goal:** Apply one preset (a list of ImageMagick operations) to a folder of pictures.
 
@@ -663,7 +654,7 @@ The step works in `paths.images`, in place. Each result is read completely befor
 | `scan_antigo` | Old scan: cut the margin, remove noise, correct faded colors. |
 | `capa_desbotada` | Faded or yellow cover: correct each color channel. |
 | `jpeg_ruim` | Noise and JPEG blocks: median filter. |
-| `normalizar_capa_deck`/`_tv`, `normalizar_logo_deck`/`_tv`, `normalizar_tela_deck`/`_tv` | Used by step 16. |
+| `normalizar_capa`, `normalizar_logo`, `normalizar_tela` | Used by step 16. |
 
 The restoration presets were chosen by measurement: on damaged test pictures, each one makes the error to the clean picture smaller (for example, a faded cover from 0.088 to 0.003). See `docs/DECISIONS.md` (D20).
 
@@ -682,24 +673,24 @@ Operations: `unsharp`, `adaptive_sharpen`, `auto_level`, `auto_gamma`, `white_ba
 
 **Preview.** In the Control Center, the **Prévia de preset** card shows one picture before and after a preset, side by side. The picture does not change. The preview files go to `<base_dir>/.cache/previews` (only the 40 newest files are kept).
 
-### 7.15 Normalize pictures (`image_normalize`) — manual
+### 7.14 Normalize pictures (`image_normalize`) — manual
 
 **Goal:** Make covers, logos, and screenshots the correct size for your screen, for ES-DE.
 
-Each media folder of ES-DE has a preset. The step uses the variant for `imaging.normalize.device`:
+Each media folder of ES-DE has a preset, with the size for a 1920×1080 screen:
 
-| Folder | Preset | `deck` (1280×800) | `tv` (1920×1080) |
-|---|---|---|---|
-| `covers`, `backcovers`, `3dboxes`, `physicalmedia` | `normalizar_capa` | fit in 512×512 | fit in 1024×1024 |
-| `marquees` | `normalizar_logo` | cut the margin, white → transparent, fit in 400×160 | fit in 800×320 |
-| `screenshots`, `titlescreens` | `normalizar_tela` | fit in 640×480 | fit in 1280×960 |
+| Folder | Preset | What it does |
+|---|---|---|
+| `covers`, `backcovers`, `3dboxes`, `physicalmedia` | `normalizar_capa` | fit in 1024×1024 |
+| `marquees` | `normalizar_logo` | cut the margin, white → transparent, fit in 800×320 |
+| `screenshots`, `titlescreens` | `normalizar_tela` | fit in 1280×960 |
 
-- The step works in `paths.images`, in place. The previous picture goes to `.emupipeline-original/`. Your library then has the size of **one** device. To change the device later, restore the originals first.
+- The step works in `paths.images`, in place. The previous picture goes to `.emupipeline-original/`. A picture that is already smaller keeps its size.
 - A logo is saved as PNG, because it has transparency.
 - A folder that is not in `imaging.normalize.profiles` is not touched. `miximages` is not in the list: ES-DE makes miximages itself (its offline generator).
-- A picture that was already normalized with the same preset is skipped. With a different `device`, the pictures are normalized again.
+- A picture that was already normalized with the same preset is skipped.
 
-To change the map, set `imaging.normalize.profiles` (folder name → preset name). Your own preset `<name>_deck`/`<name>_tv` is used for each device.
+To change the map, set `imaging.normalize.profiles` (folder name → preset name).
 
 ---
 
@@ -742,7 +733,7 @@ In normal mode, some steps remove or replace your files:
 - *Organize pictures* replaces a picture when `images.overwrite` is `true`.
 - *Image presets* and *Normalize pictures* replace a picture.
 
-By default (`safety.delete_mode: trash`), these files are **not deleted**. Each file goes to a hidden folder `.emupipeline-original/` **in its own folder**:
+These files are **not deleted**. Each file goes to a hidden folder `.emupipeline-original/` **in its own folder**:
 
 ```text
 roms/psx/game.iso   →   roms/psx/.emupipeline-original/20261204-153012-a1b2c3/files/game.iso
@@ -802,7 +793,7 @@ The command is `emupipeline trash`. It also finds the runs of older versions, wh
 
 If a run is on an external disk that is not connected, `trash list` tells you. Connect the disk and try again.
 
-To delete files permanently (nothing kept), set `safety.delete_mode: permanent`. EmuPipeline still writes a list of the deleted files, but you cannot get them back.
+There is no option that deletes them at once: only `emupipeline trash purge` frees the space.
 
 ---
 
@@ -815,7 +806,7 @@ emupipeline [options]
 | Option | Meaning |
 |---|---|
 | *(no option)* | Open the menu. |
-| `--pipeline` | Run the 8 automatic steps. |
+| `--pipeline` | Run the 7 automatic steps. |
 | `--step N` | Run one step. `N` is the menu number. |
 | `--list-steps` | Show all steps and exit. |
 | `--skip N[,N...]` | With `--pipeline` only: skip these steps. Example: `--skip 6,8`. Each number must be a step of the pipeline. |
@@ -925,13 +916,13 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: will be made. | Open a folder in the file manager |
 | **Mode** (left) | Simulate, Audit, or Execute | Set threads, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
-| **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 8 automatic steps |
+| **Steps** (left) | All steps in groups, with tags: `manual`, `needs DAT`, `deletes files` | Select steps, or click **Pipeline** for the 7 automatic steps |
 | **Progress** (center) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run |
 | **Log** (center) | Live log lines | Filter by level, follow, clear |
 | **Tools** (right) | Result of the external tools check | Check again, or click **Manage** |
 | **Tools window** (badge at the top, or **Manage**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
 | **Image triage** (right) | The newest triage report (step 15): empty, blurry, small, and duplicate pictures, with thumbnails | **View** opens the thumbnails. The triage only reports: nothing changes. |
-| **Preset preview** (right, *Prévia de preset*) | One picture before and after a preset | Choose a picture and a preset. Nothing changes on disk. See [section 7.14](#714-image-presets-image_presets--manual). |
+| **Preset preview** (right, *Prévia de preset*) | One picture before and after a preset | Choose a picture and a preset. Nothing changes on disk. See [section 7.13](#713-image-presets-image_presets--manual). |
 | **Catalog** (right) | The ROM catalog: volumes, DATs, and the share of identified files per system | **DAT…** imports DATs. **Scan…** reads a ROM folder of a device (folder picker, device name, threads, full hash). The output of the command shows live. |
 | **Internet DATs** (right, *DATs da internet*) | The DATs that you downloaded, by source, and whether each file is intact | **Download** a DAT, and **Pack** the downloads into a backup pack ("only show" is on by default). See [section 12](#12-download-dats-and-make-backup-packs). |
 | **Upscale benchmark** (right) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
@@ -1167,7 +1158,6 @@ mindmap
     compress
       verify_level
     safety
-      delete_mode
       breaker
     catalog
     tools
@@ -1205,7 +1195,6 @@ mindmap
 | `compress` | `rvz_level` | `5` | From 1 to 9. |
 | `compress` | `psp_format` | `cso` | `cso` or `zso`. |
 | `compress` | `verify_level` | `basic` | `basic` or `full`. `full` also decompresses each CSO/ZSO and compares it with the source. It is slow. With `delete_original: true`, CSO/ZSO always use `full`. |
-| `safety` | `delete_mode` | `trash` | `trash`: removed files are kept in `.emupipeline-original/` next to them ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)). `permanent`: delete them. |
 | `safety` | `breaker.max_consecutive_errors` | `10` | Stop the step after this number of errors in sequence. |
 | `safety` | `breaker.max_error_ratio` | `0.20` | Stop the step when this part of the attempted files fails… |
 | `safety` | `breaker.min_errors` | `3` | …and at least this number of files failed. Skipped files do not count. |
@@ -1222,7 +1211,7 @@ mindmap
 | `catalog` | `ignore_files` | `[]` | File names that the scan skips, for example `*.bak`. `*` and `?` are wildcards. |
 | `catalog` | `ignore_extensions` | `[]` | More file extensions that the scan skips. `!ogg` reads an extension of the standard list. |
 
-> **Check delete settings.** Pictures and videos are changed in place, and `compress.delete_original` removes the source disc images. With `safety.delete_mode: trash` (the default), you can put every previous file back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)).
+> **Check delete settings.** Pictures and videos are changed in place, and `compress.delete_original` removes the source disc images. You can put every previous file back ([section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder)).
 
 ### Environment variable
 
@@ -1242,7 +1231,6 @@ mindmap
 | `gamelist.xml` | gamelist step | `paths.output_xml` | Game list for EmulationStation. |
 | `validation_report.txt` | Validate ROMs | `paths.output_reports` | Missing and extra games. |
 | `unmatched_images.txt` | Organize pictures | `paths.output_reports` | Pictures with no game. |
-| `kpi.csv` | KPI report | `paths.output_reports` | File counts and disk use. |
 | `metrics.json` | `--pipeline` | `paths.output_reports` | Time and counts for each step. |
 | `<step>-<date>.csv` | Steps that handle files one by one (videos, WebP, ROM compression, organize pictures, compare folders), only in Execute mode | `paths.output_reports` | One line for each file: result, reason, size before and after, change in %, seconds, details. Open it in a spreadsheet program. |
 | `audit_report.json`, `audit_report.html` | `--audit` with `--pipeline` | `paths.output_reports` | List of planned actions. |

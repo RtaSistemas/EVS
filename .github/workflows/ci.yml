@@ -296,27 +296,3 @@ jobs:
             | `*.tar.gz` (sdist) | Source distribution |
             | `emupipeline-linux-x86_64.tar.gz` | Binário standalone Linux |
             | `SHA256SUMS.txt` | Checksums de todos os arquivos |
-
-  # ---------------------------------------------------------------------------
-  # Publish to PyPI (apenas em tags v* — depois do GitHub Release)
-  # ---------------------------------------------------------------------------
-  release-pypi:
-    name: Publish to PyPI
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
-    needs: [github-release]
-    if: startsWith(github.ref, 'refs/tags/v')
-    environment: pypi
-
-    permissions:
-      id-token: write   # OIDC para PyPI trusted publishing
-
-    steps:
-      - name: Download dist artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: dist-python
-          path: dist/
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        # Usa OIDC (sem API token necessário quando configurado no PyPI)

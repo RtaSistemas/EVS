@@ -87,7 +87,7 @@ class TestStartValidation:
     def test_unknown_mode_rejected(self, config_factory) -> None:
         config_factory()
         with pytest.raises(JobRequestError, match="Modo"):
-            JobManager().start(["kpi_report"], "fast")
+            JobManager().start(["compare_folders"], "fast")
 
     def test_empty_step_list_rejected(self, config_factory) -> None:
         config_factory()
@@ -102,7 +102,7 @@ class TestStartValidation:
     def test_threads_out_of_range_rejected(self, config_factory) -> None:
         config_factory()
         with pytest.raises(JobRequestError, match="threads"):
-            JobManager().start(["kpi_report"], "dry-run", threads=0)
+            JobManager().start(["compare_folders"], "dry-run", threads=0)
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +114,7 @@ class TestRun:
     def test_dry_run_job_completes_and_publishes_events(self, config_factory) -> None:
         config_factory()
         mgr = JobManager()
-        job = mgr.start(["kpi_report"], "dry-run", wait=True)
+        job = mgr.start(["compare_folders"], "dry-run", wait=True)
 
         assert job.status == "done"
         assert job.steps[0].state == "done"
@@ -125,18 +125,18 @@ class TestRun:
     def test_steps_run_in_pipeline_order(self, config_factory) -> None:
         config_factory()
         mgr = JobManager()
-        job = mgr.start(["kpi_report", "image_triage", "dat_split"], "dry-run", wait=True)
-        assert [s.id for s in job.steps] == ["dat_split", "kpi_report", "image_triage"]
+        job = mgr.start(["compare_folders", "image_triage", "dat_split"], "dry-run", wait=True)
+        assert [s.id for s in job.steps] == ["dat_split", "compare_folders", "image_triage"]
 
     def test_metrics_json_written_to_reports(self, config_factory, tmp_project: Path) -> None:
         config_factory()
-        job = JobManager().start(["kpi_report"], "dry-run", wait=True)
+        job = JobManager().start(["compare_folders"], "dry-run", wait=True)
         assert "metrics.json" in job.reports
         assert (tmp_project / "output" / "reports" / "metrics.json").exists()
 
     def test_audit_mode_writes_audit_reports(self, config_factory, tmp_project: Path) -> None:
         config_factory()
-        job = JobManager().start(["kpi_report"], "audit", wait=True)
+        job = JobManager().start(["compare_folders"], "audit", wait=True)
         reports = tmp_project / "output" / "reports"
         assert "audit_report.html" in job.reports
         assert (reports / "audit_report.json").exists()
@@ -158,16 +158,16 @@ class TestRun:
     def test_logs_reach_event_log(self, config_factory) -> None:
         config_factory()
         mgr = JobManager()
-        mgr.start(["kpi_report"], "dry-run", wait=True)
+        mgr.start(["compare_folders"], "dry-run", wait=True)
         loggers = {e["logger"] for e in mgr.events.since(0) if e["type"] == "log"}
-        assert "KpiReporter" in loggers
+        assert "FolderComparator" in loggers
 
     def test_handler_is_removed_after_job(self, config_factory) -> None:
         from emupipeline.core import logger as logger_mod
 
         config_factory()
         before = list(logger_mod._global_handlers)
-        JobManager().start(["kpi_report"], "dry-run", wait=True)
+        JobManager().start(["compare_folders"], "dry-run", wait=True)
         assert logger_mod._global_handlers == before
 
     def test_threads_override_reaches_step_without_touching_config(self, config_factory) -> None:
@@ -177,7 +177,7 @@ class TestRun:
         cfg = get_config()
 
         seen: list[Any] = []
-        cls = _step_class("kpi_report")
+        cls = _step_class("compare_folders")
         original = cls.run
 
         def spy(self: Any, **kwargs: Any) -> None:
@@ -185,7 +185,7 @@ class TestRun:
             original(self, **kwargs)
 
         with patch.object(cls, "run", spy):
-            JobManager().start(["kpi_report"], "dry-run", threads=7, wait=True)
+            JobManager().start(["compare_folders"], "dry-run", threads=7, wait=True)
         assert seen == [(7, 2)]  # o step vê 7; o config global continua 2
 
 
@@ -204,7 +204,7 @@ class TestErrorsAndCancel:
     def test_stop_on_error_cancels_remaining_steps(self, config_factory) -> None:
         config_factory()
         with patch.object(_step_class("dat_split"), "run", side_effect=RuntimeError("boom")):
-            job = JobManager().start(["dat_split", "kpi_report"], "dry-run", wait=True)
+            job = JobManager().start(["dat_split", "compare_folders"], "dry-run", wait=True)
 
         assert job.steps[0].state == "error"
         assert "boom" in (job.steps[0].error or "")
@@ -218,7 +218,7 @@ class TestErrorsAndCancel:
             self.logger.error("igir não encontrado no PATH.")
 
         with patch.object(_step_class("dat_split"), "run", logs_error):
-            job = JobManager().start(["dat_split", "kpi_report"], "dry-run", wait=True)
+            job = JobManager().start(["dat_split", "compare_folders"], "dry-run", wait=True)
 
         assert job.steps[0].state == "error"
         assert job.steps[0].error == "igir não encontrado no PATH."
@@ -229,7 +229,7 @@ class TestErrorsAndCancel:
         config_factory()
         with patch.object(_step_class("dat_split"), "run", side_effect=RuntimeError("boom")):
             job = JobManager().start(
-                ["dat_split", "kpi_report"], "dry-run", stop_on_error=False, wait=True
+                ["dat_split", "compare_folders"], "dry-run", stop_on_error=False, wait=True
             )
 
         assert job.steps[0].state == "error"
@@ -246,12 +246,12 @@ class TestErrorsAndCancel:
             release.wait(5)
 
         mgr = JobManager()
-        with patch.object(_step_class("kpi_report"), "run", blocking_run):
-            mgr.start(["kpi_report"], "dry-run")
+        with patch.object(_step_class("compare_folders"), "run", blocking_run):
+            mgr.start(["compare_folders"], "dry-run")
             assert started.wait(5)
             assert mgr.running
             with pytest.raises(JobBusyError):
-                mgr.start(["kpi_report"], "dry-run")
+                mgr.start(["compare_folders"], "dry-run")
             release.set()
             mgr.wait(5)
         assert not mgr.running
@@ -267,7 +267,7 @@ class TestErrorsAndCancel:
 
         mgr = JobManager()
         with patch.object(_step_class("dat_split"), "run", blocking_run):
-            job = mgr.start(["dat_split", "kpi_report"], "dry-run")
+            job = mgr.start(["dat_split", "compare_folders"], "dry-run")
             assert started.wait(5)
             assert mgr.cancel() is True
             release.set()
@@ -284,7 +284,7 @@ class TestErrorsAndCancel:
         config_factory()
         mgr = JobManager()
         assert mgr.snapshot()["job"] is None
-        mgr.start(["kpi_report"], "dry-run", wait=True)
+        mgr.start(["compare_folders"], "dry-run", wait=True)
         snap = mgr.snapshot()
         assert snap["running"] is False
         assert snap["job"]["status"] == "done"
@@ -321,11 +321,11 @@ class TestProgressEvents:
 
         config_factory()
         mgr = JobManager()
-        with patch.object(get_step("kpi_report"), "run", fake_run):
-            mgr.start(["kpi_report"], "normal", wait=True)
+        with patch.object(get_step("compare_folders"), "run", fake_run):
+            mgr.start(["compare_folders"], "normal", wait=True)
         events = [e for e in mgr.events.since(0) if e["type"] == "progress"]
         assert events
-        assert events[-1]["step"] == "kpi_report"
+        assert events[-1]["step"] == "compare_folders"
         assert events[-1]["progress"]["done"] == 1
         last_step = [e for e in mgr.events.since(0) if e["type"] == "step"][-1]["step"]
         assert last_step["savings"].startswith("Economia")
@@ -341,7 +341,7 @@ class TestReverify:
 
         config_factory()
         seen: list[bool] = []
-        step_cls = get_all_steps()["kpi_report"]
+        step_cls = get_all_steps()["compare_folders"]
         original = step_cls.run
 
         def spy(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -350,7 +350,7 @@ class TestReverify:
 
         manager = JobManager()
         with patch.object(step_cls, "run", spy):
-            job = manager.start(["kpi_report"], "dry-run", reverify=asked, wait=True)
+            job = manager.start(["compare_folders"], "dry-run", reverify=asked, wait=True)
         assert seen == [asked]
         assert job.to_dict()["reverify"] is asked
 
@@ -361,6 +361,6 @@ class TestRunLock:
 
         cfg = config_factory()
         with runlock.hold(cfg.base_dir, "execução no terminal"):
-            job = JobManager().start(["kpi_report"], "normal", wait=True)
+            job = JobManager().start(["compare_folders"], "normal", wait=True)
         assert job.status == "failed"
         assert job.error is not None and "execução no terminal" in job.error

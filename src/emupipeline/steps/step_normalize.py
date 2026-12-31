@@ -2,8 +2,7 @@
 Step 16 — Normalizar imagens para o frontend (EVS-WO-003 T12; no lugar pela EVS-WO-005).
 
 Cada pasta de mídia (covers, marquees, screenshots…) tem um preset, no tamanho
-do aparelho (`imaging.normalize.device`: deck ou tv). Trabalha em `paths.images`,
-no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
+de uma tela de 1920x1080. Trabalha em `paths.images`, no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
 (`imaging.normalize.profiles`) não é tocada. Preset com transparência grava PNG
 (sf2.jpg → sf2.png). O registro `core.done` evita normalizar de novo, também
 depois de o convert fazer WebP desse PNG (o WebP herda o registro).
@@ -32,7 +31,7 @@ class ImageNormalize(BaseProcessor):
         menu_number=16,
         label="Normalizar imagens para o frontend",
         group="Imagens",
-        description="Capas, logos e telas no tamanho do aparelho (deck ou tv).",
+        description="Capas, logos e telas no tamanho da tela (1920x1080).",
         pipeline_order=999,
         destructive=True,
     )
@@ -52,7 +51,6 @@ class ImageNormalize(BaseProcessor):
     ) -> None:
         super().__init__("ImageNormalize", mode=mode, audit=audit)
         cfg = self.config.get("imaging").normalize
-        self._device = cfg.device
         self._profiles = {k.lower(): v for k, v in cfg.profiles.items()}
         self._src = Path()
         self._chains: dict[str, tuple[str, presets.Chain, str]] = {}
@@ -70,16 +68,14 @@ class ImageNormalize(BaseProcessor):
         if folder is None:
             return
         self._src = folder.resolve()
-        names = {*presets.BUILTIN, *self.config.get("imaging").presets}
-        for media, preset in self._profiles.items():
-            name = presets.for_device(preset, self._device, names) or preset
+        for media, name in self._profiles.items():
             chain = presets.resolve(name)
             key = done.settings_key({"preset": name, "args": chain.args()})
             self._chains[media] = (name, chain, key)
         files = self.scan(self._src, extensions=EXTS)
         files = self.unique_outputs(files, self._dest_of)  # mario.jpg e mario.png → mario.png
         self.announce_space(files)
-        self.logger.info(f"Normalizar ({self._device}): {len(files)} imagem(ns), no lugar")
+        self.logger.info(f"Normalizar: {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
 
     def _profile(self, file_path: Path) -> tuple[str, presets.Chain, str] | None:

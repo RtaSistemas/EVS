@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from typing import TYPE_CHECKING, Any
 
@@ -63,7 +64,14 @@ class TestListing:
         assert (body["total_files"], body["total_bytes"]) == (2, 350)
 
     def test_run_with_only_permanent_entries_is_listed(self, tmp_path: Path) -> None:
-        _keep(tmp_path, delete_mode="permanent")
+        """Uma versão antiga podia apagar de vez: a execução ainda aparece."""
+        _keep(tmp_path)
+        run_dir = tmp_path / "media" / ".emupipeline-original" / RUN
+        (held,) = (run_dir / "files").iterdir()
+        held.unlink()
+        manifest = run_dir / "manifest.jsonl"
+        text = manifest.read_text(encoding="utf-8")
+        manifest.write_text(text.replace(json.dumps(str(held)), "null"), encoding="utf-8")
         (run,) = originals_api.listing(tmp_path)["runs"]
         assert (run["files"], run["permanent"]) == (0, 1)
 

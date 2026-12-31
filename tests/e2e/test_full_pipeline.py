@@ -15,7 +15,7 @@ output/
   roms/       → destino do igir (não exercitado — requer igir)
   images/     → destino da organização de imagens
   upscaled/   → destino do upscaling (não exercitado)
-reports/      → CSV de KPI, validation_report.txt
+reports/      → validation_report.txt
 dats/         → DATs divididos por driver
 ports/        → scripts .sh/.desktop gerados
 test.dat      → DAT mestre sintético (FBNeo/ClrMamePro format)
@@ -24,7 +24,6 @@ config.yaml   → configuração apontando para os dirs sintéticos
 
 from __future__ import annotations
 
-import csv
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -300,54 +299,6 @@ class TestRomValidatorE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 10 — KpiReporter
-# ---------------------------------------------------------------------------
-
-
-class TestKpiReporterE2E:
-    def test_generates_csv_in_normal_mode(self, e2e_env):
-        """KpiReporter cria kpi.csv com colunas corretas em modo NORMAL."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        KpiReporter(mode=ExecutionMode.NORMAL).run()
-
-        csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
-        assert csv_path.exists()
-
-        rows = list(csv.DictReader(csv_path.open(encoding="utf-8")))
-        assert len(rows) >= 1
-        assert "local" in rows[0]
-        assert "arquivos" in rows[0]
-        assert "tamanho_mb" in rows[0]
-
-    def test_dry_run_does_not_write_csv(self, e2e_env):
-        """DRY_RUN não cria kpi.csv."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        KpiReporter(mode=ExecutionMode.DRY_RUN).run()
-
-        csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
-        assert not csv_path.exists()
-
-    def test_audit_does_not_write_csv(self, e2e_env):
-        """AUDIT não cria kpi.csv."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        KpiReporter(mode=ExecutionMode.AUDIT).run()
-
-        csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
-        assert not csv_path.exists()
-
-    def test_stats_count_directories(self, e2e_env):
-        """get_stats() retorna contagem de diretórios analisados."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        step = KpiReporter()
-        step.run()
-        assert step.get_stats().get("directories_analyzed", 0) >= 1
-
-
-# ---------------------------------------------------------------------------
 # Step 9 — MetadataGenerator (gamelist.xml)
 # ---------------------------------------------------------------------------
 
@@ -504,7 +455,7 @@ class TestFullPipelineDryRun:
     escrita de arquivo ocorre nos diretórios de saída (exceto DAT que precisa
     existir para steps seguintes — validado individualmente acima)."""
 
-    STEPS_NEED_DAT = {"validate_roms", "organize_images", "write_metadata"}
+    STEPS_NEED_DAT = {"compare_folders", "organize_images", "write_metadata"}
 
     def test_no_output_files_created(self, e2e_env):
         """Nenhum step em DRY_RUN deve criar arquivos de saída."""

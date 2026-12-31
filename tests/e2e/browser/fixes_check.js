@@ -19,7 +19,7 @@ const { chromium } = require("playwright");
   const dialogs = [];
   page.on("dialog", (d) => { dialogs.push(d.message()); d.accept(); });
   await page.goto(url);
-  await page.waitForSelector('.step-list input[value="kpi_report"]');
+  await page.waitForSelector('.step-list input[value="compare_folders"]');
   await page.waitForTimeout(500);
 
   if (mode === "settings") {
@@ -100,7 +100,7 @@ const { chromium } = require("playwright");
     // 10: uma recusa (409) não apaga o log da execução anterior.
     await page.locator('input[name="mode"][value="dry-run"]').check({ force: true });
     await page.click("#btn-preset-none");
-    await page.locator('#step-list input[value="kpi_report"]').check({ force: true });
+    await page.locator('#step-list input[value="compare_folders"]').check({ force: true });
     await page.click("#btn-run");
     await page.waitForSelector("#job-badge.badge-ok, #job-badge.badge-error", { timeout: 20000 });
     await page.waitForTimeout(300);
@@ -199,7 +199,7 @@ const { chromium } = require("playwright");
 
     // Faltam ferramentas: Voltar devolve o foco ao botão Executar; Tab fica no diálogo.
     await page.click("#btn-preset-none");
-    await page.locator('#step-list input[value="kpi_report"]').check({ force: true });
+    await page.locator('#step-list input[value="compare_folders"]').check({ force: true });
     await page.focus("#btn-run");
     await page.evaluate(() => openMissing(buildPayload(), [{ menu_number: 1, label: "X", missing_tools: [{ id: "chdman", label: "chdman" }] }]));
     for (let i = 0; i < 7; i += 1) await page.keyboard.press("Tab");

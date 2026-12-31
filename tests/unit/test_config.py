@@ -507,14 +507,13 @@ class TestOneFolderPerMedia:
             imaging={
                 "apply": {"preset": "nitidez_suave", "folder": "/a", "output_dir": "/b",
                           "replace_source": True},
-                "normalize": {"device": "tv", "folder": "/c", "output_dir": "/d"},
+                "normalize": {"folder": "/c", "output_dir": "/d"},
                 "triage": {"folder": "/e"},
             },
             webp={"delete_original": False},
             videos={"delete_original": False},
         )  # fmt: skip
         loaded = m.load_config(path)
-        assert loaded.schema.imaging.normalize.device == "tv"
         notes = " ".join(loaded.notes)
         for old in ("imaging.apply.output_dir", "imaging.normalize.output_dir",
                     "imaging.triage.folder", "webp.delete_original",
@@ -603,7 +602,6 @@ class TestRefusalInPortuguese:
             ("videos", {"crf": "alto"}, "videos.crf", "número inteiro"),
             ("images", {"fuzzy_threshold": "x"}, "images.fuzzy_threshold", "número"),
             ("videos", {"codec": "vp9"}, "videos.codec", "libx265, libx264"),
-            ("imaging", {"normalize": {"device": "pc"}}, "imaging.normalize.device", "deck, tv"),
             ("scan", {"profundo": True}, "scan.profundo", "chave desconhecida"),
             ("videos", {"smart_skip": "talvez"}, "videos.smart_skip", "verdadeiro ou falso"),
         ],
@@ -738,7 +736,7 @@ class TestUnknownKeys:
             ("roms", "blaklist", "blacklist"),
             ("webp", "qualitty", "quality"),
             ("upscale", "modell", "model"),
-            ("safety", "delete_mod", "delete_mode"),
+            ("safety", "breaked", "breaker"),
             ("images", "mod", "mode"),
         ],
     )
@@ -835,7 +833,7 @@ class TestPickerKinds:
             "global.base_dir", "paths.input_roms", "paths.output_roms", "paths.images",
             "paths.images_inbox", "paths.videos", "paths.output_dats", "paths.output_reports",
             "paths.output_logs", "paths.dats_dir", "upscale.models_dir", "ports.source_dir", "ports.output_dir",
-            "compare.source_a", "compare.source_b", "compare.output_dir", "compress.output_dir",
+            "compare.source_a", "compare.source_b", "compress.output_dir",
         }  # fmt: skip
 
 
@@ -953,3 +951,84 @@ class TestSubfoldersMigration:
 
     def test_default_is_off(self, config_factory):
         assert config_factory().schema.roms.organize_subfolders is False
+
+
+class TestRemovedInSchema7:
+    """v6 → v7 (D34): o que saiu do programa sai do config, e a nota diz o que muda."""
+
+    @staticmethod
+    def _migrate(raw):
+        from emupipeline.core.config import _migrate_6_to_7
+
+        note = _migrate_6_to_7(raw)
+        assert raw.pop("schema_version") == 7
+        return raw, note
+
+    def test_permanent_deletion_is_off_and_told(self):
+        raw, note = self._migrate({"safety": {"delete_mode": "permanent", "breaker": {}}})
+        assert raw == {"safety": {"breaker": {}}}
+        assert "safety.delete_mode" in note and "emupipeline trash purge" in note
+
+    def test_the_old_default_says_nothing(self):
+        raw, note = self._migrate({"safety": {"delete_mode": "trash"}})
+        assert raw == {"safety": {}} and note == ""
+
+    @pytest.mark.parametrize("on", [True, False])
+    def test_the_copy_of_compare(self, on):
+        raw, note = self._migrate(
+            {"compare": {"source_a": "/a", "copy_common": on, "output_dir": "comum"}}
+        )
+        assert raw == {"compare": {"source_a": "/a"}}
+        assert ("a pasta comum fica como está" in note) is on
+
+    def test_the_breaker_of_the_kpi_step(self):
+        steps = {"kpi_report": {"enabled": False}, "dat_split": {"enabled": False}}
+        raw, _ = self._migrate({"safety": {"breaker": {"steps": steps}}})
+        assert raw["safety"]["breaker"]["steps"] == {"dat_split": {"enabled": False}}
+
+    @pytest.mark.parametrize(("device", "told"), [("deck", True), ("tv", False)])
+    def test_the_device(self, device, told):
+        raw, note = self._migrate(
+            {
+                "imaging": {
+                    "normalize": {"device": device, "profiles": {"covers": "normalizar_capa"}},
+                    "apply": {"preset": f"normalizar_tela_{device}"},
+                },
+                "upscale": {"post_preset": "normalizar_capa_tv"},
+            }
+        )
+        assert raw["imaging"]["normalize"] == {"profiles": {"covers": "normalizar_capa"}}
+        assert raw["imaging"]["apply"] == {"preset": "normalizar_tela"}
+        assert raw["upscale"] == {"post_preset": "normalizar_capa"}
+        assert ("1920x1080" in note) is told
+
+    def test_your_own_variant_goes_on_being_used(self):
+        presets = {"capa_tv": ["strip"], "capa_deck": ["srgb"], "logo": ["strip"]}
+        raw, _ = self._migrate(
+            {
+                "imaging": {
+                    "presets": presets,
+                    "normalize": {
+                        "device": "tv", "profiles": {"covers": "capa", "marquees": "logo"},
+                    },
+                }
+            }
+        )  # fmt: skip
+        assert raw["imaging"]["normalize"]["profiles"] == {"covers": "capa_tv", "marquees": "logo"}
+
+    def test_nothing_to_change(self):
+        assert self._migrate({}) == ({}, "")
+
+    @pytest.mark.parametrize(
+        ("values", "message"),
+        [
+            ({"safety": {"delete_mode": "permanent"}}, "safety.delete_mode não existe mais"),
+            ({"compare": {"copy_common": True}}, "compare.copy_common não existe mais"),
+            ({"imaging": {"normalize": {"device": "tv"}}}, "device não existe mais"),
+        ],
+    )
+    def test_a_new_config_with_them_is_refused_with_the_reason(
+        self, config_factory, values, message
+    ):
+        with pytest.raises(SystemExit, match=message):
+            config_factory(values)

@@ -896,18 +896,15 @@ class _ProcDiscard(BaseProcessor):
 
 
 class TestProcessExecutor:
-    """ExecutorType.PROCESS: o filho usa a mesma execução (run_id, config, delete_mode)."""
+    """ExecutorType.PROCESS: o filho usa a mesma execução (run_id, config)."""
 
-    def test_child_keeps_the_run_id_config_and_delete_mode(self, config_factory) -> None:
+    def test_child_keeps_the_run_id_and_config(self, config_factory) -> None:
         import pickle
-        from dataclasses import replace
 
         from emupipeline.core.run_context import RunContext
-        from emupipeline.core.trash import Trash
 
         cfg = config_factory()
         ctx = RunContext.from_current_config(run_id="20261216-000000-abcdef", app=cfg)
-        ctx = replace(ctx, trash=Trash(ctx.base_dir, ctx.run_id, delete_mode="permanent"))
         step = _ProcDiscard("p")
         step.bind_context(ctx)
         sent = pickle.dumps(step)
@@ -915,7 +912,6 @@ class TestProcessExecutor:
         child = pickle.loads(sent)  # noqa: S301 — dado gerado aqui mesmo
         assert child.context.run_id == "20261216-000000-abcdef"
         assert child.context.trash.run_id == "20261216-000000-abcdef"
-        assert child.context.trash.delete_mode == "permanent"
         assert child.context.base_dir == ctx.base_dir
         assert child.context.app.revision == cfg.revision
         assert child.context.config == cfg.schema

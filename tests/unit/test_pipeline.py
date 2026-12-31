@@ -41,7 +41,7 @@ class TestContext:
 
     def test_step_threads_property(self, config_factory: Any) -> None:
         config_factory()
-        step = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
+        step = make_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, None)
         assert step.threads == 2
         with run_overrides(threads=5):
             assert step.threads == 5
@@ -50,12 +50,12 @@ class TestContext:
 class TestHelpers:
     def test_sort_and_dedupe(self, config_factory: Any) -> None:
         config_factory()
-        order = sort_steps([_cls("kpi_report"), _cls("dat_split"), _cls("kpi_report")])
-        assert [c.meta.id for c in order] == ["dat_split", "kpi_report"]
+        order = sort_steps([_cls("compare_folders"), _cls("dat_split"), _cls("compare_folders")])
+        assert [c.meta.id for c in order] == ["dat_split", "compare_folders"]
 
     def test_make_step_passes_only_accepted_args(self, config_factory: Any) -> None:
         config_factory()
-        kpi = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
+        kpi = make_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, None)
         assert kpi._mode == ExecutionMode.DRY_RUN
 
 
@@ -64,7 +64,7 @@ class TestPipeline:
         config_factory()
         seen: list[str] = []
         p = Pipeline(
-            [_cls("kpi_report")], ExecutionMode.DRY_RUN, on_step=lambda s: seen.append(s.state)
+            [_cls("compare_folders")], ExecutionMode.DRY_RUN, on_step=lambda s: seen.append(s.state)
         )
         result = p.run()
         assert result.status == "done"
@@ -78,7 +78,9 @@ class TestPipeline:
             self.logger.error("igir não encontrado")
 
         with patch.object(_cls("dat_split"), "run", boom):
-            result = Pipeline([_cls("dat_split"), _cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+            result = Pipeline(
+                [_cls("dat_split"), _cls("compare_folders")], ExecutionMode.DRY_RUN
+            ).run()
         assert [s.state for s in result.steps] == ["error", "cancelled"]
         assert result.steps[0].error == "igir não encontrado"
         assert result.status == "failed"
@@ -93,7 +95,9 @@ class TestPipeline:
 
         with patch.object(_cls("dat_split"), "run", side_effect=RuntimeError("x")):
             result = Pipeline(
-                [_cls("dat_split"), _cls("kpi_report")], ExecutionMode.DRY_RUN, decide_continue=ask
+                [_cls("dat_split"), _cls("compare_folders")],
+                ExecutionMode.DRY_RUN,
+                decide_continue=ask,
             ).run()
         assert asked == ["dat_split"]
         assert result.steps[1].state == "done"
@@ -102,7 +106,7 @@ class TestPipeline:
         config_factory()
         cancel = threading.Event()
         cancel.set()
-        result = Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN, cancel=cancel).run()
+        result = Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN, cancel=cancel).run()
         assert result.status == "cancelled"
         assert result.steps[0].state == "cancelled"
 
@@ -110,7 +114,7 @@ class TestPipeline:
         self, config_factory: Any, tmp_project: Any
     ) -> None:
         config_factory()
-        p = Pipeline([_cls("kpi_report")], ExecutionMode.AUDIT)
+        p = Pipeline([_cls("compare_folders")], ExecutionMode.AUDIT)
         assert isinstance(p.audit, AuditReport)
         result = p.run()
         assert "audit_report.html" in result.reports
@@ -193,18 +197,18 @@ class TestCliFunctions:
         from emupipeline.cli import _run_pipeline
 
         result = _run_pipeline(
-            mode=ExecutionMode.DRY_RUN, stop_on_error=False, skip_steps={1, 2, 5, 6, 8, 9, 12}
+            mode=ExecutionMode.DRY_RUN, stop_on_error=False, skip_steps={1, 2, 5, 6, 8, 12}
         )
-        assert [s.id for s in result.steps] == ["kpi_report"]
+        assert [s.id for s in result.steps] == ["generate_metadata"]
 
     def test_step_by_number_prints_summary(self, config_factory: Any, capsys: Any) -> None:
         config_factory()
         from emupipeline.cli import _run_step_by_number
 
-        result = _run_step_by_number(10, ExecutionMode.DRY_RUN, threads=3)
+        result = _run_step_by_number(4, ExecutionMode.DRY_RUN, threads=3)
         assert result is not None and result.status == "done"
         out = capsys.readouterr().out
-        assert "Relatório KPI" in out and "concluída" in out
+        assert "Comparar duas pastas" in out and "concluída" in out
         assert _run_step_by_number(999, ExecutionMode.DRY_RUN) is None
 
     def test_full_pipeline_aborts_on_missing_tools(self, config_factory: Any) -> None:
@@ -266,9 +270,9 @@ class TestCancelDuringAStep:
     ) -> None:
         config_factory()
         cancel = threading.Event()
-        with patch.object(_cls("kpi_report"), "run", _cancel_midway):
+        with patch.object(_cls("compare_folders"), "run", _cancel_midway):
             p = Pipeline(
-                [_cls("kpi_report"), _cls("compare_folders")], ExecutionMode.DRY_RUN,
+                [_cls("compare_folders"), _cls("image_triage")], ExecutionMode.DRY_RUN,
                 cancel=cancel,
             )  # fmt: skip
             result = p.run()
@@ -280,8 +284,8 @@ class TestCancelDuringAStep:
 
     def test_a_step_that_finished_before_the_cancel_is_done(self, config_factory: Any) -> None:
         config_factory()
-        with patch.object(_cls("kpi_report"), "run", _fake_file_run):
-            result = Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+        with patch.object(_cls("compare_folders"), "run", _fake_file_run):
+            result = Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN).run()
         assert result.steps[0].state == "done"
 
 
@@ -289,9 +293,9 @@ class TestProgress:
     def test_progress_labels_savings_and_report(self, config_factory: Any) -> None:
         config_factory()
         progress: list[dict[str, Any]] = []
-        with patch.object(_cls("kpi_report"), "run", _fake_file_run):
+        with patch.object(_cls("compare_folders"), "run", _fake_file_run):
             p = Pipeline(
-                [_cls("kpi_report")],
+                [_cls("compare_folders")],
                 ExecutionMode.NORMAL,
                 on_progress=lambda s: progress.append(dict(s.progress or {})),
             )
@@ -320,9 +324,9 @@ class TestRunContext:
     def test_each_run_has_its_own_id(self, config_factory: Any) -> None:
         config_factory()
         seen: list[Any] = []
-        with patch.object(_cls("kpi_report"), "run", self._spy(seen)):
-            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
-            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+        with patch.object(_cls("compare_folders"), "run", self._spy(seen)):
+            Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN).run()
+            Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN).run()
         assert seen[0][0] != seen[1][0]
 
     def test_steps_of_one_run_share_id_and_config(self, config_factory: Any) -> None:
@@ -330,10 +334,10 @@ class TestRunContext:
         seen: list[Any] = []
         spy = self._spy(seen)
         with (
-            patch.object(_cls("kpi_report"), "run", spy),
+            patch.object(_cls("compare_folders"), "run", spy),
             patch.object(_cls("optimize_videos"), "run", spy),
         ):
-            p = Pipeline([_cls("kpi_report"), _cls("optimize_videos")], ExecutionMode.DRY_RUN)
+            p = Pipeline([_cls("compare_folders"), _cls("optimize_videos")], ExecutionMode.DRY_RUN)
             p.run()
         assert len(seen) == 2
         assert seen[0][0] == seen[1][0] == p.context.run_id
@@ -354,9 +358,11 @@ class TestRunContext:
 
         with (
             patch.object(_cls("optimize_videos"), "run", first),
-            patch.object(_cls("kpi_report"), "run", second),
+            patch.object(_cls("compare_folders"), "run", second),
         ):
-            Pipeline([_cls("optimize_videos"), _cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+            Pipeline(
+                [_cls("optimize_videos"), _cls("compare_folders")], ExecutionMode.DRY_RUN
+            ).run()
         assert seen[0] is seen[1]
         assert seen[0] is not cfg_module.get_config().schema  # o reload criou outro schema
 
@@ -369,7 +375,7 @@ class TestRunContext:
 
     def test_step_outside_pipeline_gets_a_context(self, config_factory: Any) -> None:
         config_factory()
-        step = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
+        step = make_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, None)
         assert step.context.base_dir == step.config.base_dir
         assert step.context.section("global").threads == 2
 
@@ -387,8 +393,8 @@ class TestStepConfigComesFromRun:
             cfg_module.reload_config()  # outro objeto para as próximas execuções
             seen.append(self.config)
 
-        with patch.object(_cls("kpi_report"), "run", spy):
-            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN, config=run_cfg).run()
+        with patch.object(_cls("compare_folders"), "run", spy):
+            Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN, config=run_cfg).run()
         assert seen == [run_cfg]
         assert cfg_module.get_config() is not run_cfg
 
@@ -428,7 +434,7 @@ class TestStepConfigComesFromRun:
 
         app = config_factory()
         assert active_context() is None
-        assert _cls("kpi_report")().config is app
+        assert _cls("compare_folders")().config is app
 
 
 class TestRunLock:
@@ -441,7 +447,7 @@ class TestRunLock:
         from emupipeline.core.registry import get_all_steps
 
         cfg = config_factory()
-        step_cls = get_all_steps()["kpi_report"]
+        step_cls = get_all_steps()["compare_folders"]
         ran: list[bool] = []
         original = step_cls.run
 
@@ -466,7 +472,7 @@ class TestRunLock:
 
         cfg = config_factory()
         with runlock.hold(cfg.base_dir, "outro terminal"):
-            result = Pipeline([get_all_steps()["kpi_report"]], ExecutionMode[mode]).run()
+            result = Pipeline([get_all_steps()["compare_folders"]], ExecutionMode[mode]).run()
         assert result.status == "done"
 
     def test_the_lock_is_released_after_the_run(self, config_factory) -> None:
@@ -476,6 +482,6 @@ class TestRunLock:
         from emupipeline.core.registry import get_all_steps
 
         cfg = config_factory()
-        Pipeline([get_all_steps()["kpi_report"]], ExecutionMode.NORMAL).run()
+        Pipeline([get_all_steps()["compare_folders"]], ExecutionMode.NORMAL).run()
         with runlock.hold(cfg.base_dir, "depois"):
             pass

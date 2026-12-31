@@ -498,17 +498,11 @@ function renderJob() {
 function renderTrash(job) {
   const box = $("#job-trash");
   const t = job.trash || {};
-  const kept = (t.files || 0) - (t.permanent || 0);
-  if (!kept && !t.permanent) { box.classList.add("hidden"); return; }
-  const parts = [];
-  if (kept) {
-    parts.push(`${kept} arquivo(s) na pasta de originais (${fmtSize(t.bytes || 0)}), ` +
-      "em .emupipeline-original ao lado de cada arquivo. O espaço só é liberado com " +
-      "emupipeline trash purge. " +
-      `Para desfazer: emupipeline trash restore ${job.run_id}`);
-  }
-  if (t.permanent) parts.push(`${t.permanent} arquivo(s) apagado(s) de vez (safety.delete_mode: permanent).`);
-  box.textContent = `🗑 ${parts.join(" ")}`;
+  if (!t.files) { box.classList.add("hidden"); return; }
+  box.textContent = `🗑 ${t.files} arquivo(s) na pasta de originais (${fmtSize(t.bytes || 0)}), ` +
+    "em .emupipeline-original ao lado de cada arquivo. O espaço só é liberado com " +
+    "emupipeline trash purge. " +
+    `Para desfazer: emupipeline trash restore ${job.run_id}`;
   box.classList.remove("hidden");
 }
 

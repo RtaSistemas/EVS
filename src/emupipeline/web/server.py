@@ -140,8 +140,6 @@ def _step_warnings(step_id: str, cfg: Any) -> list[str]:
         return warnings
     if step_id == "compress_roms" and cfg.get("compress", "delete_original", False):
         warnings.append("compress.delete_original = true: apaga a imagem de disco original.")
-    if step_id == "compare_folders" and cfg.get("compare", "copy_common", False):
-        warnings.append("Apaga e recria compare.output_dir a cada execução.")
     return warnings
 
 

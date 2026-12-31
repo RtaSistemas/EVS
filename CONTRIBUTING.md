@@ -378,5 +378,5 @@ Para fazer um release:
 # Depois crie uma tag:
 git tag -a v5.1.0 -m "Release v5.1.0"
 git push origin v5.1.0
-# O CI fará o build e publicação no PyPI automaticamente
+# O CI faz o build e cria o GitHub Release com o binário
 ```

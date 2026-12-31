@@ -255,7 +255,6 @@ def test_destructive_steps_are_marked() -> None:
         "optimize_videos",
         "convert_webp",
         "organize_images",
-        "compare_folders",
     }
     assert must <= ids, f"Steps que apagam/escrevem sem destructive=True: {must - ids}"
 

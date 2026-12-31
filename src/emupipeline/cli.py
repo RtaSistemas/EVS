@@ -76,9 +76,7 @@ def _print_result(result: PipelineResult) -> None:
     from emupipeline.core.pipeline import trash_summary_line
 
     t = result.trash
-    line = trash_summary_line(
-        int(t.get("files", 0)), int(t.get("bytes", 0)), int(t.get("permanent", 0)), result.run_id
-    )
+    line = trash_summary_line(int(t.get("files", 0)), int(t.get("bytes", 0)), result.run_id)
     if line:
         print(f"  {line}")
 

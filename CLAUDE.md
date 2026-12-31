@@ -90,7 +90,7 @@ src/emupipeline/
 │   ├── step_upscale.py     upscayl-bin (único upscaler) + rota pela triagem (D18, D19)
 │   ├── step_presets.py     aplica um preset em paths.images, no lugar (D22)
 │   ├── step_triage.py      triagem: só relata (CSV + HTML, D11)
-│   └── step_normalize.py   capas/logos/telas no tamanho do aparelho (deck/tv, D16)
+│   └── step_normalize.py   capas/logos/telas para uma tela de 1920x1080 (D16, D34)
 ├── upscale_bench.py  emupipeline upscale-bench: tempo e erro de cada modelo
 └── web/            painel web (emupipeline --web), extra [web]
     ├── runner.py           JobManager: roda steps em thread, publica eventos (sem FastAPI)
@@ -456,7 +456,7 @@ Tipos válidos: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`
 
 - `main` é o ponto estável. Nunca envie direto para ela; trabalhe na branch de
   trabalho e abra um pull request para a `main`. O merge é do dono.
-- Tag `v*` cria um GitHub Release público e tenta o PyPI: só por ordem do dono.
+- Tag `v*` cria um GitHub Release público: só por ordem do dono.
 
 ## Checklist antes de fazer push
 

@@ -96,7 +96,7 @@ class RunContext:
             run_id=rid,
             config=app.schema,
             base_dir=base,
-            trash=Trash(base, rid, delete_mode=app.schema.safety.delete_mode),
+            trash=Trash(base, rid),
             app=app,
             cancel=cancel if cancel is not None else threading.Event(),
         )

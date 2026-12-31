@@ -2,7 +2,7 @@
 Pasta de originais: o único lugar que descarta arquivos do usuário
 (EVS-WO-001 T2; lugar pela EVS-WO-004 T1, decisão D21).
 
-- Por padrão (`safety.delete_mode: trash`) o arquivo é **movido**, nunca copiado,
+- O arquivo é **movido**, nunca copiado,
   para `.emupipeline-original/` **na pasta do próprio arquivo**: mesma pasta,
   mesmo disco, a mudança é um rename (ex.: ISO de 4 GB num HD externo fica lá).
 - A pasta ganha um `noload.txt` vazio: o ES-DE (≥ 3.1.0) não carrega subpasta
@@ -17,7 +17,8 @@ Pasta de originais: o único lugar que descarta arquivos do usuário
   continuam listáveis, restauráveis e apagáveis.
 - O banco local (`core/state.py`) guarda onde ficou cada pasta de originais, para
   `emupipeline trash list|restore|purge` acharem todas.
-- `safety.delete_mode: permanent` apaga, mas ainda grava a linha do manifesto.
+- Nada é apagado aqui. Uma versão antiga podia apagar de vez (`trash_path` vazio no
+  manifesto): list e restore ainda dizem quais foram.
 - O espaço só volta com `emupipeline trash purge`.
 """
 
@@ -61,14 +62,12 @@ class TrashSummary:
 
     files: int = 0
     bytes: int = 0
-    permanent: int = 0
     trash_dirs: set[str] = field(default_factory=set)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "files": self.files,
             "bytes": self.bytes,
-            "permanent": self.permanent,
             "trash_dirs": sorted(self.trash_dirs),
         }
 
@@ -76,12 +75,9 @@ class TrashSummary:
 class Trash:
     """Lixeira de uma execução (um `run_id`)."""
 
-    def __init__(self, base_dir: Path, run_id: str, *, delete_mode: str = "trash") -> None:
-        if delete_mode not in ("trash", "permanent"):
-            raise ValueError(f"safety.delete_mode inválido: {delete_mode!r}")
+    def __init__(self, base_dir: Path, run_id: str) -> None:
         self.base_dir = Path(base_dir).resolve()
         self.run_id = run_id
-        self.delete_mode = delete_mode
         self.summary = TrashSummary()
         self._lock = threading.Lock()
         self._registered: set[str] = set()
@@ -111,9 +107,9 @@ class Trash:
         reason: str,
         replaced_by: Path | None = None,
         written: Path | None = None,
-    ) -> Path | None:
+    ) -> Path:
         """
-        Move `path` para a pasta de originais (ou apaga, em modo permanente) e registra.
+        Move `path` para a pasta de originais e registra.
 
         `replaced_by`: a saída com outro nome que tomou o lugar de `path` (kof97.avi →
         kof97.mp4). O manifesto guarda o caminho, o tamanho e a data dela; restaurar a
@@ -123,7 +119,7 @@ class Trash:
         mesmo nome (gravação no lugar). O manifesto guarda em `replaced_by` o próprio
         caminho com o tamanho e a data dele; não vale junto com `replaced_by`.
 
-        Devolve o caminho na pasta de originais (None em modo permanente).
+        Devolve o caminho na pasta de originais.
 
         Raises:
             TrashError: o arquivo não pôde ser movido no mesmo disco; nada mudou.
@@ -137,20 +133,17 @@ class Trash:
         digest = file_sha256(path) if path.is_file() else ""
         root, anchor = self.root_for(path)
         run_dir = root / self.run_id
-        trash_path: Path | None = None
         self._mark(root)
-        if self.delete_mode != "permanent":
-            trash_path = self._free_name(run_dir / FILES / path.relative_to(anchor))
-            trash_path.parent.mkdir(parents=True, exist_ok=True)
+        trash_path = self._free_name(run_dir / FILES / path.relative_to(anchor))
+        trash_path.parent.mkdir(parents=True, exist_ok=True)
         entry: dict[str, Any] = {
             "source": str(path),
-            "trash_path": str(trash_path) if trash_path else None,
+            "trash_path": str(trash_path),
             "step": step,
             "reason": reason,
             "sha256": digest,
             "size": size,
             "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "mode": self.delete_mode,
         }
         if replaced_by is not None or written is not None:
             out = Path(replaced_by).absolute() if replaced_by is not None else path
@@ -174,24 +167,18 @@ class Trash:
                 f"{path} ficou no lugar: não consegui registrar na pasta de originais: {exc}"
             ) from exc
 
-        if trash_path is None:
-            path.unlink()  # apagar não tem volta: a linha veio antes
-        else:
-            try:
-                self._move(path, trash_path, root)
-            except TrashError:
-                # Não saiu do lugar: a linha é cancelada (list/restore a ignoram).
-                with suppress(OSError):
-                    self._write_manifest(run_dir, {"cancelled": str(trash_path)})
-                raise
+        try:
+            self._move(path, trash_path, root)
+        except TrashError:
+            # Não saiu do lugar: a linha é cancelada (list/restore a ignoram).
+            with suppress(OSError):
+                self._write_manifest(run_dir, {"cancelled": str(trash_path)})
+            raise
 
         with self._lock:
             self.summary.files += 1
-            if trash_path is None:
-                self.summary.permanent += 1
-            else:
-                self.summary.bytes += size
-                self.summary.trash_dirs.add(str(run_dir))
+            self.summary.bytes += size
+            self.summary.trash_dirs.add(str(run_dir))
         return trash_path
 
     @staticmethod
@@ -336,14 +323,10 @@ def _read_manifest(run_dir: Path) -> tuple[list[dict[str, Any]], int]:
     return [e for e in good if e.get("trash_path") not in cancelled], damaged
 
 
-def list_runs(base_dir: Path, *, read_only: bool = False) -> list[RunInfo]:
-    """Execuções registradas nesta máquina, da mais nova para a mais velha.
-
-    `read_only`: não migra nem liga o WAL no banco (o banco tem de existir; a
-    tabela `trash_dirs` existe desde o esquema 1).
-    """
+def list_runs(base_dir: Path) -> list[RunInfo]:
+    """Execuções registradas nesta máquina, da mais nova para a mais velha."""
     runs: dict[str, RunInfo] = {}
-    with (state.read_only if read_only else state.connect)(base_dir) as conn:
+    with state.connect(base_dir) as conn:
         rows = conn.execute(
             "SELECT run_id, trash_dir, created FROM trash_dirs ORDER BY run_id DESC"
         ).fetchall()

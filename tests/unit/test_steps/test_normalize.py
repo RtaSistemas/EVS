@@ -72,10 +72,13 @@ class TestProfiles:
         assert "-trim" in cmd and "-transparent" in cmd
         assert cmd[-1].startswith("png:")
 
-    @pytest.mark.parametrize(("device", "box"), [("deck", "512x512>"), ("tv", "1024x1024>")])
-    def test_device_variant_sets_the_size(self, norm_env: Any, device: str, box: str) -> None:
-        norm_env.make(device=device)().run()
-        cmd = _cmd_for(norm_env, "covers")
+    @pytest.mark.parametrize(
+        ("folder", "box"),
+        [("covers", "1024x1024>"), ("marquees", "800x320>"), ("screenshots", "1280x960>")],
+    )
+    def test_the_size_is_for_a_1080p_screen(self, norm_env: Any, folder: str, box: str) -> None:
+        norm_env.make()().run()
+        cmd = _cmd_for(norm_env, folder)
         assert cmd[cmd.index("-resize") + 1] == box
 
     def test_every_es_de_image_folder_has_a_default_profile(self, config_factory: Any) -> None:
@@ -140,11 +143,11 @@ class TestNotTwice:
         assert sorted(p.name for p in marquees.iterdir() if p.is_file()) == ["mario.webp"]
         assert _kept(norm_env) == kept
 
-    def test_other_device_runs_again(self, norm_env: Any) -> None:
-        norm_env.make(device="deck")().run()
-        step = norm_env.make(device="tv")()
+    def test_other_preset_runs_again(self, norm_env: Any) -> None:
+        norm_env.make()().run()
+        step = norm_env.make(profiles={"covers": "nitidez_suave"})()
         step.run()
-        assert step.get_stats()["normalized"] == 3
+        assert step.get_stats()["normalized"] == 1
 
 
 class TestFailure:

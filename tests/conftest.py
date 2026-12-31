@@ -81,7 +81,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
-            "schema_version": 6,
+            "schema_version": 7,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",
@@ -136,7 +136,11 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "output_format": "webp",
                 "post_preset": None,
             },
-            "compare": {"output_dir": "output/common_files", "copy_common": False},
+            # Duas pastas que existem: compare_folders é o step que os testes do executor rodam.
+            "compare": {
+                "source_a": str(base / "source" / "roms"),
+                "source_b": str(base / "output" / "roms"),
+            },
             "compress": {
                 "delete_original": False,
                 "output_dir": "",

@@ -71,7 +71,7 @@ class TestInfo:
     def test_steps_lists_all_registered_steps(self, client) -> None:
         data = client.get("/api/steps").json()
         ids = {s["id"] for s in data["steps"]}
-        assert {"dat_split", "kpi_report", "image_normalize"} <= ids
+        assert {"dat_split", "compare_folders", "image_normalize"} <= ids
         assert "clean_originals" not in ids  # step 14 saiu (EVS-WO-005)
 
     def test_in_place_steps_say_where_the_old_file_goes(self, client) -> None:
@@ -79,7 +79,7 @@ class TestInfo:
         for step_id in ("convert_webp", "upscale_images", "image_presets", "image_normalize",
                         "optimize_videos"):  # fmt: skip
             assert any(".emupipeline-original" in w for w in steps[step_id]["warnings"]), step_id
-        assert steps["kpi_report"]["warnings"] == []
+        assert steps["compare_folders"]["warnings"] == []
 
     def test_env_lists_tools(self, client) -> None:
         with patch("shutil.which", return_value=None):
@@ -281,7 +281,7 @@ class TestFolderPicker:
 
 class TestRun:
     def test_run_starts_job_and_status_reports_it(self, client) -> None:
-        r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         assert r.status_code == 202
         client.manager.wait(5)
         status = client.get("/api/status").json()
@@ -290,7 +290,7 @@ class TestRun:
 
     def test_reverify_is_passed_to_the_job(self, client) -> None:
         r = client.post(
-            "/api/run", json={"steps": ["kpi_report"], "mode": "dry-run", "reverify": True}
+            "/api/run", json={"steps": ["compare_folders"], "mode": "dry-run", "reverify": True}
         )
         assert r.status_code == 202 and r.json()["job"]["reverify"] is True
         client.manager.wait(5)
@@ -301,12 +301,12 @@ class TestRun:
         assert "desconhecido" in r.json()["detail"]
 
     def test_invalid_mode_is_validation_error(self, client) -> None:
-        r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "turbo"})
+        r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "turbo"})
         assert r.status_code == 422
 
     def test_busy_returns_409(self, client) -> None:
         with patch.object(JobManager, "running", new=True):
-            r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+            r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         assert r.status_code == 409
 
     def test_reload_refused_while_running(self, client) -> None:
@@ -315,7 +315,7 @@ class TestRun:
 
     def test_run_without_config_is_bad_request(self, client) -> None:
         with patch("emupipeline.web.server._load_cfg", return_value=(None, "sem config")):
-            r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+            r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         assert r.status_code == 400
 
     def test_cancel_without_job(self, client) -> None:
@@ -323,7 +323,9 @@ class TestRun:
 
     def test_body_must_be_json(self, client) -> None:
         r = client.post(
-            "/api/run", content='{"steps":["kpi_report"]}', headers={"Content-Type": "text/plain"}
+            "/api/run",
+            content='{"steps":["compare_folders"]}',
+            headers={"Content-Type": "text/plain"},
         )
         assert r.status_code == 422
 
@@ -335,7 +337,7 @@ class TestRun:
 
 class TestEvents:
     def test_events_stream_contains_job_events(self, client) -> None:
-        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
         r = client.get("/api/events", params={"follow": "false"})
         assert r.headers["content-type"].startswith("text/event-stream")
@@ -344,7 +346,7 @@ class TestEvents:
         assert "event: log" in r.text
 
     def test_last_event_id_skips_old_events(self, client) -> None:
-        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
         log = client.manager.events
         r = client.get(
@@ -356,14 +358,14 @@ class TestEvents:
         assert "event: job" not in r.text
 
     def test_event_ids_carry_instance(self, client) -> None:
-        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
         r = client.get("/api/events", params={"follow": "false"})
         assert f"id: {client.manager.events.instance}:1\n" in r.text
 
     def test_cursor_from_previous_server_replays_everything(self, client) -> None:
         """Aba aberta antes de o servidor reiniciar: não pode perder eventos."""
-        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
         r = client.get(
             "/api/events", params={"follow": "false"}, headers={"Last-Event-ID": "velho:999"}
@@ -372,7 +374,7 @@ class TestEvents:
         assert "event: job" in r.text
 
     def test_since_from_previous_instance_replays_everything(self, client) -> None:
-        client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+        client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
         r = client.get("/api/events", params={"follow": "false", "since": 3, "instance": "velho"})
         assert "event: job" in r.text
@@ -1102,7 +1104,7 @@ class TestOriginals:
             assert inside.wait(5)
             try:
                 for other, payload in (
-                    ("/api/run", {"steps": ["kpi_report"], "mode": "dry-run"}),
+                    ("/api/run", {"steps": ["compare_folders"], "mode": "dry-run"}),
                     ("/api/bench", {}),
                     ("/api/tools/run", {"tools": ["chdman"], "prefix": "user"}),
                     ("/api/originals/purge", {"older_than_days": 1, "dry_run": True}),

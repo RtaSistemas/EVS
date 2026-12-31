@@ -27,7 +27,7 @@ const { chromium } = require("playwright");
     out.opened = true;
     out.alert = await page.textContent("#config-alert");
   } else {
-    await page.waitForSelector('.step-list input[value="kpi_report"]');
+    await page.waitForSelector('.step-list input[value="compare_folders"]');
     await page.click("#btn-settings-open");
     await page.waitForFunction(() => /^Versão \d+ /.test(document.querySelector("#settings-where").textContent));
     const before = Number((await page.textContent("#settings-where")).match(/^Versão (\d+)/)[1]);

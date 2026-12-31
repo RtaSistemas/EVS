@@ -10,7 +10,7 @@ import difflib
 import os
 import re
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import (
     BaseModel,
@@ -52,6 +52,13 @@ RENAMED_V5: dict[tuple[str, ...], str] = {
     ("paths", "input_imgs"): "paths.images_inbox",
     ("paths", "videos_dir"): "paths.videos",
 }
+REMOVED_V7: dict[tuple[str, ...], str] = {
+    ("safety", "delete_mode"): "o que um step substitui sempre fica em .emupipeline-original",
+    ("compare", "copy_common"): "o step 4 só compara",
+    ("compare", "output_dir"): "o step 4 só compara",
+    ("imaging", "normalize", "device"): "há um tamanho só, o de 1920x1080",
+}
+
 REMOVED_V5: dict[tuple[str, ...], str] = {
     ("paths", "upscale_input"): "o upscale trabalha em paths.images",
     ("paths", "upscale_output"): "o upscale grava no lugar (original em .emupipeline-original)",
@@ -73,15 +80,16 @@ def _dig(data: Any, keys: tuple[str, ...]) -> Any:
     return data if isinstance(data, dict) else None
 
 
-def _refuse_v4_keys(data: Any) -> Any:
+def _refuse_old_keys(data: Any) -> Any:
     for keys, new in RENAMED_V5.items():
         holder = _dig(data, keys)
         if holder is not None and keys[-1] in holder:
             raise ValueError(f"{'.'.join(keys)} não existe mais; use {new} (EVS-WO-005)")
-    for keys, why in REMOVED_V5.items():
-        holder = _dig(data, keys)
-        if holder is not None and keys[-1] in holder:
-            raise ValueError(f"{'.'.join(keys)} não existe mais: {why} (EVS-WO-005)")
+    for removed, ref in ((REMOVED_V5, "EVS-WO-005"), (REMOVED_V7, "D34")):
+        for keys, why in removed.items():
+            holder = _dig(data, keys)
+            if holder is not None and keys[-1] in holder:
+                raise ValueError(f"{'.'.join(keys)} não existe mais: {why} ({ref})")
     return data
 
 
@@ -156,7 +164,7 @@ class PathsConfig(Section):
     output_dats: ExpandedPath
     """Onde ficam os DATs gerados (um por driver)."""
     output_reports: ExpandedPath
-    """Relatórios (CSV por arquivo, auditoria, triagem, KPIs)."""
+    """Relatórios (CSV por arquivo, auditoria, triagem)."""
     output_logs: ExpandedPath
     """Arquivos de log."""
     catalog_db: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
@@ -320,14 +328,9 @@ class CompareConfig(Section):
     """Comparar duas pastas de ROMs (step 4)."""
 
     source_a: str = Field(default="", json_schema_extra={"format": "path"})
-    """Primeira pasta (os arquivos em comum são copiados daqui)."""
+    """Primeira pasta."""
     source_b: str = Field(default="", json_schema_extra={"format": "path"})
     """Segunda pasta."""
-    output_dir: str = Field(default="output/common_files", json_schema_extra={"format": "path"})
-    """Para onde vão os arquivos em comum. ATENÇÃO: apagada e recriada a cada execução;
-    fica dentro da pasta base."""
-    copy_common: bool = True
-    """Copia os arquivos em comum (mesmo nome e mesmo conteúdo). Desligado: só lista."""
 
 
 class CompressConfig(Section):
@@ -435,11 +438,8 @@ class BreakerConfig(Section):
 
 
 class SafetyConfig(Section):
-    """O que acontece com os arquivos que os steps descartam."""
+    """Quando um step para sozinho. O que ele substitui fica sempre em .emupipeline-original."""
 
-    delete_mode: str = Field(default="trash", pattern="^(trash|permanent)$")
-    """trash: vão para .emupipeline-original (restauráveis; o espaço só volta com
-    emupipeline trash purge); permanent: apagados de vez (o manifesto registra)."""
     breaker: BreakerConfig = Field(default_factory=BreakerConfig)
     """Disjuntor."""
 
@@ -523,11 +523,9 @@ class ApplyConfig(Section):
 
 
 class NormalizeConfig(Section):
-    """Normalizar para o ES-DE (step 16): capas, logos e telas no tamanho do aparelho."""
+    """Normalizar para o ES-DE (step 16): capas, logos e telas no tamanho da tela (1920x1080)."""
 
     model_config = {"extra": "forbid"}
-    device: Literal["deck", "tv"] = "deck"
-    """deck (1280x800) ou tv (1920x1080)."""
     profiles: dict[str, str] = Field(
         default_factory=lambda: {
             # Pastas de imagem do ES-DE (docs/DECISIONS.md D16). miximages fica de
@@ -541,8 +539,7 @@ class NormalizeConfig(Section):
             "titlescreens": "normalizar_tela",
         }
     )
-    """Pasta de mídia → preset (usa <preset>_<aparelho> quando existe). Pasta fora do mapa
-    não é tocada; miximages fica de fora (o ES-DE gera)."""
+    """Pasta de mídia → preset. Pasta fora do mapa não é tocada; miximages fica de fora (o ES-DE gera)."""
 
 
 class ImagingConfig(Section):
@@ -553,7 +550,7 @@ class ImagingConfig(Section):
     triage: TriageConfig = Field(default_factory=TriageConfig)
     """Triagem."""
     presets: dict[str, list[str | dict[str, dict[str, Any]]]] = Field(default_factory=dict)
-    """Seus presets, além dos embutidos (README 7.15). Ex.: {"minha_capa":
+    """Seus presets, além dos embutidos (README 7.14). Ex.: {"minha_capa":
     [{"unsharp": {"sigma": 0.8}}, "strip"]}."""
     apply: ApplyConfig = Field(default_factory=ApplyConfig)
     """Aplicar preset (step 13)."""
@@ -581,11 +578,9 @@ class ImagingConfig(Section):
         if self.apply.preset not in {*BUILTIN, *self.presets}:
             known = ", ".join(sorted({*BUILTIN, *self.presets}))
             raise ValueError(f"imaging.apply.preset {self.apply.preset!r} não existe ({known})")
-        from emupipeline.core.presets import for_device
-
         names = {*BUILTIN, *self.presets}
         for folder, preset in self.normalize.profiles.items():
-            if for_device(preset, self.normalize.device, names) is None:
+            if preset not in names:
                 raise ValueError(
                     f"imaging.normalize.profiles.{folder}: preset {preset!r} não existe"
                 )
@@ -641,7 +636,7 @@ class ConfigSchema(Section):
     @model_validator(mode="before")
     @classmethod
     def _v4_keys(cls, data: Any) -> Any:
-        return _refuse_v4_keys(data)
+        return _refuse_old_keys(data)
 
     @model_validator(mode="after")
     def _known_post_preset(self) -> ConfigSchema:

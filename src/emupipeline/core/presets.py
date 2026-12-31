@@ -257,30 +257,13 @@ BUILTIN: dict[str, list[Any]] = {
         "srgb", "strip",
     ],
     "jpeg_ruim": [{"median": {"size": 3}}, "strip"],
-    # Normalizar para o frontend (step image_normalize): variante por aparelho no
-    # sufixo (_deck: tela 1280x800; _tv: 1920x1080). Logo: corta a margem e deixa
-    # o fundo branco transparente (sai em PNG).
-    **{
-        f"normalizar_{kind}_{device}": chain
-        for device, scale in (("deck", 1), ("tv", 2))
-        for kind, chain in (
-            ("capa", [{"resize": {"width": 512 * scale, "height": 512 * scale}}, "srgb",
-                      "strip"]),
-            ("logo", [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}},
-                      {"resize": {"width": 400 * scale, "height": 160 * scale}}, "strip"]),
-            ("tela", [{"resize": {"width": 640 * scale, "height": 480 * scale}}, "srgb",
-                      "strip"]),
-        )
-    },
+    # Normalizar para o frontend (step image_normalize), para uma tela de 1920x1080.
+    # Logo: corta a margem e deixa o fundo branco transparente (sai em PNG).
+    "normalizar_capa": [{"resize": {"width": 1024, "height": 1024}}, "srgb", "strip"],
+    "normalizar_logo": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}},
+                        {"resize": {"width": 800, "height": 320}}, "strip"],
+    "normalizar_tela": [{"resize": {"width": 1280, "height": 960}}, "srgb", "strip"],
 }  # fmt: skip
-
-
-def for_device(name: str, device: str, known: set[str] | dict[str, Any]) -> str | None:
-    """O preset `name_device` se existir; senão `name`; None se nenhum existir."""
-    for candidate in (f"{name}_{device}", name):
-        if candidate in known:
-            return candidate
-    return None
 
 
 def resolve(name: str) -> Chain:

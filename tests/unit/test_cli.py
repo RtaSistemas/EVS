@@ -77,8 +77,8 @@ class TestReverifyFlag:
 
         from emupipeline.core.registry import get_by_menu_number
 
-        cls = get_by_menu_number(10)
-        monkeypatch.setattr(sys, "argv", ["emupipeline", "--step", "10", "--reverify"])
+        cls = get_by_menu_number(4)
+        monkeypatch.setattr(sys, "argv", ["emupipeline", "--step", "4", "--reverify"])
         with patch.object(cls, "run", fake_run), pytest.raises(SystemExit):
             cli.main()
         assert seen == [True]
@@ -103,7 +103,7 @@ class TestModesAndOptions:
             _main("--list-steps")
         assert exc.value.code == 0
         out = capsys.readouterr().out
-        assert "kpi_report" in out and "Pipeline" in out
+        assert "compare_folders" in out and "Pipeline" in out
 
     @pytest.mark.parametrize(("critical", "code"), [(False, 0), (True, 1)])
     def test_check_env(self, config_factory, capsys, critical: bool, code: int) -> None:
@@ -161,7 +161,7 @@ class TestModesAndOptions:
             runlock.hold(get_config().base_dir, "execução no painel"),
             pytest.raises(SystemExit) as exc,
         ):
-            _main("--step", "10")
+            _main("--step", "4")
         assert exc.value.code == 2
         err = capsys.readouterr().err
         assert "execução no painel" in err and "Traceback" not in err
@@ -178,7 +178,7 @@ class TestModesAndOptions:
 
         config_factory()
         autodiscover()
-        number = get_all_steps()["kpi_report"].meta.menu_number
+        number = get_all_steps()["compare_folders"].meta.menu_number
         with (
             patch.object(cli, "_run_step_by_number", return_value=None) as run,
             pytest.raises(SystemExit) as exc,
@@ -193,7 +193,7 @@ class TestModesAndOptions:
 
         config_factory()
         autodiscover()
-        number = get_all_steps()["kpi_report"].meta.menu_number
+        number = get_all_steps()["compare_folders"].meta.menu_number
         result = cli._run_step_by_number(number, ExecutionMode.DRY_RUN)
         assert result is not None
         assert "Execução" in capsys.readouterr().out

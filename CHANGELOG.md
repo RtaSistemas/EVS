@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### ✂️ Removido (2026-12-31)
+
+- **`safety.delete_mode: permanent`:** nada mais é apagado sem volta. O espaço só é liberado com `emupipeline trash purge`.
+- **Cópia do step 4** (`compare.copy_common`, `compare.output_dir`): o step só compara. A pasta que ele tinha criado fica como está.
+- **Step 10 (relatório KPI).**
+- **Tamanho `deck` do step 16** (`imaging.normalize.device`): normalizar usa sempre o de 1920×1080. Imagens já normalizadas passam pelo step mais uma vez.
+- **Publicação no PyPI.**
+
+A configuração antiga é convertida sozinha (esquema 7).
+
 ### 🛡️ Simulação de todos os fluxos: perdas e imagens (2026-12-31)
 
 **Perda de arquivo, corrigida**

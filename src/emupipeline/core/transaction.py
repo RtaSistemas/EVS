@@ -10,11 +10,6 @@ Dois mecanismos:
   atomic_write()      → context manager para arquivo único,
                         mais simples quando só um arquivo é gerado.
 
-  replace_directory() → monta uma pasta nova ao lado da antiga e troca as
-                        duas por rename. O conteúdo antigo só some depois que
-                        a pasta nova está completa. O destino deve ter passado
-                        por core.paths.ensure_within (o antigo é apagado).
-
 Limitação: rename atômico só funciona no mesmo filesystem.
 Cross-device (ex: staging em /tmp, destino em /mnt/externo) usa
 cópia + verificação + deleção como fallback.
@@ -22,7 +17,6 @@ cópia + verificação + deleção como fallback.
 
 from __future__ import annotations
 
-import json
 import os
 import secrets
 import shutil
@@ -35,7 +29,7 @@ from typing import TYPE_CHECKING
 from emupipeline.core.hashing import file_sha256
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator, Iterable
+    from collections.abc import Callable, Generator, Iterable
 
 
 # Começo do nome de todo arquivo parcial do programa (atomic_write, escrita em duas fases).
@@ -43,13 +37,6 @@ PARTIAL_PREFIX = ".emupipeline-partial-"
 # Maior nome de arquivo (bytes) no Linux (ext4, btrfs, xfs…).
 NAME_MAX = 255
 _MAX_SUFFIX = 32
-
-# Arquivo que replace_directory deixa na pasta que monta: só uma pasta com ele é trocada.
-DIR_MARKER = ".emupipeline-folder"
-
-
-class ForeignDirectoryError(RuntimeError):
-    """A pasta a substituir tem conteúdo e não foi criada por replace_directory."""
 
 
 class StagingTransaction:
@@ -198,100 +185,6 @@ def atomic_write(
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
-
-
-def _files_of(folder: Path) -> dict[str, list[int]]:
-    """Caminho relativo → [tamanho, data] de cada arquivo ou link (pasta: vazio), sem a marca."""
-    found: dict[str, list[int]] = {}
-    for entry in os.scandir(folder):
-        if entry.is_dir(follow_symlinks=False):
-            found[f"{entry.name}/"] = []
-            inside = _files_of(Path(entry.path))
-            found.update({f"{entry.name}/{name}": state for name, state in inside.items()})
-        elif entry.name != DIR_MARKER:
-            st = entry.stat(follow_symlinks=False)
-            found[entry.name] = [st.st_size, st.st_mtime_ns]
-    return found
-
-
-def foreign_files(dest_dir: Path, *, adopt_names: Collection[str] = ()) -> list[str]:
-    """
-    Os arquivos de `dest_dir` que replace_directory não pode apagar (vazio: pode trocar).
-
-    A marca (`DIR_MARKER`) lista o que o programa gravou, com tamanho e data: o que não
-    está nela, ou mudou, é do usuário. Pasta de uma versão anterior (sem marca, ou com a
-    marca sem lista): só passam nomes de `adopt_names`, que esta execução grava de novo.
-    """
-    if not dest_dir.is_dir():
-        return []
-    try:
-        ours = json.loads((dest_dir / DIR_MARKER).read_text(encoding="utf-8"))["files"]
-    except (OSError, ValueError, KeyError, TypeError):
-        ours = None
-    now = _files_of(dest_dir)
-    if not isinstance(ours, dict):
-        links = [n for n in now if (dest_dir / n).is_symlink()]
-        return sorted({n for n in now if n not in adopt_names} | set(links))
-    return [name for name, state in now.items() if ours.get(name) != state]
-
-
-def is_foreign_directory(dest_dir: Path, *, adopt_names: Collection[str] = ()) -> bool:
-    """replace_directory recusaria `dest_dir` (tem arquivo que não é do programa)?"""
-    return bool(foreign_files(dest_dir, adopt_names=adopt_names))
-
-
-@contextmanager
-def replace_directory(
-    dest_dir: Path, *, adopt_names: Collection[str] = ()
-) -> Generator[Path, None, None]:
-    """
-    Substitui a pasta `dest_dir` inteira (EVS-WO-001, T1).
-
-    Uso:
-        safe = ensure_within(base_dir, out_dir, key="compare.output_dir")
-        with replace_directory(safe) as staging:
-            shutil.copy2(src, staging / src.name)
-        # só aqui `safe` passa a ter o conteúdo novo; o antigo foi removido
-
-    Exceção dentro do `with` → a pasta nova é descartada e a antiga fica intacta.
-
-    Só troca uma pasta que ela mesma criou (tem `DIR_MARKER`), uma pasta vazia ou uma
-    da versão anterior só com arquivos que serão regravados (`adopt_names`, ver
-    `is_foreign_directory`): uma pasta com arquivos de outra origem levanta
-    ForeignDirectoryError antes de qualquer escrita (o antigo seria apagado sem ir
-    para a pasta de originais).
-    """
-    foreign = foreign_files(dest_dir, adopt_names=adopt_names)
-    if foreign:
-        raise ForeignDirectoryError(
-            f"{dest_dir} tem arquivos que este programa não gravou, ou que mudaram depois "
-            f"({', '.join(foreign[:5])}{'…' if len(foreign) > 5 else ''}); nada "
-            "foi apagado. Tire-os da pasta ou escolha outra (ela é apagada e recriada)."
-        )
-    dest_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".txn_{dest_dir.name}_", dir=dest_dir.parent))
-    try:
-        yield staging
-        note = "Pasta criada pelo EmuPipeline: é apagada e recriada a cada execução."
-        marker = json.dumps({"note": note, "files": _files_of(staging)}, ensure_ascii=True)
-        (staging / DIR_MARKER).write_text(marker + "\n", encoding="utf-8")
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    old: Path | None = None
-    if dest_dir.exists():
-        old = Path(tempfile.mkdtemp(prefix=f".old_{dest_dir.name}_", dir=dest_dir.parent))
-        old.rmdir()
-        dest_dir.rename(old)
-    try:
-        staging.rename(dest_dir)
-    except OSError:
-        if old is not None:
-            old.rename(dest_dir)  # devolve a pasta antiga
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    if old is not None:
-        shutil.rmtree(old, ignore_errors=True)
 
 
 def _legacy_partial(name: str, dests: Iterable[Path]) -> bool:

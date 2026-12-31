@@ -32,7 +32,7 @@ const { chromium } = require("playwright");
   // reiniciar. Só os eventos: a página carrega; /api/info recusa depois de abrir.
   await page.route("**/api/info", refuseInfo);
   await page.goto(url);
-  await page.waitForSelector('.step-list input[value="kpi_report"]');
+  await page.waitForSelector('.step-list input[value="compare_folders"]');
   loaded = true;
   await page.waitForTimeout(8000);
   out.badgeWhileRefused = (await page.textContent("#server-status")).trim();

@@ -4,17 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from emupipeline.core.run_context import RunContext
 
 
 class TestFromConfig:
-    @pytest.mark.parametrize("mode", ["trash", "permanent"])
-    def test_delete_mode_reaches_the_trash(self, config_factory: Any, mode: str) -> None:
-        app = config_factory({"safety": {"delete_mode": mode}})
-        ctx = RunContext.from_current_config("r1", app=app)
-        assert ctx.trash.delete_mode == mode
+    def test_the_trash_is_of_this_run(self, config_factory: Any) -> None:
+        ctx = RunContext.from_current_config("r1", app=config_factory())
         assert ctx.trash.run_id == ctx.run_id == "r1"
 
 

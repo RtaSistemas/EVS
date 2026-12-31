@@ -34,7 +34,7 @@ pytestmark = [
 
 MAGICK = shutil.which("magick") or ""
 ORIGINALS = ".emupipeline-original"
-STEPS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16)
+STEPS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15, 16)
 # Pastas e arquivos do próprio programa (não são do usuário).
 OURS = (".emupipeline", ".cache", "rep", "logs", "home")
 
@@ -172,7 +172,7 @@ class Library:
             (self.home / "models" / f"realesrgan-x4plus.{ext}").write_text("7767517\n")
         b = str(self.base)
         self.config: dict[str, Any] = {
-            "schema_version": 6,
+            "schema_version": 7,
             "global": {"base_dir": b},
             "paths": {
                 "dat_file": "t.dat", "input_roms": "roms", "output_roms": "out/roms",
@@ -185,7 +185,6 @@ class Library:
             "compress": {"delete_original": True},
             "compare": {
                 "source_a": f"{b}/cmp_a", "source_b": f"{b}/cmp_b",
-                "copy_common": True, "output_dir": "comum",
             },
             "ports": {"source_dir": f"{b}/ports", "output_dir": f"{b}/launch"},
         }  # fmt: skip
@@ -246,8 +245,8 @@ def test_every_step_in_sequence_loses_nothing_and_everything_goes_back(library: 
     before = snapshot(library.base)
     for round_ in (1, 2):  # a segunda vez pega o que só estraga ao repetir
         if round_ == 2:  # o usuário guarda algo dele numa pasta que o programa criou
-            library.put("comum/meu.txt", "minha anotação")
-            before = {**before, **{"comum/meu.txt": _sha(library.base / "comum/meu.txt")}}
+            library.put("launch/meu.txt", "minha anotação")
+            before = {**before, **{"launch/meu.txt": _sha(library.base / "launch/meu.txt")}}
         for step in STEPS:
             done = library.run("--step", str(step))
             assert "Traceback" not in done.stdout + done.stderr, done.stderr

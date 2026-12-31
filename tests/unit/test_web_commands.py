@@ -390,7 +390,7 @@ class TestRoutes:
 
     def test_steps_refused_while_a_command_runs(self, client: Any) -> None:
         with patch.object(type(client.command_jobs), "running", True):
-            r = client.post("/api/run", json={"steps": ["kpi_report"], "mode": "dry-run"})
+            r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         assert r.status_code == 409
 
     def test_tools_refused_while_a_command_runs(self, client: Any) -> None:

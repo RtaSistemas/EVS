@@ -94,21 +94,15 @@ class PipelineResult:
     trash: dict[str, Any] = field(default_factory=dict)
 
 
-def trash_summary_line(files: int, size: int, permanent: int, run_id: str) -> str | None:
+def trash_summary_line(files: int, size: int, run_id: str) -> str | None:
     """Uma linha para o fim da execução; None se nada foi descartado."""
     if not files:
         return None
-    parts = []
-    kept = files - permanent
-    if kept:
-        parts.append(
-            f"{kept} arquivo(s) na pasta de originais ({human_size(size)}), em "
-            f".emupipeline-original ao lado de cada arquivo. O espaço só é liberado com "
-            f"emupipeline trash purge. Para desfazer: emupipeline trash restore {run_id}"
-        )
-    if permanent:
-        parts.append(f"{permanent} arquivo(s) apagado(s) de vez (safety.delete_mode: permanent)")
-    return " · ".join(parts)
+    return (
+        f"{files} arquivo(s) na pasta de originais ({human_size(size)}), em "
+        f".emupipeline-original ao lado de cada arquivo. O espaço só é liberado com "
+        f"emupipeline trash purge. Para desfazer: emupipeline trash restore {run_id}"
+    )
 
 
 class _ErrorCounter(logging.Handler):
@@ -271,7 +265,7 @@ class Pipeline:
         else:
             status = "done"
         trash = self.context.trash.summary
-        line = trash_summary_line(trash.files, trash.bytes, trash.permanent, self.context.run_id)
+        line = trash_summary_line(trash.files, trash.bytes, self.context.run_id)
         if line:
             self.log.info(line)
         return PipelineResult(

@@ -378,7 +378,7 @@ class BaseProcessor(ABC):
 
     # Atributos que não atravessam processos: locks, andamento, contexto (com a
     # pasta de originais) e a auditoria. São refeitos no processo filho; o contexto,
-    # com o mesmo run_id, config e delete_mode (`_CONTEXT_SEED`).
+    # com o mesmo run_id e config (`_CONTEXT_SEED`).
     _NOT_PICKLED = ("_stats_lock", "_records_lock", "_tracker", "_context", "_audit")
     _CONTEXT_SEED = "_context_seed"
 
@@ -395,7 +395,6 @@ class BaseProcessor(ABC):
                 context.run_id,
                 context.app,
                 context.base_dir,
-                context.trash.delete_mode,
             )
         return state
 
@@ -972,7 +971,7 @@ class BaseProcessor(ABC):
         self._metrics.finish()
 
 
-def _rebuild_context(run_id: str, app: Any, base_dir: Path, delete_mode: str) -> RunContext:
+def _rebuild_context(run_id: str, app: Any, base_dir: Path) -> RunContext:
     """O mesmo contexto da execução, num processo filho (ExecutorType.PROCESS)."""
     from emupipeline.core.run_context import RunContext
     from emupipeline.core.trash import Trash
@@ -981,7 +980,7 @@ def _rebuild_context(run_id: str, app: Any, base_dir: Path, delete_mode: str) ->
         run_id=run_id,
         config=app.schema,
         base_dir=base_dir,
-        trash=Trash(base_dir, run_id, delete_mode=delete_mode),
+        trash=Trash(base_dir, run_id),
         app=app,
     )
 
