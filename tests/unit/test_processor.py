@@ -1154,3 +1154,87 @@ class TestCancel:
         assert p.cancelled is False
         p.context.cancel.set()
         assert p.cancelled is True
+
+
+class _Skipper(BaseProcessor):
+    """Devolve o próprio nome do arquivo (sem extensão) como resultado."""
+
+    default_skip_hints = {"skipped_codec": "para refazer: videos.smart_skip=false"}
+
+    def process_file(self, file_path: Path) -> str:
+        return file_path.stem.split("-")[0]
+
+
+class TestSkipsAreExplained:
+    """Nada é pulado em silêncio: o log diz quantos, por quê e o que muda isso."""
+
+    def _log(self, names: list[str], tmp_project: Path, caplog: Any, run: Any = None) -> list[Any]:
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+
+        proc = _Skipper("Skipper")
+        add_global_handler(caplog.handler)
+        try:
+            (run or (lambda p: p.run_parallel(_files(tmp_project, names), threads=1)))(proc)
+        finally:
+            remove_global_handler(caplog.handler)
+        return [(r.levelname, r.getMessage()) for r in caplog.records]
+
+    def test_the_reason_and_the_option(
+        self, config_factory: Any, tmp_project: Path, caplog: Any
+    ) -> None:
+        config_factory()
+        lines = self._log(["skipped_codec-1.png", "converted-1.png"], tmp_project, caplog)
+        assert any("1 pulados" in m and "videos.smart_skip=false" in m for _, m in lines)
+        assert not any(level == "WARNING" for level, _ in lines)
+
+    def test_everything_skipped_is_a_warning(
+        self, config_factory: Any, tmp_project: Path, caplog: Any
+    ) -> None:
+        config_factory()
+        lines = self._log(["skipped_blank-1.png", "skipped_blank-2.png"], tmp_project, caplog)
+        assert [m for level, m in lines if level == "WARNING"] == [
+            "Nada foi feito: os 2 arquivo(s) foram pulados (motivos acima)."
+        ]
+
+    def test_everything_ready_is_not_a_warning(
+        self, config_factory: Any, tmp_project: Path, caplog: Any
+    ) -> None:
+        config_factory()
+        lines = self._log(["already_done-1.png", "skipped_codec-2.png"], tmp_project, caplog)
+        assert not any(level == "WARNING" for level, _ in lines)
+        assert any("Nada a fazer: os 2 arquivo(s) já estavam prontos." in m for _, m in lines)
+
+    def test_ignored_files_and_folders(
+        self, config_factory: Any, tmp_project: Path, caplog: Any
+    ) -> None:
+        config_factory({"scan": {"max_depth": 1}})
+        root = tmp_project / "fotos"
+        for rel in ("a.png", "b.gif", "c.GIF", "d.avif", "sem_extensao"):
+            root.mkdir(exist_ok=True)
+            (root / rel).write_bytes(b"x")
+        for folder in (".emupipeline-original", ".antiga", "x/y"):
+            (root / folder).mkdir(parents=True)
+        (root / "atalho").symlink_to(tmp_project, target_is_directory=True)
+
+        def run(proc: Any) -> None:
+            proc.run_parallel(proc.scan(root, extensions={".png"}), threads=1)
+
+        (root / "a.png").rename(root / "converted-1.png")
+        text = "\n".join(m for _, m in self._log([], tmp_project, caplog, run))
+        assert "Não lidos por este step: 1 .avif, 2 .gif, 1 sem extensão" in text
+        assert (
+            "Pastas não lidas: .antiga (oculta), atalho (link), x/y (abaixo de scan.max_depth)"
+            in text
+        )
+        assert "emupipeline-original (" not in text
+
+    def test_only_ignored_files_warns_at_once(
+        self, config_factory: Any, tmp_project: Path, caplog: Any
+    ) -> None:
+        """Pasta só com .gif: o step terminava sem dizer que viu os arquivos."""
+        config_factory()
+        root = tmp_project / "gifs"
+        root.mkdir()
+        (root / "a.gif").write_bytes(b"x")
+        lines = self._log([], tmp_project, caplog, lambda p: p.scan(root, extensions={".png"}))
+        assert ("WARNING", "Não lidos por este step: 1 .gif") in lines

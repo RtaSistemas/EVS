@@ -66,6 +66,7 @@ class VideoOptimizer(BaseProcessor):
         self.crf = getattr(vid, "crf", 28)
         self.preset = getattr(vid, "preset", "fast")
         self.smart_skip = getattr(vid, "smart_skip", True)
+        self.skip_hints["skipped_codec"] = "para recodificar assim mesmo: videos.smart_skip=false"
         self._extensions: set[str] = set(
             getattr(vid, "extensions", [".mp4", ".avi", ".mkv", ".mov", ".webm"])
         )

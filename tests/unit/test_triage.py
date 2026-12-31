@@ -67,6 +67,8 @@ class TestMeasure:
         self, fake_magick: Any, programs: Any, tmp_path: Path
     ) -> None:
         def answer(cmd: list[str]) -> Any:
+            if "%k" in cmd:  # cores na amostra: poucas, então conta a imagem inteira
+                return (0, "900", "")
             if cmd[1] == "identify":
                 return (0, "PNG 800 600 1234 0.5 0.21\n", "")
             if "-compare" in cmd:
@@ -104,6 +106,8 @@ def triage_env(tmp_project: Path, config_factory: Any, programs: Any, fake_magic
         if cmd[1] == "-version":
             return (0, "Version: ImageMagick 7.1.2-35 Q16-HDRI x86_64", "")
         name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
+        if "%k" in cmd:
+            return (0, "5000", "")
         if cmd[1] == "identify":
             sd = "0.0" if name == "vazia.png" else "0.2"
             return (0, f"PNG 800 600 5000 0.5 {sd}\n", "")
@@ -220,7 +224,7 @@ class TestStep:
         before = len(_measures(programs))
         (triage_env / "sf2.png").write_bytes(b"outra imagem")
         _run()
-        assert len(_measures(programs)) == before + 3  # identify, compare, dhash
+        assert len(_measures(programs)) == before + 5  # tamanho, cores, identify, compare, dhash
 
     def test_images_are_never_changed(self, triage_env: Path) -> None:
         sums = {p.name: file_sha256(p) for p in triage_env.iterdir()}

@@ -132,6 +132,9 @@ class ImageOrganizer(BaseProcessor):
         audit: AuditReport | None = None,
     ) -> None:
         super().__init__("ImageOrganizer", mode=mode, audit=audit)
+        self.skip_hints["skipped_exists"] = (
+            "a imagem já está lá (a que o programa não colocou só muda com images.overwrite=true)"
+        )
         self._dat = dat
 
         img_cfg = self.config.get("images")

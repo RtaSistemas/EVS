@@ -41,6 +41,9 @@ class ImageNormalize(BaseProcessor):
         "up_to_date": "já normalizadas",
         "no_profile": "sem perfil (não tocadas)",
     }
+    default_skip_hints = {
+        "no_profile": "a pasta delas não está em imaging.normalize.profiles",
+    }
 
     def __init__(
         self,

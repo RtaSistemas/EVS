@@ -472,7 +472,10 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | `upscale.gpu_id` | `auto`, or the number of the GPU. |
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
 | `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#714-image-presets-image_presets--manual). |
-| `upscale.route` | `true`: measure each picture first. Skip empty pictures and pictures that are already large. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (set `false` to upscale every picture). |
+| `upscale.max_long_side` | A picture with a longer side than this, in pixels, is not enlarged. Default `3840` (4K). `0`: no limit. |
+| `upscale.route` | `true`: measure each picture first. Skip empty pictures. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (`false`: the neural network enlarges every picture). |
+
+The summary in the log shows how many pictures the step skipped, why, and which setting changes that. A simulation shows the same numbers as the real run.
 
 How the step works with each picture:
 
@@ -480,7 +483,7 @@ How the step works with each picture:
 2. It runs `upscayl-bin` on one picture.
 3. It runs the `post_preset` on the result (ImageMagick).
 4. It reads the whole result. Only a result that reads without errors replaces the picture in `paths.images`. The previous picture goes to `.emupipeline-original/`.
-5. It records the result. The next run does not enlarge it again (2× does not become 4×). A different `model`, `scale`, `output_format`, `post_preset` or `route` enlarges the pictures again.
+5. It records the result. The next run does not enlarge it again (2× does not become 4×). This is also true with a different model or scale, because the sizes would multiply. To enlarge a picture with other settings, restore the original first (`emupipeline trash restore`).
 
 If the program is missing, the step stops with the command that installs it. To find the best `model` and `tile` for your GPU, see [the benchmark](#upscale-benchmark).
 

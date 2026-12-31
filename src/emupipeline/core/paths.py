@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 
 class UnsafePathError(ValueError):
@@ -72,6 +72,7 @@ def walk_files(
     max_depth: int | None = None,
     include_hidden: bool = False,
     include_links: bool = False,
+    on_skip: Callable[[Path], None] | None = None,
 ) -> Iterator[Path]:
     """
     Arquivos de uma pasta do usuário, em ordem (o varredor único, EVS-WO-004 T0).
@@ -86,6 +87,9 @@ def walk_files(
     Para conferir uma pasta inteira (ex.: um pacote): `include_hidden=True` não
     pula os nomes com `.`; `include_links=True` devolve também todo link simbólico
     (para arquivo, para pasta ou quebrado), sem segui-lo, para quem vai recusá-lo.
+
+    `on_skip` recebe cada pasta em que a varredura não entra (oculta, link ou abaixo
+    de `max_depth`), para quem quer dizer ao usuário o que ficou de fora.
     """
     limit = 0 if not recursive else max_depth
     base_depth = len(Path(root).parts)
@@ -95,7 +99,12 @@ def walk_files(
         keep = limit is None or depth < limit
         names = sorted([*filenames, *dirnames])  # link para pasta vem em dirnames
         shown = [d for d in dirnames if include_hidden or not d.startswith(".")]
-        dirnames[:] = sorted(shown) if keep else []
+        entered = sorted(shown) if keep else []
+        if on_skip is not None:
+            for name in sorted(dirnames):
+                if name not in entered or (here / name).is_symlink():
+                    on_skip(here / name)
+        dirnames[:] = entered
         for name in names:
             path = here / name
             visible = include_hidden or not name.startswith(".")

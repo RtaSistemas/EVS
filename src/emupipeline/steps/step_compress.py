@@ -72,6 +72,9 @@ _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
 # como `skipped_unsupported`. Citadas por um CUE (FILE "x.img" BINARY) vão pelo CUE.
 _CHD_UNREADABLE = frozenset({".img", ".mdf", ".pbp", ".cdi"})
 
+# Com um destes, uma pasta de sistema desconhecido é avisada (.bin também é cartucho).
+_DISC_EXTS = frozenset({".iso", ".cue", ".gdi", ".gcm", ".wbfs", ".gcz", ".cdi", ".mdf"})
+
 _COMPRESSED_EXTS = (".chd", ".rvz", ".cso", ".zso")
 
 # ISO destes sistemas é DVD (`chdman createdvd`); os jogos deles em CD vêm em CUE/BIN.
@@ -92,6 +95,9 @@ class RomCompressor(WholeRunStep):
         pipeline_order=25,
         destructive=True,
     )
+    default_skip_hints = {
+        "skipped_exists": "o comprimido já existe. Para conferir e refazer os ruins: --reverify",
+    }
     default_stat_labels = {
         "skipped_unsupported": "formatos que o chdman não lê (pulados)",
         "playlists_updated": "listas de discos (.m3u) atualizadas",
@@ -157,6 +163,7 @@ class RomCompressor(WholeRunStep):
         work: list[tuple[Path, Path, str, str]] = []  # rom, destino, formato, sistema
         aliases = dict(self.config.get("catalog", "system_aliases", None) or {})
         playlists: list[Path] = []
+        unknown: list[str] = []
         for sys_dir in sorted(input_roms.iterdir()):
             if not sys_dir.is_dir():
                 continue
@@ -164,6 +171,9 @@ class RomCompressor(WholeRunStep):
             system_name = sys_dir.name.lower()  # como o usuário vê (mensagens)
             system = system_for_folder(sys_dir.name, aliases)
             if system not in _SYSTEM_MAP:
+                discs = sum(f.suffix.lower() in _DISC_EXTS for f in self.walk(sys_dir))
+                if discs:
+                    unknown.append(f"{sys_dir.name} ({discs} imagem(ns) de disco)")
                 continue
 
             fmt, src_exts = _SYSTEM_MAP[system]
@@ -203,6 +213,9 @@ class RomCompressor(WholeRunStep):
                     f"({', '.join(sorted(_CHD_UNREADABLE))}); puladas. Converta para CUE/BIN "
                     "ou GDI."
                 )
+
+        if unknown:
+            self.logger.warning(f"Sem formato para comprimir: {', '.join(unknown)}")
 
         if self._missing_tools(work, available, bin_names, reverify):
             self._finish_step_metrics()

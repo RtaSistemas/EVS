@@ -105,7 +105,7 @@ class TestIdentify:
         programs.on("magick", out="PNG 640 480\n")
         assert imaging.identify(img) == imaging.ImageInfo("PNG", 640, 480)
         cmd = programs.called("magick")[-1]
-        assert cmd[1:3] == ["identify", "-format"]
+        assert cmd[1:4] == ["identify", "-ping", "-format"]  # só o cabeçalho
         assert cmd[-1] == f"{img}[0]"
 
     def test_unreadable_image(self, magick: Path, programs: Any, tmp_path: Path) -> None:
@@ -229,7 +229,7 @@ class TestCommandContract:
         [
             (
                 lambda p, par: imaging.identify(p, parallel=par),
-                lambda p: ["identify", "-format", "%m %w %h\n", f"{p}[0]"],
+                lambda p: ["identify", "-ping", "-format", "%m %w %h\n", f"{p}[0]"],
                 (0, "PNG 10 20\n", ""),
             ),
             (
@@ -762,3 +762,46 @@ class TestResize:
         imaging.resize(src, out, "50%")
         assert all("%" not in a for a in programs.calls[-1][1:] if "/" in a)
         assert out.read_bytes() == b"b"
+
+
+class TestColorsOfALargePicture:
+    """Contar todas as cores de 12 MP levava 32 s; só importa se são poucas (pixel art)."""
+
+    def _measure(
+        self, programs: Any, fake_magick: Any, tmp_path: Path, size: tuple[int, int], sample: int
+    ) -> tuple[Any, list[list[str]]]:
+        def answer(cmd: list[str]) -> Any:
+            if cmd[1] == "identify":
+                if "%k" in cmd:
+                    return (0, f"{sample}\n", "")
+                asked = cmd[cmd.index("-format") + 1].split()
+                colors = "" if "-ping" in cmd else asked[3].replace("%k", "77")
+                return (0, f"PNG {size[0]} {size[1]} {colors} 0.5 0.2\n", "")
+            return (0, "0.03", "")
+
+        programs.on("magick", answer)
+        image = tmp_path / "x.png"
+        image.write_bytes(b"x")
+        stats = imaging.measure(image)
+        return stats, [c for c in programs.called("magick") if "%k" in c]
+
+    def test_many_colors_in_the_sample_are_enough(
+        self, programs: Any, fake_magick: Any, tmp_path: Path
+    ) -> None:
+        stats, (cmd,) = self._measure(programs, fake_magick, tmp_path, (4000, 3000), 4097)
+        assert stats.colors == 4097
+        assert cmd[-1].endswith("x.png[512x512+1744+1244]")  # o meio da imagem
+
+    def test_few_colors_in_the_sample_count_everything(
+        self, programs: Any, fake_magick: Any, tmp_path: Path
+    ) -> None:
+        stats, samples = self._measure(programs, fake_magick, tmp_path, (4000, 3000), 4096)
+        assert stats.colors == 77 and len(samples) == 1
+
+    @pytest.mark.parametrize(("size", "sampled"), [((512, 512), 0), ((513, 512), 1)])
+    def test_small_pictures_are_counted_whole(
+        self, programs: Any, fake_magick: Any, tmp_path: Path, size: Any, sampled: int
+    ) -> None:
+        stats, samples = self._measure(programs, fake_magick, tmp_path, size, 9999)
+        assert len(samples) == sampled
+        assert stats.colors == (9999 if sampled else 77)

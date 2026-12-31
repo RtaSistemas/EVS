@@ -121,6 +121,12 @@ class Upscaler(BaseProcessor):
         "skipped_blank": "puladas — vazias",
         "skipped_large_enough": "puladas — já grandes",
         "already_done": "já ampliadas antes",
+        "dry_run_pixel_art": "  destas, pixel art (vizinho mais próximo)",
+    }
+    default_skip_hints = {
+        "skipped_blank": "quase uma cor só. Para ampliar assim mesmo: upscale.route=false",
+        "already_done": "ampliar de novo somaria. Para outro modelo ou escala, restaure o "
+        "original antes (emupipeline trash restore)",
     }
 
     def __init__(
@@ -137,6 +143,10 @@ class Upscaler(BaseProcessor):
         self._device = device_options(up)
         self._post_name = getattr(up, "post_preset", None)
         self._route = bool(getattr(up, "route", False))
+        self._max_side = int(getattr(up, "max_long_side", 0))
+        self.skip_hints["skipped_large_enough"] = (
+            f"lado maior acima de {self._max_side} px. Muda em upscale.max_long_side (0 = sem limite)"
+        )
         self._post: presets.Chain | None = None
         self._pixel = presets.parse([{"nearest_scale": {"factor": self._scale}}])
         self._thresholds = triage.Thresholds.from_config(self.config.get("imaging").triage)
@@ -149,8 +159,12 @@ class Upscaler(BaseProcessor):
 
     @property
     def threads(self) -> int:
-        """Imagens ao mesmo tempo: `upscale.parallel` (uma GPU trabalha melhor com 1)."""
-        return self._parallel
+        """
+        Imagens ao mesmo tempo: `upscale.parallel` (uma GPU trabalha melhor com 1).
+
+        Simular e auditar só medem as imagens, na CPU: usam os workers normais.
+        """
+        return self._parallel if self._mode == ExecutionMode.NORMAL else super().threads
 
     # ------------------------------------------------------------------
     # Preparação
@@ -231,13 +245,19 @@ class Upscaler(BaseProcessor):
         )
 
     def _route_for(self, file_path: Path) -> str:
-        """neural | nearest | skipped_blank | skipped_large_enough (pela triagem, com cache)."""
-        stats, _, _ = triage.facts(file_path, Path(self.config.base_dir), parallel=True)
+        """neural | nearest | skipped_blank | skipped_large_enough."""
+        if self._max_side:  # pelo cabeçalho: medir uma imagem enorme só para pular é caro
+            info = imaging.identify(file_path.absolute(), parallel=True)
+            if max(info.width, info.height) > self._max_side:
+                return "skipped_large_enough"
+        if not self._route:
+            return "neural"
+        store = self._mode == ExecutionMode.NORMAL  # simular e auditar só leem o cache
+        base = Path(self.config.base_dir)
+        stats, _, _ = triage.facts(file_path, base, parallel=True, store=store)
         classes = triage.classify(stats, self._thresholds)
         if "blank" in classes:
             return "skipped_blank"
-        if max(stats.width, stats.height) >= self._thresholds.min_long_side:
-            return "skipped_large_enough"
         return "nearest" if "pixel_art" in classes else "neural"
 
     def _nearest(self, file_path: Path, dest: Path) -> str:
@@ -267,20 +287,24 @@ class Upscaler(BaseProcessor):
             return "already_done"
         dest = file_path.with_suffix(f".{self._fmt}")
 
+        # Só leitura e em todo modo: a simulação conta o que a execução real vai fazer.
+        route = self._route_for(file_path)
+        if route.startswith("skipped"):
+            return route
+        how = "vizinho mais próximo" if route == "nearest" else self._model
+
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="upscale",
                 source=str(file_path),
                 dest=str(dest),
-                reason=f"{self._model} x{self._scale} → {self._fmt}",
+                reason=f"{how} x{self._scale} → {self._fmt}",
             )
         if self._mode == ExecutionMode.DRY_RUN:
-            self.logger.debug(f"[DRY] Ampliaria: {file_path.name}")
+            self.logger.debug(f"[DRY] Ampliaria: {file_path.name} ({how})")
+            if route == "nearest":
+                self.update_stat("dry_run_pixel_art")
             return "dry_run"
-
-        route = self._route_for(file_path) if self._route else "neural"
-        if route.startswith("skipped"):
-            return route
 
         if route == "nearest":
             return self._nearest(file_path, dest)

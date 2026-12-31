@@ -146,7 +146,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
   | Chave | Padrão | Classe |
   |---|---|---|
-  | `min_long_side` | 640 | `small` abaixo |
+  | `min_long_side` | 640 | `small` abaixo (só no relatório; o upscale usa `upscale.max_long_side`, D29) |
   | `blank_stddev` | 0,02 | `blank` abaixo (desvio do brilho) |
   | `blur_sharpness` | 0,005 | `blurry` abaixo |
   | `pixel_art_max_colors` / `pixel_art_min_sharpness` | 256 / 0,05 | `pixel_art`: poucas cores **e** bordas duras |
@@ -320,6 +320,14 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Por quê.** O 3.13 já tem mais de dois anos de correções e nenhuma mudança de comportamento pendente; o 3.14 ainda muda coisas que o programa usa (ex.: o filtro padrão do `tarfile.extractall`, que quebrou um teste). Quem usa o binário não escolhe o Python: ele deve ser o mais previsível.
 - **Reabrir.** Quando o 3.14 tiver o mesmo tempo de correções (fim de 2027), ou se uma dependência deixar de suportar o 3.13.
 - **Teste.** `tests/conventions/test_ci.py::test_the_binary_is_built_with_the_stable_python`.
+
+## D29. Nada é pulado em silêncio; grande para o upscale é acima de 4K
+
+- **Decisão (dono, 2026-12-30: "Imagem grande para mim é maior que 4k").** O upscale só recusa por tamanho a imagem com lado maior acima de 3840 px (`upscale.max_long_side`; 0 = sem limite). Antes usava o limite da triagem (640 px), que pulava quase toda capa. E todo step diz no resumo quantos arquivos pulou, por quê e qual opção muda isso; se pulou todos, é um aviso. Formatos e pastas não lidos também aparecem.
+- **Simulação igual à execução.** Simular e auditar medem as imagens (só leitura, sem gravar no cache) e contam o que a execução real faria.
+- **Custo.** Medir era lento em imagem grande (contar as cores de 12 MP: 32 s). O tamanho vem do cabeçalho e as cores, de uma amostra; a imagem inteira só é contada se a amostra tem até 4096 cores.
+- **Data.** 2026-12.
+- **Testes.** `test_upscale.py::TestRoute`, `::TestSimulationMatchesTheRealRun`; `test_processor.py::TestSkipsAreExplained`; `test_imaging.py::TestColorsOfALargePicture`.
 
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 

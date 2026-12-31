@@ -12,11 +12,13 @@ Mudanças em relação à v4:
 from __future__ import annotations
 
 import contextvars
+import logging
 import os
 import subprocess
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections import Counter
 from concurrent.futures import (
     FIRST_COMPLETED,
     Executor,
@@ -36,6 +38,7 @@ from emupipeline.core.logger import setup_logger
 from emupipeline.core.metrics import StepMetrics
 from emupipeline.core.paths import walk_files
 from emupipeline.core.progress import (
+    NOTHING_TO_DO,
     SIZE_AFTER,
     SIZE_BEFORE,
     SIZE_KEYS,
@@ -50,6 +53,7 @@ from emupipeline.core.progress import (
     write_file_report,
 )
 from emupipeline.core.transaction import atomic_write
+from emupipeline.core.trash import RUN_PARENTS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -65,8 +69,16 @@ _file_note = threading.local()
 
 # Resultados que não contam como arquivo processado nas métricas.
 _NOT_PROCESSED = frozenset({"error", "dry_run", "audit_recorded", "not_applicable"})
+# Pulados porque o resultado que o step daria já existe: não é motivo de aviso.
+_ALREADY_FINE = NOTHING_TO_DO | {"skipped_exists", "skipped_codec"}
+_MAX_FOLDERS = 10  # pastas não lidas citadas no resumo
 # Resultado interno de run_parallel: o arquivo nem começou (cancelamento); não é contado.
 _NOT_STARTED = "_not_started"
+
+
+def _kind_order(item: tuple[str, int]) -> tuple[bool, str]:
+    """Extensões em ordem; "sem extensão" por último."""
+    return not item[0].startswith("."), item[0]
 
 
 class ExecutorType(Enum):
@@ -87,6 +99,8 @@ class BaseProcessor(ABC):
     # Os gerais ficam em core.progress.STAT_LABELS. Cada instância copia para
     # `self.stat_labels`, que o step pode completar no __init__.
     default_stat_labels: ClassVar[dict[str, str]] = {}
+    # Resultado pulado → por que e qual opção muda isso (vai no resumo do log).
+    default_skip_hints: ClassVar[dict[str, str]] = {}
 
     def __init__(
         self,
@@ -111,6 +125,9 @@ class BaseProcessor(ABC):
         self._metrics: StepMetrics | None = None
         self._dat: DatMaster | None = None
         self.stat_labels: dict[str, str] = dict(type(self).default_stat_labels)
+        self.skip_hints: dict[str, str] = dict(type(self).default_skip_hints)
+        # O que a varredura viu e não leu (formatos, pastas): sai no resumo.
+        self.notes: list[str] = []
         self._context: RunContext | None = context
         # Bytes que este step guardou na pasta de originais (o espaço ainda está ocupado).
         self.trashed_bytes = 0
@@ -404,13 +421,24 @@ class BaseProcessor(ABC):
     # Varredura de diretório
     # ------------------------------------------------------------------
 
-    def walk(self, directory: Path, *, recursive: bool = True) -> Iterator[Path]:
-        """Arquivos de uma pasta do usuário, conforme scan.recursive e scan.max_depth."""
+    def walk(
+        self,
+        directory: Path,
+        *,
+        recursive: bool = True,
+        on_skip: Callable[[Path], None] | None = None,
+    ) -> Iterator[Path]:
+        """
+        Arquivos de uma pasta do usuário, conforme scan.recursive e scan.max_depth.
+
+        `on_skip` recebe as pastas em que a varredura não entra (ver `walk_files`).
+        """
         cfg = self.config.get("scan")
         return walk_files(
             Path(directory),
             recursive=recursive and bool(getattr(cfg, "recursive", True)),
             max_depth=getattr(cfg, "max_depth", None),
+            on_skip=on_skip,
         )
 
     def scan(
@@ -426,12 +454,44 @@ class BaseProcessor(ABC):
 
         self.logger.info(f"Escaneando: {directory}")
         files: list[Path] = []
-        for p in self.walk(directory, recursive=recursive):
+        ignored: Counter[str] = Counter()
+        folders: list[Path] = []
+        for p in self.walk(directory, recursive=recursive, on_skip=folders.append):
             if extensions is None or p.suffix.lower() in extensions:
                 files.append(p)
+            else:
+                ignored[p.suffix.lower() or "sem extensão"] += 1
 
         self.logger.info(f"Encontrados {len(files)} arquivo(s).")
+        self._note_ignored(directory, ignored, folders)
+        if not files:  # sem arquivos não há resumo: diz já
+            self._log_notes(logging.WARNING)
         return files
+
+    def _note_ignored(self, root: Path, ignored: Counter[str], folders: list[Path]) -> None:
+        """Guarda para o resumo os formatos e as pastas que a varredura deixou de fora."""
+        if ignored:
+            kinds = ", ".join(f"{n} {ext}" for ext, n in sorted(ignored.items(), key=_kind_order))
+            self.notes.append(f"Não lidos por este step: {kinds}")
+        told = []
+        for folder in folders:
+            if folder.name in RUN_PARENTS:  # originais guardados: não são da biblioteca
+                continue
+            if folder.name.startswith("."):
+                why = "oculta"
+            elif folder.is_symlink():
+                why = "link"
+            else:
+                why = "abaixo de scan.max_depth"
+            told.append(f"{folder.relative_to(root)} ({why})")
+        if told:
+            more = f" e mais {len(told) - _MAX_FOLDERS}" if len(told) > _MAX_FOLDERS else ""
+            self.notes.append(f"Pastas não lidas: {', '.join(sorted(told)[:_MAX_FOLDERS])}{more}")
+
+    def _log_notes(self, level: int = logging.INFO) -> None:
+        for note in self.notes:
+            self.logger.log(level, note)
+        self.notes.clear()
 
     def unique_outputs(self, files: list[Path], dest_of: Callable[[Path], Path]) -> list[Path]:
         """
@@ -729,6 +789,22 @@ class BaseProcessor(ABC):
         except OSError as exc:
             self.logger.warning(f"Não foi possível gravar o relatório {path}: {exc}")
 
+    def _log_skips(self, stats: dict[str, int]) -> None:
+        """Por que arquivos foram pulados e o que muda isso; avisa se nada foi feito."""
+        for key in sorted(k for k in stats if is_skip(k) and k in self.skip_hints):
+            self.logger.info(f"  → {stats[key]} {self.stat_label(key)}: {self.skip_hints[key]}")
+        with self._records_lock:
+            statuses = {r.status for r in self._records}
+            total = len(self._records)
+        if not statuses or not all(map(is_skip, statuses)):
+            return
+        if statuses <= _ALREADY_FINE:
+            self.logger.info(f"Nada a fazer: os {total} arquivo(s) já estavam prontos.")
+        elif "skipped_no_space" not in statuses:  # a falta de espaço já foi dita como erro
+            self.logger.warning(
+                f"Nada foi feito: os {total} arquivo(s) foram pulados (motivos acima)."
+            )
+
     def _log_summary(self, elapsed: float) -> None:
         stats = self.get_stats()
         self.logger.info(f"--- {self.name} concluído em {human_duration(elapsed)} ---")
@@ -736,6 +812,8 @@ class BaseProcessor(ABC):
         width = max((len(label) for label, _ in rows), default=0)
         for label, v in rows:
             self.logger.info(f"  {label:<{width}} : {v}")
+        self._log_skips(stats)
+        self._log_notes()
         saved = savings_line(stats)
         if saved:
             self.logger.info(f"  {saved}")

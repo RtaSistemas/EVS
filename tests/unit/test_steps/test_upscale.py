@@ -309,6 +309,8 @@ class TestRoute:
             name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
             w, h, colors, sd, sharp = sizes.get(name, (320, 240, 5000, "0.2", "0.03"))
             if cmd[1] == "identify":
+                if "%k" in cmd:  # só a contagem de cores (amostra)
+                    return (0, str(colors), "")
                 return (0, f"PNG {w} {h} {colors} 0.5 {sd}\n", "")
             if "-compare" in cmd:
                 return (0, sharp, "")
@@ -346,11 +348,39 @@ class TestRoute:
         env.make(post_preset=None, route=False)().run()
         assert len(_calls(env)) == 2
 
+    @pytest.mark.parametrize("route", [True, False])
+    @pytest.mark.parametrize(
+        ("size", "limit", "enlarged"),
+        [
+            ((1920, 1080), {}, True),  # antes: pulada em silêncio a partir de 640 px
+            ((3840, 2160), {}, True),  # 4K ainda amplia (decisão do dono, 2026-12-30)
+            ((3841, 2160), {}, False),
+            ((2160, 3841), {}, False),
+            ((900, 900), {"max_long_side": 800}, False),
+            ((9000, 9000), {"max_long_side": 0}, True),  # 0 = sem limite
+        ],
+    )
+    def test_only_larger_than_the_limit_is_skipped(
+        self, env: Any, route: bool, size: tuple[int, int], limit: dict[str, int], enlarged: bool
+    ) -> None:
+        self._measures(env, {"sf2.png": (*size, 5000, "0.2", "0.03")})
+        up = env.make(post_preset=None, route=route, **limit)()
+        up.run()
+        assert up.get_stats().get("skipped_large_enough", 0) == (0 if enlarged else 1)
+        assert up.get_stats()["upscaled"] == (2 if enlarged else 1)
+
+    def test_too_large_is_skipped_by_the_header_alone(self, env: Any) -> None:
+        """Medir uma imagem de 12 MP levava 40 s, para depois pulá-la pelo tamanho."""
+        self._measures(env, dict.fromkeys(("sf2.png", "kof97.png"), (5000, 9, 9, "0", "0")))
+        env.make(post_preset=None, route=True)().run()
+        images = [c for c in env.programs.called("magick") if c[1] != "-version"]
+        assert len(images) == 2 and all("-ping" in c for c in images)
+
     def test_large_and_blank_are_skipped(self, env: Any) -> None:
         self._measures(
             env,
             {
-                "sf2.png": (1920, 1080, 5000, "0.2", "0.03"),
+                "sf2.png": (5000, 1080, 5000, "0.2", "0.03"),
                 "kof97.png": (320, 240, 1, "0.0", "0.0"),
             },
         )
@@ -373,6 +403,44 @@ class TestRoute:
         assert (env.src / "sf2.webp").is_file()
 
 
+class TestSimulationMatchesTheRealRun:
+    """A simulação dizia que tudo seria ampliado; a execução real pulava ou mudava a rota."""
+
+    _measures = TestRoute._measures
+    SIZES = {
+        "sf2.png": (5000, 1080, 5000, "0.2", "0.03"),
+        "kof97.png": (320, 224, 40, "0.3", "0.12"),
+    }
+
+    def test_dry_run_tells_skips_and_pixel_art(self, env: Any) -> None:
+        self._measures(env, self.SIZES)
+        up = env.make(post_preset=None, route=True)(mode=ExecutionMode.DRY_RUN)
+        up.run()
+        stats = up.get_stats()
+        assert (stats["skipped_large_enough"], stats["dry_run"]) == (1, 1)
+        assert stats["dry_run_pixel_art"] == 1
+        assert _calls(env) == []
+
+    def test_audit_records_only_what_would_change(self, env: Any) -> None:
+        self._measures(env, self.SIZES)
+        report = AuditReport()
+        env.make(post_preset=None, route=True)(mode=ExecutionMode.AUDIT, audit=report).run()
+        (entry,) = report.entries()
+        assert Path(entry.source).name == "kof97.png" and "vizinho mais próximo" in entry.reason
+
+    def test_an_unreadable_picture_is_an_error_in_every_mode(self, env: Any) -> None:
+        env.programs.on("magick", lambda cmd: (1, "", "corrompida"))
+        with patch("emupipeline.core.imaging.version", return_value="7"):
+            up = env.make(post_preset=None, route=True)(mode=ExecutionMode.DRY_RUN)
+            up.run()
+        assert up.get_stats()["error"] == 2
+
+    def test_measuring_writes_nothing(self, env: Any, tmp_project: Path) -> None:
+        self._measures(env, self.SIZES)
+        env.make(post_preset=None, route=True)(mode=ExecutionMode.DRY_RUN).run()
+        assert not (tmp_project / ".emupipeline" / "state.db").exists()
+
+
 class TestModes:
     def test_dry_run_creates_nothing(self, env: Any) -> None:
         env.make()(mode=ExecutionMode.DRY_RUN).run()
@@ -385,6 +453,14 @@ class TestModes:
         assert _calls(env) == []
         assert _visible(env) == ["arcade/kof97.png", "sf2.png"] and _kept(env) == []
         assert sorted(Path(e.source).name for e in report.entries()) == ["kof97.png", "sf2.png"]
+
+    def test_simulation_uses_the_cpu_threads(self, env: Any) -> None:
+        """Só a GPU pede uma imagem por vez; simular mede com a CPU."""
+        up = env.make(parallel=1)
+        normal = up.__mro__[1].threads.fget  # BaseProcessor.threads
+        for mode in (ExecutionMode.DRY_RUN, ExecutionMode.AUDIT):
+            step = up(mode=mode, audit=AuditReport())
+            assert step.threads == normal(step) > 1
 
     def test_images_at_once_follow_upscale_parallel(self, env: Any) -> None:
         assert env.make(parallel=1)().threads == 1

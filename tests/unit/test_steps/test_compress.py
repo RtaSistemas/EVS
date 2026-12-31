@@ -1389,3 +1389,22 @@ class TestPlaylists:
         assert [e.source for e in audit.entries() if e.action == "update_playlist"] == [
             str(psx / "G.m3u")
         ]
+
+
+class TestUnknownFoldersAreTold:
+    def test_disc_images_in_an_unsupported_system(self, config_factory, tmp_project, caplog):
+        """Pasta de sistema sem formato era pulada sem uma palavra (foi assim com o gc)."""
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+
+        config_factory()
+        for rel in ("xbox/h.iso", "xbox/g.iso", "snes/a.sfc", "psx/ok.iso"):
+            path = tmp_project / "source" / "roms" / rel
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"x")
+        add_global_handler(caplog.handler)
+        try:
+            _compress_with_fakes()
+        finally:
+            remove_global_handler(caplog.handler)
+        assert "Sem formato para comprimir: xbox (2 imagem(ns) de disco)" in caplog.text
+        assert "snes" not in caplog.text

@@ -196,13 +196,21 @@ def _error(result: subprocess.CompletedProcess[str]) -> str:
     return text[-300:] or f"magick saiu com código {result.returncode}"
 
 
+_SAMPLE_SIDE = 512  # amostra para contar cores (pixels de lado)
+_FEW_COLORS = 4096  # até aqui, conta as da imagem inteira (limite de pixel_art_max_colors)
+
+
 def identify(path: Path, *, parallel: bool = False) -> ImageInfo:
-    """Formato, largura e altura (primeiro quadro)."""
+    """Formato, largura e altura (primeiro quadro), só pelo cabeçalho do arquivo."""
     with _SafeNames() as names:
-        result = run_magick(
-            ["identify", "-format", "%m %w %h\n", file_arg(names.src(path)) + "[0]"],
-            parallel=parallel,
-        )
+        return _identify(file_arg(names.src(path)), parallel=parallel)
+
+
+def _identify(arg: str, *, parallel: bool) -> ImageInfo:
+    """`identify` com o arquivo já como argumento do magick."""
+    result = run_magick(
+        ["identify", "-ping", "-format", "%m %w %h\n", f"{arg}[0]"], parallel=parallel
+    )
     if result.returncode != 0:
         raise ImagingError(_error(result))
     fmt, width, height = result.stdout.split()[:3]
@@ -298,19 +306,44 @@ def rmse(a: Path, b: Path) -> float:
 
 def measure(path: Path, *, parallel: bool = False) -> ImageStats:
     """
-    Medidas para a triagem, em duas chamadas.
+    Medidas para a triagem.
+
+    Cores: exatas até `_FEW_COLORS`; acima disso, pelo menos as contadas numa amostra do
+    meio da imagem (contar todas em 12 MP leva meio minuto, e só importa se são poucas).
 
     Nitidez = RMSE entre a imagem (em cinza, até 512 px) e ela mesma borrada
     (0x2): imagem nítida muda muito, imagem já borrada quase nada.
     """
     with _SafeNames() as names:
-        return _measure(file_arg(names.src(path)) + "[0]", parallel=parallel)
+        return _measure(file_arg(names.src(path)), parallel=parallel)
 
 
-def _measure(first: str, *, parallel: bool) -> ImageStats:
-    """As duas chamadas de `measure` (`first` já é o argumento do magick)."""
+def _many_colors(arg: str, info: ImageInfo, *, parallel: bool) -> int | None:
+    """Cores na amostra do meio, se já passam de `_FEW_COLORS`; None: é preciso contar tudo."""
+    side = _SAMPLE_SIDE
+    if info.width * info.height <= side * side:
+        return None
+    x, y = max(0, (info.width - side) // 2), max(0, (info.height - side) // 2)
+    sample = run_magick(
+        ["identify", "-format", "%k", f"{arg}[{side}x{side}+{x}+{y}]"], parallel=parallel
+    )
+    if sample.returncode != 0:
+        raise ImagingError(_error(sample))
+    colors = int(sample.stdout.split()[0])
+    return colors if colors > _FEW_COLORS else None
+
+
+def _measure(arg: str, *, parallel: bool) -> ImageStats:
+    """As chamadas de `measure` (`arg` já é o argumento do magick)."""
+    first = f"{arg}[0]"
+    colors = _many_colors(arg, _identify(arg, parallel=parallel), parallel=parallel) or "%k"
     r = run_magick(
-        ["identify", "-format", "%m %w %h %k %[fx:mean] %[fx:standard_deviation]\n", first],
+        [
+            "identify",
+            "-format",
+            f"%m %w %h {colors} %[fx:mean] %[fx:standard_deviation]\n",
+            first,
+        ],
         parallel=parallel,
     )
     if r.returncode != 0:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -448,3 +449,28 @@ class TestWalkDepth:
 
         self._tree(tmp_path)
         assert [p.name for p in walk_files(tmp_path, recursive=False, max_depth=5)] == ["a.png"]
+
+
+class TestWalkSkipped:
+    """walk_files(on_skip=): quem varre pode dizer que pastas ficaram de fora."""
+
+    def _skipped(self, root: Path, **kw: Any) -> list[str]:
+        from emupipeline.core.paths import walk_files
+
+        out: list[Path] = []
+        list(walk_files(root, on_skip=out.append, **kw))
+        return [p.relative_to(root).as_posix() for p in out]
+
+    def test_hidden_and_linked_folders(self, tmp_path: Path) -> None:
+        root = tmp_path / "r"
+        (root / "a" / ".h" / "x").mkdir(parents=True)
+        (tmp_path / "fora").mkdir()
+        (root / "link").symlink_to(tmp_path / "fora", target_is_directory=True)
+        assert self._skipped(root) == ["link", "a/.h"]
+        assert self._skipped(root, include_hidden=True) == ["link"]
+
+    def test_folders_below_the_depth(self, tmp_path: Path) -> None:
+        (tmp_path / "a" / "b" / "c").mkdir(parents=True)
+        assert self._skipped(tmp_path, max_depth=1) == ["a/b"]
+        assert self._skipped(tmp_path, recursive=False) == ["a"]
+        assert self._skipped(tmp_path) == []

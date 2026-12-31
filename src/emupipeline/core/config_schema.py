@@ -293,9 +293,11 @@ class UpscaleConfig(Section):
     """Imagens ao mesmo tempo (uma GPU trabalha melhor com 1)."""
     post_preset: str | None = "nitidez_upscale"
     """Preset aplicado depois da ampliação. Vazio: nenhum."""
+    max_long_side: int = Field(default=3840, ge=0)
+    """Não amplia imagem com o lado maior acima disto, em pixels (3840 = 4K). 0: sem limite."""
     route: bool = True
-    """Mede cada imagem antes: pula vazias e já grandes, e amplia pixel art por vizinho mais
-    próximo (a rede neural borra sprites). Desligado: tudo pela rede neural."""
+    """Mede cada imagem antes: pula as vazias e amplia pixel art por vizinho mais próximo
+    (a rede neural borra sprites). Desligado: tudo pela rede neural."""
 
     @field_validator("tile")
     @classmethod
@@ -482,12 +484,12 @@ class TriageConfig(Section):
     """Triagem (step 15): só relata, nunca muda imagem. Padrões medidos (D12)."""
 
     min_long_side: int = Field(default=640, ge=1)
-    """Lado maior abaixo disto: "small"."""
+    """Lado maior abaixo disto: "small" (só no relatório; o limite do upscale é outro)."""
     blank_stddev: float = Field(default=0.02, ge=0)
     """Variação abaixo disto: "blank" (vazia)."""
     blur_sharpness: float = Field(default=0.005, ge=0)
     """Nitidez abaixo disto: "blurry"."""
-    pixel_art_max_colors: int = Field(default=256, ge=2)
+    pixel_art_max_colors: int = Field(default=256, ge=2, le=4096)
     """Pixel art tem no máximo estas cores…"""
     pixel_art_min_sharpness: float = Field(default=0.05, ge=0)
     """…e pelo menos esta nitidez."""
