@@ -191,6 +191,7 @@ def test_pickers_choose_a_file_and_make_a_folder(config_factory, tmp_path) -> No
     assert report["datValue"] == str(root / "a.dat")
     assert report["folderTitle"] == "Escolher pasta" and report["mkdirVisible"] is True
     assert report["shortcuts"] >= 1
+    assert report["typedKept"] is True  # a lista que chega não apaga o caminho digitado
     assert report["imagesValue"] == str(root / "Nova pasta") and (root / "Nova pasta").is_dir()
 
 

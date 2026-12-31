@@ -48,11 +48,18 @@ const { chromium } = require("playwright");
   out.datValue = await page.inputValue("#cfg-paths-dat_file");
 
   // Pasta: o campo images usa 📁, cria uma pasta nova e escolhe.
+  // A lista da abertura chega entre o digitar e o Enter: o que foi digitado tem que ficar.
+  slow = 700;
   await page.click('button[aria-label="Escolher pasta para paths.images"]');
   await page.waitForSelector("#picker-overlay:not(.hidden)");
   out.folderTitle = await page.textContent("#picker-title");
   out.mkdirVisible = await page.isVisible("#btn-picker-mkdir");
   out.shortcuts = await page.locator("#picker-shortcuts button").count();
+  const listed = page.waitForResponse((r) => r.url().includes("/api/fs/dirs"));
+  await page.fill("#picker-goto", root);
+  await listed;
+  await page.waitForSelector("#btn-picker-choose:not([disabled])");
+  out.typedKept = (await page.inputValue("#picker-goto")) === root;
   // Lista lenta e clique logo em seguida: a pasta nova tem que nascer na pasta pedida.
   slow = 700;
   await page.fill("#picker-goto", root);

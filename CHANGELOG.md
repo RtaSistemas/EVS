@@ -26,6 +26,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 **Travas e mensagens**
 - Um `.cue`/`.gdi` com uma faixa que não está na pasta fazia o `chdman` rodar sem fim. Agora é um erro que diz a faixa.
 - Vídeo que não ficaria menor não troca mais o original.
+- Painel, escolher pasta: a lista que chegava devagar apagava o caminho que você estava digitando, e o Enter ia para outra pasta.
 - Disco cheio é dito com essas palavras. Os motivos de recusa não aparecem mais como `Failed(reason=…)`.
 
 **Prova:** `tests/integration/test_no_file_loss.py` roda todos os steps com os programas reais, mata o processo antes de cada operação de arquivo e confere pelo SHA-256 que nada se perdeu e que tudo volta.

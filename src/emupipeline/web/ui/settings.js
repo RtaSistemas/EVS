@@ -524,6 +524,7 @@ async function openPicker(path, start, onChoose = null, kind = "dir") {
   $("#btn-picker-choose").classList.toggle("hidden", file);  // arquivo: escolhe-se clicando nele
   $("#btn-picker-mkdir").classList.toggle("hidden", file);
   $("#picker-overlay").classList.remove("hidden");
+  $("#picker-goto").value = "";
   $("#picker-goto").focus();
   loadShortcuts();
   // Num campo de arquivo, o valor atual é o arquivo: abre na pasta dele.
@@ -555,6 +556,7 @@ async function browsePicker(target) {
   const file = picker.kind === "file";
   const hidden = $("#picker-hidden").checked;
   const mine = ++pickerRequest;
+  const typed = $("#picker-goto").value;
   // Até a lista chegar, "Nova pasta" e "Escolher" valeriam para a pasta anterior.
   const buttons = [$("#btn-picker-mkdir"), $("#btn-picker-choose")];
   const focused = buttons.find((b) => b === document.activeElement);
@@ -578,7 +580,8 @@ async function browsePicker(target) {
   if (mine !== pickerRequest || cfgState.picker !== picker) return;
   picker.current = data.path;
   $("#picker-path").textContent = data.path;
-  $("#picker-goto").value = data.path;
+  // Digitou enquanto a lista vinha: o caminho digitado fica (o Enter iria para outra pasta).
+  if ($("#picker-goto").value === typed) $("#picker-goto").value = data.path;
   const join = (name) => (data.path.endsWith("/") ? `${data.path}${name}` : `${data.path}/${name}`);
   const list = $("#picker-list");
   list.replaceChildren();
