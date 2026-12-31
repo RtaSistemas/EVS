@@ -487,10 +487,12 @@ h2.card-title::before, .card-title h2::before { content: "▸ " / ""; }
 .btn-inline { flex: 0 0 auto; width: auto; padding: .45rem 1.1rem; font-size: .78rem; }
 
 .prefix-box { border: 1px solid var(--border-hi); border-radius: var(--radius); padding: .5rem .75rem;
-  display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .prefix-box legend { font-family: var(--font-mono); font-size: .68rem; letter-spacing: .1em;
   text-transform: uppercase; color: var(--text-dim); padding: 0 .3rem; }
-.prefix-opt { display: flex; gap: .5rem; align-items: flex-start; font-size: .8rem; cursor: pointer; line-height: 1.4; }
+.prefix-opt { display: flex; gap: .5rem; align-items: flex-start; font-size: .8rem; cursor: pointer; line-height: 1.4;
+  overflow-wrap: anywhere; }
+.prefix-opt span { min-width: 0; }
 .prefix-opt input { margin-top: .2rem; accent-color: var(--accent); }
 .prefix-opt small { color: var(--text-dim); font-size: .7rem; }
 .prefix-opt.disabled { opacity: .45; cursor: not-allowed; }
@@ -537,7 +539,7 @@ h2.card-title::before, .card-title h2::before { content: "▸ " / ""; }
 
 .tag-missing { color: var(--warn); border-color: rgba(255,179,71,.45); background: rgba(255,179,71,.06); }
 
-@media (max-width: 720px) { .prefix-box { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .prefix-box { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── Aviso flutuante ───────────────────────────────────────────── */
 

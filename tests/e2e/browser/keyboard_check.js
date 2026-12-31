@@ -76,6 +76,8 @@ const { chromium } = require("playwright");
     for (const open of [null, "#btn-settings-open", "#btn-tools-open", "#btn-cat-scan"]) {
       if (open) await page.click(open);
       await page.waitForTimeout(300);
+      // Um caminho longo sem ponto de quebra (o da máquina varia).
+      await page.evaluate(() => { document.querySelector("#prefix-user-path").textContent = "/home/" + "x".repeat(60); });
       const wide = await page.evaluate(() => [...document.querySelectorAll("body, .overlay:not(.hidden) .modal")]
         .filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => `${e.id || e.className} ${e.scrollWidth}>${e.clientWidth}`));
       if (wide.length) problems.push(`${width}px ${open || "início"}: ${wide.join(", ")}`);
