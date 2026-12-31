@@ -226,7 +226,7 @@ async function loadInfo() {
   const statusText = { ok: "existe", missing: "não existe", pending: "será criado", unset: "não configurado" };
   for (const p of info.paths) {
     const row = el("li", { class: "path-row", title: `${p.path || "—"} (${statusText[p.status]})` },
-      el("span", { class: `dot dot-${p.status}`, "aria-label": statusText[p.status] }),
+      el("span", { class: `dot dot-${p.status}`, role: "img", "aria-label": statusText[p.status] }),
       el("span", { class: "path-text" },
         el("span", { class: "path-label", text: p.label }),
         el("span", { class: "path-value", text: p.path ? shortPath(p.path) : "não configurado" })),

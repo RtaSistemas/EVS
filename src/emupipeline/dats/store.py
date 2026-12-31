@@ -220,14 +220,14 @@ class DatStore:
 
     def _entries_for_writing(self) -> dict[str, dict[str, Any]]:
         """O registro para atualizar; um lock que existe mas não se lê é recusado."""
-        if self._unreadable():
+        if self.unreadable():
             raise DatError(
                 f"{self.lock_path} está ilegível; conserte ou apague o arquivo antes de "
                 "baixar de novo."
             )
         return self.entries()
 
-    def _unreadable(self) -> bool:
+    def unreadable(self) -> bool:
         """O registro existe, mas não se lê (`entries` devolve vazio)?"""
         if not self.lock_path.exists():
             return False
@@ -245,7 +245,7 @@ class DatStore:
 
     def status(self) -> list[StatusRow]:
         """Cada DAT registrado: o arquivo está igual (ok), mudou (alterado) ou sumiu (ausente)?"""
-        if self._unreadable():
+        if self.unreadable():
             detail = (
                 f"{self.lock_path} está ilegível: não sei o que foi baixado. Conserte ou apague "
                 "o arquivo e baixe de novo; os DATs que estão na pasta não são apagados."

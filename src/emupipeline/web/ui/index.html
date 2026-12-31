@@ -12,7 +12,7 @@
 
   <!-- ── Cabeçalho ───────────────────────────────────────────────── -->
   <header id="header">
-    <span class="logo">EMU<span>PIPELINE</span></span>
+    <h1 class="logo">EMU<span>PIPELINE</span></h1>
     <span id="app-version" class="version">v…</span>
     <span class="sep"></span>
     <button id="btn-settings-open" class="btn-ghost" type="button">⚙ Configurações</button>
@@ -127,7 +127,7 @@
             <button id="btn-clear-log" class="btn-chip" type="button">Limpar</button>
           </span>
         </div>
-        <div id="log-container" tabindex="0" aria-label="Log da execução">
+        <div id="log-container" tabindex="0" role="region" aria-label="Log da execução">
           <div id="log-trimmed" class="hint hidden"></div>
           <div id="log-output" aria-live="polite"></div>
         </div>
@@ -289,7 +289,7 @@
 
     <div class="tools-table-wrap">
       <table class="tools-table">
-        <thead><tr><th></th><th>Ferramenta</th><th>Versão</th><th>Onde está</th><th>Usada por</th><th></th></tr></thead>
+        <thead><tr><th>Usar</th><th>Ferramenta</th><th>Versão</th><th>Onde está</th><th>Usada por</th><th>Ação</th></tr></thead>
         <tbody id="tools-rows"><tr><td colspan="6" class="muted">Carregando…</td></tr></tbody>
       </table>
     </div>

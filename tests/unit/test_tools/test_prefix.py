@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from emupipeline.tools import locate
 from emupipeline.tools import prefix as pf
 from emupipeline.tools.locate import SYSTEM_BIN, SYSTEM_ROOT
 
@@ -48,7 +49,9 @@ class TestPrefix:
         steam = _osr(tmp_path, "ID=steamos\n")
         assert pf.resolve_prefix("auto", steam).kind == "user"
         system = pf.resolve_prefix("system")
-        assert (system.root, system.bin_dir) == (SYSTEM_ROOT, SYSTEM_BIN)
+        assert (system.root, system.bin_dir) == (locate.SYSTEM_ROOT, locate.SYSTEM_BIN)
+        # Os de verdade (o conftest troca por pastas temporárias).
+        assert f"{SYSTEM_ROOT} {SYSTEM_BIN}" == "/opt/emupipeline/tools /usr/local/bin"
         with pytest.raises(ValueError, match="Destino"):
             pf.resolve_prefix("elsewhere")
 

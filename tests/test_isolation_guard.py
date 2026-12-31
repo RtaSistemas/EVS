@@ -100,3 +100,13 @@ def test_suite_never_touches_the_real_config_paths(
     touched = sorted(str(p.relative_to(sentinel)) for p in sentinel.rglob("*"))
     assert touched == [], f"a suíte gravou nas pastas do config real: {touched}"
     assert real_db.read_bytes() == db_before, "a suíte mexeu no banco de configurações real"
+
+
+def test_the_system_tools_folder_is_not_the_real_one() -> None:
+    """Como root, um teste sobrescreveria o registro das ferramentas em /opt."""
+    from emupipeline.tools import locate
+    from emupipeline.tools.prefix import resolve_prefix
+
+    prefix = resolve_prefix("system")
+    for folder in (prefix.root, prefix.bin_dir, *locate.managed_roots()):
+        assert not folder.is_relative_to("/opt") and not folder.is_relative_to("/usr"), folder

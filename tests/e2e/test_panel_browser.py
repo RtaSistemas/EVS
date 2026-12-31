@@ -2,8 +2,8 @@
 Painel num navegador de verdade (WO-001 T15): sem erro de console e sem violação
 de CSP ao abrir o painel e rodar uma simulação.
 
-Precisa de Node e do pacote "playwright" do Node (com o Chromium). Sem eles, é
-pulado (no CI, com EMUPIPELINE_REQUIRE_BROWSER=1, falha: fixture browser_ready). No ambiente de desenvolvimento: `npm i -g playwright && npx playwright
+Precisa de Node e dos pacotes "playwright" (com o Chromium) e "axe-core" do Node. Sem eles, é
+pulado (no CI, com EMUPIPELINE_REQUIRE_BROWSER=1, falha: fixture browser_ready). No ambiente de desenvolvimento: `npm i -g playwright axe-core && npx playwright
 install chromium`.
 """
 
@@ -28,6 +28,7 @@ DATS_SCRIPT = Path(__file__).with_name("browser") / "dats_check.js"
 DIALOGS_SCRIPT = Path(__file__).with_name("browser") / "dialogs_check.js"
 FIXES_SCRIPT = Path(__file__).with_name("browser") / "fixes_check.js"
 RECONNECT_SCRIPT = Path(__file__).with_name("browser") / "reconnect_check.js"
+A11Y_SCRIPT = Path(__file__).with_name("browser") / "a11y_check.js"
 PC_WINDOWS = [("1366", "768"), ("1920", "1080")]  # D27: só tamanhos de janela de PC
 
 
@@ -76,6 +77,15 @@ def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
     assert report["problems"] == [], report
     assert report["fontsOk"] is True
     assert "SIMULA" in report["badge"]
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_every_screen_meets_wcag_22_aa(config_factory) -> None:
+    """O que o axe-core consegue conferir da WCAG 2.2 A e AA, em cada tela e janela."""
+    config_factory()
+    report = _run_with_panel(A11Y_SCRIPT)
+    assert report["problems"] == [], "\n".join(report["problems"])
+    assert len(report["screens"]) > 15, report["screens"]
 
 
 @pytest.mark.usefixtures("browser_ready")

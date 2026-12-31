@@ -66,6 +66,24 @@ def dats_root(tmp_path: Path) -> Path:
     return root
 
 
+class TestUnreadableRegistries:
+    """Um registro estragado não some em silêncio: o pacote sairia sem a origem anotada."""
+
+    def test_good_or_missing_registries_say_nothing(self, dats_root: Path, tmp_path: Path) -> None:
+        assert pack.unreadable_registries(tmp_path / "nao-existe") == []
+        _register("ffmpeg", b"x", "7", "https://u/f")
+        assert pack.unreadable_registries(dats_root) == []
+
+    @pytest.mark.parametrize("text", ["{quebrado", "[]"])
+    def test_each_bad_registry_is_named(self, dats_root: Path, text: str) -> None:
+        dats_lock = dats_root / "dats.lock.json"
+        locks = [resolve_prefix(kind).root / "tools.lock.json" for kind in ("user", "system")]
+        for lock in (*locks, dats_lock):
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            lock.write_text(text, encoding="utf-8")
+        assert pack.unreadable_registries(dats_root) == [*locks, dats_lock]
+
+
 class TestCollect:
     def test_tools_with_their_registration(self, downloads: Path, dats_root: Path) -> None:
         data = b"appimage"

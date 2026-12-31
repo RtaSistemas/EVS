@@ -63,18 +63,41 @@ def pack_name(created: str) -> str:
     return f"emupipeline-backup-{stamp}"
 
 
-def _registrations() -> list[tuple[str, dict[str, Any]]]:
-    """(ferramenta, registro) de cada tools.lock.json dos destinos user e system."""
-    found: list[tuple[str, dict[str, Any]]] = []
+def _tool_locks() -> list[tuple[Path, dict[str, Any] | None]]:
+    """Cada tools.lock.json que existe (user e system) e o conteúdo; None = ilegível."""
+    locks: list[tuple[Path, dict[str, Any] | None]] = []
     for kind in ("user", "system"):
         path = resolve_prefix(kind).root / TOOLS_LOCK
+        if not path.exists():
+            continue
         try:
             lock = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            locks.append((path, None))
             continue
-        if isinstance(lock, dict):
-            found += [(tool, entry) for tool, entry in lock.items() if isinstance(entry, dict)]
-    return found
+        locks.append((path, lock if isinstance(lock, dict) else None))
+    return locks
+
+
+def unreadable_registries(dats_root: Path) -> list[Path]:
+    """
+    Os registros de download que existem mas não se leem (ferramentas e DATs).
+
+    Os arquivos deles entram no pacote do mesmo jeito, mas sem a origem anotada.
+    """
+    bad = [path for path, lock in _tool_locks() if lock is None]
+    store = DatStore(dats_root)
+    return [*bad, store.lock_path] if store.unreadable() else bad
+
+
+def _registrations() -> list[tuple[str, dict[str, Any]]]:
+    """(ferramenta, registro) de cada tools.lock.json dos destinos user e system."""
+    return [
+        (tool, entry)
+        for _, lock in _tool_locks()
+        for tool, entry in (lock or {}).items()
+        if isinstance(entry, dict)
+    ]
 
 
 def _tool_items(skipped: list[str]) -> list[Item]:

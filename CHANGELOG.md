@@ -25,6 +25,10 @@ A configuração antiga é convertida sozinha (esquema 7).
 - **Dividir o DAT (step 1)** gravava por cima de um DAT seu com o mesmo nome. Agora o seu vai para os originais.
 - **Comparar pastas (step 4), com cópia:** um arquivo seu posto na pasta de saída era apagado na execução seguinte. Agora o step para, diz qual é e não apaga nada.
 
+**Acessibilidade do painel (WCAG 2.2 AA)**
+- Texto cinza com contraste suficiente, botões e caixas de marcar com 24 px livres, estado das pastas lido por leitor de tela. O CI confere cada tela e janela com o axe-core.
+- `archive pack` avisa quando um registro de downloads está ilegível.
+
 **GameCube e Wii (RVZ), achado com o programa real**
 - A compressão para RVZ nunca funcionou: faltava o tamanho do bloco, que o `dolphin-tool` exige. Os originais ficavam no lugar.
 - A versão fixada do `dolphin-tool` (0.2606.2) caía durante a conversão. Agora é a 0.2512.1, a última que passou no teste de esforço.

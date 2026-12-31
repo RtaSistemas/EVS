@@ -403,7 +403,7 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     - HOME e XDG_* apontam para pastas temporárias;
     - a pasta atual é temporária (um ./config.yaml antigo seria importado);
     - o singleton do config e os handlers de log são refeitos antes e depois;
-    - ferramentas gerenciadas da máquina não são encontradas.
+    - ferramentas gerenciadas da máquina não são encontradas nem alteradas.
     """
     root = tmp_path_factory.mktemp("machine")
     for key, value in _fake_machine(root).items():
@@ -411,6 +411,10 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
     _seed_settings(root)
     monkeypatch.chdir(root / "cwd")
+    # /opt e /usr/local/bin: como root, um teste escreveria nas ferramentas de verdade.
+    for module in ("locate", "prefix"):
+        monkeypatch.setattr(f"emupipeline.tools.{module}.SYSTEM_ROOT", root / "opt" / "tools")
+        monkeypatch.setattr(f"emupipeline.tools.{module}.SYSTEM_BIN", root / "opt" / "bin")
 
     # Sem rede nos testes: quem precisa de download simula o urlopen no próprio teste.
     import urllib.request
@@ -439,7 +443,7 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
 
 
 def node_playwright() -> bool:
-    """Node com o pacote "playwright" (e o Chromium) disponível?"""
+    """Node com os pacotes "playwright" (e o Chromium) e "axe-core" disponíveis?"""
     import shutil
     import subprocess
 
@@ -447,7 +451,10 @@ def node_playwright() -> bool:
     if node is None:
         return False
     probe = subprocess.run(  # noqa: S603 — argumentos fixos, sem shell
-        [node, "-e", "require('playwright')"], capture_output=True, timeout=30, check=False
+        [node, "-e", "require('playwright'); require('axe-core')"],
+        capture_output=True,
+        timeout=30,
+        check=False,
     )
     return probe.returncode == 0
 
@@ -463,7 +470,8 @@ def browser_ready() -> None:
     if node_playwright():
         return
     reason = (
-        "Node + playwright não instalados (npm i -g playwright && npx playwright install chromium)"
+        "Node + playwright + axe-core não instalados "
+        "(npm i -g playwright axe-core && npx playwright install chromium)"
     )
     if os.environ.get("EMUPIPELINE_REQUIRE_BROWSER") == "1":
         pytest.fail(f"{reason}; EMUPIPELINE_REQUIRE_BROWSER=1 exige o navegador")

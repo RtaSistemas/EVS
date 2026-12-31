@@ -42,6 +42,13 @@ class TestPack:
         assert "sem registro" in out  # a ferramenta não tem tools.lock.json no teste
         assert not (downloaded / "archive").exists()
 
+    def test_an_unreadable_registry_is_reported(self, downloaded: Path, capsys: Any) -> None:
+        lock = downloaded / "dats" / "dats.lock.json"
+        lock.write_text("{quebrado", encoding="utf-8")
+        code, out, _ = _run(capsys, "pack", "--dry-run")
+        assert code == 0
+        assert f"registro ilegível: {lock}" in out and "sem a origem" in out
+
     def test_skipped_links_are_reported(
         self, downloaded: Path, tmp_path: Path, capsys: Any
     ) -> None:
