@@ -589,8 +589,9 @@ class TestRequiresFfmpeg:
     def test_found_ffmpeg_goes_on(self, config_factory, tmp_project, programs, tmp_path):
         exe = tmp_path / "bin" / "ffmpeg"
         exe.parent.mkdir()
-        exe.write_text("#!/bin/sh\n", encoding="utf-8")
-        exe.chmod(0o755)
+        for path in (exe, exe.with_name("ffprobe")):  # o ffprobe é o que está ao lado
+            path.write_text("#!/bin/sh\n", encoding="utf-8")
+            path.chmod(0o755)
         config_factory({"tools": {"ffmpeg": {"path": str(exe)}}})
         from emupipeline.steps.step_optimize import VideoOptimizer
 
