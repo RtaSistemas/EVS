@@ -323,7 +323,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D29. Nada é pulado em silêncio; grande para o upscale é acima de 4K
 
-- **Decisão (dono, 2026-12-30: "Imagem grande para mim é maior que 4k").** O upscale só recusa por tamanho a imagem com lado maior acima de 3840 px (`upscale.max_long_side`; 0 = sem limite). Antes usava o limite da triagem (640 px), que pulava quase toda capa. E todo step diz no resumo quantos arquivos pulou, por quê e qual opção muda isso; se pulou todos, é um aviso. Formatos e pastas não lidos também aparecem.
+- **Decisão (dono, 2026-12-30: "Imagem grande para mim é maior que 4k").** O upscale só recusa por tamanho a imagem com lado maior acima de 3840 px (`upscale.max_long_side`; 0 = sem limite); imagem quase de uma cor só também é ampliada (dono, 2026-12-31). Antes usava o limite da triagem (640 px), que pulava quase toda capa. E todo step diz no resumo quantos arquivos pulou, por quê e qual opção muda isso; se pulou todos, é um aviso. Formatos e pastas não lidos também aparecem.
 - **Simulação igual à execução.** Simular e auditar medem as imagens (só leitura, sem gravar no cache) e contam o que a execução real faria.
 - **Custo.** Medir era lento em imagem grande (contar as cores de 12 MP: 32 s). O tamanho vem do cabeçalho e as cores, de uma amostra; a imagem inteira só é contada se a amostra tem até 4096 cores.
 - **Data.** 2026-12.

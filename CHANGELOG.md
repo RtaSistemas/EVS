@@ -11,7 +11,7 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### 🔎 Nada é pulado em silêncio (2026-12-30)
 
-- **Upscale, tamanho:** imagem com lado maior a partir de 640 px era pulada (quase toda capa). Agora só acima de 4K: `upscale.max_long_side`, padrão 3840, 0 = sem limite.
+- **Upscale, tamanho:** imagem com lado maior a partir de 640 px era pulada (quase toda capa). Agora só acima de 4K: `upscale.max_long_side`, padrão 3840, 0 = sem limite. Imagem quase de uma cor só também deixa de ser pulada; a triagem continua a apontá-la no relatório.
 - **Upscale, simulação e auditoria:** diziam que tudo seria ampliado. Agora contam o que a execução real faz: puladas, pixel art e rede neural.
 - **Todo step diz o que pulou:** quantos arquivos, por quê e qual opção muda isso. Se nada foi feito porque tudo foi pulado, é um aviso. Formatos e pastas não lidos (ocultas, links, abaixo de `scan.max_depth`) também aparecem.
 - **Comprimir:** pasta de sistema sem formato, com imagens de disco dentro, é avisada em vez de ignorada.

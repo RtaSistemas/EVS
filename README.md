@@ -473,7 +473,7 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
 | `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#714-image-presets-image_presets--manual). |
 | `upscale.max_long_side` | A picture with a longer side than this, in pixels, is not enlarged. Default `3840` (4K). `0`: no limit. |
-| `upscale.route` | `true`: measure each picture first. Skip empty pictures. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (`false`: the neural network enlarges every picture). |
+| `upscale.route` | `true`: measure each picture first. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (`false`: the neural network enlarges every picture). |
 
 The summary in the log shows how many pictures the step skipped, why, and which setting changes that. A simulation shows the same numbers as the real run.
 

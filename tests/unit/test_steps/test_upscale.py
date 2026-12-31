@@ -376,19 +376,15 @@ class TestRoute:
         images = [c for c in env.programs.called("magick") if c[1] != "-version"]
         assert len(images) == 2 and all("-ping" in c for c in images)
 
-    def test_large_and_blank_are_skipped(self, env: Any) -> None:
-        self._measures(
-            env,
-            {
-                "sf2.png": (5000, 1080, 5000, "0.2", "0.03"),
-                "kof97.png": (320, 240, 1, "0.0", "0.0"),
-            },
-        )
-        up = env.make(post_preset=None, route=True)()
+    @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
+    def test_an_almost_plain_picture_is_enlarged_too(self, env: Any, mode: ExecutionMode) -> None:
+        """Decisão do dono (2026-12-31): imagem quase de uma cor só não é pulada."""
+        self._measures(env, {"kof97.png": (320, 240, 1, "0.0", "0.0")})
+        up = env.make(post_preset=None, route=True)(mode=mode)
         up.run()
-        assert _calls(env) == []
-        stats = up.get_stats()
-        assert (stats["skipped_large_enough"], stats["skipped_blank"]) == (1, 1)
+        done = "upscaled" if mode == ExecutionMode.NORMAL else "dry_run"
+        assert up.get_stats()[done] == 2
+        assert not [k for k in up.get_stats() if k.startswith("skipped")]
 
     def test_pixel_art_is_scaled_by_nearest_neighbour(self, env: Any) -> None:
         self._measures(env, {"sf2.png": (320, 224, 40, "0.3", "0.12")})

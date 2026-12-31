@@ -296,8 +296,8 @@ class UpscaleConfig(Section):
     max_long_side: int = Field(default=3840, ge=0)
     """Não amplia imagem com o lado maior acima disto, em pixels (3840 = 4K). 0: sem limite."""
     route: bool = True
-    """Mede cada imagem antes: pula as vazias e amplia pixel art por vizinho mais próximo
-    (a rede neural borra sprites). Desligado: tudo pela rede neural."""
+    """Mede cada imagem antes: pixel art é ampliada por vizinho mais próximo (a rede neural
+    borra sprites). Desligado: tudo pela rede neural."""
 
     @field_validator("tile")
     @classmethod

@@ -118,13 +118,11 @@ class Upscaler(BaseProcessor):
     default_stat_labels = {
         "upscaled": "ampliadas (rede neural)",
         "nearest_scaled": "pixel art (vizinho mais próximo)",
-        "skipped_blank": "puladas — vazias",
         "skipped_large_enough": "puladas — já grandes",
         "already_done": "já ampliadas antes",
         "dry_run_pixel_art": "  destas, pixel art (vizinho mais próximo)",
     }
     default_skip_hints = {
-        "skipped_blank": "quase uma cor só. Para ampliar assim mesmo: upscale.route=false",
         "already_done": "ampliar de novo somaria. Para outro modelo ou escala, restaure o "
         "original antes (emupipeline trash restore)",
     }
@@ -245,7 +243,7 @@ class Upscaler(BaseProcessor):
         )
 
     def _route_for(self, file_path: Path) -> str:
-        """neural | nearest | skipped_blank | skipped_large_enough."""
+        """neural | nearest | skipped_large_enough."""
         if self._max_side:  # pelo cabeçalho: medir uma imagem enorme só para pular é caro
             info = imaging.identify(file_path.absolute(), parallel=True)
             if max(info.width, info.height) > self._max_side:
@@ -256,8 +254,6 @@ class Upscaler(BaseProcessor):
         base = Path(self.config.base_dir)
         stats, _, _ = triage.facts(file_path, base, parallel=True, store=store)
         classes = triage.classify(stats, self._thresholds)
-        if "blank" in classes:
-            return "skipped_blank"
         return "nearest" if "pixel_art" in classes else "neural"
 
     def _nearest(self, file_path: Path, dest: Path) -> str:
