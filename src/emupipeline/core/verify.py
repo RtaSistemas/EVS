@@ -9,7 +9,7 @@ Tamanho ou código de saída 0 não bastam: um arquivo truncado passa nos dois.
 | PNG/JPEG/WebP  | ImageMagick decodifica tudo, aviso = erro (`core.imaging`)       |
 | Vídeo          | `ffprobe`: um stream de vídeo; quantos de vídeo/áudio/legenda e a duração (± 1 s) iguais aos da origem |
 | CHD            | `chdman verify -i`                                              |
-| RVZ            | `dolphin-tool verify -i`                                        |
+| RVZ            | `dolphin-tool verify -a sha1`: o mesmo disco que a origem        |
 | CSO/ZSO        | `basic`: cabeçalho CISO/ZISO; `full`: descomprime e compara SHA-256 |
 
 Nunca levanta exceção: qualquer problema vira `Failed`.
@@ -17,6 +17,7 @@ Nunca levanta exceção: qualquer problema vira `Failed`.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -202,9 +203,57 @@ def chd(path: Path) -> Result:
     return _tool_verify("chdman", path)
 
 
-def rvz(path: Path) -> Result:
-    """`dolphin-tool verify -i`."""
-    return _tool_verify("dolphin-tool", path)
+def dolphin_user_dir() -> tempfile.TemporaryDirectory[str]:
+    """
+    Pasta de uso do dolphin-tool (`-u`), só para uma chamada.
+
+    Sem ela, ele cria arquivos na pasta do emulador Dolphin do usuário.
+    """
+    return tempfile.TemporaryDirectory(prefix="emupipeline-dolphin-")
+
+
+def _disc_sha1(path: Path) -> str:
+    """
+    SHA-1 do disco inteiro dentro de `path` (ISO, GCZ, WBFS, RVZ), pelo dolphin-tool.
+
+    Raises:
+        RuntimeError: ele não leu o arquivo.
+    """
+    with dolphin_user_dir() as user:
+        r = _run(
+            [binary_or_name("dolphin-tool"), "verify", "-i", str(path), "-a", "sha1", "-u", user],
+            limits.seconds(_limit()),
+        )
+    digest = r.stdout.strip()
+    if re.fullmatch("[0-9a-f]{40}", digest):
+        return digest  # mesmo que ele caia ao encerrar: a comparação decide
+    if r.returncode != 0:
+        raise RuntimeError(_tail(f"{r.stderr}\n{r.stdout}") or str(r.returncode))
+    raise RuntimeError("não informou o SHA-1")
+
+
+def rvz(path: Path, source: Path | None = None) -> Result:
+    """
+    O disco no RVZ é o mesmo da origem (SHA-1 do conteúdo, calculado pelo dolphin-tool).
+
+    O código de saída não serve: o `dolphin-tool verify` sai com 0 até para um RVZ
+    corrompido no meio.
+    """
+    if source is None:
+        return Failed("conferir um RVZ precisa do arquivo de origem")
+    digests = []
+    for file in (path, source):
+        try:
+            digests.append(_disc_sha1(file))
+        except subprocess.TimeoutExpired:
+            return Failed(f"dolphin-tool verify: {_too_long()}")
+        except RuntimeError as exc:
+            return Failed(f"dolphin-tool verify de {file.name}: {exc}")
+        except (OSError, subprocess.SubprocessError) as exc:
+            return Failed(f"dolphin-tool verify não rodou: {exc}")
+    if digests[0] != digests[1]:
+        return Failed("o disco no RVZ é diferente da origem")
+    return Verified("mesmo disco que a origem (SHA-1)")
 
 
 def _same_when_decompressed(path: Path, source: Path) -> Result:
@@ -256,7 +305,7 @@ def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str =
     if fmt == "chd":
         return chd(path)
     if fmt == "rvz":
-        return rvz(path)
+        return rvz(path, source)
     if fmt in ("cso", "zso"):
         return cso(path, source, level=level)
     return Failed(f"formato sem verificação: {fmt}")

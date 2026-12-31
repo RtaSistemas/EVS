@@ -118,9 +118,9 @@ jobs:
           npm ls -g igir playwright --depth=0
       - name: Install (frozen)
         run: uv sync --frozen --extra dev
-      - name: Install ImageMagick (versão fixada no manifesto, pelo próprio instalador)
+      - name: Install ImageMagick, dolphin-tool e maxcso (versões do manifesto, pelo próprio instalador)
         run: |
-          uv run --frozen emupipeline tools install imagemagick --prefix user --yes
+          uv run --frozen emupipeline tools install imagemagick dolphin-tool maxcso --prefix user --yes
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Install upscayl + modelos (versões fixadas no manifesto)
         run: |

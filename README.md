@@ -612,6 +612,7 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 - A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
 - A `.cue` or `.gdi` that names a track that is not in the folder is an error that names the track, and nothing is changed. (Without this check, `chdman` runs forever.)
 - Track names in a `.cue` or `.gdi` can have spaces, with or without quotes.
+- An RVZ is checked against the source disc: the content must have the same SHA-1. (`dolphin-tool verify` alone accepts a damaged RVZ.) This reads both files once more.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 
 ### 7.12 Image triage (`image_triage`) — manual

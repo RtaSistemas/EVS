@@ -120,6 +120,8 @@ class TestRefusalMessage:
             "é a raiz do sistema de arquivos",
         )
         assert str(err) == "paths.x = '/': é a raiz do sistema de arquivos"
+        inside = self._refusal(lambda: ensure_within(Path("/srv"), Path("/"), key="paths.y"))
+        assert inside.key == "paths.y"
 
     def test_home(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setenv("HOME", str(tmp_path))

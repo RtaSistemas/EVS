@@ -81,6 +81,7 @@ _NAMES = 15  # nomes citados no aviso
 
 _ARCHIVES = frozenset({".zip", ".7z", ".rar"})
 
+_RVZ_BLOCK = "131072"  # 128 KiB: o valor sugerido pelo dolphin-tool para RVZ
 _COMPRESSED_EXTS = (".chd", ".rvz", ".cso", ".zso")
 
 # Já comprimidos, e as listas de discos (que o step atualiza): não são citados.
@@ -450,10 +451,16 @@ class RomCompressor(WholeRunStep):
             return False
 
         self.logger.info(f"Comprimindo [{fmt.upper()}]: {src.name} → {dest.name}")
-        minutes = self.config.get("compress").timeout_min
+        if fmt != "rvz":
+            return self._run_tool(cmd, src, dest)
+        with verify.dolphin_user_dir() as user:
+            return self._run_tool([*cmd, "-u", user], src, dest)
+
+    def _run_tool(self, cmd: list[str], src: Path, dest: Path) -> bool:
+        """Roda a ferramenta com o limite de tempo do config."""
         return self.run_subprocess(
             cmd,
-            timeout=limits.seconds(minutes),
+            timeout=limits.seconds(self.config.get("compress").timeout_min),
             limit_key="compress.timeout_min",
             src_name=src.name,
             dest=dest,
@@ -488,6 +495,8 @@ class RomCompressor(WholeRunStep):
                 "convert",
                 "-f",
                 "rvz",
+                "-b",  # obrigatório; sem ele o dolphin-tool recusa
+                _RVZ_BLOCK,
                 "-c",
                 rvz_compression,
                 "-l",

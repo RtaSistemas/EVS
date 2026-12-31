@@ -188,6 +188,19 @@ def status_dict(st: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _refused(question: str, out: _Out) -> int:
+    """Pergunta no terminal: 0 se a pessoa aceitou; senão, o código de saída."""
+    try:
+        answer = input(question).strip().lower()
+    except EOFError:
+        print("\nSem terminal para confirmar. Para instalar assim: --yes", file=sys.stderr)
+        return 2
+    if answer != "s":
+        out.text("Cancelado.")
+        return 1
+    return 0
+
+
 def _root_hint(args: argparse.Namespace, prefix_root: Path) -> str:
     exe = binary_path("emupipeline") or f"{sys.executable} -m emupipeline"
     tools = " ".join(args.tools) if getattr(args, "tools", None) else "--missing"
@@ -296,10 +309,9 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
             print(f"\n{msg}", file=sys.stderr)
         return 2
     if not (args.yes or args.json):
-        resp = input(f"\nInstalar {len(todo)} ferramenta(s)? (s/N): ").strip().lower()
-        if resp != "s":
-            out.text("Cancelado.")
-            return 1
+        refused = _refused(f"\nInstalar {len(todo)} ferramenta(s)? (s/N): ", out)
+        if refused:
+            return refused
 
     for plan in todo:
         try:

@@ -408,3 +408,19 @@ def test_every_work_order_has_a_portuguese_summary() -> None:
         if not rest.startswith("\n## Resumo (pt-BR)"):
             missing.append(path.name)
     assert not missing, f"sem '## Resumo (pt-BR)' como primeira seção: {missing}"
+
+
+def test_scripts_and_readme_name_steps_that_exist() -> None:
+    """`--step N` nos scripts do CI e no README: um step removido quebra o teste do binário."""
+    from emupipeline.core.registry import autodiscover, get_all_steps
+
+    autodiscover()
+    known = {str(step.meta.menu_number) for step in get_all_steps().values()}
+    files = [ROOT / "README.md", *sorted((ROOT / ".github").rglob("*.*"))]
+    named = {
+        (path.name, number)
+        for path in files
+        for number in re.findall(r"--step[ =](\d+)", path.read_text(encoding="utf-8"))
+    }
+    assert named
+    assert not {(name, number) for name, number in named if number not in known}

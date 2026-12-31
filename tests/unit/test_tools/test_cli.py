@@ -109,6 +109,17 @@ class TestInstall:
             assert run("install", "chdman") == 1
         install.assert_not_called()
 
+    def test_without_a_terminal_it_says_to_use_yes(self, prefix: Prefix, capsys: Any) -> None:
+        """Num script não há quem responda: uma frase, e não um traceback de EOFError."""
+        with (
+            patch.object(tools_cli.Installer, "plan", side_effect=lambda t: _plan(t, prefix)),
+            patch("builtins.input", side_effect=EOFError),
+            patch.object(tools_cli.Installer, "install") as install,
+        ):
+            assert run("install", "chdman") == 2
+        install.assert_not_called()
+        assert "--yes" in capsys.readouterr().err
+
     def test_up_to_date_does_nothing(self, prefix: Prefix, capsys: Any) -> None:
         with (
             patch.object(

@@ -17,7 +17,7 @@ cat > "$WORK/config.json" <<JSON
            "images": "media", "output_xml": "out/gamelist.xml", "output_dats": "out/dats",
            "output_reports": "output/reports", "output_logs": "out/logs"}}
 JSON
-mkdir -p "$WORK/base/output/reports"
+mkdir -p "$WORK/base/output/reports" "$WORK/base/roms/psx"
 
 echo "== versão"
 expected="emupipeline $(uv run --frozen python -c 'import emupipeline; print(emupipeline.__version__)')"
@@ -39,7 +39,7 @@ cat "$WORK/bin_steps.txt"
 diff "$WORK/dev_steps.txt" "$WORK/bin_steps.txt"
 
 echo "== dry-run de um step"
-(cd "$WORK" && "$BIN" --step 10 --dry-run)
+(cd "$WORK" && "$BIN" --step 12 --dry-run)
 
 echo "== tools doctor"
 "$BIN" tools doctor > /dev/null

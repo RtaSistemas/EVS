@@ -368,6 +368,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Metadados.** `strip` tira tudo menos o perfil de cor; a rotação é aplicada antes. Os argumentos do preset não mudaram, então nada já feito é refeito.
 - **Upscale.** A saída tem de ter o tamanho exato e parecer a original: diferença de até 60% da variação da original (uma imagem de uma cor só erra pelo menos 100%), com piso de 0,05.
 - **Vídeo.** O step existe para diminuir. O que não diminui fica, e a tentativa é lembrada.
+- **RVZ.** `dolphin-tool verify` sai com 0 para um arquivo corrompido; vale o SHA-1 do disco (`-a sha1`), igual ao da origem. Versão fixada: 0.2512.1 (0.2603.4 a 0.2606.2 caem com SIGSEGV ao converter). O CI roda `dolphin-tool` e `maxcso` de verdade: com o programa simulado, ninguém viu que a compressão para RVZ não funcionava.
 - **Data.** 2026-12.
 - **Testes.** `test_no_file_loss.py`, `test_image_safety_real.py`, `test_transaction.py::TestReplaceDirectoryKeepsTheUsersFiles`, `test_compress.py::TestSheetWithMissingTracks`, `test_space.py::TestDiskFull`, `test_imaging.py::TestSamePicture`.
 
@@ -407,5 +408,5 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 |---|---|---|---|
 | `images.fuzzy_threshold: 0.80` | config, `step_organize` | Abaixo disso os falsos positivos crescem rápido nos DATs de arcade (nomes curtos e parecidos). Acima, perde variações de pontuação e região. | Houver um conjunto de teste rotulado que mostre outro ponto melhor. |
 | ~~`MIN_WEBP_BYTES = 50`~~ (removido na WO-005) | ~~`core/utils.py`~~ | Só um filtro barato contra arquivo vazio. A garantia de verdade é a decodificação (D2). | Nunca isoladamente: o tamanho não prova nada sobre o conteúdo. |
-| `compress.verify_level: basic` | config, `step_compress` | `chdman`/`dolphin-tool verify` já leem tudo. Para CSO/ZSO, `full` descomprime o jogo inteiro (lento, pede espaço). | `maxcso` ganhar um `verify` próprio. |
+| `compress.verify_level: basic` | config, `step_compress` | `chdman verify` já lê tudo; o RVZ é comparado com a origem (D33). Para CSO/ZSO, `full` descomprime o jogo inteiro (lento, pede espaço). | `maxcso` ganhar um `verify` próprio. |
 | Disjuntor: 10 erros seguidos, ou 20% dos tentados com pelo menos 3 erros | `safety.breaker`, `core/progress.BreakerLimits` | Um codec ausente ou binário errado faz todo arquivo falhar; parar cedo evita horas de erros iguais. Pulados não contam. Ajuste por step em `safety.breaker.steps`. | Um step legítimo tiver taxa de erro alta por natureza. |

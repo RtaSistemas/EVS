@@ -118,14 +118,13 @@ class TestVideoStreams:
 
 
 class TestDiscImages:
-    @pytest.mark.parametrize(("fmt", "tool"), [("chd", "chdman"), ("rvz", "dolphin-tool")])
-    def test_tool_verify(self, tmp_path: Path, fmt: str, tool: str) -> None:
+    def test_chdman_verify(self, tmp_path: Path) -> None:
         with patch("emupipeline.core.exec.subprocess.run", return_value=_proc()) as run:
-            assert verify.disc_image(fmt, tmp_path / f"g.{fmt}")
+            assert verify.disc_image("chd", tmp_path / "g.chd")
         cmd = run.call_args[0][0]
-        assert cmd[0].endswith(tool) and cmd[1:3] == ["verify", "-i"]
+        assert cmd[0].endswith("chdman") and cmd[1:3] == ["verify", "-i"]
         with patch("emupipeline.core.exec.subprocess.run", return_value=_proc(1, err="bad")):
-            assert not verify.disc_image(fmt, tmp_path / f"g.{fmt}")
+            assert not verify.disc_image("chd", tmp_path / "g.chd")
 
     def test_cso_basic_header(self, tmp_path: Path) -> None:
         good = tmp_path / "g.cso"
@@ -239,13 +238,12 @@ class TestToolContract:
             ([*FFPROBE_DURATION, str(old)], 120),
         ]
 
-    @pytest.mark.parametrize(("fmt", "tool"), [("chd", "chdman"), ("rvz", "dolphin-tool")])
-    def test_disc_tool_command(self, tmp_path: Path, fmt: str, tool: str) -> None:
-        path = tmp_path / f"g.{fmt}"
+    def test_chdman_command(self, tmp_path: Path) -> None:
+        path = tmp_path / "g.chd"
         rec = _Recorder(_proc())
         with _with(rec):
-            assert verify.disc_image(fmt, path) == verify.Verified(f"{tool} verify ok")
-        assert rec.calls == [([tool, "verify", "-i", str(path)], 3600)]
+            assert verify.disc_image("chd", path) == verify.Verified("chdman verify ok")
+        assert rec.calls == [(["chdman", "verify", "-i", str(path)], 3600)]
 
     @pytest.mark.parametrize(("minutes", "seconds"), [(90, 5400), (0, None)])
     def test_the_time_limit_comes_from_the_config(
@@ -380,3 +378,70 @@ class TestDefaults:
         assert verify.disc_image("cso", p, level="x") == verify.Failed(
             "nível de verificação desconhecido: 'x' (use basic ou full)"
         )
+
+
+class TestRvz:
+    """`dolphin-tool verify` sai com 0 até para um RVZ corrompido: vale o SHA-1 do disco."""
+
+    A, B = "a" * 40, "0123456789abcdef" + "b" * 24
+
+    def test_same_disc(self, tmp_path: Path) -> None:
+        new, old = tmp_path / "g.rvz", tmp_path / "g.iso"
+        rec = _Recorder(_proc(out=f"{self.B}\n"), _proc(out=f"{self.B}\n"))
+        with _with(rec):
+            checked = verify.disc_image("rvz", new, old)
+        assert checked == verify.Verified("mesmo disco que a origem (SHA-1)")
+        # -u: sem ela, ele usa a pasta do emulador Dolphin do usuário.
+        folders = [Path(cmd.pop()) for cmd, _ in rec.calls]
+        assert rec.calls == [
+            (["dolphin-tool", "verify", "-i", str(path), "-a", "sha1", "-u"], 3600)
+            for path in (new, old)
+        ]
+        assert all(f.name.startswith("emupipeline-dolphin-") for f in folders)
+        assert not any(f.exists() for f in folders)
+
+    def test_a_crash_after_the_answer_does_not_matter(self, tmp_path: Path) -> None:
+        """Versões 0.2603 a 0.2606 caem ao encerrar, com o SHA-1 já escrito: a comparação decide."""
+        with _with(_Recorder(_proc(-11, out=self.B), _proc(out=self.B))):
+            assert verify.disc_image("rvz", tmp_path / "g.rvz", tmp_path / "g.iso")
+
+    def test_other_content(self, tmp_path: Path) -> None:
+        with _with(_Recorder(_proc(out=self.A), _proc(out=self.B))):
+            checked = verify.disc_image("rvz", tmp_path / "g.rvz", tmp_path / "g.iso")
+        assert checked == verify.Failed("o disco no RVZ é diferente da origem")
+
+    @pytest.mark.parametrize(
+        ("bad", "why"),
+        [
+            (_proc(1, err="Unable to open"), "dolphin-tool verify de {}: Unable to open"),
+            (_proc(1), "dolphin-tool verify de {}: 1"),
+            (_proc(), "dolphin-tool verify de {}: não informou o SHA-1"),
+            (_proc(out="x" * 40), "dolphin-tool verify de {}: não informou o SHA-1"),
+            (_proc(out="a" * 41), "dolphin-tool verify de {}: não informou o SHA-1"),
+        ],
+    )
+    @pytest.mark.parametrize("which", ["g.rvz", "g.iso"])
+    def test_no_digest(self, tmp_path: Path, bad: Any, why: str, which: str) -> None:
+        good = _proc(out=self.A)
+        runs = [bad] if which == "g.rvz" else [good, bad]
+        with _with(_Recorder(*runs)):
+            checked = verify.disc_image("rvz", tmp_path / "g.rvz", tmp_path / "g.iso")
+        assert checked == verify.Failed(why.format(which))
+
+    def test_without_the_source(self, tmp_path: Path) -> None:
+        assert verify.disc_image("rvz", tmp_path / "g.rvz") == verify.Failed(
+            "conferir um RVZ precisa do arquivo de origem"
+        )
+
+    def test_it_does_not_run(self, tmp_path: Path, config_factory: Any) -> None:
+        import subprocess
+
+        config_factory({"compress": {"timeout_min": 5}})
+        for error, said in (
+            (OSError("sumiu"), "dolphin-tool verify não rodou: sumiu"),
+            (subprocess.TimeoutExpired("x", 1), "compress.timeout_min"),
+        ):
+            with patch("emupipeline.core.exec.subprocess.run", side_effect=error):
+                checked = verify.disc_image("rvz", tmp_path / "g.rvz", tmp_path / "g.iso")
+            assert not checked and said in str(checked)
+            assert str(checked).startswith("dolphin-tool verify")

@@ -798,8 +798,32 @@ class TestBuildCmd:
         assert cmd is not None
         assert "convert" in cmd
         assert "rvz" in cmd
+        assert cmd[cmd.index("-b") + 1] == "131072"  # sem o tamanho do bloco ele recusa
         assert "zstd" in cmd
         assert "5" in cmd
+
+    def test_dolphin_gets_its_own_user_folder(self, config_factory, tmp_project):
+        """Sem -u, o dolphin-tool grava na pasta do emulador Dolphin do usuário."""
+        config_factory()
+        gc = tmp_project / "source" / "roms" / "gc"
+        gc.mkdir()
+        _make_iso(gc / "game.iso")
+        from emupipeline.steps.step_compress import RomCompressor
+
+        rc = RomCompressor()
+        seen = []
+
+        def fake(cmd, **kw):
+            seen.append((cmd, Path(cmd[cmd.index("-u") + 1]).is_dir()))
+            return False
+
+        with (
+            patch("shutil.which", return_value=_REAL_BIN),
+            patch.object(rc, "run_subprocess", side_effect=fake),
+        ):
+            rc.run()
+        ((cmd, existed),) = seen
+        assert existed and not Path(cmd[cmd.index("-u") + 1]).exists()
 
     def test_cso_cmd_default(self, config_factory, tmp_path):
         rc = self._rc(config_factory)
