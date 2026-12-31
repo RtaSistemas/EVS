@@ -262,3 +262,38 @@ class TestMeasureErrors:
         programs.on("magick", lambda cmd: (0, b"\x00" * 10, b"curto"))
         with pytest.raises(imaging.ImagingError, match="curto"):
             imaging.dhash(tmp_path / "a.png")
+
+
+class TestFactsWithoutStoring:
+    """facts(store=False): simular e auditar leem o cache que existir e não gravam nada."""
+
+    def test_uses_the_cache_of_a_real_run(self, triage_env: Path, programs: Any) -> None:
+        base = triage_env.parents[1]
+        real, dhash, cached = triage.facts(triage_env / "sf2.png", base)
+        assert cached is False
+        before = len(_measures(programs))
+        assert triage.facts(triage_env / "sf2.png", base, store=False) == (real, dhash, True)
+        assert len(_measures(programs)) == before
+
+    def test_a_picture_that_is_not_in_the_cache_is_measured(self, triage_env: Path) -> None:
+        base = triage_env.parents[1]
+        triage.facts(triage_env / "sf2.png", base)
+        for _ in range(2):  # a segunda vez também: a primeira não gravou
+            assert triage.facts(triage_env / "vazia.png", base, store=False)[2] is False
+
+    def test_a_database_without_the_table(self, triage_env: Path) -> None:
+        """Banco de uma versão antiga: mede, sem migrar."""
+        import sqlite3
+        from contextlib import closing
+
+        from emupipeline.core import state
+
+        base = triage_env.parents[1]
+        path = state.state_path(base)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("CREATE TABLE trash_dirs (path TEXT)")
+            conn.execute("PRAGMA user_version = 1")
+        data = path.read_bytes()
+        assert triage.facts(triage_env / "sf2.png", base, store=False)[2] is False
+        assert path.read_bytes() == data

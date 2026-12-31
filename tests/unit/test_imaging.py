@@ -805,3 +805,35 @@ class TestColorsOfALargePicture:
         stats, samples = self._measure(programs, fake_magick, tmp_path, size, 9999)
         assert len(samples) == sampled
         assert stats.colors == (9999 if sampled else 77)
+
+    @pytest.mark.parametrize(
+        ("size", "crop"),
+        [((9000, 100), "[512x512+4244+0]"), ((100, 9000), "[512x512+0+4244]")],
+    )
+    def test_the_sample_of_a_narrow_picture_starts_at_the_edge(
+        self, programs: Any, fake_magick: Any, tmp_path: Path, size: Any, crop: str
+    ) -> None:
+        _, (cmd,) = self._measure(programs, fake_magick, tmp_path, size, 9999)
+        assert cmd[1:] == ["identify", "-format", "%k", f"{tmp_path / 'x.png'}{crop}"]
+
+    @pytest.mark.parametrize("parallel", [False, True])
+    def test_every_call_follows_parallel(
+        self, programs: Any, fake_magick: Any, tmp_path: Path, parallel: bool
+    ) -> None:
+        self._measure(programs, fake_magick, tmp_path, (900, 900), 9999)
+        programs.envs.clear()
+        imaging.measure(tmp_path / "x.png", parallel=parallel)
+        assert ["MAGICK_THREAD_LIMIT" in env for env in programs.envs] == [parallel] * 4
+
+    @pytest.mark.parametrize("stage", ["-ping", "%k", "%m %w %h 9999"])
+    def test_the_reason_of_each_failure(
+        self, programs: Any, fake_magick: Any, tmp_path: Path, stage: str
+    ) -> None:
+        def answer(cmd: list[str]) -> Any:
+            if any(a.startswith(stage) for a in cmd):
+                return (1, "", f"falhou em {stage}")
+            return (0, "9999" if "%k" in cmd else "PNG 900 900 9999 0.5 0.2", "")
+
+        programs.on("magick", answer)
+        with pytest.raises(imaging.ImagingError, match=f"falhou em {stage}"):
+            imaging.measure(tmp_path / "x.png")
