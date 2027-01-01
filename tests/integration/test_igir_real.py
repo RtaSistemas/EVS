@@ -202,3 +202,11 @@ def test_what_stays_out_has_the_right_reason(
     stats, _ = _run(config_factory, roms)
     assert (stats["skipped_duplicate"], stats["skipped_mismatch"]) == (1, 1)
     assert stats["skipped_not_in_dat"] == 1
+
+
+def test_a_latin1_name_is_told(config_factory: Any, roms: Path, tmp_project: Path) -> None:
+    """O igir não abre esse nome: a ROM sumia sem uma palavra, com ✓."""
+    folder = tmp_project / "source" / "roms"
+    (folder / "baixado sf2.zip").rename(folder / "A\udce7\udce3o.zip")
+    stats, names = _run(config_factory, roms)
+    assert stats["skipped_name"] == 1 and "sf2.zip" not in names

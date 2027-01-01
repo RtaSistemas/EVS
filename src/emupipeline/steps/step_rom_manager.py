@@ -32,6 +32,11 @@ _PIECE = re.compile(r"(.+)\.zip\.([a-z0-9]{5,8})")
 _SLOW = 3000  # a partir daqui o igir leva minutos, calado: o log avisa
 
 
+def _not_utf8(path: Path) -> bool:
+    """O Python guarda os bytes que não são UTF-8 como surrogates."""
+    return any("\udc80" <= c <= "\udcff" for c in str(path))
+
+
 def _names(paths: list[Path]) -> str:
     more = f" e mais {len(paths) - _NAMES}" if len(paths) > _NAMES else ""
     return ", ".join(p.name for p in paths[:_NAMES]) + more
@@ -56,6 +61,7 @@ class RomManager(WholeRunStep):
         "skipped_mismatch": "com conteúdo diferente do DAT",
         "skipped_no_disk": "sem o disco (CHD)",
         "skipped_corrupt": "estragadas",
+        "skipped_name": "com nome que o igir não abre",
         "replaced": "trocadas na saída",
         "skipped_not_in_dat": "fora do DAT",
         "skipped_duplicate": "repetidas",
@@ -65,6 +71,7 @@ class RomManager(WholeRunStep):
         "skipped_blacklist": "a lista fica em roms.blacklist",
         "skipped_mismatch": "a versão é outra, falta arquivo no zip ou os nomes dentro dele mudaram",
         "skipped_no_disk": "o zip está certo, mas o jogo precisa do CHD: ponha em <jogo>/<disco>.chd",
+        "skipped_name": "o acento está num formato antigo (latin-1): renomeie o arquivo",
         "skipped_corrupt": "o zip não abre inteiro: baixe de novo",
         "skipped_not_in_dat": "o igir só copia o que o DAT tem (homebrew e hack: copie à mão)",
         "skipped_duplicate": "o mesmo jogo já foi achado em outro arquivo",
@@ -81,6 +88,7 @@ class RomManager(WholeRunStep):
         self._igir = ""
         self._began = 0.0
         self._found = 0  # zips na entrada
+        self._odd_names: list[Path] = []  # nome em latin-1: o igir não consegue abrir
         self._bad: dict[Path, str] = {}  # arquivos da entrada que não abrem inteiros
 
     def run(self, **kwargs: Any) -> None:
@@ -166,6 +174,7 @@ class RomManager(WholeRunStep):
             if p.suffix.lower() in archives.EXTENSIONS
         ]
         self._found = len(found)
+        self._odd_names = [p for p in found if _not_utf8(p)]
         files = [p for p in found if archives.can_check(p)]
         if len(files) < len(found):
             self.logger.warning(
@@ -346,6 +355,7 @@ class RomManager(WholeRunStep):
             for f, status in left.items()
             if f not in used and f not in self._bad and f.is_relative_to(source)
         }
+        left.update(dict.fromkeys(self._odd_names, "ODD_NAME"))
         left.update(dict.fromkeys(self._bad, "CORRUPT"))
         barred = self._blacklisted_names(games) if left else set()
 
@@ -403,8 +413,9 @@ class RomManager(WholeRunStep):
     ) -> str:
         """Por que o arquivo ficou de fora (não é um clone trocado)."""
         inside = archives.crcs(path) or frozenset()
-        if path in self._bad:
-            return "skipped_corrupt"
+        known = {"CORRUPT": "skipped_corrupt", "ODD_NAME": "skipped_name"}
+        if igir_status in known:
+            return known[igir_status]
         if path.stem in barred:
             return "skipped_blacklist"
         # O igir chama de "sem uso" a cópia com outro nome: o conteúdo diz a verdade.

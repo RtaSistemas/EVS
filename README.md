@@ -418,6 +418,7 @@ BIOS files always stay, also when the title has a blacklist word: without them t
 | Blacklist word in the title | Change `roms.blacklist`. |
 | Different content | The name is in the DAT, but the version is different, a file is missing in the ZIP, or the names inside it are different. Use a ROM set of the same version as the DAT. |
 | Damaged | The ZIP does not open completely. Download it again. |
+| Name that igir cannot open | The name has accents in an old format (latin-1). Rename the file. |
 | No disk (CHD) | The ZIP is correct, but the game also needs a CHD file. Put it in `<game>/<disk>.chd`. |
 | Not in the DAT | Homebrew, hacks, other files. Copy them yourself if you want them. |
 | Repeated | The same game was found in another file. |
@@ -442,9 +443,22 @@ If `igir` is not installed, the step writes an error and stops. Set `roms.enable
 
 ### 7.3 Validate ROMs (`validate_roms`) — manual
 
-**Goal:** Tell you which games are missing from your collection and which files are not in the DAT.
+**Goal:** Tell you which ROMs in `paths.input_roms` are good, and which games are missing.
 
-It compares the names of the `.zip` files in `paths.input_roms` with the names in the DAT. It writes `validation_report.txt` to `paths.output_reports`. Other formats (`.7z`, `.chd`) are not compared; the log shows how many there are.
+It reads **the content** of each `.zip` file and compares it with the DAT. The name of the file is not sufficient. It only reads your files; it changes nothing. It reads a good file only one time: later runs read it again only if its size or date changes.
+
+| Result | Meaning |
+|---|---|
+| Complete | The file has all the ROMs of the game. Also: with another file name, with other names inside, or together with the ZIP file of the parent. |
+| Incomplete | The name is in the DAT, but ROMs are missing or are from another version. The report names them. |
+| No disk (CHD) | The ZIP is good, but the game needs a CHD file that is not in the folder. The content of CHD files is not read. |
+| Damaged | The ZIP does not open completely. Download it again. |
+| Repeated, piece of a game, not in the DAT | The report tells you which game it is equal to, or part of. |
+| `.7z` | Only the name is compared. |
+
+It also tells you which BIOS files are missing.
+
+**Reports** (in `paths.output_reports`): `validate_roms-<date>.csv` has one line for each file. `validation_report.txt` has the missing games, without the games that `roms.blacklist` removes.
 
 ### 7.4 Compare folders (`compare_folders`) — manual
 

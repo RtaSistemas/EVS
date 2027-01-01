@@ -53,6 +53,27 @@ _REGION_WORDS = {
     "USA": ("usa", "us"),
     "WORLD": ("world",),
 }
+_UNUSED = frozenset(
+    [
+        "adjuster",
+        "chip",
+        "condition",
+        "configuration",
+        "control",
+        "device",
+        "dipswitch",
+        "display",
+        "driver",
+        "feature",
+        "input",
+        "port",
+        "ramoption",
+        "slot",
+        "softwarelist",
+        "sound",
+        "video",
+    ]
+)
 _UNOFFICIAL = re.compile(r"\b(hack|bootleg|homebrew)\b", re.IGNORECASE)
 _ARCHIVES = (".zip", ".7z", ".rar")
 
@@ -101,15 +122,14 @@ def read_games(path: Path) -> tuple[list[Game], ET.Element | None]:
     Raises:
         DatParseError: o arquivo não é um DAT em XML, ou não tem nenhum jogo.
     """
-    raw = path.read_bytes().lstrip(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
-    try:
-        root = ET.fromstring(raw)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
-    except ET.ParseError as exc:
-        raise DatParseError(why_not_a_dat(path, exc)) from exc
-    games = [Game(m, path.stem) for m in root if m.tag in GAME_TAGS]
-    if not games:
-        raise DatParseError(why_not_a_dat(path, NO_GAMES))
-    return games, root.find("header")
+    stream = DatStream(path)
+    games: list[Game] = []
+    for game in stream:
+        # Só do MAME, e 9/10 do tamanho dele: nada aqui nem no igir usa.
+        for child in [c for c in game.element if c.tag in _UNUSED]:
+            game.element.remove(child)
+        games.append(game)
+    return games, stream.header
 
 
 class DatStream:
@@ -278,9 +298,23 @@ def bios_of(game: Game, by_name: Mapping[str, Game]) -> Game | None:
     return None
 
 
+def named_crcs(game: Game) -> set[tuple[str, str]]:
+    """Nome e CRC32 (8 dígitos, minúsculas) de cada ROM do jogo no DAT."""
+    return {
+        (r.get("name", ""), r.get("crc", "").lower().zfill(8))
+        for r in game.element.findall("rom")
+        if r.get("crc")
+    }
+
+
 def crcs_of(game: Game) -> set[str]:
-    """CRC32 de cada ROM do jogo no DAT (com 8 dígitos, minúsculas)."""
-    return {r.get("crc", "").lower().zfill(8) for r in game.element.findall("rom") if r.get("crc")}
+    """Só os CRC32 (ver `named_crcs`)."""
+    return {crc for _, crc in named_crcs(game)}
+
+
+def disks_of(game: Game) -> list[str]:
+    """Discos (CHD) de que o jogo precisa, sem os que ninguém extraiu."""
+    return [d.get("name", "") for d in game.element.findall("disk") if d.get("sha1")]
 
 
 def needed_crcs(game: Game, by_name: Mapping[str, Game], *, split: bool = False) -> set[str]:

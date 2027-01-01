@@ -65,6 +65,7 @@ src/emupipeline/
 │   ├── exec.py             programa externo (único lugar): run, lines, spawn
 │   ├── limits.py           limites de tempo do config em minutos (0 = sem limite) e a mensagem (D32)
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
+│   ├── romcheck.py         pasta de ROMs × DAT pelo conteúdo (step 3)
 │   ├── romset.py           quais jogos do DAT vão (BIOS, clones, nodump) + relatório do igir (D30)
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write(discard_existing=…)

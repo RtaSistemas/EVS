@@ -9,6 +9,13 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 3, conferir ROMs (2027-01-01)
+
+- O step agora confere o **conteúdo** de cada zip. Antes comparava só os nomes: um zip estragado, incompleto ou de outra versão contava como "Encontrado", e uma ROM boa com outro nome, como faltante.
+- Diz o que falta em cada zip incompleto, o CHD e a BIOS que faltam, as repetidas e os pedaços.
+- A lista de faltantes traz o título e o jogo principal, e não conta o que `roms.blacklist` tira.
+- Step 2: uma ROM com acento em formato antigo (latin-1) sumia sem aviso; agora aparece com o motivo.
+
 ### 🔬 Revisão com prova real: step 2, organizar ROMs (2027-01-01)
 
 - Um zip estragado não é mais copiado como bom. O igir confia no CRC escrito no zip; agora o conteúdo é lido, uma vez por arquivo.

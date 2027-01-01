@@ -257,45 +257,23 @@ class TestDatSplitterE2E:
 
 
 class TestRomValidatorE2E:
-    def test_detects_found_and_missing(self, e2e_env):
-        """RomValidator detecta ROMs presentes e ausentes corretamente."""
-        from emupipeline.core.dat_manager import DatMaster
+    def test_names_alone_do_not_count(self, e2e_env):
+        """Os zips têm os nomes certos e outro conteúdo: antes contavam como encontrados."""
         from emupipeline.steps.step_validate import RomValidator
 
-        dat = DatMaster(str(e2e_env["dat_path"]))
         step = RomValidator(mode=ExecutionMode.NORMAL)
-        step.run(dat=dat)
-
+        step.run()
         stats = step.get_stats()
-        # sf2 e mslug estão presentes; sf2ce e neobios podem ou não aparecer no dat_map
-        assert stats["found"] >= 2
-        assert "missing" in stats
-        assert "extras" in stats
+        assert stats["rom_incomplete"] >= 2 and "rom_ok" not in stats
+        report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
+        assert "mslug\tMetal Slug\t\tincompletas" in report.read_text("utf-8")
 
     def test_dry_run_does_not_write_report(self, e2e_env):
         """DRY_RUN não cria validation_report.txt."""
-        from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_validate import RomValidator
 
-        dat = DatMaster(str(e2e_env["dat_path"]))
-        RomValidator(mode=ExecutionMode.DRY_RUN).run(dat=dat)
-
-        report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
-        assert not report.exists()
-
-    def test_normal_mode_writes_report(self, e2e_env):
-        """NORMAL cria validation_report.txt com conteúdo."""
-        from emupipeline.core.dat_manager import DatMaster
-        from emupipeline.steps.step_validate import RomValidator
-
-        dat = DatMaster(str(e2e_env["dat_path"]))
-        RomValidator(mode=ExecutionMode.NORMAL).run(dat=dat)
-
-        report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
-        assert report.exists()
-        content = report.read_text(encoding="utf-8")
-        assert "FALTANTES" in content
-        assert "EXTRAS" in content
+        RomValidator(mode=ExecutionMode.DRY_RUN).run()
+        assert not (e2e_env["dirs"]["output_reports"] / "validation_report.txt").exists()
 
 
 # ---------------------------------------------------------------------------

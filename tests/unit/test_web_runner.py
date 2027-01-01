@@ -144,16 +144,24 @@ class TestRun:
 
     def test_step_needing_dat_is_skipped_when_dat_missing(self, config_factory) -> None:
         config_factory()  # paths.dat_file aponta para um arquivo que não existe
-        job = JobManager().start(["validate_roms"], "dry-run", wait=True)
+        job = JobManager().start(["generate_metadata"], "dry-run", wait=True)
         assert job.steps[0].state == "skipped"
         assert "DAT" in (job.steps[0].error or "")
         assert job.status == "done"
 
-    def test_step_needing_dat_receives_it(self, config_factory, sample_dat: Path) -> None:
+    def test_step_needing_dat_receives_it(
+        self, config_factory, sample_dat: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        seen: list[int] = []
+        monkeypatch.setattr(
+            MetadataGenerator, "run", lambda self, dat=None, **kw: seen.append(len(dat.rom_map))
+        )
         config_factory()
-        job = JobManager().start(["validate_roms"], "dry-run", wait=True)
+        job = JobManager().start(["generate_metadata"], "dry-run", wait=True)
         assert job.steps[0].state == "done"
-        assert job.steps[0].stats.get("dat_total") == 4
+        assert seen == [4]
 
     def test_logs_reach_event_log(self, config_factory) -> None:
         config_factory()

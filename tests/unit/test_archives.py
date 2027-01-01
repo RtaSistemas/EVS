@@ -155,3 +155,10 @@ class TestReadOnce:
         monkeypatch.setattr(archives, "ThreadPoolExecutor", pool)
         archives.problems([], tmp_path, threads=3, remember=False)
         assert asked == [3]
+
+    def test_a_latin1_name(self, tmp_path: Path, reads: list[str]) -> None:
+        """Zip de coleção antiga (A\xe7\xe3o.zip em latin-1): o SQLite recusava o nome."""
+        good = _zip(tmp_path / "a.zip", x=b"x").rename(tmp_path / "A\udce7\udce3o.zip")
+        for _ in range(2):
+            assert archives.problems([good], tmp_path, threads=1, remember=True) == {}
+        assert len(reads) == 1

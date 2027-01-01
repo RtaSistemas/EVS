@@ -45,3 +45,22 @@ cada zip da saída, confere o CRC do conteúdo e compara com o DAT.
 
 Não provado: ROMs comerciais de verdade; o emulador abrindo os jogos; `.7z` (só testado com
 o 7-Zip simulado); o modo `split` só foi conferido pelo próprio programa.
+
+## Step 3: conferir ROMs (2027-01-01)
+
+Os mesmos acervos do step 2. Um verificador à parte refaz a conta a partir dos zips e do DAT.
+
+| O que foi provado | Resultado |
+|---|---|
+| FBNeo inteiro (9.355 zips) | 9.320 bons, igual ao verificador e igual ao igir |
+| 2.500 jogos (962 MB) | 2.516 bons de 2.525, igual ao verificador |
+| 25 casos difíceis | 16 bons, igual ao verificador; os outros 9 com o motivo certo |
+| Estragada, cortada, vazia, incompleta, de outra versão | não contam mais como encontradas (antes, contavam) |
+| Com outro nome, repetida, em pedaços, sem BIOS, sem CHD | cada uma com o motivo |
+| Nome em latin-1 | lido; no step 2, que depende do igir, é avisado |
+| Simular × auditar × executar | os mesmos números; simular não grava nada |
+| Tempo, FBNeo inteiro | 15,5 s na primeira vez, 2,3 s nas seguintes |
+| DAT do tamanho do MAME | 10 s, 859 MB de memória |
+
+Não provado: o conteúdo de `.7z` e de `.chd` não é comparado com o DAT; o tempo da primeira
+leitura de uma coleção real (dezenas de GB) depende do disco.

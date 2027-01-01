@@ -1,215 +1,256 @@
 """
-Testes para RomValidator.
+Step 3 — RomValidator: a pasta de ROMs confrontada com o DAT, pelo conteúdo.
 
-Cobertura: ExecutionMode (NORMAL/DRY_RUN/AUDIT), DAT ausente,
-diretório inexistente, geração de relatório, sem reports_dir.
+A versão anterior comparava só os nomes: um zip estragado contava como "Encontrado".
 """
 
 from __future__ import annotations
 
+import csv
+import zipfile
+import zlib
+from typing import TYPE_CHECKING, Any
+
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.steps.step_validate import RomValidator
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+# nome: (atributos, ROMs do DAT como "nome:conteúdo", disco)
+GAMES: dict[str, tuple[str, list[str], str]] = {
+    "neogeo": ('isbios="yes"', ["sp1:bios"], ""),
+    "kof97": ('romof="neogeo"', ["sp1:bios", "k:kof", "k2:kof2"], ""),
+    "sf2": ("", ["s:sf2", "x:comum"], ""),
+    "sf2ce": ('cloneof="sf2" romof="sf2"', ["c:ce", "x:comum"], ""),
+    "kinst": ("", ["u:ki"], "kinst"),
+    "mahjong_game": ("", ["m:mj"], ""),
+}
+
+
+class Env:
+    def __init__(self, base: Path, config_factory: Any) -> None:
+        self.base, self._config = base, config_factory
+        self.roms = base / "source" / "roms"
+        xml = ""
+        for name, (attrs, files, disk) in GAMES.items():
+            xml += f'<game name="{name}" {attrs}><description>T {name}</description>'
+            for part in files:
+                rom, data = part.split(":")
+                merge = f' merge="{rom}"' if data in ("bios", "comum") and "of=" in attrs else ""
+                xml += f'<rom name="{rom}" crc="{zlib.crc32(data.encode()):08X}"{merge}/>'
+            xml += f'<disk name="{disk}" sha1="ab"/>' if disk else ""
+            xml += "</game>"
+        (base / "dats" / "test.dat").write_text(f"<datafile>{xml}</datafile>", "utf-8")
+
+    def rom(self, name: str, *parts: str) -> Path:
+        path = self.roms / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as zf:
+            for part in parts:
+                rom, data = part.split(":")
+                zf.writestr(rom, data)
+        return path
+
+    def run(self, mode: ExecutionMode = ExecutionMode.NORMAL, **roms: Any) -> dict[str, int]:
+        self._config({"roms": {"blacklist": ["T mahjong"], **roms}})
+        self.audit = AuditReport()
+        step = RomValidator(mode=mode, audit=self.audit)
+        step.run()
+        return step.get_stats()
+
+    def reports(self) -> list[Path]:
+        return sorted((self.base / "output" / "reports").glob("valid*"))
 
 
 @pytest.fixture
-def dat(sample_dat):
-    from emupipeline.core.dat_manager import DatMaster
-
-    return DatMaster(sample_dat)
+def env(tmp_project: Path, config_factory: Any) -> Env:
+    return Env(tmp_project, config_factory)
 
 
 @pytest.fixture
-def validator(dat, config_factory):
-    config_factory()
-    from emupipeline.steps.step_validate import RomValidator
+def log(caplog: pytest.LogCaptureFixture) -> Any:
+    from emupipeline.core.logger import add_global_handler, remove_global_handler
 
-    return RomValidator(dat)
-
-
-# ---------------------------------------------------------------------------
-# Guards de entrada
-# ---------------------------------------------------------------------------
+    add_global_handler(caplog.handler)
+    yield caplog
+    remove_global_handler(caplog.handler)
 
 
-class TestInputGuards:
-    def test_no_dat_returns_early(self, config_factory, tmp_project):
+class TestByContent:
+    def test_complete(self, env: Env, log: Any) -> None:
+        env.rom("SF2.zip", "s:sf2", "x:comum", "leiame:oi")
+        assert env.run() == {"rom_ok": 1, "missing": 4}
+        assert "Jogos do DAT: 6. Você tem 1 (16%)." in log.text
+        assert "Faltam 4 (1 são clones). Jogos sem nenhuma versão na pasta: 2" in log.text
+        assert "Não contei 1 que a lista roms.blacklist tira" in log.text
+
+    def test_damaged_is_not_found(self, env: Env, log: Any) -> None:
+        path = env.rom("sf2.zip", "s:sf2", "x:comum")
+        raw = bytearray(path.read_bytes())
+        raw[31:33] = b"??"  # o conteúdo de "s"; o índice continua certo
+        path.write_bytes(raw)
+        assert env.run() == {"rom_corrupt": 1, "missing": 5}
+        assert "Estragadas: sf2.zip (estragado: s não confere)" in log.text
+
+    def test_incomplete_or_other_version(self, env: Env, log: Any) -> None:
+        env.rom("sf2.zip", "s:OUTRA", "x:comum")
+        assert env.run() == {"rom_incomplete": 1, "missing": 5}
+        assert "sf2.zip (faltam 1 de 2: s)" in log.text
+
+    def test_right_game_with_another_name(self, env: Env, log: Any) -> None:
+        env.rom("Street Fighter (1).zip", "s:sf2", "x:comum")
+        assert env.run() == {"rom_renamed": 1, "missing": 4}
+        assert "Completas, com outro nome: Street Fighter (1).zip (é sf2)" in log.text
+
+    def test_the_name_of_another_game(self, env: Env) -> None:
+        """Dois zips com os nomes trocados: os dois jogos existem."""
+        env.rom("sf2.zip", "k:kof", "k2:kof2", "sp1:bios")
+        env.rom("kof97.zip", "s:sf2", "x:comum")
+        assert env.run()["rom_renamed"] == 2
+
+    def test_repeated_piece_and_unknown(self, env: Env, log: Any) -> None:
+        env.rom("sf2.zip", "s:sf2", "x:comum")
+        env.rom("a/copia.zip", "s:sf2", "x:comum")
+        env.rom("pedaco.zip", "k:kof")
+        env.rom("homebrew.zip", "h:hb")
+        stats = env.run()
+        del stats["missing"]
+        assert stats == {"rom_ok": 1, "rom_duplicate": 1, "rom_piece": 1, "rom_not_in_dat": 1}
+        assert "copia.zip (igual a sf2)" in log.text
+        assert "pedaco.zip (pedaço de kof97)" in log.text
+        assert "Fora do DAT: homebrew.zip" in log.text
+
+    def test_split_clone_uses_the_parent(self, env: Env) -> None:
+        env.rom("sf2ce.zip", "c:ce")
+        assert env.run()["rom_incomplete"] == 1
+        env.rom("sf2.zip", "s:sf2", "x:comum")
+        stats = env.run()
+        assert (stats["rom_ok"], stats["rom_split"]) == (1, 1)
+
+    def test_other_names_inside(self, env: Env) -> None:
+        env.rom("sf2.zip", "nome_novo:sf2", "x:comum")
+        assert env.run()["rom_inner_names"] == 1
+
+    def test_disk(self, env: Env, log: Any) -> None:
+        env.rom("kinst.zip", "u:ki")
+        assert env.run()["rom_no_disk"] == 1
+        assert "Sem o disco (CHD): kinst.zip (falta o CHD: kinst)" in log.text
+        (env.roms / "kinst").mkdir()
+        (env.roms / "kinst" / "kinst.chd").write_bytes(b"chd")
+        assert env.run()["rom_ok"] == 1
+
+    def test_bios(self, env: Env, log: Any) -> None:
+        env.rom("kof97.zip", "k:kof", "k2:kof2")
+        assert env.run()["rom_ok"] == 1
+        assert "Falta a BIOS neogeo.zip: 1 jogo(s)" in log.text
+        log.clear()
+        env.rom("kof97.zip", "k:kof", "k2:kof2", "sp1:bios")  # traz a própria BIOS
+        env.run()
+        assert "Falta a BIOS" not in log.text
+        env.rom("kof97.zip", "k:kof", "k2:kof2")
+        env.rom("neogeo.zip", "sp1:bios")
+        env.run()
+        assert "Falta a BIOS" not in log.text
+
+    def test_7z_is_known_only_by_name(
+        self, env: Env, log: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.core import archives
+
+        monkeypatch.setattr(archives, "binary_path", lambda name: None)
+        env.rom("x.zip", "h:hb")
+        (env.roms / "sf2.7z").write_bytes(b"7z")
+        (env.roms / "nada.7z").write_bytes(b"7z")
+        stats = env.run()
+        assert (stats["rom_unchecked"], stats["rom_not_in_dat"]) == (1, 2)
+        assert "Em .7z (só o nome foi conferido): sf2.7z" in log.text
+
+    def test_kept_originals_and_other_files(self, env: Env, log: Any) -> None:
+        env.rom(".emupipeline-original/r1/sf2.zip", "s:sf2", "x:comum")
+        (env.roms / "leia.txt").write_text("x")
+        assert env.run() == {"missing": 5}
+        assert "Não lidos por este step: 1 .txt" in log.text
+
+
+class TestReports:
+    def test_both(self, env: Env) -> None:
+        env.rom("sf2.zip", "s:OUTRA", "x:comum")
+        env.run()
+        by_file, missing = env.reports()
+        rows = list(csv.DictReader(by_file.open(encoding="utf-8-sig")))
+        assert [(r["resultado"], r["detalhe"]) for r in rows] == [
+            ("rom_incomplete", "sf2 — faltam 1 de 2: s")
+        ]
+        lines = missing.read_text("utf-8").splitlines()[2:]
+        assert lines == [
+            "kinst\tT kinst\t\t",
+            "kof97\tT kof97\t\t",
+            "neogeo\tT neogeo\t\t",
+            "sf2\tT sf2\t\tincompletas ou de outra versão",
+            "sf2ce\tT sf2ce\tsf2\t",
+        ]
+
+    def test_latin1_name(self, env: Env) -> None:
+        env.rom("sf2.zip", "s:sf2", "x:comum").rename(env.roms / "A\udce7\udce3o.zip")
+        assert env.run()["rom_renamed"] == 1
+        assert len(env.reports()) == 2
+
+    def test_long_lists_are_cut_in_the_log(self, env: Env, log: Any) -> None:
+        for i in range(20):
+            env.rom(f"h{i:02}.zip", f"h:{i}")
+        env.run()
+        assert "h14.zip e mais 5" in log.text
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.DRY_RUN, ExecutionMode.AUDIT])
+    def test_safe_modes_tell_the_same_and_write_nothing(
+        self, env: Env, mode: ExecutionMode
+    ) -> None:
+        env.rom("sf2.zip", "s:sf2", "x:comum")
+        assert env.run(mode) == {"rom_ok": 1, "missing": 4}
+        assert env.reports() == [] and not (env.base / ".emupipeline").exists()
+        assert len(env.audit.entries()) == (mode == ExecutionMode.AUDIT)
+
+
+class TestInputs:
+    def test_bad_dat(self, env: Env, log: Any) -> None:
+        (env.base / "dats" / "test.dat").write_text("<html>")
+        assert env.run() == {}
+        assert "DAT ilegível" in log.text
+
+    def test_no_dat(self, env: Env, log: Any) -> None:
+        (env.base / "dats" / "test.dat").unlink()
+        assert env.run() == {}
+        assert "DAT mestre não encontrado (paths.dat_file)" in log.text
+
+    def test_no_folder(self, env: Env, config_factory: Any, log: Any) -> None:
+        config_factory({"paths": {"input_roms": str(env.base / "nada")}})
+        step = RomValidator()
+        step.run()
+        assert step.get_stats() == {}
+
+    def test_audit_without_a_report(self, env: Env, config_factory: Any) -> None:
         config_factory()
-        from emupipeline.steps.step_validate import RomValidator
+        step = RomValidator(mode=ExecutionMode.AUDIT)
+        step.run()
+        assert step.get_stats() == {}
 
-        v = RomValidator(dat=None)
-        v.run()  # não deve levantar exceção
-        assert v.get_stats() == {}
+    def test_empty_folder(self, env: Env, log: Any) -> None:
+        env.roms.mkdir(parents=True, exist_ok=True)
+        assert env.run(blacklist=[]) == {"missing": 6}
 
-    def test_nonexistent_roms_dir_returns_early(self, dat, config_factory, tmp_project):
-        import shutil
+    def test_cancelled(self, env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+        env.rom("sf2.zip", "s:sf2", "x:comum")
+        monkeypatch.setattr(RomValidator, "cancelled", property(lambda self: True))
+        assert env.run() == {} and env.reports() == []
 
-        config_factory()
-        shutil.rmtree(tmp_project / "source" / "roms")
-        from emupipeline.steps.step_validate import RomValidator
+    def test_progress(self, env: Env, log: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        from emupipeline.steps import step_validate
 
-        v = RomValidator(dat=dat)
-        v.run()
-        assert v.get_stats() == {}
-
-
-# ---------------------------------------------------------------------------
-# Modo NORMAL
-# ---------------------------------------------------------------------------
-
-
-class TestNormalMode:
-    def test_generates_validation_report(self, validator, tmp_project):
-        validator.run()
-        report = tmp_project / "output" / "reports" / "validation_report.txt"
-        assert report.exists()
-
-    def test_report_contains_sections(self, validator, tmp_project):
-        validator.run()
-        text = (tmp_project / "output" / "reports" / "validation_report.txt").read_text()
-        assert "FALTANTES" in text
-        assert "EXTRAS" in text
-
-    def test_stats_populated(self, validator):
-        validator.run()
-        stats = validator.get_stats()
-        assert "dat_total" in stats
-        assert "found" in stats
-        assert "missing" in stats
-        assert "extras" in stats
-
-    def test_local_rom_counted_as_found(self, dat, config_factory, tmp_project):
-        config_factory()
-        (tmp_project / "source" / "roms" / "sf2.zip").write_bytes(b"ROM")
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(dat=dat)
-        v.run()
-        assert v.get_stats()["found"] >= 1
-
-    def test_report_goes_to_the_reports_folder(self, dat, config_factory, tmp_project):
-        """O relatório vai para paths.output_reports (antes, "" virava o base_dir)."""
-        reports = tmp_project / "relatorios"
-        config_factory({"paths": {"output_reports": str(reports)}})
-        from emupipeline.steps.step_validate import RomValidator
-
-        RomValidator(dat=dat).run()
-        assert list(reports.iterdir())  # o relatório está lá
-        assert not [p.name for p in tmp_project.iterdir() if p.is_file()]  # nada no base_dir
-
-    def test_latin1_zip_name_goes_to_the_report(self, dat, config_factory, tmp_project):
-        """Um zip com nome latin-1 derrubava o step com UnicodeEncodeError."""
-        import os
-
-        config_factory()
-        roms = tmp_project / "source" / "roms"
-        (roms / os.fsdecode(b"caf\xe9.zip")).write_bytes(b"PK")
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(dat=dat)
-        v.run()
-        data = (tmp_project / "output" / "reports" / "validation_report.txt").read_bytes()
-        assert b"\ncaf\xe9" in data  # os bytes do nome, como no disco
-        assert v.get_stats()["extras"] >= 1
-
-
-# ---------------------------------------------------------------------------
-
-
-class TestDryRunMode:
-    def test_dry_run_does_not_write_report(self, dat, config_factory, tmp_project):
-        config_factory()
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(dat=dat, mode=ExecutionMode.DRY_RUN)
-        v.run()
-        report = tmp_project / "output" / "reports" / "validation_report.txt"
-        assert not report.exists()
-
-    def test_dry_run_still_populates_stats(self, dat, config_factory):
-        config_factory()
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(dat=dat, mode=ExecutionMode.DRY_RUN)
-        v.run()
-        assert v.get_stats().get("dat_total", 0) >= 1
-
-
-# ---------------------------------------------------------------------------
-# Modo AUDIT
-# ---------------------------------------------------------------------------
-
-
-class TestAuditMode:
-    def test_audit_records_operation(self, dat, config_factory, tmp_project):
-        config_factory()
-        audit = AuditReport()
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(dat=dat, mode=ExecutionMode.AUDIT, audit=audit)
-        v.run()
-        assert audit.total >= 1
-        assert audit.entries()[0].action == "write_validation_report"
-
-    def test_audit_does_not_write_report(self, dat, config_factory, tmp_project):
-        config_factory()
-        audit = AuditReport()
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(dat=dat, mode=ExecutionMode.AUDIT, audit=audit)
-        v.run()
-        report = tmp_project / "output" / "reports" / "validation_report.txt"
-        assert not report.exists()
-
-    def test_audit_without_report_object_returns_early(self, dat, config_factory):
-        config_factory()
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(dat=dat, mode=ExecutionMode.AUDIT, audit=None)
-        v.run()  # não deve levantar exceção
-        assert v.get_stats().get("dat_total", 0) >= 1
-
-    def test_dat_passed_via_run(self, dat, config_factory):
-        """DAT pode ser passado via run(dat=...) em vez do construtor."""
-        config_factory()
-        audit = AuditReport()
-        from emupipeline.steps.step_validate import RomValidator
-
-        v = RomValidator(mode=ExecutionMode.AUDIT, audit=audit)
-        v.run(dat=dat)
-        assert audit.total >= 1
-
-
-def test_kept_originals_do_not_count_as_present(dat, config_factory, tmp_project):
-    """EVS-WO-004 T0: ROM guardada em .emupipeline-original não é um jogo presente."""
-    config_factory()
-    roms = tmp_project / "source" / "roms"
-    kept = roms / ".emupipeline-original" / "r1" / "files"
-    kept.mkdir(parents=True)
-    (roms / "sf2.zip").write_bytes(b"x")
-    (kept / "kof97.zip").write_bytes(b"x")
-    from emupipeline.steps.step_validate import RomValidator
-
-    v = RomValidator(dat=dat)
-    v.run()
-    assert v.get_stats()["found"] == 1
-
-
-class TestWhatIsNotReadIsTold:
-    def test_other_formats_are_in_the_log(self, config_factory, sample_dat, tmp_project, caplog):
-        """Só .zip conta; um .7z sumia sem uma palavra."""
-        from emupipeline.core.dat_manager import DatMaster
-        from emupipeline.core.logger import add_global_handler, remove_global_handler
-        from emupipeline.steps.step_validate import RomValidator
-
-        config_factory()
-        folder = tmp_project / "source/roms"
-        folder.mkdir(parents=True, exist_ok=True)
-        for name in ("sf2.zip", "homebrew.zip", "kof97.7z"):
-            (folder / name).write_bytes(b"x")
-        add_global_handler(caplog.handler)
-        try:
-            RomValidator().run(dat=DatMaster(sample_dat))
-        finally:
-            remove_global_handler(caplog.handler)
-        assert "Não lidos por este step: 1 .7z" in caplog.text
+        monkeypatch.setattr(step_validate, "_MANY", 10)
+        for i in range(10):
+            env.rom(f"{i}.zip", f"h:{i}")
+        env.run()
+        assert "Lendo os zips: 3 de 10" in log.text

@@ -119,14 +119,17 @@ class TestPipeline:
         result = p.run()
         assert "audit_report.html" in result.reports
 
-    def test_given_dat_is_used(self, config_factory: Any, sample_dat: Any) -> None:
+    def test_given_dat_is_used(
+        self, config_factory: Any, sample_dat: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         config_factory()
         from emupipeline.core.dat_manager import DatMaster
 
-        result = Pipeline(
-            [_cls("validate_roms")], ExecutionMode.DRY_RUN, dat=DatMaster(sample_dat)
-        ).run()
-        assert result.steps[0].stats.get("dat_total") == 4
+        step, seen = _cls("generate_metadata"), []
+        monkeypatch.setattr(step, "run", lambda self, dat=None, **kw: seen.append(dat))
+        dat = DatMaster(sample_dat)
+        Pipeline([step], ExecutionMode.DRY_RUN, dat=dat).run()
+        assert seen == [dat]
 
     def test_no_reports_folder(self, config_factory: Any) -> None:
         config_factory()
