@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 5, organizar imagens (2027-01-01)
+
+- Imagens do LaunchBox (`Metal Slug 2-01.png`) e do Skraper (`sf2-image.png`) agora casam. Antes, quase nenhuma casava.
+- O nome do libretro, com a versão inteira, acha a versão exata. Antes, a capa de um bootleg podia valer como a principal.
+- Um jogo fica com uma imagem só: `sf2.png` e `sf2.webp` não ficam mais juntos.
+- `Darius_II.png` não vai mais para o *Darius*; *F-Zero* não é mais "Zero".
+- Entre duas capas iguais, vence a região que vem antes em `roms.filter_regions`, e não a ordem alfabética.
+- Arquivo vazio, cortado ou página da internet salva como `.png` não vira capa; o log diz quais, e diz os links quebrados e os nomes parecidos para conferir.
+- Se nenhum step escolhido rodou (sem o DAT), a execução termina com erro. Antes, o painel mostrava "Concluído".
+
 ### 🔬 Revisão com prova real: step 4, comparar duas pastas (2027-01-01)
 
 - O mesmo arquivo com outro nome aparecia como "só na pasta A" e "só na pasta B". Agora é

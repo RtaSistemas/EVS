@@ -147,6 +147,16 @@ class TestRun:
         job = JobManager().start(["generate_metadata"], "dry-run", wait=True)
         assert job.steps[0].state == "skipped"
         assert "DAT" in (job.steps[0].error or "")
+        assert job.status == "failed"  # nada rodou: antes terminava com "Concluído" verde
+
+    def test_a_skipped_step_does_not_fail_the_others(self, config_factory, tmp_project) -> None:
+        for side in "ab":
+            (tmp_project / side).mkdir()
+            (tmp_project / side / "j.rom").write_bytes(b"x")
+        sides = {"source_a": str(tmp_project / "a"), "source_b": str(tmp_project / "b")}
+        config_factory({"compare": sides})
+        job = JobManager().start(["compare_folders", "generate_metadata"], "dry-run", wait=True)
+        assert sorted(s.state for s in job.steps) == ["done", "skipped"]
         assert job.status == "done"
 
     def test_step_needing_dat_receives_it(

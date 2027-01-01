@@ -74,6 +74,7 @@ _NOT_PROCESSED = frozenset({"error", "dry_run", "audit_recorded", "not_applicabl
 # Pulados porque o resultado que o step daria já existe: não é motivo de aviso.
 _ALREADY_FINE = NOTHING_TO_DO | {"skipped_exists", "skipped_codec"}
 _MAX_FOLDERS = 10  # pastas não lidas citadas no resumo
+_MAX_NAMES = 15  # nomes citados no resumo (o relatório tem todos)
 # Resultado interno de run_parallel: o arquivo nem começou (cancelamento); não é contado.
 # Arquivos na fila do executor por worker: nenhum worker espera, e a fila fica curta.
 _QUEUE_PER_WORKER = 4
@@ -461,14 +462,21 @@ class BaseProcessor(ABC):
         files: list[Path] = []
         ignored: Counter[str] = Counter()
         folders: list[Path] = []
-        for p in self.walk(directory, recursive=recursive, on_skip=folders.append):
-            if extensions is None or p.suffix.lower() in extensions:
+        broken: list[str] = []
+        for p in self.walk(
+            directory, recursive=recursive, include_links=True, on_skip=folders.append
+        ):
+            if p.is_symlink() and not p.is_file():
+                if not p.exists():
+                    broken.append(p.name)
+            elif extensions is None or p.suffix.lower() in extensions:
                 files.append(p)
             else:
                 ignored[p.suffix.lower() or "sem extensão"] += 1
 
         self.logger.info(f"Encontrados {len(files)} arquivo(s).")
         self._note_ignored(directory, ignored, folders)
+        self._note_names("Links quebrados, não lidos", broken)
         if not files:  # sem arquivos não há resumo: diz já
             self._log_notes(logging.WARNING)
         return files
@@ -494,6 +502,12 @@ class BaseProcessor(ABC):
         if told:
             more = f" e mais {len(told) - _MAX_FOLDERS}" if len(told) > _MAX_FOLDERS else ""
             self.notes.append(f"Pastas não lidas: {', '.join(sorted(told)[:_MAX_FOLDERS])}{more}")
+
+    def _note_names(self, what: str, names: list[str]) -> None:
+        """Guarda para o resumo os primeiros nomes de uma lista (vazia: nada)."""
+        if names:
+            more = f" e mais {len(names) - _MAX_NAMES}" if len(names) > _MAX_NAMES else ""
+            self.notes.append(f"{what}: {'; '.join(names[:_MAX_NAMES])}{more}")
 
     def _log_notes(self, level: int = logging.INFO) -> None:
         for note in self.notes:

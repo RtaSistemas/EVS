@@ -39,6 +39,24 @@ GAMES = [
     ("dino", "", "Cadillacs and Dinosaurs (World 930201)"),
     ("outrun1", "", "Out Run (sitdown/upright, Rev B)"),
     ("simpsons", "", "The Simpsons (4 Players World, set 1)"),
+    ("darius", "", "Darius (World, rev 2)"),
+    ("darius2", "", "Darius II (triple screen) (Japan)"),
+    ("arkanoid", "", "Arkanoid (World, older)"),
+    ("arkgcbl", "arkanoid", "Arkanoid (Game Corporation bootleg, set 1)"),
+    ("pacnpal", "", "Pac & Pal"),
+    ("theglad", "", "The Gladiator / Shenjian (V101)"),
+    ("gladiatr", "", "Gladiator (US)"),
+    ("btzone", "", "Battlezone (rev 2)"),
+    ("batlzone", "", "Battle Zone (bootleg of Mayday)"),
+    ("block", "", "Block Block (World 911219 Joystick)"),
+    ("blockgal", "", "Block (Game Corporation)"),
+    ("zero", "", "Zero (bootleg of Defender, set 1)"),
+    ("dkongf", "", "Donkey Kong Foundry (hack)"),
+    ("blazer", "", "Blazer (Japan)"),
+    ("sos", "", "SOS"),
+    ("sosterm", "", "S.O.S."),
+    ("doa", "", "Dead or Alive (Model 2B)"),
+    ("doapp", "", "Dead Or Alive ++ (Japan)"),
 ]
 
 
@@ -77,6 +95,16 @@ class TestThePictureGoesToTheRightGame:
             ("King of Fighters 97, The", "kof97"),
             ("Simpsons, The", "simpsons"),
             ("OutRun", "outrun1"),
+            ("Darius_II", "darius2"),  # o "_" sumia e colava: "dariusii" não é "darius 2"
+            ("King_of_Fighters_97", "kof97"),
+            ("Pac _ Pal", "pacnpal"),  # o libretro troca & por _
+            ("Gladiator", "gladiatr"),  # o título igual vence o que só difere no "The"
+            ("The Gladiator", "theglad"),
+            ("Battlezone", "btzone"),
+            ("Battle Zone", "batlzone"),
+            ("Block", "blockgal"),  # com maiúscula é título; "block" é o nome da ROM
+            ("Dead Or Alive ++", "doapp"),
+            ("S.O.S.", "sosterm"),
         ],
     )
     def test_exact(self, dat, picture: str, game: str) -> None:
@@ -102,6 +130,9 @@ class TestThePictureGoesToTheRightGame:
             "Street Fighter EX",
             "Double Dragon IV",
             "Dungeons & Dragons",  # serve a dois jogos
+            "F-Zero (USA)",
+            "Donkey Kong Country (USA)",
+            "Skyblazer (Europe)",
         ],
     )
     def test_another_game_gets_nothing(self, dat, picture: str) -> None:
@@ -110,6 +141,60 @@ class TestThePictureGoesToTheRightGame:
     def test_the_whole_title_beats_the_cut_one(self, dat) -> None:
         assert dat.search_scored("Samurai Shodown.png")[2] == 1.0
         assert dat.search_scored("Metal Slug.png")[2] == 0.99
+
+    def test_the_full_description_finds_the_version(self, dat) -> None:
+        """libretro: o nome é a descrição inteira do DAT, com _ no lugar de & * / : e outros."""
+        for picture, game in {
+            "Arkanoid (Game Corporation bootleg, set 1)": "arkgcbl",
+            "Arkanoid (World, older)": "arkanoid",
+            "Double Dragon (Japan set 1)": "ddragonj",
+            "Street Fighter II__ Champion Edition (World 920313)": "sf2ce",
+        }.items():
+            found, kind, score = dat.search_scored(f"{picture}.png")
+            assert (found and found.name, kind, score) == (game, "exact_title", 1.0)
+
+    def test_an_unknown_version_loses_to_the_known_one(self, dat) -> None:
+        found, _, score = dat.search_scored("Arkanoid (Brazil).png")
+        assert found.name == "arkanoid" and 0.99 < score < 1.0
+
+
+class TestScraperNames:
+    """LaunchBox e Skraper põem um final no nome: nenhuma imagem deles casava."""
+
+    @pytest.mark.parametrize(
+        ("picture", "game"),
+        [
+            ("Street Fighter II_ The World Warrior-01", "sf2"),
+            ("Metal Slug 2-03", "mslug2"),
+            ("Darius.1b4e28ba-2fa1-11d2-883f-0016d3cca427-01", "darius"),
+            ("sf2-image", "sf2"),
+            ("sf2-thumb", "sf2"),
+            ("kof97-marquee", "kof97"),
+            ("Cadilacs and Dinosaurs-01", "dino"),
+        ],
+    )
+    def test_the_ending_does_not_count(self, dat, picture: str, game: str) -> None:
+        found, _, _ = dat.search_scored(f"{picture}.png")
+        assert found and found.name == game
+
+    def test_a_year_is_not_an_ending(self, dat) -> None:
+        assert dat.search_scored("Arkanoid-97.png")[0] is None
+
+    @pytest.mark.parametrize(
+        ("picture", "base", "kind"),
+        [
+            ("sf2-marquee", "sf2", "marquees"),
+            ("sf2-Screenshot", "sf2", "screenshots"),
+            ("sf2-image", "sf2", ""),
+            ("Metal Slug-01", "Metal Slug", ""),
+            ("sf2", "sf2", ""),
+            ("Galaga-88", "Galaga-88", ""),
+        ],
+    )
+    def test_picture_name(self, picture: str, base: str, kind: str) -> None:
+        from emupipeline.core.titles import picture_name
+
+        assert picture_name(picture) == (base, kind)
 
 
 class TestParts:

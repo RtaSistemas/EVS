@@ -425,9 +425,9 @@ class TestStepsUseTrash:
         out = tmp_project / "output" / "images"
         old = _file(out / "sf2.png", b"IMAGEM-ANTIGA")
         digest = file_sha256(old)
-        src = _file(tmp_project / "source" / "images" / "sf2.png", b"IMAGEM-NOVA")
+        src = _file(tmp_project / "source" / "images" / "sf2.png", b"BM-IMAGEM-NOVA")
         assert org._match_and_place(src, out) == "copied"
-        assert old.read_bytes() == b"IMAGEM-NOVA"
+        assert old.read_bytes() == b"BM-IMAGEM-NOVA"
         (info,) = list_runs(tmp_project)
         restore(tmp_project, info.run_id, replace_existing=True)
         assert file_sha256(old) == digest

@@ -259,7 +259,8 @@ class Pipeline:
         reports = self._export(collector) if self.export_reports else []
         reports += self._file_reports
         has_error = any(s.state == "error" for s in self.steps)
-        if has_error:
+        nothing_ran = bool(self.steps) and all(s.state == "skipped" for s in self.steps)
+        if has_error or nothing_ran:
             status = "failed"
         elif self.cancel.is_set():
             status = "cancelled"

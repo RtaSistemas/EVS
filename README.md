@@ -497,6 +497,19 @@ flowchart TD
 
 **When two pictures want the same game:** a ROM-name match beats a title match, and a title match beats a fuzzy one; then the higher score wins; then the picture of the game itself beats the picture of a clone (a clone's picture is saved under the parent's name). A later run replaces a placed picture only with a strictly better match.
 
+One game gets one picture: `sf2.png` and `sf2.webp` are the same place. If two pictures are equally good, the region that is first in `roms.filter_regions` wins.
+
+**Names from scrapers:**
+
+| Name | Source | Result |
+|---|---|---|
+| `Arkanoid (World, older).png` | libretro | The full description finds the exact version, also a clone. |
+| `Metal Slug 2-01.png` | LaunchBox | The number at the end does not count. |
+| `sf2-image.png`, `sf2-thumb.png` | Skraper | The ending does not count. |
+| `sf2-marquee.png`, `sf2-screenshot.png` | Skraper | With `es-de`, the picture is placed only if `images.media_folder` is of that type. |
+
+An empty file, a web page saved as `.png`, or a cut file is never placed. The log gives their names, and the names of close matches, so that you can check them.
+
 **How names are cleaned before the fuzzy test:** The step removes tags such as `(USA)` or `[!]`, changes letters to lowercase, and removes punctuation and extra spaces.
 
 **Pick a good `images.fuzzy_threshold`:**

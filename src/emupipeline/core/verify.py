@@ -17,6 +17,7 @@ Nunca levanta exceção: qualquer problema vira `Failed`.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
@@ -309,3 +310,36 @@ def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str =
     if fmt in ("cso", "zso"):
         return cso(path, source, level=level)
     return Failed(f"formato sem verificação: {fmt}")
+
+
+_TAIL = 64 * 1024  # onde procurar o fim da imagem (alguns programas gravam algo depois dele)
+
+
+def quick_problem(path: Path) -> str | None:
+    """
+    Por que o arquivo não pode ser uma imagem inteira (None: parece uma).
+
+    Só lê o começo e o fim: acha o vazio, a página da internet salva como .png e o
+    download cortado. Um estrago no meio só a leitura inteira acha (`imaging.decode_check`).
+    """
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(12)
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - _TAIL))  # pragma: no mutate — 1: o começo já está em head
+            tail = fh.read()
+    except OSError as exc:
+        return f"não pôde ser lido: {exc}"
+    if not head:
+        return "vazio"
+    if head.startswith(b"\x89PNG"):
+        whole = b"IEND" in tail
+    elif head.startswith(b"\xff\xd8\xff"):
+        whole = b"\xff\xd9" in tail
+    elif head.startswith(b"RIFF") and head.endswith(b"WEBP"):
+        whole = size >= int.from_bytes(head[4:8], "little") + 8
+    else:
+        whole = True
+        if not head.startswith((b"GIF8", b"BM")) and head[4:8] != b"ftyp":
+            return "não é uma imagem"
+    return None if whole else "cortada"

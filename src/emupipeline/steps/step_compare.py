@@ -101,8 +101,7 @@ class FolderComparator(WholeRunStep):
         files = [p for p in found if p.is_file()]
         self._note_ignored(folder, Counter(), skipped)
         broken = [p.name for p in found if p.is_symlink() and not p.exists()]
-        if broken:
-            self.notes.append(f"Links quebrados, não comparados: {_names(broken)}")
+        self._note_names("Links quebrados, não comparados", broken)
         return files
 
     def _digest(self, path: Path) -> str:

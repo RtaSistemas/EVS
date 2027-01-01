@@ -79,3 +79,24 @@ Um verificador à parte refaz a conta com MD5, sem usar código do projeto.
 
 Não provado: o tempo num disco lento ou na rede, que depende da leitura dos arquivos de
 tamanho igual.
+
+## Step 5: organizar imagens (2027-01-01)
+
+Artes do box3d (223 imagens distintas) com os nomes que o libretro, o LaunchBox e o Skraper
+dão às imagens. DAT do FBNeo inteiro (9.355 jogos). Um verificador à parte, sem código do
+projeto, diz de qual jogo é cada imagem colocada.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| 4.964 nomes do libretro que têm jogo no DAT | 2.046 na versão exata, 58 no jogo errado | 4.964 na versão exata |
+| 2.984 nomes do LaunchBox (`Título-01`) | nenhum casava | 2.981 certos, 2 sem jogo, 1 errado |
+| 2.984 nomes do Skraper (`sf2-image`) | 12 certos | 2.984 certos |
+| 6.000 capas na entrada, 2.442 famílias | — | 8.662 imagens colocadas, todas certas; 5 s, 175 MB |
+| 223 capas de nomes misturados | 9 versões com a capa de outra | 1.519 colocadas, todas certas |
+| Arquivo vazio, cortado e página da internet | viravam capa | ficam de fora, com o motivo |
+| Segunda execução | — | nada muda |
+| A caixa de entrada depois de tudo | — | MD5 de cada arquivo igual ao de antes |
+
+Limites: o que errou foi *Moon War* × *Moonwar*. Capas de outro sistema na mesma caixa de
+entrada podem casar: das 3.964 do SNES, 347 casam, quase todas por terem um jogo de arcade com o
+mesmo nome. Um estrago no meio da imagem só aparece no step 6 ou na triagem.

@@ -445,3 +445,39 @@ class TestRvz:
                 checked = verify.disc_image("rvz", tmp_path / "g.rvz", tmp_path / "g.iso")
             assert not checked and said in str(checked)
             assert str(checked).startswith("dolphin-tool verify")
+
+
+class TestQuickProblem:
+    """Sem abrir a imagem: vazio, página da internet e arquivo cortado (um download ruim)."""
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 40 + b"IEND\xaeB`\x82"
+    JPG = b"\xff\xd8\xff\xe0" + b"x" * 40 + b"\xff\xd9"
+    WEBP = b"RIFF" + (44).to_bytes(4, "little") + b"WEBP" + b"x" * 40
+
+    @pytest.mark.parametrize(
+        ("data", "problem"),
+        [
+            (b"", "vazio"),
+            (b"<html>404</html>", "não é uma imagem"),
+            (b"RIFF\x04\0\0\0WAVE", "não é uma imagem"),
+            (PNG, None),
+            (PNG + b"sobra" * 9000, None),
+            (PNG[:-8], "cortada"),
+            (JPG, None),
+            (JPG[:-1], "cortada"),
+            (WEBP, None),
+            (WEBP + b"sobra", None),
+            (WEBP[:-1], "cortada"),
+            (b"GIF89a", None),
+            (b"GIF87a", None),
+            (b"BM1234", None),
+            (b"\0\0\0\x1cftypavif", None),
+        ],
+    )
+    def test_kinds(self, tmp_path: Path, data: bytes, problem: str | None) -> None:
+        (tmp_path / "x").write_bytes(data)
+        assert verify.quick_problem(tmp_path / "x") == problem
+
+    def test_unreadable(self, tmp_path: Path) -> None:
+        problem = verify.quick_problem(tmp_path / "nada")
+        assert problem and problem.startswith("não pôde ser lido: ")

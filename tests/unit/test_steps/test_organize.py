@@ -18,6 +18,13 @@ import pytest
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
 
+@pytest.fixture(autouse=True)
+def _any_content_is_a_picture(request, monkeypatch):
+    """Aqui o conteúdo é simulado (b"PNG"); TestBadPictures usa a checagem de verdade."""
+    if request.cls is not TestBadPictures:
+        monkeypatch.setattr("emupipeline.steps.step_organize.quick_problem", lambda path: None)
+
+
 @pytest.fixture
 def dat(sample_dat):
     from emupipeline.core.dat_manager import DatMaster
@@ -1135,3 +1142,120 @@ class TestCancel:
         assert sum(v for k, v in org.get_stats().items() if not k.startswith("bytes")) == 1
         assert org.stopped_by_cancel is True
         assert len([p for p in out.iterdir() if p.suffix == ".png"]) <= 1
+
+
+PNG_1x1_BYTES = b"PNG"
+
+
+class TestScraperPictures:
+    """Os nomes que o LaunchBox, o Skraper e o libretro dão às imagens."""
+
+    def _run(self, config_factory, tmp_project, sample_dat, names, images=None):
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.steps.step_organize import ImageOrganizer
+
+        src, out = tmp_project / "source" / "images", tmp_project / "output" / "images"
+        for name in names:
+            (src / name).parent.mkdir(parents=True, exist_ok=True)
+            (src / name).write_bytes(PNG_1x1_BYTES + name.encode())
+        config_factory({"images": {"mode": "copy", **(images or {})}})
+        step = ImageOrganizer(DatMaster(sample_dat))
+        step.run()
+        placed = {
+            str(p.relative_to(out)): p.read_bytes()[len(PNG_1x1_BYTES) :].decode()
+            for p in out.rglob("*.*")
+            if not p.name.startswith(".") and ".emupipeline-original" not in p.parts
+        }
+        return placed, step.get_stats()
+
+    def test_a_logo_is_not_a_cover(self, config_factory, tmp_project, sample_dat):
+        names = ["sf2-marquee.png", "kof97-image.png"]
+        es = {"organization_mode": "es-de"}
+        placed, stats = self._run(config_factory, tmp_project, sample_dat, names, es)
+        assert placed == {"arcade/covers/kof97.png": "kof97-image.png"}
+        assert stats["skipped_other_kind"] == 1
+
+    def test_a_logo_goes_to_the_logos(self, config_factory, tmp_project, sample_dat):
+        es = {"organization_mode": "es-de", "media_folder": "arcade/marquees"}
+        placed, _ = self._run(config_factory, tmp_project, sample_dat, ["sf2-marquee.png"], es)
+        assert placed == {"arcade/marquees/sf2.png": "sf2-marquee.png"}
+
+    def test_the_region_of_the_settings_wins_the_tie(self, config_factory, tmp_project, sample_dat):
+        """Antes, a ordem alfabética: a capa japonesa vencia a americana."""
+        names = [f"Street Fighter II ({r}).png" for r in ("Brazil", "Japan", "USA")]
+        flat = {"organization_mode": "flat"}
+        placed, _ = self._run(config_factory, tmp_project, sample_dat, names, flat)
+        assert placed == {"sf2.png": "Street Fighter II (USA).png"}
+
+
+class TestOnePicturePerGame:
+    """sf2.png e sf2.webp juntos: o ES-DE mostra um deles, talvez o errado."""
+
+    FLAT = {"organization_mode": "flat", "valid_extensions": [".png", ".webp"]}  # noqa: RUF012 — constante
+
+    _run = TestScraperPictures._run
+
+    def test_two_formats_in_the_same_run(self, config_factory, tmp_project, sample_dat):
+        names = ["sf2.webp", "Street Fighter II.png"]
+        placed, stats = self._run(config_factory, tmp_project, sample_dat, names, self.FLAT)
+        assert placed == {"sf2.webp": "sf2.webp"}
+        assert stats["skipped_better_match"] == 1
+
+    def test_a_better_one_later_replaces_the_other_format(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        args = (config_factory, tmp_project, sample_dat)
+        placed, _ = self._run(*args, ["Street Fighter II.png"], self.FLAT)
+        assert placed == {"sf2.png": "Street Fighter II.png"}
+        placed, _ = self._run(*args, ["sf2.webp"], self.FLAT)
+        assert placed == {"sf2.webp": "sf2.webp"}
+        kept = tmp_project / "output" / "images" / ".emupipeline-original"
+        assert [p.name for p in kept.rglob("*.png")] == ["sf2.png"]
+        placed, stats = self._run(*args, [], self.FLAT)  # e não oscila
+        assert placed == {"sf2.webp": "sf2.webp"} and not stats.get("matched")
+
+    def test_the_users_picture_in_another_format_stays(
+        self, config_factory, tmp_project, sample_dat
+    ):
+        out = tmp_project / "output" / "images"
+        (out / "sf2.webp").write_bytes(PNG_1x1_BYTES + b"minha")
+        args = (config_factory, tmp_project, sample_dat, ["sf2.png"])
+        placed, stats = self._run(*args, self.FLAT)
+        assert placed == {"sf2.webp": "minha"} and stats["skipped_exists"] == 1
+        placed, _ = self._run(*args, {**self.FLAT, "overwrite": True})
+        assert placed == {"sf2.png": "sf2.png"}
+
+    def test_a_close_match_is_told(self, config_factory, tmp_project, sample_dat, monkeypatch):
+        from emupipeline.steps.step_organize import ImageOrganizer
+
+        told = []
+        monkeypatch.setattr(
+            ImageOrganizer, "_log_notes", lambda self, level=20: told.extend(self.notes)
+        )
+        self._run(config_factory, tmp_project, sample_dat, ["King of Figthers 97.png"], self.FLAT)
+        assert told == ["Pelo nome parecido, confira: King of Figthers 97.png → kof97"]
+
+
+class TestBadPictures:
+    """Um arquivo vazio ou uma página "404" salva como .png virava a capa do jogo."""
+
+    def test_are_left_out_and_told(self, config_factory, tmp_project, sample_dat, caplog):
+        good = b"\x89PNG\r\n\x1a\nIEND"
+        src = tmp_project / "source" / "images"
+        (src / "sf2.png").write_bytes(b"<html>404</html>")
+        (src / "Street Fighter II.png").write_bytes(good)
+        (src / "kof97.png").write_bytes(b"")
+        (src / "mslug.png").symlink_to("nada")
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.steps.step_organize import ImageOrganizer
+
+        config_factory({"images": {"mode": "copy", "organization_mode": "flat"}})
+        step = ImageOrganizer(DatMaster(sample_dat))
+        told: list[str] = []
+        step._log_notes = lambda level=20: told.extend(step.notes)
+        step.run()
+        assert step.get_stats() == {"matched": 1, "skipped_bad_picture": 2}
+        out = tmp_project / "output" / "images"
+        assert (out / "sf2.png").read_bytes() == good and not (out / "kof97.png").exists()
+        assert "Não são imagens inteiras: kof97.png (vazio); sf2.png (não é uma imagem)" in told
+        assert "Links quebrados, não lidos: mslug.png" in told

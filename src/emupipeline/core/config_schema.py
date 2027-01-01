@@ -201,7 +201,7 @@ class RomsConfig(Section):
     pai; merged: clones e pai no mesmo ZIP."""
     filter_regions: str = "WORLD,USA"
     """Sem o jogo principal, qual clone fica: ordem das regiões (ex.: WORLD,BRA,USA,EUR,JPN).
-    Só vale com exclude_clones ligado."""
+    Só vale com exclude_clones ligado. Entre duas capas do mesmo jogo, vale a mesma ordem."""
     threads_io: int = Field(default=4, ge=1, le=16)
     """Leituras e gravações do IGIR ao mesmo tempo (2–4 em HD, até 8 em SSD NVMe)."""
     generate_bios_file: bool = False
