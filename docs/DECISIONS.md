@@ -395,6 +395,13 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_config.py::TestDescriptions`, `::TestRefusalInPortuguese`, `test_processor.py::TestLargeBatch`, `test_web_server.py::TestInfo`, `test_panel_browser.py::test_first_run_from_settings_to_undo`.
 
+## D40. Uma identidade para box3d, ESTh e EmuPipeline
+
+- **Decisão (dono, 2027-01-01).** Os três projetos usam as mesmas cores, fontes e forma de marca (EVS-WO-009). A tabela de cores é a que este painel já tinha.
+- **Papel das cores.** Ciano: ação, seleção, foco, link e andamento. Vermelho: muda ou apaga arquivos, erro. Amarelo: falta algo. Verde: terminou bem. Magenta: só a marca.
+- **Fontes.** Barlow Condensed na marca, Inter na interface, Share Tech Mono em caminhos, valores e log. Servidas pelo programa, com a licença OFL ao lado.
+- **Testes.** `test_web_server.py::test_brand_color_only_in_the_brand_and_accent_not_in_titles`, `::test_every_font_of_the_style_is_in_the_package_with_its_license`, `::test_the_icon_is_in_the_tab_and_in_the_header`.
+
 ## D39. Um step tem nome, não número
 
 - **Decisão (dono, 2027-01-01).** O número do step sai da tela, do terminal, das mensagens e dos guias.

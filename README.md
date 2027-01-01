@@ -1,3 +1,5 @@
+![EmuPipeline: messy files in, game library out](docs/images/cover.webp)
+
 # EmuPipeline
 
 **EmuPipeline cleans and prepares your retro game library.** It sorts ROMs, gives each picture to the correct game, and makes pictures, videos, and discs smaller. It also writes the game list that EmulationStation reads.
@@ -8,9 +10,9 @@
 
 Version 5.1 · Linux PC (desktop) · ES-DE and EmuDeck · FBNeo and MAME arcade sets
 
-![The Control Center after a run of six steps](docs/images/control-center.webp)
-
 You can use the **Control Center**, a page that opens in your browser, or the terminal. The text on the screen is in Portuguese.
+
+![The Control Center after a run of six steps](docs/images/control-center.webp)
 
 ## What it does
 
@@ -98,6 +100,11 @@ emupipeline --pipeline                # the real run
 | [Developers](docs/developers.md) | Change the code or add a step. |
 
 The design decisions are in [DECISIONS.md](docs/DECISIONS.md) (in Portuguese). The measurements for each step are in [EVIDENCE.md](docs/EVIDENCE.md).
+
+## Related projects
+
+- [box3d](https://github.com/RtaSistemas/box3d) makes the art for the games.
+- [ESTh](https://github.com/RtaSistemas/ESTh) draws the theme of ES-DE.
 
 ---
 

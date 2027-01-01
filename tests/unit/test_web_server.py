@@ -6,6 +6,7 @@ Usam o TestClient do FastAPI. Pulados se o extra [web] não estiver instalado.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -648,7 +649,36 @@ class TestOriginAndHeaders:
         assert 'style="' not in html
         assert "<script>" not in html  # só <script src=…>
         assert 'setAttribute("style"' not in js
-        assert (ui / "fonts" / "exo-2-latin-400-normal.woff2").exists()
+
+    def test_every_font_of_the_style_is_in_the_package_with_its_license(self) -> None:
+        ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
+        css = (ui / "style.css").read_text(encoding="utf-8")
+        used = set(re.findall(r'url\("fonts/([^"]+)"\)', css))
+        assert used == {p.name for p in (ui / "fonts").glob("*.woff2")}  # nem falta nem sobra
+        families = set(re.findall(r'@font-face \{ font-family: "([^"]+)"', css))
+        assert families == {"Inter", "Barlow Condensed", "Share Tech Mono"}
+        licenses = {p.name for p in (ui / "fonts").glob("LICENSE-*.txt")}
+        assert licenses == {f"LICENSE-{f.replace(' ', '')}.txt" for f in families}
+
+    def test_the_icon_is_in_the_tab_and_in_the_header(self, client) -> None:
+        html = client.get("/").text
+        assert '<link rel="icon" href="icon.svg" type="image/svg+xml">' in html
+        assert '<h1 class="logo"><img src="icon.svg" alt=""' in html  # o nome já diz o que é
+        r = client.get("/icon.svg")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+
+    def test_brand_color_only_in_the_brand_and_accent_not_in_titles(self) -> None:
+        """Magenta é só a marca (D40); ciano é ação, seleção, foco e link, não título."""
+        ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
+        css = (ui / "style.css").read_text(encoding="utf-8")
+        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+        magenta = [s.strip() for s, body in rules if "var(--accent2)" in body]
+        assert magenta == [".logo span"]
+        assert all("accent2" not in p.read_text(encoding="utf-8") for p in ui.glob("*.js"))
+        titles = (".step-group-title", ".tri-h", ".cfg-sub legend")
+        for title in titles:
+            body = next(body for s, body in rules if s.strip() == title)
+            assert "var(--accent)" not in body, title
 
 
 class TestNetworkMode:

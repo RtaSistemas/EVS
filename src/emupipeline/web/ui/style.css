@@ -1,14 +1,14 @@
 /* Fontes embutidas (SIL OFL, ver fonts/LICENSE-*.txt): o painel funciona offline
    e não chama servidores de fora (CSP font-src 'self'). */
-@font-face { font-family: "Exo 2"; font-weight: 300; font-display: swap; src: url("fonts/exo-2-latin-300-normal.woff2") format("woff2"); }
-@font-face { font-family: "Exo 2"; font-weight: 400; font-display: swap; src: url("fonts/exo-2-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Exo 2"; font-weight: 600; font-display: swap; src: url("fonts/exo-2-latin-600-normal.woff2") format("woff2"); }
-@font-face { font-family: "Exo 2"; font-weight: 700; font-display: swap; src: url("fonts/exo-2-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("fonts/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("fonts/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 700; font-display: swap; src: url("fonts/inter-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url("fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
 @font-face { font-family: "Share Tech Mono"; font-weight: 400; font-display: swap; src: url("fonts/share-tech-mono-latin-400-normal.woff2") format("woff2"); }
 
 /* ============================================================
    EmuPipeline Control Center — style.css
-   Paleta e tipografia herdadas do Box3D Control Center.
+   Identidade comum com o box3d e o ESTh (D40).
    Escuro é o padrão; o tema claro troca só as variáveis.
    ============================================================ */
 
@@ -22,7 +22,7 @@
   --border-hi:  #6a789c;  /* contorno de campos e botões: ≥ 3:1 (WCAG 1.4.11) */
   --hover:      rgba(255,255,255,.04);
   --accent:     #00eaff;
-  --accent2:    #ff2bd6;
+  --accent2:    #ff2bd6;  /* só a marca */
   --on-accent:  #03191c;  /* texto sobre um botão cheio */
   --warn:       #ffb347;
   --ok:         #39ff7a;
@@ -31,6 +31,7 @@
   --text-dim:   #a3aec8;
   --shadow:     rgba(0,0,0,.5);
   --radius:     8px;
+  --radius-card: 10px;
   --transition: .15s ease;
 
   --fs-s: .8125rem;  /* 13 px: detalhe */
@@ -39,7 +40,8 @@
   --fs-h: 1.0625rem; /* 17 px: título de cartão */
 
   --font-mono:  'Share Tech Mono', ui-monospace, 'DejaVu Sans Mono', monospace;
-  --font-ui:    'Exo 2', system-ui, 'Segoe UI', sans-serif;
+  --font-brand: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-ui:    'Inter', system-ui, 'Segoe UI', sans-serif;
   color-scheme: dark;
 }
 
@@ -95,7 +97,8 @@ button, input, select { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--border);
 }
 
-.logo { font-family: var(--font-mono); font-size: 1.1rem; font-weight: 400; color: var(--accent); margin-right: .6rem; }
+.logo { display: flex; align-items: center; font-family: var(--font-brand); font-size: 1.5625rem; font-weight: 700; line-height: 1; color: var(--accent); margin-right: .6rem; }
+.logo img { width: 30px; height: 30px; margin-right: .5rem; }
 .logo span { color: var(--accent2); }
 .sep { flex: 1; }
 
@@ -153,7 +156,7 @@ button, input, select { font: inherit; color: inherit; }
 .card {
   background: var(--panel2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   padding: 1rem;
 }
 .card-grow { flex: 1 0 auto; }
@@ -244,7 +247,7 @@ button, input, select { font: inherit; color: inherit; }
 /* ── Lista de steps ────────────────────────────────────────────── */
 
 .step-group + .step-group { margin-top: .6rem; }
-.step-group-title { font-size: var(--fs-m); font-weight: 600; color: var(--accent); margin-bottom: .25rem; }
+.step-group-title { font-size: var(--fs-m); font-weight: 600; color: var(--text); margin-bottom: .25rem; }
 
 .step-item {
   display: grid;
@@ -356,7 +359,7 @@ button, input, select { font: inherit; color: inherit; }
 /* ── Andamento ─────────────────────────────────────────────────── */
 
 .idle-msg { text-align: center; color: var(--text-dim); font-size: var(--fs-l); line-height: 1.8; padding: 1.5rem 1rem; }
-.idle-msg strong { color: var(--accent); }
+.idle-msg strong { color: var(--text); }
 
 .progress-meta { display: flex; justify-content: space-between; font-size: var(--fs-m); color: var(--text-dim); margin-bottom: .45rem; }
 
@@ -364,7 +367,7 @@ button, input, select { font: inherit; color: inherit; }
 .progress-fill {
   width: 0;
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  background: var(--accent);
   border-radius: 20px;
   transition: width .3s ease;
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent);
@@ -425,7 +428,7 @@ button, input, select { font: inherit; color: inherit; }
 .log-line { display: grid; grid-template-columns: 4.2rem 4.4rem 8.5rem minmax(0,1fr); gap: .5rem; }
 .log-ts { color: var(--text-dim); }
 .log-src { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lv-INFO    .log-lv { color: var(--accent); }
+.lv-INFO    .log-lv { color: var(--text-dim); }
 .lv-WARNING .log-lv, .lv-WARNING .log-msg { color: var(--warn); }
 .lv-ERROR   .log-lv, .lv-ERROR .log-msg, .lv-CRITICAL .log-msg { color: var(--error); }
 .log-empty { color: var(--text-dim); }
@@ -634,7 +637,7 @@ button, input, select { font: inherit; color: inherit; }
 /* min(): numa tela mais estreita que 18rem o campo encolhe em vez de passar da borda. */
 .cfg-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: .8rem; }
 .cfg-sub { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: var(--radius); padding: .7rem; }
-.cfg-sub legend { font-size: var(--fs-s); color: var(--accent); padding: 0 .3rem; }
+.cfg-sub legend { font-size: var(--fs-s); font-weight: 600; color: var(--text); padding: 0 .3rem; }
 .cfg-field { display: flex; flex-direction: column; gap: .25rem; padding: .45rem .55rem; border-left: 2px solid var(--border); }
 .cfg-field.is-set { border-left-color: var(--accent); }
 .cfg-field.has-error { border-left-color: var(--error); background: color-mix(in srgb, var(--error) 5%, transparent); }
@@ -677,7 +680,7 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 
 /* ── Triagem (EVS-WO-007 T3) ────────────────────────────────────── */
 .tri-body { overflow-y: auto; max-height: 70vh; }
-.tri-h { font-size: var(--fs-m); color: var(--accent); margin: 1rem 0 .4rem; }
+.tri-h { font-size: var(--fs-m); font-weight: 600; color: var(--text); margin: 1rem 0 .4rem; }
 .tri-grid, .tri-group { display: flex; flex-wrap: wrap; gap: .6rem; }
 .tri-group { padding: .4rem; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: .5rem; }
 .tri-item { width: 160px; }
@@ -687,7 +690,7 @@ textarea.cfg-input { resize: vertical; font-family: var(--font-mono); }
 .cat-table th, .cat-table td { padding: .15rem .3rem; white-space: nowrap; }
 .cat-table { width: 100%; font-size: var(--fs-s); }
 .picker-shortcuts { display: flex; flex-wrap: wrap; gap: .35rem; }
-.picker-file { color: var(--accent2); }
+.picker-file { color: var(--text); }
 
 /* Janela estreita do PC: o menu das Configurações vira uma faixa em cima, com rolagem. */
 @media (max-width: 720px) {
