@@ -1041,6 +1041,108 @@ class TestSourceAsItIsSeen:
         assert [c[1] for c in programs.calls] == [f"{tmp_path / 'sumiu.jpg'}[0]"]
 
 
+def _webp(*blocks: bytes) -> bytes:
+    body = b"WEBP" + b"".join(blocks)
+    return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+
+def _block(kind: bytes, size: int) -> bytes:
+    return kind + size.to_bytes(4, "little") + bytes(size + size % 2)
+
+
+class TestLosslessSource:
+    @pytest.mark.parametrize(
+        ("data", "lossless"),
+        [
+            (_webp(_block(b"VP8L", 6)), True),
+            (_webp(_block(b"VP8 ", 6)), False),
+            (_webp(_block(b"VP8X", 10), _block(b"ICCP", 301), _block(b"VP8L", 4)), True),
+            (_webp(_block(b"VP8X", 10), _block(b"ALPH", 7), _block(b"VP8 ", 4)), False),
+            (b"RIFF\x04\0\0\0WAVE" + _block(b"VP8L", 6), False),
+            (b"XXXX\x04\0\0\0WEBP" + _block(b"VP8L", 6), False),
+            (b"", False),
+        ],
+    )
+    def test_the_kind_of_the_frame(self, tmp_path: Path, data: bytes, lossless: bool) -> None:
+        path = tmp_path / "a.webp"
+        path.write_bytes(data)
+        assert imaging._is_lossless_webp(path) is lossless
+
+    def test_a_missing_file_is_not(self, tmp_path: Path) -> None:
+        assert imaging._is_lossless_webp(tmp_path / "x.webp") is False
+
+
+class TestNothingLeft:
+    """Cortar a margem ou o fundo de uma imagem de uma cor só não deixa nada."""
+
+    CHAINS = {
+        "trim": [{"trim": {}}],
+        "transparent": [{"transparent": {}}],
+        "sharpen": [{"unsharp": {}}],
+    }  # fmt: skip
+
+    def _apply(self, programs: Any, tmp_path: Path, chain: str, left: str, seen: str) -> list[str]:
+        from emupipeline.core import presets
+
+        def answer(cmd: list[str]) -> tuple[int, str, str]:
+            if "%[opaque]\n" in cmd:
+                return (0, f"{seen}\n", "")
+            return (0, f"{left}\n" if cmd[-1] == "info:" else "", "")
+
+        programs.on("magick", answer)
+        src = _file(tmp_path)
+        imaging.apply(src, tmp_path / "o.png", presets.parse(self.CHAINS[chain]), fmt="png",
+                      parallel=True)  # fmt: skip
+        assert {e.get("MAGICK_THREAD_LIMIT") for e in programs.envs} == {"1"}
+        return next(c for c in programs.calls if c[1] != "identify")
+
+    @pytest.mark.parametrize("chain", ["trim", "transparent"])
+    @pytest.mark.parametrize("left", ["1 1 0", "1 1 65535", "90 40 0"])
+    def test_is_refused(
+        self, programs: Any, magick: Path, tmp_path: Path, chain: str, left: str
+    ) -> None:
+        with pytest.raises(
+            imaging.NothingLeftError,
+            match=r"^o preset apagaria a imagem inteira \(ela é de uma cor só\)$",
+        ):
+            self._apply(programs, tmp_path, chain, left, "True")
+
+    @pytest.mark.parametrize("left", ["1 10 65535", "11 1 300", "90 40 1"])
+    def test_something_left_is_fine(
+        self, programs: Any, magick: Path, tmp_path: Path, left: str
+    ) -> None:
+        assert "-floodfill" in self._apply(programs, tmp_path, "transparent", left, "True")
+
+    def test_a_see_through_picture_keeps_its_colors(
+        self, programs: Any, magick: Path, tmp_path: Path
+    ) -> None:
+        cmd = self._apply(programs, tmp_path, "transparent", "9 9 1", "False")
+        assert "-floodfill" not in cmd
+
+    def test_the_questions(self, programs: Any, magick: Path, tmp_path: Path) -> None:
+        self._apply(programs, tmp_path, "transparent", "9 9 1", "True")
+        ask = ["identify", "-format"]
+        assert programs.calls[0][1:] == [*ask, "%[opaque]\n", f"{_file(tmp_path)}[0]"]
+        assert programs.calls[1][-7:] == [
+            "-write", f"png:{tmp_path / 'o.png'}", "-alpha", "extract",
+            "-format", "%w %h %[max]\n", "info:",
+        ]  # fmt: skip
+        assert len(programs.calls) == 2
+
+    def test_other_presets_do_not_ask(self, programs: Any, magick: Path, tmp_path: Path) -> None:
+        self._apply(programs, tmp_path, "sharpen", "1 1 0", "False")
+        assert len(programs.calls) == 1
+
+    @pytest.mark.parametrize(("op", "lossless"), [("nearest_scale", True), ("unsharp", False)])
+    def test_pixel_art_is_saved_without_loss(
+        self, programs: Any, magick: Path, tmp_path: Path, op: str, lossless: bool
+    ) -> None:
+        from emupipeline.core import presets
+
+        imaging.apply(_file(tmp_path), tmp_path / "o.webp", presets.parse([op]), fmt="webp")
+        assert ("webp:lossless=true" in programs.calls[-1]) is lossless
+
+
 class TestOutputArguments:
     @pytest.mark.parametrize(
         ("fmt", "lossless", "args"),

@@ -722,9 +722,10 @@ The measurements are kept in `.emupipeline/state.db`, by the content of the file
 | Setting | Meaning |
 |---|---|
 | `imaging.apply.preset` | The preset name. |
+| `imaging.apply.folders` | Only the pictures in these media folders, for example `marquees`. Empty (default): all the pictures. Use it with the logo and scan presets. |
 
 
-The step works in `paths.images`, in place. Each result is read completely before it takes the place of the picture; the previous picture goes to `.emupipeline-original/`. A result with an error is not kept. The same preset is not applied twice to a picture.
+The step works in `paths.images`, in place. Each result is read completely before it takes the place of the picture; the previous picture goes to `.emupipeline-original/`. A result with an error is not kept. The same preset is not applied twice to a picture. A file that is empty, cut or not a picture is skipped, and so is a picture that the preset would delete completely (a picture of one color). The log and the report tell you the reason. A WebP without loss stays without loss.
 
 **Built-in presets:**
 
@@ -733,13 +734,15 @@ The step works in `paths.images`, in place. Each result is read completely befor
 | `nitidez_suave`, `nitidez_forte` | Light or strong sharpening. |
 | `nitidez_upscale` | Sharpening after an upscale (for `upscale.post_preset`). |
 | `pixel_art` | Enlarge 2× by nearest neighbour. |
-| `logo_transparente` | Cut the white margin and make the white background transparent. |
+| `logo_transparente` | Cut the margin and make the white background transparent, from the border to the logo. White inside the logo stays. A picture that already has transparency keeps all its colors. A JPEG or BMP becomes a PNG. |
 | `scan_antigo` | Old scan: cut the margin, remove noise, correct faded colors. |
 | `capa_desbotada` | Faded or yellow cover: correct each color channel. |
-| `jpeg_ruim` | Noise and JPEG blocks: median filter. |
+| `jpeg_ruim` | Noise and JPEG blocks: despeckle filter. |
 | `normalizar_capa`, `normalizar_logo`, `normalizar_tela` | Used by step 16. |
 
-The restoration presets were chosen by measurement: on damaged test pictures, each one makes the error to the clean picture smaller (for example, a faded cover from 0.088 to 0.003). See `docs/DECISIONS.md` (D20).
+The restoration presets were chosen by measurement, on real art that was damaged for the test (`docs/EVIDENCE.md`, step 13). Use them only on damaged pictures: a good picture can lose a little.
+
+To clear the background color also inside the logo (for example, in the holes of the letters), make a preset with `{transparent: {inside: true}}`.
 
 **Your own presets.** Add them in `imaging.presets`. Each item is an operation name, or a name with settings:
 

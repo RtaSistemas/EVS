@@ -69,8 +69,8 @@ class TestProfiles:
     def test_logo_is_trimmed_and_gets_transparency(self, norm_env: Any) -> None:
         norm_env.make()().run()
         cmd = _cmd_for(norm_env, "marquees")
-        assert "-trim" in cmd and "-transparent" in cmd
-        assert cmd[-1].startswith("png:")
+        assert "-trim" in cmd and "-floodfill" in cmd
+        assert cmd[cmd.index("-write") + 1].startswith("png:")
 
     @pytest.mark.parametrize(
         ("folder", "box"),
@@ -155,8 +155,9 @@ class TestFailure:
         truncated = (FIXTURES / "truncated.webp").read_bytes()
 
         def broken(cmd: list[str]) -> Any:
-            if cmd[-1].startswith("png:/"):
-                Path(cmd[-1].split(":", 1)[1]).write_bytes(truncated)
+            outs = [a for a in cmd if a.startswith("png:/")]
+            if outs:
+                Path(outs[0].split(":", 1)[1]).write_bytes(truncated)
                 return None
             return norm_env.magick(cmd)
 

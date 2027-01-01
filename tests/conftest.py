@@ -304,6 +304,8 @@ class FakeMagick:
             return (0, str(self.difference), "")
         if cmd[1] == "identify" and "%[colorspace]\n" in cmd:
             return (0, "sRGB\n", "")
+        if cmd[1] == "identify" and any("%[opaque]" in c for c in cmd):
+            return (0, "True\n", "")
         if cmd[1] == "identify" and "%n\n" in cmd:
             return (0, "1\n", "")
         if cmd[1] == "identify":
@@ -315,7 +317,7 @@ class FakeMagick:
             if not f.exists() or f.name in self.bad or f.read_bytes() == self._truncated:
                 return (1, "", f"magick: corrupt image `{f.name}'")
             return (0, "WEBP 10 10\n", "")
-        out = cmd[-1]
+        out = cmd[cmd.index("-write") + 1] if "-write" in cmd else cmd[-1]
         if ":" in out and out.split(":", 1)[1].startswith("/"):
             fmt, dest = out.split(":", 1)
             data = (

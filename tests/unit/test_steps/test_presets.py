@@ -76,6 +76,44 @@ class TestStep:
         assert step.trashed_bytes == 0
 
 
+class TestWhatIsLeftAlone:
+    @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
+    def test_a_broken_file_is_skipped_in_every_mode(
+        self, preset_env: Any, mode: ExecutionMode
+    ) -> None:
+        """A simulação prometia as imagens que a execução real recusava."""
+        for n, body in enumerate((b"", b"<html>", b"<html>2")):
+            (preset_env.src / f"ruim{n}.png").write_bytes(body)
+        step = preset_env.make()(mode=mode)
+        step.run()
+        stats = step.get_stats()
+        assert stats["skipped_bad_picture"] == 3 and "error" not in stats
+
+    def test_nothing_left_keeps_the_picture_and_is_not_an_error(self, preset_env: Any) -> None:
+        from emupipeline.core import imaging
+
+        before = _visible(preset_env)
+        step = preset_env.make(preset="logo_transparente")()
+        with patch.object(imaging, "apply", side_effect=imaging.NothingLeftError("nada")):
+            step.run()
+        assert step.get_stats() == {"skipped_nothing_left": 2}
+        assert _visible(preset_env) == before and _kept(preset_env) == []
+
+    @pytest.mark.parametrize("folders", [["Arcade"], ["arcade", "outra"]])
+    def test_only_the_chosen_folders(self, preset_env: Any, folders: list[str]) -> None:
+        step = preset_env.make(folders=folders)()
+        step.run()
+        assert step.get_stats()["applied"] == 1 and _kept(preset_env) == ["kof97.png"]
+        assert step.get_stats()["skipped_other_folder"] == 1
+
+    def test_same_destination_is_not_overwritten(self, preset_env: Any) -> None:
+        (preset_env.src / "sf2.jpg").write_bytes(b"\xff\xd8\xff outra \xff\xd9")
+        step = preset_env.make(preset="logo_transparente")()
+        step.run()
+        assert step.get_stats()["skipped_collision"] == 1
+        assert "sf2.jpg" in _visible(preset_env)
+
+
 class TestNotTwice:
     """EVS-WO-005 T2: o mesmo preset não é aplicado duas vezes na mesma imagem."""
 

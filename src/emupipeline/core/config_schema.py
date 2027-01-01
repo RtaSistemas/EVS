@@ -542,6 +542,8 @@ class ApplyConfig(Section):
 
     preset: str = "nitidez_suave"
     """Preset aplicado (embutido ou dos seus presets)."""
+    folders: list[str] = Field(default_factory=list)
+    """Só nestas pastas de mídia (ex.: marquees, covers). Vazio: todas as imagens."""
 
 
 class NormalizeConfig(Section):

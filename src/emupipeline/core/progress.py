@@ -109,6 +109,7 @@ STAT_LABELS: dict[str, str] = {
     "only_b": "só na pasta B",
     "common": "em comum (mesmo nome e conteúdo)",
     "different": "mesmo nome, conteúdo diferente",
+    "skipped_nothing_left": "o preset apagaria a imagem inteira (ficaram como estavam)",
     "interrupted": "interrompidos (Ctrl+C)",
     "skipped_bad_picture": "não são imagens inteiras (vazio, cortada…)",
     "renamed": "mesmo conteúdo, outro nome",

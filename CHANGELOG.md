@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 13, presets de imagem (2027-01-01)
+
+- **Logo branco não some mais.** `logo_transparente` (e `normalizar_logo`, do step 16) apagava todo o branco da imagem. Agora só o fundo, a partir da borda; uma imagem que já é transparente não perde nenhuma cor. Um logo estragado pela versão anterior volta com `emupipeline trash restore`. Para tirar também o branco de dentro: `{transparent: {inside: true}}`.
+- Imagem de uma cor só virava 1 pixel vazio no corte da margem. Agora fica como estava, com o motivo.
+- Logo em JPEG ou BMP com fundo transparente vira PNG. Antes o fundo voltava branco, sem aviso.
+- WebP sem perda continua sem perda, e pixel art em WebP é ampliada sem criar cores.
+- `jpeg_ruim` e `scan_antigo`: a mediana apagava detalhe e piorava um JPEG comum; agora é o `despeckle`. `capa_desbotada` e `scan_antigo` esticam menos o contraste.
+- Novo: `imaging.apply.folders`, para aplicar o preset só em algumas pastas (ex.: `marquees`).
+- Arquivo vazio, cortado ou que não é imagem: pulado com o motivo, também no step 16. A simulação conta igual à execução.
+
 ### 🔬 Revisão com prova real: step 7, ampliar imagens (2027-01-01)
 
 - Nitidez depois de ampliar: fora do padrão. Medida com arte real, ela criava halos e afastava a imagem da verdadeira. Quem quiser escolhe `upscale.post_preset: nitidez_upscale`; uma configuração que já grava esse valor continua com ele.

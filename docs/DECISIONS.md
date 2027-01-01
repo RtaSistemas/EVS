@@ -230,7 +230,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D20. Restauração: presets escolhidos pelo erro medido (T12)
 
-- **Decisão.** Os presets `scan_antigo`, `capa_desbotada` e `jpeg_ruim` usam contraste **por canal** (`contrast_stretch` com `per_channel`) e mediana 3x3. White-balance, auto-level conjunto, wavelet e deskew saíram deles.
+- **Decisão.** Os presets `scan_antigo`, `capa_desbotada` e `jpeg_ruim` usam contraste **por canal** (`contrast_stretch` com `per_channel`) e `despeckle` (até 2027-01-01, mediana 3x3: com arte real ela apagava detalhe e piorava um JPEG comum; números em `docs/EVIDENCE.md`, step 13). White-balance, auto-level conjunto, wavelet e deskew saíram deles.
 - **Evidência.** Erro RMSE contra a imagem limpa, em imagens estragadas de propósito:
 
   | Preset | Estrago | Sem nada | Preset antigo | Preset novo |

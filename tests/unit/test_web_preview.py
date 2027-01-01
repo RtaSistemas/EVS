@@ -214,3 +214,17 @@ class TestLongList:
         monkeypatch.setattr(preview, "LIST_LIMIT", 2)
         assert preview.list_images(cfg, "images") == (["Zelda.png", "a.png"], 3)
         assert preview.list_images(cfg, "images", " ZEL ") == (["Zelda.png"], 1)
+
+
+def test_a_preset_that_would_clear_everything_says_so(setup: Any, monkeypatch: Any) -> None:
+    """Não é uma falha do ImageMagick: a imagem é de uma cor só."""
+    from emupipeline.core import imaging
+    from emupipeline.core.config import get_config
+
+    def clears(*_args: Any, **_kw: Any) -> None:
+        raise imaging.NothingLeftError("o preset apagaria a imagem inteira")
+
+    monkeypatch.setattr(imaging, "apply", clears)
+    with pytest.raises(preview.PreviewError, match="^Nada para mostrar: o preset") as caught:
+        preview.make_preview(get_config(), "images", "arcade/sf2.png", "logo_transparente")
+    assert caught.value.status == 400

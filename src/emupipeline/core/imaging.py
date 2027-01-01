@@ -48,6 +48,10 @@ class ImagingError(RuntimeError):
     """O ImageMagick não está disponível ou não conseguiu processar a imagem."""
 
 
+class NothingLeftError(ImagingError):
+    """O preset apagaria a imagem inteira: não é defeito, a imagem fica como estava."""
+
+
 @dataclass(frozen=True)
 class ImageStats:
     """Medidas da triagem (core/triage.py)."""
@@ -584,14 +588,49 @@ def apply(
     """
     Grava em `dest` (formato `fmt`) a imagem `src` com as operações do preset validado.
 
-    `lossless`: WebP sem perda (pixel art: a compressão comum borra as bordas).
+    WebP sem perda com `lossless`, com uma origem sem perda ou numa ampliação de pixel art
+    (a compressão comum borra as bordas). Uma imagem que já tem transparência não perde
+    mais nenhuma cor: o branco que sobrou é do desenho (um logo branco sumia inteiro).
+
+    Raises:
+        NothingLeftError: o preset apagaria a imagem inteira.
     """
+    lossless = lossless or chain.has("nearest_scale") or _is_lossless_webp(src)
     with _SafeNames() as names:
-        steps = [a for arg in chain.args() for a in (_STRIP if arg == "-strip" else (arg,))]
-        args = [
-            *_source(names, src, parallel=parallel),
-            *steps,
-            *_output_args(fmt, lossless=lossless),
-            file_arg(names.dest(dest), fmt=fmt),
-        ]
-        _checked(args, parallel=parallel)
+        source, out = _source(names, src, parallel=parallel), names.dest(dest)
+        cleared = chain.has("transparent") and _ask(source[0], "%[opaque]", parallel) == "False"
+        chosen = chain.args(without="transparent" if cleared else None)
+        steps = [a for arg in chosen for a in (_STRIP if arg == "-strip" else (arg,))]
+        args = [*source, *steps, *_output_args(fmt, lossless=lossless)]
+        target = file_arg(out, fmt=fmt)
+        if not chain.has("trim", "transparent"):
+            _checked([*args, target], parallel=parallel)
+            return
+        # Grava e, na mesma leitura, diz o tamanho e a maior opacidade que sobraram.
+        told = ["-write", target, "-alpha", "extract", "-format", "%w %h %[max]\n", "info:"]
+        left = _checked([*args, *told], parallel=parallel).stdout.split()
+        if left[:2] == ["1", "1"] or left[2:] == ["0"]:
+            raise NothingLeftError("o preset apagaria a imagem inteira (ela é de uma cor só)")
+
+
+def _ask(arg: str, what: str, parallel: bool) -> str:
+    """Uma propriedade da imagem, lendo os pixels."""
+    args = ["identify", "-format", f"{what}\n", arg]
+    return str(_checked(args, parallel=parallel).stdout).strip()
+
+
+def _is_lossless_webp(path: Path) -> bool:
+    """O quadro do WebP é do tipo sem perda (VP8L)? Anda pelos blocos do arquivo."""
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(12)
+            if not (head.startswith(b"RIFF") and head.endswith(b"WEBP")):
+                return False
+            while len(block := fh.read(8)) == 8:
+                if block.startswith(b"VP8L"):
+                    return True
+                size = int.from_bytes(block[4:], "little")
+                fh.seek(size + size % 2, 1)
+    except OSError:
+        pass  # o magick diz o que houve com o arquivo
+    return False

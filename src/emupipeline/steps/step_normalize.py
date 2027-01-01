@@ -13,19 +13,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from emupipeline.core import done, imaging, presets
+from emupipeline.core import done, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
-from emupipeline.core.processor import BaseProcessor
-from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-
-EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
-_FORMAT = {".jpg": "jpeg", ".jpeg": "jpeg"}
+from emupipeline.steps.preset_step import EXTS, PresetStep, Recipe
 
 
 @register
-class ImageNormalize(BaseProcessor):
+class ImageNormalize(PresetStep):
+    applied, known, action = "normalized", "up_to_date", "normalize"
     meta = StepMeta(
         id="image_normalize",
         menu_number=16,
@@ -54,11 +51,7 @@ class ImageNormalize(BaseProcessor):
         cfg = self.config.get("imaging").normalize
         self._profiles = {k.lower(): v for k, v in cfg.profiles.items()}
         self._src = Path()
-        self._chains: dict[str, tuple[str, presets.Chain, str]] = {}
-
-    def space_factor(self, src: Path) -> float:
-        """A saída é PNG: de um JPEG, pode ser bem maior."""
-        return 2.0
+        self._chains: dict[str, Recipe] = {}
 
     def run(self, **kwargs: Any) -> None:
         if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
@@ -72,14 +65,14 @@ class ImageNormalize(BaseProcessor):
         for media, name in self._profiles.items():
             chain = presets.resolve(name)
             key = done.settings_key({"preset": name, "args": chain.args()})
-            self._chains[media] = (name, chain, key)
+            self._chains[media] = Recipe(name, chain, key)
         files = self.scan(self._src, extensions=EXTS)
         files = self.unique_outputs(files, self._dest_of)  # mario.jpg e mario.png → mario.png
         self.announce_space(files)
         self.logger.info(f"Normalizar: {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
 
-    def _profile(self, file_path: Path) -> tuple[str, presets.Chain, str] | None:
+    def _profile(self, file_path: Path) -> Recipe | None:
         """
         O preset da pasta de mídia mais próxima do arquivo.
 
@@ -95,41 +88,12 @@ class ImageNormalize(BaseProcessor):
     def _dest_of(self, file_path: Path) -> Path:
         """Onde o resultado é gravado: PNG se o preset da pasta põe transparência."""
         profile = self._profile(file_path)
-        if profile is not None and any(op == "transparent" for op, _ in profile[1].steps):
+        if profile is not None and profile.chain.has("transparent"):
             return file_path.with_suffix(".png")
         return file_path
 
-    def process_file(self, file_path: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
-        profile = self._profile(file_path)
-        if profile is None:
+    def process_file(self, file_path: Path) -> str:
+        recipe = self._profile(file_path)
+        if recipe is None:
             return "no_profile"
-        name, chain, key = profile
-        if self.already_done(file_path, key):
-            return "up_to_date"
-        if imaging.is_animated(file_path):  # viraria o primeiro quadro
-            return "skipped_animated"
-        dest = self._dest_of(file_path)
-        if self._mode == ExecutionMode.AUDIT:
-            return self._audit_record(
-                action="normalize", source=str(file_path), dest=str(dest), reason=name,
-                would_delete=True,
-            )  # fmt: skip
-        if self._mode == ExecutionMode.DRY_RUN:
-            return "dry_run"
-
-        fmt = _FORMAT.get(dest.suffix.lower(), dest.suffix.lstrip(".").lower())
-
-        def write(tmp: Path) -> None:
-            imaging.apply(file_path.absolute(), tmp.absolute(), chain, fmt=fmt, parallel=True)
-            checked = imaging.decode_check(tmp.absolute(), parallel=True)
-            if not checked:
-                raise imaging.ImagingError(f"saída não decodifica: {checked}")
-
-        before = freed_size(file_path)
-        try:
-            self.replace_in_place(file_path, dest, write, reason=f"normalizar {name}", done_key=key)
-        except (imaging.ImagingError, OSError) as exc:
-            self.logger.error(f"{file_path.name}: {exc}")
-            return "error"
-        self.note(before=before, after=dest.stat().st_size, detail=name)
-        return "normalized"
+        return self.apply_recipe(file_path, self._dest_of(file_path), recipe)

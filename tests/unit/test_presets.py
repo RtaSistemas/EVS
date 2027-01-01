@@ -112,6 +112,18 @@ class TestMoreInvalid:
             presets.parse([item])
 
 
+def test_transparent_clears_only_what_touches_the_border() -> None:
+    chain = presets.parse([{"transparent": {"color": "black", "fuzz": 7}}, "strip"])
+    assert chain.args() == [
+        "-alpha", "set", "-compose", "Copy", "-bordercolor", "black", "-border", "1",
+        "-fuzz", "7%", "-fill", "none", "-floodfill", "+0+0", "black",
+        "-shave", "1x1", "-compose", "Over", "-strip",
+    ]  # fmt: skip
+    assert chain.args(without="transparent") == ["-strip"]
+    everywhere = presets.parse([{"transparent": {"inside": True}}])
+    assert everywhere.args() == ["-fuzz", "5%", "-transparent", "white"]
+
+
 def test_apply_failure_raises(fake_magick: Any, programs: Any, tmp_path: Any) -> None:
     from emupipeline.core import imaging
 

@@ -172,3 +172,33 @@ próxima execução termina o trabalho; pixel art ampliada pixel a pixel.
 Limites: a comparação pixel a pixel (RMSE) favorece uma ampliação comum (0,052 na mesma capa), que fica
 borrada; o ganho da rede é contorno nítido, não fidelidade. Texto muito pequeno pode sair redesenhado
 errado. O tempo numa GPU de verdade não foi medido: `emupipeline upscale-bench` mede na sua.
+
+## Step 13: presets de imagem (2027-01-01)
+
+Arte do box3d: 13 imagens preparadas (capa, logo colorido, logo branco, com fundo branco, em JPEG,
+pixel art, uma cor só), as 223 artes e 26 arquivos difíceis.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| `logo_transparente` num logo branco transparente | some inteiro | igual |
+| `logo_transparente` num letreiro com branco dentro | buraco no meio | só o fundo sai |
+| `logo_transparente` num JPEG | fundo branco, sem aviso | PNG transparente |
+| Imagem de uma cor só (`logo_transparente`, `scan_antigo`) | 1 pixel vazio | fica como estava, com o motivo |
+| Pixel art em WebP sem perda, `logo_transparente`: cores | 31 viram 6.750 | 31 |
+| Arquivos estragados | simulação conta como bons; execução: 3 erros | pulados com o motivo nas duas |
+| 223 artes, `logo_transparente` | — | 87 s; de novo, 0,6 s; originais guardados idênticos (MD5) |
+
+Restauração, em três artes estragadas de propósito (erro RMSE contra a imagem boa; menor é melhor):
+
+| Estrago | Sem preset | Antes (mediana) | Agora (despeckle) |
+|---|---|---|---|
+| JPEG qualidade 15 | 0,045 / 0,058 / 0,045 | 0,045 / 0,057 / 0,047 | 0,042 / 0,054 / 0,043 |
+| JPEG qualidade 40 | 0,029 / 0,040 / 0,032 | 0,034 / 0,044 / 0,040 (pior) | 0,028 / 0,038 / 0,031 |
+| Ruído | 0,029 / 0,029 / 0,030 | 0,028 / 0,030 / 0,032 | 0,019 / 0,019 / 0,016 |
+
+Capa amarelada (35% de tom amarelo): erro de estrutura (DSSIM) de 0,106–0,123 para 0,002–0,012; com a
+receita antiga, 0,007–0,026. Numa capa boa a receita nova mexe menos (RMSE 0,002–0,046 contra 0,008–0,082).
+
+Limites: presets de restauração são para imagem estragada, uma boa pode perder um pouco. O branco
+fechado dentro das letras de um logo fica (`inside: true` tira). Num fundo escuro pode sobrar um
+contorno claro de 1 pixel em volta de um logo que tinha fundo branco.

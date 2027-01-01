@@ -85,6 +85,7 @@ LABELS: dict[str, str] = {
     "imaging.triage.dhash_distance": "Duplicatas: distância máxima",
     "imaging.presets": "Seus presets",
     "imaging.apply.preset": "Preset a aplicar",
+    "imaging.apply.folders": "Só nestas pastas",
     "imaging.normalize.profiles": "Preset de cada pasta",
     "compare.source_a": "Primeira pasta",
     "compare.source_b": "Segunda pasta",
