@@ -17,6 +17,7 @@ const { chromium } = require("playwright");
   await page.goto(url);
   await page.waitForFunction(() => /vazias: |duplicadas: /.test(document.querySelector("#tri-summary").textContent));
   out.summary = await page.textContent("#tri-summary");
+  await page.click("#nav-images");
   await page.click("#btn-tri-open");
   await page.waitForSelector("#tri-overlay:not(.hidden) .tri-item img");
   await page.waitForFunction(() => [...document.querySelectorAll(".tri-item img")].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 });

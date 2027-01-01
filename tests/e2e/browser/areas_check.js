@@ -59,6 +59,8 @@ const AREAS = ["run", "images", "catalog", "results", "system"];
   for (const width of [1366, 1024, 700]) {
     await page.setViewportSize({ width, height: 768 });
     await page.evaluate(() => toast("Falhou de propósito, com um texto comprido que ocupa a largura toda", true));
+    // A altura do cabeçalho é medida no quadro seguinte ao da mudança de tamanho.
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
     const over = await page.evaluate(() => {
       const t = document.querySelector("#toast").getBoundingClientRect();
       return [...document.querySelectorAll("#header a, #header button")].filter((n) => {
