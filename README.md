@@ -464,9 +464,16 @@ It also tells you which BIOS files are missing.
 
 **Goal:** Show which files two folders have in common and which files are only in one folder.
 
-Two files are the same if they have the same name **and the same content** (SHA-256; only files of equal size are read). A file with the same name and other content is counted apart, not as common. The log names the first 15 files of each group. The per-file report has every file.
+It compares the folders `compare.source_a` and `compare.source_b`, with their subfolders. It only reads your files; it changes nothing. Where a file is in the folder is not important: only its name and its content count.
 
-The step only reads the two folders. It copies nothing and deletes nothing.
+| Result | Meaning |
+|---|---|
+| em comum | The same name and the same content (SHA-256) on both sides. |
+| mesmo nome, conteúdo diferente | The same name, but the content is not the same. |
+| mesmo conteúdo, outro nome | The other folder has this content with a different name. The report gives the name. |
+| só na pasta A / só na pasta B | The other folder does not have this content with any name. |
+
+It reads the content only of files that have a file of the same size on the other side. The CSV report has all the files. The log also tells you which hidden folders and broken links it did not read. The step stops with an error if the two folders are the same folder, or if one is inside the other.
 
 ### 7.5 Organize pictures (`organize_images`)
 

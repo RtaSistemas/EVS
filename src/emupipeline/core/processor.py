@@ -429,18 +429,20 @@ class BaseProcessor(ABC):
         directory: Path,
         *,
         recursive: bool = True,
+        include_links: bool = False,
         on_skip: Callable[[Path], None] | None = None,
     ) -> Iterator[Path]:
         """
         Arquivos de uma pasta do usuário, conforme scan.recursive e scan.max_depth.
 
-        `on_skip` recebe as pastas em que a varredura não entra (ver `walk_files`).
+        `include_links` e `on_skip` (as pastas em que a varredura não entra): ver `walk_files`.
         """
         cfg = self.config.get("scan")
         return walk_files(
             Path(directory),
             recursive=recursive and bool(getattr(cfg, "recursive", True)),
             max_depth=getattr(cfg, "max_depth", None),
+            include_links=include_links,
             on_skip=on_skip,
         )
 

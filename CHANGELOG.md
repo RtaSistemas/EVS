@@ -9,6 +9,15 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 4, comparar duas pastas (2027-01-01)
+
+- O mesmo arquivo com outro nome aparecia como "só na pasta A" e "só na pasta B". Agora é
+  "mesmo conteúdo, outro nome", com o nome do outro lado.
+- A mesma pasta dos dois lados, uma dentro da outra ou um arquivo no lugar da pasta: o step
+  para e diz qual é o problema (antes terminava com ✓ e uma conta sem sentido).
+- Diz as pastas ocultas e os links quebrados que não leu, quando as duas estão vazias e
+  quando são iguais. O "diferente" sempre diz onde está o outro.
+
 ### 🔬 Revisão com prova real: step 3, conferir ROMs (2027-01-01)
 
 - O step agora confere o **conteúdo** de cada zip. Antes comparava só os nomes: um zip estragado, incompleto ou de outra versão contava como "Encontrado", e uma ROM boa com outro nome, como faltante.

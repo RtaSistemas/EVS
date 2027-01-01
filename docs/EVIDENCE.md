@@ -64,3 +64,18 @@ Os mesmos acervos do step 2. Um verificador à parte refaz a conta a partir dos 
 
 Não provado: o conteúdo de `.7z` e de `.chd` não é comparado com o DAT; o tempo da primeira
 leitura de uma coleção real (dezenas de GB) depende do disco.
+
+## Step 4: comparar duas pastas (2027-01-01)
+
+Um verificador à parte refaz a conta com MD5, sem usar código do projeto.
+
+| O que foi provado | Resultado |
+|---|---|
+| 22 casos difíceis (acentos em duas formas, maiúsculas, repetidos, movidos, vazios, links, latin-1) | 0 linhas erradas |
+| 4.000 pares, 1.000 deles com outro nome (800 MB) | 0 linhas erradas em 4.014; 2 s, 48 MB de memória |
+| Um arquivo de 700 MB de cada lado | 1,4 s, 41 MB (com os arquivos já na memória do sistema) |
+| Mesma pasta, uma dentro da outra, arquivo no lugar da pasta | para com erro e diz qual |
+| As duas pastas depois de tudo | MD5 de cada arquivo igual ao de antes |
+
+Não provado: o tempo num disco lento ou na rede, que depende da leitura dos arquivos de
+tamanho igual.

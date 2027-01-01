@@ -109,6 +109,7 @@ STAT_LABELS: dict[str, str] = {
     "only_b": "só na pasta B",
     "common": "em comum (mesmo nome e conteúdo)",
     "different": "mesmo nome, conteúdo diferente",
+    "renamed": "mesmo conteúdo, outro nome",
     "skipped": "pulados",
     "skipped_exists": "pulados — o destino já existe",
     "kept_smaller": "ficaram como estavam — o novo não sairia menor",

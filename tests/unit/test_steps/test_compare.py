@@ -184,9 +184,11 @@ class TestContent:
         with (
             patch.object(step.logger, "warning") as warning,
             patch.object(step.logger, "info") as info,
+            patch.object(step.logger, "log") as log,
         ):
             step.run(*dirs)
         said = [str(c.args[0]) for c in (*warning.call_args_list, *info.call_args_list)]
+        said += [str(c.args[1]) for c in log.call_args_list]
         return step, "\n".join(said)
 
     @pytest.mark.parametrize("other", [b"AB", b"outro tamanho"])
@@ -240,3 +242,111 @@ class TestContent:
         step, _ = self._run(config_factory, tmp_project, {"j.rom": b"x"}, {"j.rom": b"y"})
         stats = step.get_stats()
         assert stats["error"] == 1 and stats["different"] == 0
+
+    def test_same_content_with_another_name(self, config_factory, tmp_project):
+        """Aparecia como "só em A" e "só em B": quem apagasse B achava que perdia o jogo."""
+        nfc, nfd = "a\u00e7\u00e3o.zip", "ac\u0327a\u0303o.zip"  # o mesmo texto na tela
+        step, said = self._run(
+            config_factory,
+            tmp_project,
+            {"um.zip": b"jogo", nfc: b"acento", "igual.zip": b"igual", "so.zip": b"aaaa"},
+            {"dois.zip": b"jogo", nfd: b"acento", "igual.zip": b"igual", "copia.zip": b"igual"},
+        )
+        stats = step.get_stats()
+        assert (stats["common"], stats["renamed"]) == (1, 3)
+        assert (stats["only_a"], stats["only_b"]) == (1, 0)
+        assert "Mesmo conteúdo, outro nome (3)" in said and "um.zip = dois.zip" in said
+        assert "copia.zip = igual.zip" in said
+        text = step.last_file_report.read_text(encoding="utf-8-sig")
+        assert f"em B: {tmp_project / 'b' / 'dois.zip'}" in text
+
+    def test_the_different_one_says_where_the_other_is(self, config_factory, tmp_project):
+        step, _ = self._run(
+            config_factory,
+            tmp_project,
+            {"1/j.rom": b"velho", "2/j.rom": b"igual"},
+            {"j.rom": b"igual"},
+        )
+        text = step.last_file_report.read_text(encoding="utf-8-sig")
+        assert f"em B, com outro conteúdo: {tmp_project / 'b' / 'j.rom'}" in text
+
+    def test_verdict_when_nothing_differs(self, config_factory, tmp_project):
+        _, said = self._run(config_factory, tmp_project, {"j.rom": b"x"}, {"2/j.rom": b"x"})
+        assert "As duas pastas têm os mesmos arquivos." in said
+
+    def test_what_is_not_read_is_told(self, config_factory, tmp_project):
+        (tmp_project / "a").mkdir()
+        (tmp_project / "a" / "quebrado.zip").symlink_to("nada")
+        _, said = self._run(config_factory, tmp_project, {".oculta/x": b"1"}, {"j.rom": b"x"})
+        assert "Pastas não lidas: .oculta (oculta)" in said
+        assert "Links quebrados, não comparados: quebrado.zip" in said
+
+    def test_unreadable_when_looking_for_another_name(
+        self, config_factory, tmp_project, monkeypatch
+    ):
+        from emupipeline.steps import step_compare
+
+        def fail(path):
+            raise OSError("disco")
+
+        monkeypatch.setattr(step_compare, "file_sha256", fail)
+        step, _ = self._run(config_factory, tmp_project, {"a.rom": b"x"}, {"b.rom": b"y"})
+        assert step.get_stats()["error"] == 2
+
+
+class TestWrongFolders:
+    """Terminavam com ✓ e uma conta sem sentido."""
+
+    def _error(self, config_factory, a, b):
+        from unittest.mock import patch
+
+        from emupipeline.steps.step_compare import FolderComparator
+
+        config_factory()
+        step = FolderComparator()
+        with patch.object(step.logger, "error") as error:
+            step.run(str(a), str(b))
+        assert step.get_stats() == {}
+        return error.call_args.args[0]
+
+    def test_same_folder(self, config_factory, tmp_path):
+        (tmp_path / "a").mkdir()
+        (tmp_path / "link").symlink_to(tmp_path / "a")
+        assert "a mesma pasta" in self._error(config_factory, tmp_path / "a", tmp_path / "link")
+
+    def test_one_inside_the_other(self, config_factory, tmp_path):
+        (tmp_path / "a").mkdir()
+        assert "dentro da outra" in self._error(config_factory, tmp_path, tmp_path / "a")
+        assert "dentro da outra" in self._error(config_factory, tmp_path / "a", tmp_path)
+
+    def test_says_which_is_not_a_folder(self, config_factory, tmp_path):
+        (tmp_path / "f").write_text("x")
+        told = self._error(config_factory, tmp_path / "f", tmp_path)
+        assert str(tmp_path / "f") in told and "compare.source_a" in told
+        told = self._error(config_factory, tmp_path, tmp_path / "nada")
+        assert str(tmp_path / "nada") in told and "compare.source_b" in told
+
+    def test_both_empty(self, config_factory, tmp_path, caplog):
+        from unittest.mock import patch
+
+        from emupipeline.steps.step_compare import FolderComparator
+
+        config_factory()
+        (tmp_path / "a").mkdir()
+        (tmp_path / "b").mkdir()
+        step = FolderComparator()
+        with patch.object(step.logger, "warning") as warning:
+            step.run(str(tmp_path / "a"), str(tmp_path / "b"))
+        assert "As duas pastas estão vazias." in warning.call_args.args[0]
+
+    def test_cancelled_says_nothing_about_the_rest(self, config_factory, tmp_path, monkeypatch):
+        from emupipeline.steps.step_compare import FolderComparator
+
+        config_factory()
+        for side in "ab":
+            (tmp_path / side).mkdir()
+            (tmp_path / side / f"{side}.rom").write_bytes(b"x")
+        monkeypatch.setattr(FolderComparator, "cancelled", property(lambda self: True))
+        step = FolderComparator()
+        step.run(str(tmp_path / "a"), str(tmp_path / "b"))
+        assert set(step.get_stats().values()) == {0}
