@@ -118,6 +118,13 @@ class TestNoStdin:
         assert popen.call_args.kwargs["stdin"] is subprocess.DEVNULL
 
 
+@pytest.mark.parametrize(
+    ("code", "yes"), [(-2, True), (-15, True), (-9, False), (0, False), (2, False), (255, False)]
+)
+def test_stopped_by_the_user(code: int, yes: bool) -> None:
+    assert ex.was_stopped(code) is yes
+
+
 class TestSpawn:
     def test_detached_and_not_waited(self) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen") as popen:

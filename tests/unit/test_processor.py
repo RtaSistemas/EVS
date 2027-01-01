@@ -1141,6 +1141,33 @@ class InstantProcessor(BaseProcessor):
         return "processed"
 
 
+class TestCtrlC:
+    def test_the_queued_files_do_not_start(self, config_factory, tmp_project, monkeypatch):
+        """Antes: o Ctrl+C esperava tudo o que já estava na fila do executor."""
+        from emupipeline.core import processor
+
+        config_factory()
+        started: list[str] = []
+        go = threading.Event()
+
+        class Slow(BaseProcessor):
+            def process_file(self, file_path: Path) -> str:
+                started.append(file_path.name)
+                go.wait(5)
+                return "processed"
+
+        def interrupted(*_args: Any, **_kw: Any) -> Any:
+            while not started:
+                time.sleep(0.001)
+            threading.Timer(0.05, go.set).start()
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(processor, "wait", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            Slow("S").run_parallel([tmp_project / f"{n}.png" for n in range(9)], threads=1)
+        assert started == ["0.png"]
+
+
 class TestCancel:
     """Cancelar no painel para o step em andamento: os que não começaram ficam de fora."""
 

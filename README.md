@@ -562,16 +562,18 @@ EmuPipeline uses one upscaler: `upscayl-bin` (Real-ESRGAN models, Vulkan). Insta
 | Setting | Meaning |
 |---|---|
 | `upscale.model` | The model. `realesrgan-x4plus` (default): scanned covers, photos, 3D. `realesrgan-x4plus-anime`: 2D art and illustrations. `realesr-animevideov3-x2`/`-x3`/`-x4`: fast, for simple art. |
-| `upscale.models_dir` | A folder with your own NCNN models (`<name>.param` and `<name>.bin`). Empty: the installed models. |
+| `upscale.models_dir` | A folder with your own NCNN models (`<name>.param` and `<name>.bin`). Empty: the installed models. The folder can have any name. |
 | `upscale.scale` | `2`, `3` or `4`: the size of the result. |
 | `upscale.tile` | `0` (automatic). A smaller number, for example `128`, uses less video memory. |
 | `upscale.gpu_id` | `auto`, or the number of the GPU. |
 | `upscale.parallel` | Pictures at the same time. With one GPU, use `1`. |
-| `upscale.post_preset` | The preset that runs after the upscale (default `nitidez_upscale`). Empty: none. See [presets](#713-image-presets-image_presets--manual). |
+| `upscale.post_preset` | The preset that runs after the upscale (for example `nitidez_upscale`). Default: none, because the network already gives sharp edges; more sharpening adds halos. See [presets](#713-image-presets-image_presets--manual). |
 | `upscale.max_long_side` | A picture with a longer side than this, in pixels, is not enlarged. Default `3840` (4K). `0`: no limit. |
 | `upscale.route` | `true`: measure each picture first. Enlarge pixel art by nearest neighbour (sharp pixels, no new colors). Default `true` (`false`: the neural network enlarges every picture). |
 
 The summary in the log shows how many pictures the step skipped, why, and which setting changes that. A simulation shows the same numbers as the real run.
+
+The step also skips a file that is empty, cut or not a picture, and a picture whose result would be too large for the format (WebP: 16383 pixels). The log and the report tell you the reason. The network can change very small text: look at the result, and restore the original if you do not like it.
 
 How the step works with each picture:
 
@@ -729,7 +731,7 @@ The step works in `paths.images`, in place. Each result is read completely befor
 | Preset | For |
 |---|---|
 | `nitidez_suave`, `nitidez_forte` | Light or strong sharpening. |
-| `nitidez_upscale` | Sharpening after an upscale (the default `upscale.post_preset`). |
+| `nitidez_upscale` | Sharpening after an upscale (for `upscale.post_preset`). |
 | `pixel_art` | Enlarge 2× by nearest neighbour. |
 | `logo_transparente` | Cut the white margin and make the white background transparent. |
 | `scan_antigo` | Old scan: cut the margin, remove noise, correct faded colors. |

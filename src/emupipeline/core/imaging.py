@@ -316,7 +316,7 @@ def _is_jpeg(path: Path) -> bool:
         return False  # o magick diz o que houve com o arquivo
 
 
-def same_picture(src: Path, out: Path, *, scale: int | None) -> Result:
+def same_picture(src: Path, out: Path, *, scale: int | None, parallel: bool = True) -> Result:
     """
     `out` é a imagem `src` ampliada `scale` vezes? Compara o tamanho e o desenho.
     Com `scale` None, só o desenho (o tamanho pode ser qualquer um).
@@ -326,7 +326,7 @@ def same_picture(src: Path, out: Path, *, scale: int | None) -> Result:
     menor que a variação da original (uma saída de uma cor só erra pelo menos isso).
     """
     if scale is not None:
-        before, after = identify(src, parallel=True), identify(out, parallel=True)
+        before, after = identify(src, parallel=parallel), identify(out, parallel=parallel)
         want = (before.width * scale, before.height * scale)
         if (after.width, after.height) != want:
             return Failed(f"saiu com {after.width}x{after.height}; esperava {want[0]}x{want[1]}")
@@ -334,10 +334,12 @@ def same_picture(src: Path, out: Path, *, scale: int | None) -> Result:
     view += ["-colorspace", "sRGB", "-resize", "128x128!"]
     with _SafeNames() as names:
         a, b = file_arg(names.src(src)) + "[0]", file_arg(names.src(out)) + "[0]"
-        spread = _checked([a, *view, "-format", "%[fx:standard_deviation]", "info:"], parallel=True)
+        spread = _checked(
+            [a, *view, "-format", "%[fx:standard_deviation]", "info:"], parallel=parallel
+        )
         diff = _checked(
             ["(", a, *view, ")", "(", b, *view, ")", "-metric", "RMSE", "-compare",
-             "-format", "%[distortion]", "info:"], parallel=True,
+             "-format", "%[distortion]", "info:"], parallel=parallel,
         )  # fmt: skip
     error, limit = float(diff.stdout), max(_SAME_FLOOR, _SAME_SHARE * float(spread.stdout))
     if error > limit:
@@ -359,6 +361,15 @@ def _checked(args: Sequence[str], *, parallel: bool) -> subprocess.CompletedProc
 
 
 WEBP_MAX_SIDE = 16383  # o formato não guarda mais que isso
+
+
+def max_side(fmt: str) -> int:
+    """O maior lado, em pixels, que uma imagem gravada em `fmt` pode ter."""
+    limits = _limits()
+    most = min(limits.width, limits.height)
+    return min(most, WEBP_MAX_SIDE) if fmt == "webp" else most
+
+
 # Cor com contorno nítido (letra vermelha em fundo escuro), por ~2% a mais de espaço.
 _SHARP = ("-define", "webp:use-sharp-yuv=true")
 _TRY_LOSSLESS = 0.35  # WebP maior que esta parte do original: a arte é de cor chapada

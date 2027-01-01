@@ -146,3 +146,29 @@ foram usadas: a rede do teste não permite.
 
 Limites: uma imagem ampliada só 4 vezes é apontada como borrada em 1 de cada 3; um logo transparente
 e a cópia dele em JPEG com fundo branco não são reconhecidos como duplicados.
+
+## Step 7: ampliar imagens (2027-01-01)
+
+Programa real (upscayl-bin 20240601 e os modelos fixados), com Vulkan por software: as imagens são as
+que uma GPU faria, o tempo da rede não. Arte do box3d reduzida, ampliada 2 vezes e comparada com a
+verdadeira (RMSE: menor é mais perto).
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| Capa, `realesrgan-x4plus` (só a ampliação, sem a compressão do arquivo final) | 0,090 (com nitidez) | 0,065 |
+| Capa, `realesrgan-x4plus-anime` | 0,101 | 0,073 |
+| Capa, `realesr-animevideov3-x4` | 0,074 | 0,057 |
+| Detalhe fino comparado com a verdadeira (modelo padrão) | 137% (estourado) | 88% |
+| Pasta de modelos sem "models" no caminho | todas falham | funciona |
+| 1920x960 com escala 4, trabalho fora da rede | 31 s | 11 s |
+| 4500x5800 com escala 4 em WebP | erro depois de ampliar | pulada em 0,03 s |
+| Ctrl+C com 4 imagens | outra imagem da fila começava | sai em 0,1 s, 4 originais intactos |
+| 26 arquivos difíceis | 4 erros | 3 pulados com o motivo; a de 1 pixel vai pelo método simples |
+
+Também provado: rotação, CMYK, cinza, 16 bits, transparência e nomes com `%` ou que não são UTF-8;
+originais guardados idênticos (MD5); modelo x2 com escala 3 e 4; kill no meio deixa os originais e a
+próxima execução termina o trabalho; pixel art ampliada pixel a pixel.
+
+Limites: a comparação pixel a pixel (RMSE) favorece uma ampliação comum (0,052 na mesma capa), que fica
+borrada; o ganho da rede é contorno nítido, não fidelidade. Texto muito pequeno pode sair redesenhado
+errado. O tempo numa GPU de verdade não foi medido: `emupipeline upscale-bench` mede na sua.

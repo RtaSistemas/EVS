@@ -21,17 +21,23 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import done, imaging, limits, presets, triage
+from emupipeline.core import done, imaging, limits, presets, triage, verify
 from emupipeline.core.exec import run as run_program
+from emupipeline.core.exec import was_stopped
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.tools.locate import binary_path, installed_data_dir
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 INSTALL_HINT = "Instale com: emupipeline tools install upscayl"
@@ -102,6 +108,22 @@ def model_problem(folder: Path, model: str) -> str | None:
     return None
 
 
+@contextmanager
+def models_folder(folder: Path) -> Iterator[Path]:
+    """
+    `folder` com um caminho que o upscayl-bin aceita (ele exige "models" no caminho).
+
+    Uma pasta do usuário com outro nome é usada por um atalho temporário `models`.
+    """
+    if "models" in str(folder):
+        yield folder
+        return
+    with tempfile.TemporaryDirectory(prefix="emupipeline-") as tmp:
+        link = Path(tmp) / "models"
+        link.symlink_to(folder.resolve(), target_is_directory=True)
+        yield link
+
+
 @register
 class Upscaler(BaseProcessor):
     meta = StepMeta(
@@ -118,6 +140,7 @@ class Upscaler(BaseProcessor):
         "upscaled": "ampliadas (rede neural)",
         "nearest_scaled": "pixel art (vizinho mais próximo)",
         "skipped_large_enough": "puladas — já grandes",
+        "skipped_too_large": "puladas — ampliadas não caberiam no formato",
         "already_done": "já ampliadas antes",
         "dry_run_pixel_art": "  destas, pixel art (vizinho mais próximo)",
     }
@@ -145,6 +168,11 @@ class Upscaler(BaseProcessor):
         self.skip_hints["skipped_large_enough"] = (
             f"lado maior acima de {self._max_side} px. Muda em upscale.max_long_side (0 = sem limite)"
         )
+        self._largest = imaging.max_side(self._fmt) // self._scale
+        self.skip_hints["skipped_too_large"] = (
+            f"com x{self._scale} em {self._fmt}, o lado maior vai até {self._largest} px. "
+            "Muda em upscale.scale ou upscale.output_format"
+        )
         self._post: presets.Chain | None = None
         self._pixel = presets.parse([{"nearest_scale": {"factor": self._scale}}])
         self._thresholds = triage.Thresholds.from_config(self.config.get("imaging").triage)
@@ -163,6 +191,11 @@ class Upscaler(BaseProcessor):
         Simular e auditar só medem as imagens, na CPU: usam os workers normais.
         """
         return self._parallel if self._mode == ExecutionMode.NORMAL else super().threads
+
+    @property
+    def _many(self) -> bool:
+        """Várias imagens ao mesmo tempo: o ImageMagick usa um núcleo só em cada uma."""
+        return self.threads > 1
 
     # ------------------------------------------------------------------
     # Preparação
@@ -223,7 +256,8 @@ class Upscaler(BaseProcessor):
             + (f", depois {self._post_name}" if self._post else "")
             + (", rota pela triagem" if self._route else "")
         )
-        self.run_parallel(files)
+        with models_folder(Path(str(self._models_dir))) as self._models_dir:
+            self.run_parallel(files)
 
     # ------------------------------------------------------------------
     # Uma imagem
@@ -242,19 +276,29 @@ class Upscaler(BaseProcessor):
             **self._device,
         )
 
-    def _route_for(self, file_path: Path) -> str:
-        """neural | nearest | skipped_large_enough | skipped_animated."""
+    def _route_for(self, file_path: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
+        """neural | nearest | skipped_… (o motivo de não ampliar)."""
+        if problem := verify.quick_problem(file_path):
+            self.logger.warning(f"{file_path.name}: {problem}; não ampliada.")
+            self.note(detail=problem)
+            return "skipped_bad_picture"
         if imaging.is_animated(file_path):  # viraria o primeiro quadro
             return "skipped_animated"
-        if self._max_side:  # pelo cabeçalho: medir uma imagem enorme só para pular é caro
-            info = imaging.identify(file_path.absolute(), parallel=True)
-            if max(info.width, info.height) > self._max_side:
-                return "skipped_large_enough"
+        # Pelo cabeçalho: medir ou ampliar uma imagem enorme só para pular é caro.
+        info = imaging.identify(file_path.absolute(), parallel=self._many)
+        side = max(info.width, info.height)
+        if self._max_side and side > self._max_side:
+            return "skipped_large_enough"
+        if side > self._largest:
+            self.note(detail=f"{info.width}x{info.height}")
+            return "skipped_too_large"
+        if min(info.width, info.height) < 2:  # 1 pixel: a rede inventa a cor
+            return "nearest"
         if not self._route:
             return "neural"
         store = self._mode == ExecutionMode.NORMAL  # simular e auditar só leem o cache
         base = Path(self.config.base_dir)
-        stats, _ = triage.facts(file_path, base, parallel=True, store=store)
+        stats, _ = triage.facts(file_path, base, parallel=self._many, store=store)
         classes = triage.classify(stats, self._thresholds)
         return "nearest" if "pixel_art" in classes else "neural"
 
@@ -268,10 +312,10 @@ class Upscaler(BaseProcessor):
                 tmp.absolute(),
                 self._pixel,
                 fmt=self._fmt,
-                parallel=True,
+                parallel=self._many,
                 lossless=True,
             )
-            _must_decode(tmp)
+            _must_decode(tmp, parallel=self._many)
 
         try:
             self.replace_in_place(
@@ -325,9 +369,14 @@ class Upscaler(BaseProcessor):
         # O upscayl-bin não lê a marca de rotação nem CMYK: recebe a imagem já pronta.
         ready = dest.with_name(f".{dest.stem}.src.png")
         try:
-            imaging.apply(file_path.absolute(), ready.absolute(), _AS_IS, fmt="png", parallel=True)
+            imaging.apply(
+                file_path.absolute(), ready.absolute(), _AS_IS, fmt="png", parallel=self._many
+            )
             result = run_program(self._command(ready, raw), timeout=limits.seconds(self._limit))
             said = " ".join(f"{result.stdout or ''} {result.stderr or ''}".split())[-200:]
+            if was_stopped(result.returncode):
+                self.logger.warning(f"{file_path.name}: interrompido (Ctrl+C); o original ficou")
+                return "interrupted"
             if result.returncode != 0:
                 self.logger.error(
                     f"{file_path.name}: upscayl-bin saiu com {result.returncode}: {said}"
@@ -337,8 +386,10 @@ class Upscaler(BaseProcessor):
                 self.logger.error(f"{file_path.name}: upscayl-bin não gravou a saída ({said})")
                 return "error"
 
-            _must_decode(raw)
-            checked = imaging.same_picture(ready.absolute(), raw.absolute(), scale=self._scale)
+            _must_decode(raw, parallel=self._many)
+            checked = imaging.same_picture(
+                ready.absolute(), raw.absolute(), scale=self._scale, parallel=self._many
+            )
             if not checked:
                 raise imaging.ImagingError(
                     f"{checked}. O original ficou. Pode ser a memória ou o driver da GPU: "
@@ -347,8 +398,10 @@ class Upscaler(BaseProcessor):
 
             def write(tmp: Path) -> None:
                 post = self._post if self._post is not None else _AS_IS
-                imaging.apply(raw.absolute(), tmp.absolute(), post, fmt=self._fmt, parallel=True)
-                _must_decode(tmp)
+                imaging.apply(
+                    raw.absolute(), tmp.absolute(), post, fmt=self._fmt, parallel=self._many
+                )
+                _must_decode(tmp, parallel=self._many)
 
             self.replace_in_place(
                 file_path, dest, write, reason=f"upscale {self._model}", done_key=self._key
@@ -374,8 +427,8 @@ class Upscaler(BaseProcessor):
 _AS_IS = presets.Chain()  # nenhuma operação: só troca o formato
 
 
-def _must_decode(tmp: Path) -> None:
+def _must_decode(tmp: Path, *, parallel: bool) -> None:
     """Levanta se a saída não decodifica inteira (o original fica como está)."""
-    checked = imaging.decode_check(tmp.absolute(), parallel=True)
+    checked = imaging.decode_check(tmp.absolute(), parallel=parallel)
     if not checked:
         raise imaging.ImagingError(f"saída não decodifica: {checked}")

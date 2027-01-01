@@ -331,8 +331,9 @@ class UpscaleConfig(Section):
     """Threads de carga:processamento:gravação (emupipeline upscale-bench mede)."""
     parallel: int = Field(default=1, ge=1, le=4)
     """Imagens ao mesmo tempo (uma GPU trabalha melhor com 1)."""
-    post_preset: str | None = "nitidez_upscale"
-    """Preset aplicado depois da ampliação. Vazio: nenhum."""
+    post_preset: str | None = None
+    """Preset aplicado depois da ampliação. Vazio: nenhum (a rede já entrega contorno nítido;
+    nitidez a mais cria halos)."""
     max_long_side: int = Field(default=3840, ge=0)
     """Não amplia imagem com o lado maior acima disto, em pixels (3840 = 4K). 0: sem limite."""
     route: bool = True

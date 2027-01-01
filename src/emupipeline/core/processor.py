@@ -28,6 +28,7 @@ from concurrent.futures import (
     ThreadPoolExecutor,
     wait,
 )
+from contextlib import contextmanager
 from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -84,6 +85,16 @@ _NOT_STARTED = "_not_started"
 def _kind_order(item: tuple[str, int]) -> tuple[bool, str]:
     """Extensões em ordem; "sem extensão" por último."""
     return not item[0].startswith("."), item[0]
+
+
+@contextmanager
+def _drops_the_queue(executor: Executor) -> Iterator[None]:
+    """Ctrl+C: espera só os arquivos em andamento; os que estão na fila nem começam."""
+    try:
+        yield
+    except KeyboardInterrupt:
+        executor.shutdown(wait=False, cancel_futures=True)
+        raise
 
 
 class ExecutorType(Enum):
@@ -567,7 +578,7 @@ class BaseProcessor(ABC):
         self._metrics = StepMetrics(step_name=self.name, files_total=total)
         tracker = self.begin_files(total)
 
-        with self._make_executor(n_threads) as executor:
+        with self._make_executor(n_threads) as executor, _drops_the_queue(executor):
             future_map: dict[Future[tuple[str, float, dict[str, Any]]], Path] = {}
             queue = iter(files)
             pending: set[Future[tuple[str, float, dict[str, Any]]]] = set()

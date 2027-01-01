@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 7, ampliar imagens (2027-01-01)
+
+- Nitidez depois de ampliar: fora do padrão. Medida com arte real, ela criava halos e afastava a imagem da verdadeira. Quem quiser escolhe `upscale.post_preset: nitidez_upscale`; uma configuração que já grava esse valor continua com ele.
+- Pasta de modelos própria (`upscale.models_dir`) com qualquer nome: sem "models" no caminho, todas as imagens falhavam.
+- Resultado grande demais para o formato (WebP: 16383 pixels): a imagem é pulada antes do trabalho, com o motivo. Antes falhava depois de ampliar.
+- Arquivo vazio, cortado ou que não é imagem: pulado com o motivo, sem erro no step e sem parar o lote.
+- Imagem com 1 pixel de lado não vai para a rede (dava erro sem haver defeito).
+- Mais rápido: com uma imagem por vez, o ImageMagick usa todos os núcleos. Em 7680x3840, o trabalho fora da rede caiu de 31 s para 11 s.
+- Ctrl+C, em todos os steps que trabalham em lote: o que está na fila não começa mais. No step 7, a imagem interrompida não conta como erro.
+
 ### 🔬 Revisão com prova real: step 15, triagem de imagens (2027-01-01)
 
 - Borradas: a medida antiga deixava passar a maioria das capas borradas; a nova não depende do contraste.

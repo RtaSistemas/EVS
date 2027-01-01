@@ -182,6 +182,17 @@ class TestTrustNothingFromTheTool:
         assert all("não parece a mesma imagem" in c.args[0] for c in error.call_args_list)
         assert not [p.name for p in env.src.rglob(".*.png") if p.is_file()]  # nada sobrou
 
+    @pytest.mark.parametrize("code", [-2, -15])
+    def test_stopped_by_the_user_is_not_an_error(self, env: Any, code: int) -> None:
+        """O Ctrl+C chega também ao upscayl-bin: a imagem não tem defeito."""
+        env.programs.on("upscayl-bin", lambda cmd: (code, "", ""))
+        up = env.make()()
+        up.run()
+        assert up.get_stats() == {"interrupted": 2} and _visible(env) == [
+            "arcade/kof97.png",
+            "sf2.png",
+        ]
+
     def test_no_gpu_is_an_error(self, env: Any) -> None:
         env.programs.on("upscayl-bin", lambda cmd: (255, "🚨 Error: Invalid GPU Device", ""))
         up = env.make()()
@@ -227,6 +238,27 @@ class TestModels:
             up.run()
         assert _calls(env) == []
         assert "emupipeline tools install upscayl" in error.call_args.args[0]
+
+    def test_a_folder_with_another_name_works(self, env: Any) -> None:
+        """O upscayl-bin real recusa a pasta sem "models" no caminho (todas falhavam)."""
+        mine = env.models.rename(env.models.with_name("meus-upscalers"))
+        seen: list[bool] = []
+        env.make(models_dir=str(mine))()  # a configuração aponta para a pasta nova
+
+        def real(cmd: list[str]) -> tuple[int, str, str]:
+            folder = Path(cmd[cmd.index("-m") + 1])
+            seen.append((folder / "realesrgan-x4plus.bin").is_file())
+            if "models" not in str(folder).replace(str(env.src.parents[1]), ""):
+                return (255, "", "Unknown model dir type")
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(PNG + cmd[2].encode() + b"x2")
+            return (0, "", "")
+
+        env.programs.on("upscayl-bin", real)
+        up = env.make(models_dir=str(mine))()
+        up.run()
+        assert up.get_stats()["upscaled"] == 2 and seen == [True, True]
+        used = Path(_calls(env)[0][_calls(env)[0].index("-m") + 1])
+        assert not used.exists() and len(list(mine.iterdir())) == 4  # o atalho saiu; os modelos não
 
 
 class TestMissingTool:
@@ -326,6 +358,12 @@ class TestSharpen:
         env.make(post_preset=None)().run()
         assert not [c for c in env.programs.called("magick") if "-unsharp" in c]
 
+    def test_no_sharpening_by_default(self, config_factory: Any) -> None:
+        """Medido com arte real: depois da rede, a nitidez só afasta da verdadeira."""
+        from emupipeline.core.config_schema import UpscaleConfig
+
+        assert UpscaleConfig().post_preset is None
+
     def test_unknown_post_preset_is_refused_at_config_load(self, config_factory: Any) -> None:
         with pytest.raises(SystemExit, match="post_preset"):
             config_factory({"upscale": {"post_preset": "nao_existe"}})
@@ -392,7 +430,7 @@ class TestRoute:
             ((3841, 2160), {}, False),
             ((2160, 3841), {}, False),
             ((900, 900), {"max_long_side": 800}, False),
-            ((9000, 9000), {"max_long_side": 0}, True),  # 0 = sem limite
+            ((8000, 8000), {"max_long_side": 0}, True),  # 0 = sem limite
         ],
     )
     def test_only_larger_than_the_limit_is_skipped(
@@ -459,6 +497,52 @@ class TestSimulationMatchesTheRealRun:
         (entry,) = report.entries()
         assert Path(entry.source).name == "kof97.png" and "vizinho mais próximo" in entry.reason
 
+    @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
+    def test_a_broken_file_is_skipped_with_the_reason(self, env: Any, mode: ExecutionMode) -> None:
+        """Vazio, cortado, página salva como .png: não é defeito do step (nem para o lote)."""
+        for n, body in enumerate((b"", PNG[:-20], b"<html>", b"<html>2", b"<html>3")):
+            (env.src / f"ruim{n}.png").write_bytes(body)
+        up = env.make(route=True)(mode=mode)
+        up.run()
+        stats = up.get_stats()
+        assert stats["skipped_bad_picture"] == 5 and "error" not in stats
+        assert sorted(map(_given, _calls(env))) == (
+            ["kof97", "sf2"] if mode == ExecutionMode.NORMAL else []
+        )
+
+    @pytest.mark.parametrize(("height", "calls"), [(1, 0), (2, 2)])
+    def test_one_pixel_high_does_not_go_to_the_network(
+        self, env: Any, height: int, calls: int
+    ) -> None:
+        """A rede inventa a cor de uma imagem de 1 pixel: dava erro sem haver defeito."""
+        fake = env.programs.handlers["magick"]
+        env.programs.on(
+            "magick",
+            lambda cmd: (
+                (0, f"PNG 10 {height}\n", "")
+                if "%m %w %h\n" in cmd and ".raw." not in cmd[-1]
+                else fake(cmd)
+            ),
+        )
+        env.magick.scale = height * 2 / 10
+        env.make()().run()
+        assert len(_calls(env)) == calls
+
+    @pytest.mark.parametrize(
+        ("side", "fmt", "skipped"),
+        [(8191, "webp", 0), (8192, "webp", 2), (8192, "png", 0), (16001, "png", 2)],
+    )
+    def test_a_result_the_format_cannot_hold_is_skipped_before_the_work(
+        self, env: Any, side: int, fmt: str, skipped: int
+    ) -> None:
+        size = lambda cmd: (0, f"PNG {side} 10\n", "") if cmd[1] == "identify" else None  # noqa: E731 — resposta curta
+        fake = env.programs.handlers["magick"]
+        ask = lambda cmd: "%[colorspace]\n" not in cmd and "%n\n" not in cmd  # noqa: E731 — idem
+        env.programs.on("magick", lambda cmd: (size(cmd) if ask(cmd) else None) or fake(cmd))
+        up = env.make(max_long_side=0, output_format=fmt)(mode=ExecutionMode.DRY_RUN)
+        up.run()
+        assert up.get_stats().get("skipped_too_large", 0) == skipped
+
     def test_an_unreadable_picture_is_an_error_in_every_mode(self, env: Any) -> None:
         env.programs.on("magick", lambda cmd: (1, "", "corrompida"))
         with patch("emupipeline.core.imaging.version", return_value="7"):
@@ -492,6 +576,14 @@ class TestModes:
         for mode in (ExecutionMode.DRY_RUN, ExecutionMode.AUDIT):
             step = up(mode=mode, audit=AuditReport())
             assert step.threads == normal(step) > 1
+
+    @pytest.mark.parametrize(("parallel", "limit"), [(1, None), (2, "1")])
+    def test_one_picture_at_a_time_uses_every_core(
+        self, env: Any, parallel: int, limit: str | None
+    ) -> None:
+        env.make(parallel=parallel, route=True, post_preset="nitidez_forte")().run()
+        envs = [e for e in env.programs.envs if "MAGICK_MEMORY_LIMIT" in e]
+        assert envs and {e.get("MAGICK_THREAD_LIMIT") for e in envs} == {limit}
 
     def test_images_at_once_follow_upscale_parallel(self, env: Any) -> None:
         assert env.make(parallel=1)().threads == 1

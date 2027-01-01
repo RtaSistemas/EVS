@@ -29,6 +29,7 @@ from emupipeline.steps.step_upscale import (
     available_models,
     device_options,
     model_problem,
+    models_folder,
     upscayl_command,
 )
 from emupipeline.tools.locate import binary_path, installed_data_dir
@@ -118,9 +119,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
         "(--images muda quantas)"
     )
     print(f"\n{'Modelo':<30} {'tile':>5} {'s/imagem':>9} {'RMSE':>8}")
-    with tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp:
+    with (
+        tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp,
+        models_folder(models_dir) as usable,
+    ):
         bench = _Bench(
-            binary, models_dir, scale, Path(tmp), limits.seconds(up.timeout_min), device_options(up)
+            binary, usable, scale, Path(tmp), limits.seconds(up.timeout_min), device_options(up)
         )
         for model in models:
             for tile in tiles:

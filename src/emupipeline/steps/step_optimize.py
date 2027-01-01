@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import json
 import re
-import signal
 import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
 from emupipeline.core import done, limits, space, verify
+from emupipeline.core.exec import STOP_SIGNALS, was_stopped
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
@@ -79,7 +79,6 @@ class VideoOptimizer(BaseProcessor):
             {
                 "skipped_codec": f"pulados — já estão em {pretty}",
                 "optimized": f"reencodados para {pretty}",
-                "interrupted": "interrompidos (Ctrl+C)",
             }
         )
 
@@ -316,7 +315,6 @@ class VideoOptimizer(BaseProcessor):
             raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {_ffmpeg_reason(stderr)}")
 
 
-_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 _SIGNAL_LINE = re.compile(r"received signal (\d+)")
 
 
@@ -331,10 +329,10 @@ class _NotSmaller(Exception):  # noqa: N818 — é um estado, não um erro do ar
 def _interrupted(returncode: int, stderr: str) -> bool:
     """O ffmpeg saiu por Ctrl+C/SIGTERM? Morto pelo sinal (código negativo) ou saindo
     com 255 e "received signal 2" (ele trata o sinal e sai sozinho)."""
-    if returncode in tuple(-s for s in _STOP_SIGNALS):
+    if was_stopped(returncode):
         return True
     found = _SIGNAL_LINE.search(stderr)
-    return returncode == 255 and found is not None and int(found.group(1)) in _STOP_SIGNALS
+    return returncode == 255 and found is not None and int(found.group(1)) in STOP_SIGNALS
 
 
 _REASON_LINES = 2  # o ffmpeg termina com o motivo; a linha antes dá o contexto

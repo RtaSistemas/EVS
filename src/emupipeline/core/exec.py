@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import shlex
+import signal
 import subprocess
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -90,6 +91,14 @@ def lines(
     finally:
         proc.stdout.close()  # type: ignore[union-attr]  # — stdout=PIPE: nunca é None
         proc.wait()
+
+
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+
+def was_stopped(returncode: int) -> bool:
+    """O programa morreu por Ctrl+C ou por um pedido de término (não é defeito do arquivo)?"""
+    return -returncode in STOP_SIGNALS
 
 
 def spawn(cmd: Sequence[str]) -> None:
