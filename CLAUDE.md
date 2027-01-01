@@ -120,9 +120,14 @@ tests/
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
 ├── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
 ├── conventions/    regras deste arquivo checadas por AST (test_rules.py, test_single_source.py)
+│                   e os guias (test_docs.py)
 └── test_isolation_guard.py   a suíte não toca a configuração real (config.yaml e settings.db)
 scripts/bench_fuzzy.py  benchmark difflib × rapidfuzz (D17)
 ```
+
+Guias do usuário: `README.md` (curto) e `docs/*.md`, em inglês no estilo ASD-STE100. Mudou um
+step, uma opção ou uma tela: mude o guia (`tests/conventions/test_docs.py` confere frases, links,
+imagens, chaves e a tabela de steps).
 
 Decisões de projeto (lixeira, verificação, pins, configuração no banco…): `docs/DECISIONS.md`.
 

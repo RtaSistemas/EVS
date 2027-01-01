@@ -9,6 +9,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### ★ Documentação refeita (2027-01-01)
+
+- **O README agora cabe em uma página:** o que é, como instalar e o primeiro uso. O resto virou 14 guias em `docs/`, em inglês no estilo ASD-STE100 (frases curtas, uma instrução por frase). O dicionário oficial não foi conferido palavra por palavra.
+- **Imagens novas** de cada área do painel, e diagramas revistos.
+- **Um teste confere os guias:** tamanho das frases, links, imagens, nomes de configuração e a tabela de steps.
+- **Corrigido:** a primeira simulação do pipeline terminava com erro no step 9, porque a pasta de ROMs ainda não existia. Agora avisa e conclui.
+- **Corrigido:** o painel contava um programa opcional (7-Zip) como ferramenta que falta para um step.
+
 ### ★ Painel redesenhado (2027-01-01)
 
 - **Uma área por vez:** Executar, Imagens, Catálogo e DATs, Resultados, Ferramentas e pastas. Antes, 13 cartões dividiam a mesma tela.

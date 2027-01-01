@@ -20,10 +20,10 @@ Obrigado pelo interesse em contribuir! Este guia cobre o processo de desenvolvim
 
 ```bash
 # Clone o repositório
-git clone https://github.com/seu-usuario/emupipeline.git
-cd emupipeline
+git clone https://github.com/rtasistemas/evs.git
+cd evs
 
-# Crie um virtualenv (Python 3.10+)
+# Crie um virtualenv (Python 3.11+)
 python3 -m venv .venv
 source .venv/bin/activate   # Linux/macOS
 # .venv\Scripts\activate    # Windows
@@ -44,23 +44,8 @@ emupipeline --help
 
 ## 2. Estrutura do projeto
 
-```
-src/emupipeline/
-├── core/                  ← biblioteca interna; não edite sem testes
-│   ├── config.py          ConfigLoader (singleton)
-│   ├── config_schema.py   Schema Pydantic de validação
-│   ├── dat_manager.py     Parser DAT + fuzzy search
-│   ├── env_checker.py     Verificação de dependências externas
-│   ├── execution_mode.py  ExecutionMode enum + AuditReport
-│   ├── logger.py          Fábrica de loggers
-│   ├── metrics.py         Coleta de métricas por step
-│   ├── processor.py       BaseProcessor (herdar para novos steps)
-│   ├── registry.py        Registry de steps com autodiscover
-│   ├── step_interface.py  StepMeta + StepProtocol
-│   └── transaction.py     StagingTransaction + atomic_write
-└── steps/                 ← módulos de steps (um por arquivo)
-    └── step_*.py          Cada step herda BaseProcessor + usa @register
-```
+A árvore comentada, arquivo por arquivo, está no [CLAUDE.md](CLAUDE.md#arquitetura). Um
+resumo com diagrama está em [docs/developers.md](docs/developers.md#structure).
 
 ### Convenções de nomenclatura
 
@@ -68,7 +53,7 @@ src/emupipeline/
 |---|---|---|
 | Arquivo de step | `step_{nome}.py` | `step_convert.py` |
 | Classe do step | PascalCase + sufixo funcional | `WebPConverter` |
-| ID no registry | snake_case | `"webp_convert"` |
+| ID no registry | snake_case | `"convert_webp"` |
 | Teste unitário | `test_{módulo}.py` | `test_convert.py` |
 
 ---
@@ -186,8 +171,8 @@ def process_file(self, path: Path) -> str:
 ```python
 def test_exemplo(tmp_project, sample_dat, config_factory):
     # tmp_project: Path com estrutura de diretórios mínima em /tmp
-    # sample_dat: Path para DAT XML com 10 jogos de teste
-    # config_factory(): cria config.yaml apontando para tmp_project
+    # sample_dat: Path para DAT XML com 4 jogos de teste
+    # config_factory(): grava uma versão no banco de configurações do teste
 
     config_factory()   # usa defaults
     config_factory({"videos": {"crf": 23}})  # com overrides
@@ -204,16 +189,8 @@ def test_audit_report_records_all_operations(): ...
 
 ### Cobertura mínima
 
-| Módulo | Meta |
-|---|---|
-| `core/dat_manager.py` | 90% |
-| `core/config.py` | 85% |
-| `core/processor.py` | 80% |
-| `core/execution_mode.py` | 90% |
-| `core/transaction.py` | 85% |
-| `steps/step_convert.py` | 80% |
-| `steps/step_optimize.py` | 80% |
-| Média geral | **75%** |
+A média geral mínima é 75% (`pyproject.toml`). As metas por arquivo estão em
+`.github/scripts/coverage_gates.sh`: os módulos que protegem os arquivos do usuário exigem 100%.
 
 ---
 
@@ -236,7 +213,7 @@ from emupipeline.core.step_interface import StepMeta
 class MeuStep(BaseProcessor):
     meta = StepMeta(
         id="meu_step",
-        menu_number=12,           # próximo número disponível no menu
+        menu_number=20,           # um número livre no menu
         label="Descrição no menu",
         group="Grupo no Menu",    # "ROMs & DATs" | "Imagens" | "Vídeo & Metadados" | "Extras"
         description="Descrição longa para --help",
@@ -249,10 +226,8 @@ class MeuStep(BaseProcessor):
         mode: ExecutionMode = ExecutionMode.NORMAL,
         audit: AuditReport | None = None,
     ) -> None:
-        super().__init__("MeuStep")
-        self._mode = mode
-        self._audit = audit
-        # leia configurações do cfg aqui
+        super().__init__("MeuStep", mode=mode, audit=audit)
+        self._quality = self.config.get("webp", "quality", 85)  # config desta execução
 
     def process_file(self, file_path: Path) -> str:
         if self._mode == ExecutionMode.DRY_RUN:

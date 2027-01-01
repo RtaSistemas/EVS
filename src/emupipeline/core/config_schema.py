@@ -581,7 +581,7 @@ class ImagingConfig(Section):
     triage: TriageConfig = Field(default_factory=TriageConfig)
     """Triagem."""
     presets: dict[str, list[str | dict[str, dict[str, Any]]]] = Field(default_factory=dict)
-    """Seus presets, além dos embutidos (README 7.14). Ex.: {"minha_capa":
+    """Seus presets, além dos embutidos (docs/steps-images.md). Ex.: {"minha_capa":
     [{"unsharp": {"sigma": 0.8}}, "strip"]}."""
     apply: ApplyConfig = Field(default_factory=ApplyConfig)
     """Aplicar preset (step 13)."""

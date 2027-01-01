@@ -378,8 +378,8 @@ def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
     texts = {
         "cli.py (--help)": _text_after(SRC / "cli.py", '"--reverify"', 4),
         "index.html (painel)": _text_after(SRC / "web/ui/index.html", 'id="opt-reverify"', 0, -2),
-        "README (tabela de opções)": _text_after(ROOT / "README.md", "| `--reverify`", 0),
-        "README (tela)": _text_after(ROOT / "README.md", "**Check again", 0),
+        "guia (linha de comando)": _text_after(ROOT / "docs/command-line.md", "| `--reverify`", 0),
+        "guia (painel)": _text_after(ROOT / "docs/control-center.md", "--reverify", 0),
     }
     for where, text in texts.items():
         assert "WebP" not in text, f"{where}: WebP não lê --reverify"
@@ -410,13 +410,17 @@ def test_every_work_order_has_a_portuguese_summary() -> None:
     assert not missing, f"sem '## Resumo (pt-BR)' como primeira seção: {missing}"
 
 
-def test_scripts_and_readme_name_steps_that_exist() -> None:
-    """`--step N` nos scripts do CI e no README: um step removido quebra o teste do binário."""
+def test_scripts_and_guides_name_steps_that_exist() -> None:
+    """`--step N` nos scripts do CI, no README e nos guias: um step removido quebra o teste do binário."""
     from emupipeline.core.registry import autodiscover, get_all_steps
 
     autodiscover()
     known = {str(step.meta.menu_number) for step in get_all_steps().values()}
-    files = [ROOT / "README.md", *sorted((ROOT / ".github").rglob("*.*"))]
+    files = [
+        ROOT / "README.md",
+        *sorted((ROOT / "docs").glob("*.md")),
+        *sorted((ROOT / ".github").rglob("*.*")),
+    ]
     named = {
         (path.name, number)
         for path in files
