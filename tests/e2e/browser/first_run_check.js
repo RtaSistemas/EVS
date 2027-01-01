@@ -43,6 +43,12 @@ const { chromium } = require("playwright");
   await page.waitForSelector("#btn-job-undo");
   out.note = await page.textContent("#job-trash");
   out.log = await page.textContent("#log-output");
+  // A pasta que a execução criou aparece como existente, sem recarregar a página.
+  const logs = page.locator("#path-list > *", { hasText: "Logs" }).locator(".dot");
+  await page.waitForFunction((d) => d.classList.contains("dot-ok"), await logs.elementHandle(), { timeout: 3000 })
+    .catch(() => {});
+  out.logsDot = await logs.getAttribute("class");
+  out.stillSelected = await page.locator(".step-list input:checked").evaluateAll((all) => all.map((i) => i.value));
   await page.click("#btn-job-undo");
   await page.waitForSelector("#btn-job-undo", { state: "detached" });
   out.after = await page.textContent("#job-trash");

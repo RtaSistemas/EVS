@@ -646,16 +646,19 @@ flowchart TD
 
 ### 7.9 Make gamelist.xml (`generate_metadata`)
 
-**Goal:** Write the `gamelist.xml` file that EmulationStation reads. It lists each game with its path, name, a short description (the driver), category, and picture. The categories come from `catver.ini`. Videos are not added to the list.
+**Goal:** Write the `gamelist.xml` file that EmulationStation reads. It lists each game with its path, name, a short description (the driver), year, maker, category, and picture. The year and the maker come from the DAT. The categories come from `catver.ini`; a clone without a category gets the one of its original. Videos are not added to the list.
 
 **Output:** `paths.output_xml`
 
 - The game path is relative to the ROM folder, `paths.output_roms` (`./sf2.zip`), as ES-DE reads it. A picture outside that folder gets its full path.
-- ES-DE reads the file from `~/ES-DE/gamelists/<system>/gamelist.xml`. **Close ES-DE before you run this step:** when it closes, it writes the file again and your new entries are lost.
+- ES-DE reads the file from `~/ES-DE/gamelists/<system>/gamelist.xml`. **Close ES-DE before you run this step:** while it is open it keeps the old list in memory. It shows the new one only after a restart, and it writes the old data of each game that you change (a favorite, for example).
 - Favorites, play counts, and the emulator that you chose in ES-DE stay in the file.
-- A `gamelist.xml` that the step cannot read is not touched. The step stops with an error.
+- A `gamelist.xml` that the step cannot read is not touched. The step stops with an error, also in a simulation.
+- The simulation says how many games are new, or that the file is already up to date.
+- A BIOS (`neogeo.zip`) is not a game and is not added. A year that the DAT does not know (`199?`) is left out. The DAT gives only the year, so ES-DE shows 1 January.
+- A game in a folder whose name is not UTF-8 cannot be in the file. The step says which one, and writes the others.
 - If nothing changed, the file is not written again.
-- **Your text stays.** A name, description, category, or picture that is already in the file (yours, or from a scraper) wins over the one from the DAT. The step fills only what is empty, its own old description (`Driver: …`), and a picture that does not exist any more. To use the text of the DAT, delete the field.
+- **Your text stays.** A name, description, date, maker, category, or picture that is already in the file (yours, or from a scraper) wins over the one from the DAT. The step fills only what is empty, its own old description (`Driver: …`), and a picture that does not exist any more. To use the text of the DAT, delete the field.
 - If `paths.catver_ini` is set but the file does not exist or has no categories, a warning says so.
 
 ### 7.10 Port launchers (`ports_launchers`) — manual

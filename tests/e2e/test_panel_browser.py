@@ -143,6 +143,8 @@ def test_first_run_from_settings_to_undo(tmp_path, monkeypatch) -> None:
     assert "Dividir o DAT" in report["leftOut"]  # o que ficou de fora é dito
     assert "3 arquivo(s)" in report["note"] and "emupipeline trash" not in report["note"]
     assert "Execução concluída" in report["log"]
+    assert "dot-ok" in report["logsDot"]  # a tela não fica com o estado de antes da execução
+    assert report["stillSelected"] == ["convert_webp"]
     assert "Desfeito" in report["after"]
     assert {p: p.read_bytes() for p in covers.glob("*.png")} == pictures
     assert list(covers.glob("*.webp")) == []

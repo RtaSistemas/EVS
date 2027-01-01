@@ -88,6 +88,9 @@ class GameInfo:
     description: str  # título legível original
     driver: str  # grupo/driver
     roms: tuple[DatRom, ...] = ()  # arquivos esperados, com tamanho e hashes
+    year: str = ""  # como está no DAT: "1991", "199?"…
+    manufacturer: str = ""  # "Capcom", "Capcom (Romstar license)"…
+    is_bios: bool = False
     clean_title: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -211,6 +214,9 @@ class DatMaster:
                         description=entry.description,
                         driver=resolve_driver(entry.sourcefile),
                         roms=tuple(entry.roms),
+                        year=entry.year,
+                        manufacturer=entry.manufacturer,
+                        is_bios=entry.is_bios,
                     )
                 )
         except DatParseError as exc:

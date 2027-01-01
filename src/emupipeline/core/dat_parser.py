@@ -60,6 +60,8 @@ class DatGame:
     romof: str | None = None
     is_bios: bool = False
     sourcefile: str = ""
+    year: str = ""  # como está no DAT: "1991", "199?"…
+    manufacturer: str = ""  # "Capcom", "Capcom (Romstar license)"…
     roms: list[DatRom] = field(default_factory=list)
 
 
@@ -129,6 +131,8 @@ def _game_from_element(elem: ET.Element) -> DatGame | None:
         romof=elem.get("romof") or None,
         is_bios=elem.get("isbios", "no") == "yes",
         sourcefile=elem.get("sourcefile", ""),
+        year=(elem.findtext("year") or "").strip(),
+        manufacturer=(elem.findtext("manufacturer") or "").strip(),
     )
     for child in elem:
         if child.tag not in ("rom", "disk"):

@@ -171,7 +171,7 @@ class PathsConfig(Section):
         default=Path("output/gamelist.xml"), json_schema_extra={"kind": "file"}
     )
     """Lista de jogos do step 9. No ES-DE: ~/ES-DE/gamelists/<sistema>/gamelist.xml, com o
-    ES-DE fechado (ao sair ele grava por cima; o que está na pasta das ROMs ele ignora)."""
+    ES-DE fechado (aberto, ele só lê a lista nova ao reabrir). Na pasta das ROMs ele a ignora."""
     output_dats: ExpandedPath = Path("output/dats")
     """Onde ficam os DATs gerados (um por driver)."""
     output_reports: ExpandedPath = Path("output/reports")

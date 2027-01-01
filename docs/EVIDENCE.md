@@ -248,3 +248,25 @@ ocultos saem na execução seguinte.
 Limites: só dá para saber que o novo não fica menor depois de reencodar. O painel mostra o andamento por
 arquivo, não dentro de um vídeo longo. A cor 4:4:4 e a RGB são mantidas, e alguns players não as tocam.
 Um vídeo cortado antes do fim só é descoberto na execução real (a simulação lê só o cabeçalho).
+
+## Step 9: gamelist.xml (2027-01-01)
+
+DAT do FBNeo (9.355 jogos) e o ES-DE real, compilado do código-fonte, lendo o arquivo gerado. As ROMs são
+zips com o nome certo e sem jogo dentro: o step só usa o nome.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| Tela do jogo no ES-DE | ano, fabricante e gênero vazios | `sf2`: 1991, Capcom, Fighter / Versus |
+| BIOS (33 no FBNeo) | entravam como jogos | de fora, ditas no log |
+| Simulação com gamelist ilegível | dizia que ia gerar | erro, igual à execução |
+| Pasta com nome em latin-1 | o step caía, sem gamelist | só esse jogo fica de fora, com o motivo |
+| Favorito marcado no ES-DE | mantido | mantido |
+
+Com 9.322 jogos: 3,1 s e 164 MB; a 2ª execução não grava nada. `kill -9` em 21 momentos, inclusive em volta
+da gravação: o arquivo é sempre o antigo inteiro ou o novo inteiro, com os 601 favoritos e textos do usuário.
+
+Step executado com o ES-DE aberto: ele não apaga a lista nova; regrava só o jogo que você mudar, com os dados
+antigos dele, e mostra o resto quando reabrir.
+
+Limites: só lê `.zip`. Uma BIOS que uma versão anterior já gravou continua no arquivo (o ES-DE a ignora). O
+ano vira 1º de janeiro, porque o DAT só tem o ano.

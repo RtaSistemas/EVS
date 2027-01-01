@@ -463,7 +463,19 @@ function applyJob(job) {
     loadReports();
     loadOriginals();
     loadTriage();
+    refreshAfterRun();
   }
+}
+
+/** A execução criou pastas: os pontos e os "falta: …" mudam; a seleção e o foco ficam. */
+async function refreshAfterRun() {
+  savePrefs();
+  const active = document.activeElement;
+  const focused = active && active.closest("#step-list") ? active.value : null;
+  try {
+    await Promise.all([loadInfo(), loadSteps()]);
+  } catch (e) { toast(e.message, true); }
+  if (focused) $(`#step-list input[value="${focused}"]`)?.focus();
 }
 
 function applyStep(step) {

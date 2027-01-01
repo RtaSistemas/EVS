@@ -606,3 +606,133 @@ class TestCatverProblemsAreTold:
             step.run()
         said = " ".join(str(c.args[0]) for c in warning.call_args_list)
         assert str(ini) in said and expected in said
+
+
+_RICH_DAT = """<?xml version="1.0"?>
+<datafile><header><name>T</name><version>1</version></header>
+<game name="sf2" sourcefile="capcom/d_cps1.cpp"><description>Street Fighter II</description>
+<year>1991</year><manufacturer>Capcom</manufacturer><rom name="a" size="1" crc="00000001"/></game>
+<game name="sf2ce" cloneof="sf2" sourcefile="capcom/d_cps1.cpp"><description>SF II' CE</description>
+<year>199?</year><manufacturer>Capcom (Romstar license)</manufacturer>
+<rom name="b" size="1" crc="00000002"/></game>
+<game isbios="yes" name="neogeo" sourcefile="neogeo/d_neogeo.cpp"><description>Neo Geo</description>
+<year>1990</year><manufacturer>SNK</manufacturer><rom name="c" size="1" crc="00000003"/></game>
+</datafile>
+"""
+
+
+class _RichDat:
+    """Um DAT com ano, fabricante e BIOS, como o do FBNeo."""
+
+    def _run(self, config_factory, tmp_project, *, mode=ExecutionMode.NORMAL, roms=(), old=None):
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        ini = tmp_project / "catver.ini"
+        ini.write_text("[Category]\nsf2=Fighter / Versus\n", encoding="utf-8")
+        config_factory({"paths": {"catver_ini": str(ini)}})
+        dat_file = tmp_project / "dats" / "rich.dat"
+        dat_file.write_text(_RICH_DAT, encoding="utf-8")
+        for name in roms:
+            (tmp_project / "output/roms" / f"{name}.zip").write_bytes(b"ROM")
+        xml = tmp_project / "output/gamelist.xml"
+        if old is not None:
+            xml.write_text(old, encoding="utf-8")
+        step = MetadataGenerator(mode=mode, audit=AuditReport())
+        # Duas leituras: a segunda vem do cache e tem de dar o mesmo.
+        for dat in (DatMaster(dat_file), DatMaster(dat_file)):
+            step.run(dat=dat)
+        return step, xml
+
+
+class TestWhatTheDatKnows(_RichDat):
+    """Ano, fabricante e BIOS do DAT (vistos num ES-DE real)."""
+
+    def test_year_maker_and_genre_of_each_game(self, config_factory, tmp_project):
+        _, xml = self._run(config_factory, tmp_project, roms=("sf2", "sf2ce"))
+        sf2, sf2ce = _parse(xml).findall("game")
+        tags = ("releasedate", "developer", "publisher", "genre")
+        assert [sf2.findtext(t) for t in tags] == [
+            "19910101T000000",
+            "Capcom",
+            None,
+            "Fighter / Versus",
+        ]
+        # Ano incerto não é inventado; o clone sem gênero no catver usa o do original.
+        assert [sf2ce.findtext(t) for t in tags] == [None, "Capcom", "Romstar", "Fighter / Versus"]
+
+    def test_a_scraped_date_is_kept(self, config_factory, tmp_project):
+        old = (
+            "<gameList><game><path>./sf2.zip</path><releasedate>19910206T000000</releasedate>"
+            "</game></gameList>"
+        )
+        _, xml = self._run(config_factory, tmp_project, roms=("sf2",), old=old)
+        (game,) = _parse(xml).findall("game")
+        assert [e.text for e in game.findall("releasedate")] == ["19910206T000000"]
+
+    def test_a_bios_is_not_a_game(self, config_factory, tmp_project, caplog):
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+
+        caplog.set_level("INFO")
+        add_global_handler(caplog.handler)
+        try:
+            _, xml = self._run(config_factory, tmp_project, roms=("sf2", "neogeo"))
+        finally:
+            remove_global_handler(caplog.handler)
+        assert [g.findtext("path") for g in _parse(xml).findall("game")] == ["./sf2.zip"]
+        assert "1 BIOS fora da lista (não são jogos): neogeo.zip" in caplog.text
+
+    def test_the_numbers_have_readable_names(self):
+        """O painel mostrava "entries 16"."""
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        assert set(MetadataGenerator.default_stat_labels) == {"entries", "kept_texts"}
+
+    def test_no_empty_genre(self, config_factory, tmp_project, dat):
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        config_factory()
+        (tmp_project / "output/roms/sf2.zip").write_bytes(b"ROM")
+        MetadataGenerator(dat=dat).run()
+        (game,) = _parse(tmp_project / "output/gamelist.xml").findall("game")
+        assert game.find("genre") is None
+
+    def test_a_folder_name_that_is_not_utf8_is_told(self, config_factory, tmp_project):
+        """Antes: UnicodeEncodeError e nenhum gamelist; agora só esse jogo fica de fora."""
+        import os
+
+        bad = tmp_project / "output/roms" / os.fsdecode(b"a\xe7\xe3o")
+        bad.mkdir()
+        (bad / "sf2ce.zip").write_bytes(b"ROM")
+        step, xml = self._run(config_factory, tmp_project, roms=("sf2",))
+        assert [g.findtext("path") for g in _parse(xml).findall("game")] == ["./sf2.zip"]
+        assert step.get_stats()["error"] == 2  # uma por execução
+
+
+class TestTheSimulationTellsTheTruth(_RichDat):
+    """A simulação lê o gamelist atual e diz o que a execução faria com ele."""
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.DRY_RUN, ExecutionMode.AUDIT])
+    def test_unreadable_gamelist_is_an_error_too(self, config_factory, tmp_project, mode):
+        step, xml = self._run(config_factory, tmp_project, mode=mode, roms=("sf2",), old="<game")
+        assert step.get_stats()["error"] == 2
+        assert xml.read_text() == "<game"
+
+    @pytest.mark.parametrize("same", [True, False])
+    def test_says_what_would_change(self, config_factory, tmp_project, caplog, same):
+        from emupipeline.core.logger import add_global_handler, remove_global_handler
+
+        old = "<gameList><game><path>./sf2.zip</path><favorite>true</favorite></game></gameList>"
+        _, xml = self._run(config_factory, tmp_project, roms=("sf2",), old=old)
+        if not same:
+            (tmp_project / "output/roms/sf2ce.zip").write_bytes(b"ROM")
+        before = xml.read_bytes()
+        caplog.set_level("INFO")
+        add_global_handler(caplog.handler)
+        try:
+            self._run(config_factory, tmp_project, mode=ExecutionMode.DRY_RUN)
+        finally:
+            remove_global_handler(caplog.handler)
+        expected = "já está atualizado" if same else "2 jogos (1 novo(s))"
+        assert expected in caplog.text
+        assert xml.read_bytes() == before

@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 9, gamelist.xml (2027-01-01)
+
+- **Ano e fabricante no ES-DE.** O DAT já trazia os dois e o step jogava fora; a tela do jogo ficava vazia. Quem publicou sob licença vai em "publisher". O que você ou o scraper gravou continua vencendo.
+- A simulação e a auditoria leem o `gamelist.xml` que já existe: dizem quantos jogos são novos, se nada mudaria, e dão erro se ele não dá para ler. Antes prometiam o que a execução recusava.
+- BIOS (`neogeo.zip`) não entra mais como jogo.
+- Uma pasta com nome fora do UTF-8 derrubava o step e nenhum gamelist era feito. Agora só esse jogo fica de fora, com o motivo.
+- O clone sem gênero no `catver.ini` usa o do original. Gênero vazio não é mais gravado.
+- O cache do DAT é refeito uma vez, sozinho.
+- Painel: depois de qualquer execução, os pontos das pastas e os avisos "falta: …" se atualizam sem recarregar a página. "entries" agora é "jogos na lista".
+
 ### 🔬 Revisão com prova real: step 8, vídeos (2027-01-01)
 
 - **Vídeos estragados não param mais o lote.** Três arquivos vazios ou cortados paravam tudo, e rodar de novo parava no mesmo lugar: os bons nunca eram feitos. Agora são pulados com o motivo, também na simulação. Um vídeo cortado é lembrado.
