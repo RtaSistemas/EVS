@@ -347,7 +347,7 @@ class TestStepsUseTrash:
 
         ps1 = tmp_project / "source" / "roms" / "ps1"
         bin_ = _file(ps1 / "game.bin", b"B" * 3000)
-        cue = _file(ps1 / "game.cue", b'FILE "game.bin" BINARY\n')
+        cue = _file(ps1 / "game.cue", b'FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n')
         digests = {p: file_sha256(p) for p in (bin_, cue)}
         rc = RomCompressor()
 
@@ -365,7 +365,7 @@ class TestStepsUseTrash:
         ):
             rc.run()
         assert not bin_.exists() and not cue.exists()
-        assert rc.trashed_bytes == 3000 + len(b'FILE "game.bin" BINARY\n')
+        assert rc.trashed_bytes == 3000 + len(b'FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n')
         self._restore_all(tmp_project)
         assert {p: file_sha256(p) for p in (bin_, cue)} == digests
 

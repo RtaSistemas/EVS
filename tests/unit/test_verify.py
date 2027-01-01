@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -481,3 +483,65 @@ class TestQuickProblem:
     def test_unreadable(self, tmp_path: Path) -> None:
         problem = verify.quick_problem(tmp_path / "nada")
         assert problem and problem.startswith("não pôde ser lido: ")
+
+
+class TestChdOfADvd:
+    """O SHA-1 dos dados de um CHD de DVD é o da ISO: prova que é o mesmo disco."""
+
+    def _check(self, tmp_path: Path, *results: Any, source: str = "g.iso") -> Any:
+        iso = tmp_path / source
+        iso.write_bytes(b"disco")
+        rec = _Recorder(_proc(), *results)
+        with _with(rec):
+            got = verify.disc_image("chd", tmp_path / "g.chd", iso)
+        return got, rec.calls
+
+    @staticmethod
+    def _info(sha1: str, tag: str = "DVD ") -> Any:
+        return _proc(
+            out=f"SHA1:         {'0' * 40}\nData SHA1:    {sha1}\nMetadata:     Tag='{tag}'"
+        )
+
+    def test_same_disc(self, tmp_path: Path) -> None:
+        sha1 = hashlib.sha1(b"disco", usedforsecurity=False).hexdigest()
+        got, calls = self._check(tmp_path, self._info(sha1))
+        assert got == verify.Verified("mesmo disco que a origem (SHA-1)")
+        assert calls[1] == (["chdman", "info", "-i", str(tmp_path / "g.chd")], 3600)
+
+    def test_another_disc(self, tmp_path: Path) -> None:
+        got, _ = self._check(tmp_path, self._info("1" * 40))
+        assert got == verify.Failed("o disco no CHD é diferente da origem")
+
+    def test_a_cd_has_no_sha1_to_compare(self, tmp_path: Path) -> None:
+        """No CHD de CD os dados têm outro formato (2448 bytes por setor)."""
+        got, _ = self._check(tmp_path, self._info("1" * 40, tag="CHT2"))
+        assert got == verify.Verified("chdman verify ok")
+
+    def test_other_sources_are_not_read(self, tmp_path: Path) -> None:
+        got, calls = self._check(tmp_path, source="g.cue")
+        assert got == verify.Verified("chdman verify ok") and len(calls) == 1
+
+    @pytest.mark.parametrize("code", [0, 1])
+    def test_no_answer(self, tmp_path: Path, code: int) -> None:
+        got, _ = self._check(tmp_path, _proc(code, err="ruim"))
+        assert got == verify.Failed("chdman info não informou o SHA-1 do disco")
+
+    def test_the_time_limit_is_named(self, tmp_path: Path) -> None:
+        iso = tmp_path / "g.iso"
+        iso.write_bytes(b"disco")
+
+        def slow(cmd: list[str], **kw: Any) -> Any:
+            if cmd[1] == "info":
+                raise subprocess.TimeoutExpired(cmd, 1)
+            return _proc()
+
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=slow):
+            got = verify.chd(tmp_path / "g.chd", iso)
+        assert isinstance(got, verify.Failed)
+        assert str(got).startswith("chdman info: ") and "compress.timeout_min" in str(got)
+
+    def test_a_source_that_went_away(self, tmp_path: Path) -> None:
+        with _with(_Recorder(_proc(), self._info("1" * 40))):
+            got = verify.chd(tmp_path / "g.chd", tmp_path / "sumiu.iso")
+        assert isinstance(got, verify.Failed)
+        assert str(got).startswith("não consegui comparar com a origem: ")

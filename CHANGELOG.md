@@ -9,6 +9,15 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 12, comprimir ROMs (2027-01-01)
+
+- **Um `.bin` sem `.cue` travava o step por uma hora** (o `chdman` gira para sempre com ele). Agora é comprimido, com um `.cue` temporário; BIOS e faixa solta são puladas, com o motivo.
+- **Três arquivos ruins paravam o lote inteiro.** Vazio, cortado, sem faixa ou que não é disco de GameCube/Wii: pulados antes de chamar o programa, e a simulação já diz quais.
+- **CUE feito no Windows funciona:** com BOM, com maiúsculas diferentes ou com acento noutra codificação. O seu `.cue` não muda.
+- **Do EmuDeck:** ISO de PS2 com zstd (`compress.dvd_codec`), umas 4 vezes mais rápida para comprimir e para ler, cerca de 2% maior; PSP também em CHD (`psp_format: chd`); `.cue` de Dreamcast; pastas `cdtv` e `cdimono1`.
+- O CHD de um DVD é comparado com a ISO de origem (SHA-1), e não só conferido por dentro.
+- O resumo diz que `delete_original`, ligado depois, não tira os originais já comprimidos.
+
 ### 🔬 Revisão com prova real: step 11, atalhos de Ports (2027-01-01)
 
 - **Um nome de pasta podia executar um comando.** O ES-DE entrega a linha `Exec=` ao shell sem desfazer o escape: uma pasta com `` `comando` `` no nome rodava o comando, e com `$` ou aspas o jogo não abria. Esses caracteres viram `_` no arquivo do atalho.

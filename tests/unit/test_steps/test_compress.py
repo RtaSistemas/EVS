@@ -33,7 +33,10 @@ def _verified(*a, **kw):
 
 
 def _make_iso(path: Path) -> None:
-    path.write_bytes(b"\x00" * 32)
+    """Um setor de zeros, com as marcas de disco de GameCube e de Wii (o step as confere)."""
+    data = bytearray(2048)
+    data[0x18:0x20] = bytes.fromhex("5d1c9ea3c2339f3d")
+    path.write_bytes(bytes(data))
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +582,7 @@ class TestNormalMode:
         ps1_dir = tmp_project / "source" / "roms" / "ps1"
         ps1_dir.mkdir()
         (ps1_dir / "game.bin").write_bytes(b"\x00" * 32)
-        (ps1_dir / "game.cue").write_text('FILE "game.bin" BINARY\n')
+        (ps1_dir / "game.cue").write_text('FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n')
 
         from emupipeline.steps.step_compress import RomCompressor
 
@@ -605,7 +608,10 @@ class TestNormalMode:
     @pytest.mark.parametrize(
         ("sheet", "text"),
         [
-            ("game.cue", 'FILE "game (Track 1).bin" BINARY\nFILE "game (Track 2).bin" BINARY\n'),
+            (
+                "game.cue",
+                'FILE "game (Track 1).bin" BINARY\nFILE "game (Track 2).bin" BINARY\n  TRACK 01 MODE2/2352\n',
+            ),
             ("game.gdi", "2\n1 0 4 2352 game (Track 1).bin 0\n2 600 0 2352 game (Track 2).bin 0\n"),
         ],
     )
@@ -856,7 +862,7 @@ class TestBuildCmd:
         bin_file = tmp_path / "game.bin"
         bin_file.write_bytes(b"\x00")
         cue_file = tmp_path / "game.cue"
-        cue_file.write_text('FILE "game.bin" BINARY\n')
+        cue_file.write_text('FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n')
         dest = tmp_path / "game.chd"
         cmd = rc._build_cmd("chd", bin_file, dest, "chdman", "zstd", 5, "cso")
         assert cmd is not None
@@ -895,7 +901,7 @@ class TestDeleteOriginals:
     def test_missing_companion_does_not_raise(self, config_factory, tmp_path):
         rc = self._rc(config_factory)
         cue_file = tmp_path / "game.cue"
-        cue_file.write_text('FILE "missing.bin" BINARY\n')
+        cue_file.write_text('FILE "missing.bin" BINARY\n  TRACK 01 MODE2/2352\n')
         rc._delete_originals(cue_file)  # não deve levantar exceção
 
     def test_gdi_deletes_track_companions(self, config_factory, tmp_path):
@@ -926,7 +932,9 @@ class TestFileDetails:
         ps1 = tmp_project / "source" / "roms" / "ps1"
         ps1.mkdir()
         (ps1 / "game.bin").write_bytes(b"B" * 3000)
-        (ps1 / "game.cue").write_text('FILE "game.bin" BINARY\n', encoding="utf-8")
+        (ps1 / "game.cue").write_text(
+            'FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n', encoding="utf-8"
+        )
         from emupipeline.steps.step_compress import RomCompressor
 
         rc = RomCompressor()
@@ -1104,7 +1112,7 @@ class TestUnsupportedFormats:
         ps1 = tmp_project / "source" / "roms" / "ps1"
         ps1.mkdir()
         (ps1 / "game.img").write_bytes(b"\0" * 32)
-        (ps1 / "game.cue").write_text('FILE "game.img" BINARY\n')
+        (ps1 / "game.cue").write_text('FILE "game.img" BINARY\n  TRACK 01 MODE2/2352\n')
         inputs: list[str] = []
         with (
             patch("emupipeline.core.exec.subprocess.run", side_effect=_chdman_writes(inputs)),
@@ -1119,10 +1127,10 @@ class TestCdOrDvd:
     @pytest.mark.parametrize(
         ("system", "files", "expected"),
         [
-            ("ps2", {"game.iso": b"\0"}, ["createdvd game.iso"]),
-            ("ps2", {"game.cue": b'FILE "game.bin" BINARY\n', "game.bin": b"\0"},
+            ("ps2", {"game.iso": bytes(2048)}, ["createdvd game.iso"]),
+            ("ps2", {"game.cue": b'FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n', "game.bin": b"\0"},
              ["createcd game.cue"]),
-            ("ps1", {"game.iso": b"\0"}, ["createcd game.iso"]),
+            ("ps1", {"game.iso": bytes(2048)}, ["createcd game.iso"]),
             ("dreamcast", {"game.gdi": b"1\n1 0 4 2352 t1.bin 0\n", "t1.bin": b"\0"},
              ["createcd game.gdi"]),
         ],
@@ -1198,7 +1206,7 @@ class TestSheetParsing:
         assert names == ["g.cue", "track01.bin", "track02.bin"]
 
     def test_cue_quoted_file_with_spaces(self, config_factory, tmp_path):
-        text = '  FILE "Game (Track 1).bin" BINARY\n'
+        text = '  FILE "Game (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n'
         names = self._companions(config_factory, tmp_path, "g.cue", text, ["Game (Track 1).bin"])
         assert names == ["g.cue", "Game (Track 1).bin"]
 
@@ -1214,7 +1222,7 @@ class TestSheetParsing:
         ps1 = tmp_project / "source" / "roms" / "ps1"
         ps1.mkdir()
         (ps1 / "track01.bin").write_bytes(b"\0" * 32)
-        (ps1 / "game.cue").write_text("FILE track01.bin BINARY\n")
+        (ps1 / "game.cue").write_text("FILE track01.bin BINARY\n  TRACK 01 MODE2/2352\n")
         inputs: list[str] = []
         with (
             patch("emupipeline.core.exec.subprocess.run", side_effect=_chdman_writes(inputs)),
@@ -1321,7 +1329,9 @@ class TestPlaylists:
         psx.mkdir()
         for n in (1, 2):
             (psx / f"G (Disc {n}).bin").write_bytes(b"\x00" * 32)
-            (psx / f"G (Disc {n}).cue").write_text(f'FILE "G (Disc {n}).bin" BINARY\n')
+            (psx / f"G (Disc {n}).cue").write_text(
+                f'FILE "G (Disc {n}).bin" BINARY\n  TRACK 01 MODE2/2352\n'
+            )
         (psx / "G.m3u").write_bytes(playlist)
         return psx
 
@@ -1462,12 +1472,11 @@ class TestWhatIsNotCompressedIsTold:
         ):
             (roms / name).parent.mkdir(parents=True, exist_ok=True)
             (roms / name).write_bytes(b"x")
-        (roms / "dreamcast" / "s.cue").write_text('FILE "s.bin" BINARY\n')
         from emupipeline.steps.step_compress import RomCompressor
 
         said = _said(RomCompressor(mode=ExecutionMode.DRY_RUN))
         assert "psx: não comprimidos por este step: 1 .ecm, 1 .zip" in said
-        assert "dreamcast: não comprimidos por este step: 1 .cue" in said
+        assert "dreamcast: não comprimidos por este step: 1 .bin" in said
         assert "extraia" in said
         assert "solto.iso" in said and "pasta do sistema" in said
         assert "psx/.oculta (oculta)" in said
@@ -1494,7 +1503,7 @@ class TestTwoDiscsOneName:
         psx.mkdir()
         _make_iso(psx / "a.iso")
         (psx / "a.bin").write_bytes(b"x")
-        (psx / "a.cue").write_text('FILE "a.bin" BINARY\n')
+        (psx / "a.cue").write_text('FILE "a.bin" BINARY\n  TRACK 01 MODE2/2352\n')
         from emupipeline.steps.step_compress import RomCompressor
 
         rc = RomCompressor(mode=ExecutionMode.DRY_RUN)
@@ -1520,12 +1529,13 @@ class TestSheetWithMissingTracks:
     @pytest.mark.parametrize(
         ("name", "text", "said"),
         [
+            ("a.cue", 'FILE "a.bin" BINARY\n', "TRACK"),
             ("a.cue", 'FILE "falta.bin" BINARY\n  TRACK 01 MODE2/2352\n', "falta.bin"),
             ("a.cue", "lixo", "nenhuma faixa"),
             ("a.gdi", "1\n1 0 4 2352 track01.bin 0\n", "track01.bin"),
         ],
     )
-    def test_is_an_error_before_the_program_runs(
+    def test_is_told_before_the_program_runs(
         self, config_factory, tmp_project, programs, name, text, said
     ):
         config_factory()
@@ -1538,10 +1548,262 @@ class TestSheetWithMissingTracks:
         step = RomCompressor()
         with (
             patch("emupipeline.steps.step_compress.binary_path", return_value="/bin/chdman"),
-            patch.object(step.logger, "error") as error,
+            patch.object(step.logger, "warning") as warning,
         ):
             step.run()
         assert programs.called("chdman") == []
-        assert step.get_stats()["error"] == 1
-        assert any(said in c.args[0] for c in error.call_args_list)
+        # Pulado, e não erro: três destes paravam o lote inteiro (disjuntor).
+        assert step.get_stats() == {"skipped_bad_disc": 1}
+        assert any(said in c.args[0] for c in warning.call_args_list)
         assert (folder / name).read_text() == text
+
+
+_SYNC = b"\0" + b"\xff" * 10 + b"\0" + b"\0\2\0"  # começo de um setor bruto de CD
+
+
+def _sector(mode: int) -> bytes:
+    return (_SYNC + bytes([mode])).ljust(2352, b"\0")
+
+
+def _compress_folder(config_factory, tmp_project, system, files, **compress):
+    """Roda o step numa pasta com `files`; devolve o step, os comandos e o que foi lido."""
+    config_factory({"compress": compress})
+    from emupipeline.steps.step_compress import RomCompressor
+
+    folder = tmp_project / "source" / "roms" / system
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    commands: list[list[str]] = []
+    sheets: list[str] = []
+
+    def run(cmd, **kw):
+        commands.append([Path(a).name if "/" in a else a for a in cmd[1:]])
+        source = Path(cmd[cmd.index("-i") + 1] if "-i" in cmd else cmd[1])
+        if source.suffix == ".cue":
+            sheets.append(source.read_bytes().decode())
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"CHD" * 10)
+        return MagicMock(returncode=0, stderr="")
+
+    step = RomCompressor()
+    with (
+        patch("emupipeline.core.exec.subprocess.run", side_effect=run),
+        patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN),
+        patch("emupipeline.steps.step_compress.verify.disc_image", side_effect=_verified),
+    ):
+        said = _said(step)
+    return step, commands, sheets, said
+
+
+def _states(step) -> dict[str, int]:
+    return {k: v for k, v in step.get_stats().items() if not k.startswith("bytes_")}
+
+
+class TestBinWithoutCue:
+    """O chdman gira para sempre com um .bin direto: cada um segurava o step por 60 minutos."""
+
+    @pytest.mark.parametrize(
+        ("data", "track"),
+        [
+            (_sector(1), "TRACK 01 MODE1/2352"),
+            (_sector(2), "TRACK 01 MODE2/2352"),
+            (b"\0" * 32768 + b"\1CD001" + b"\0" * 2042, "TRACK 01 MODE1/2048"),
+        ],
+    )
+    def test_goes_through_a_cue_made_for_it(self, config_factory, tmp_project, data, track):
+        step, commands, sheets, _ = _compress_folder(
+            config_factory, tmp_project, "psx", {"jogo.bin": data}
+        )
+        assert _states(step) == {"compressed": 1}
+        assert commands[0][0] == "createcd" and commands[0][2].endswith(".cue")
+        assert sheets == [f'FILE "jogo.bin" BINARY\n  {track}\n    INDEX 01 00:00:00\n']
+        names = sorted(p.name for p in (tmp_project / "source/roms/psx").iterdir())
+        assert names == ["jogo.bin", "jogo.chd"]  # o .cue era temporário
+
+    @pytest.mark.parametrize(
+        ("name", "data", "why"),
+        [
+            ("scph1001.bin", b"\x5a" * 524288, "BIOS"),
+            ("curto.bin", _sector(2)[:-1], "BIOS"),
+            ("Jogo (Track 1).bin", _sector(2), ".cue"),
+            ('a"b.bin', _sector(2), "aspas"),
+        ],
+    )
+    def test_what_is_not_a_disc_stays(self, config_factory, tmp_project, name, data, why):
+        step, commands, _, said = _compress_folder(
+            config_factory, tmp_project, "psx", {name: data}, delete_original=True
+        )
+        assert commands == [] and _states(step) == {"skipped_bad_disc": 1}
+        assert name in said and why in said
+        assert (tmp_project / "source/roms/psx" / name).read_bytes() == data
+
+
+class TestBadDiscsDoNotStopTheRest:
+    def test_empty_and_cut_files(self, config_factory, tmp_project):
+        """Vazio: o chdman trava. Cortado: falha; três paravam o lote inteiro."""
+        files = {f"ruim{n}.iso": b"x" * (2048 * n + 7) for n in range(3)}
+        files |= {"vazio.iso": b"", "zz.iso": bytes(2048)}
+        step, commands, _, said = _compress_folder(config_factory, tmp_project, "psx", files)
+        assert _states(step) == {"skipped_bad_disc": 4, "compressed": 1}
+        assert [c[2] for c in commands] == ["zz.iso"]
+        assert "vazio.iso: está vazio" in said and "ruim1.iso: " in said and "cortado" in said
+
+    @pytest.mark.parametrize(("system", "ok"), [("psx", 1), ("ps2", 0)])
+    def test_raw_sectors_are_a_cd_and_never_a_dvd(self, config_factory, tmp_project, system, ok):
+        step, _, _, _ = _compress_folder(
+            config_factory, tmp_project, system, {"a.iso": bytes(2352)}
+        )
+        assert _states(step) == ({"compressed": 1} if ok else {"skipped_bad_disc": 1})
+
+    @pytest.mark.parametrize("name", ["a.iso", "a.gcm"])
+    def test_not_a_gamecube_disc(self, config_factory, tmp_project, name):
+        step, commands, _, said = _compress_folder(
+            config_factory, tmp_project, "gc", {name: bytes(2048)}
+        )
+        assert commands == [] and _states(step) == {"skipped_bad_disc": 1}
+        assert "GameCube" in said
+
+    def test_an_unreadable_file(self, config_factory, tmp_project):
+        from emupipeline.steps.step_compress import _disc_problem
+
+        assert "não consegui ler" in _disc_problem(tmp_project / "sumiu.iso", "chd", dvd=True)
+
+    def test_dry_run_says_the_same(self, config_factory, tmp_project):
+        from emupipeline.steps.step_compress import RomCompressor
+
+        config_factory()
+        folder = tmp_project / "source/roms/psx"
+        folder.mkdir()
+        (folder / "vazio.iso").write_bytes(b"")
+        step = RomCompressor(mode=ExecutionMode.DRY_RUN)
+        with patch("emupipeline.steps.step_compress.binary_path", return_value=_REAL_BIN):
+            _said(step)
+        assert _states(step) == {"skipped_bad_disc": 1}
+
+
+class TestLikeEmuDeck:
+    """O que o EmuDeck faz melhor: zstd no DVD, PSP em CHD, .cue de Dreamcast, CD-i e CDTV."""
+
+    @pytest.mark.parametrize(
+        ("system", "compress", "expected"),
+        [
+            ("ps2", {}, ["-c", "zstd"]),
+            ("ps2", {"dvd_codec": "chdman"}, []),
+            ("psp", {"psp_format": "chd"}, ["-hs", "2048", "-c", "zstd"]),
+            ("psp", {"psp_format": "chd", "dvd_codec": "chdman"}, ["-hs", "2048"]),
+        ],
+    )
+    def test_dvd_options(self, config_factory, tmp_project, system, compress, expected):
+        step, commands, _, _ = _compress_folder(
+            config_factory, tmp_project, system, {"a.iso": bytes(2048)}, **compress
+        )
+        ((create, _, source, _, _, *options),) = commands
+        assert (create, source, options) == ("createdvd", "a.iso", expected)
+        assert (tmp_project / "source/roms" / system / "a.chd").exists()
+
+    def test_cds_keep_the_codecs_of_chdman(self, config_factory, tmp_project):
+        _, commands, _, _ = _compress_folder(
+            config_factory, tmp_project, "psx", {"a.iso": bytes(2048)}
+        )
+        assert "-c" not in commands[0]
+
+    @pytest.mark.parametrize("system", ["dreamcast", "cdimono1", "cdtv"])
+    def test_cue_folders(self, config_factory, tmp_project, system):
+        cue = b'FILE "a.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n'
+        step, commands, _, _ = _compress_folder(
+            config_factory, tmp_project, system, {"a.cue": cue, "a.bin": _sector(1)}
+        )
+        assert _states(step) == {"compressed": 1}
+        assert commands[0][:3] == ["createcd", "-i", "a.cue"]
+
+
+class TestCueMadeOnWindows:
+    """No Linux o chdman não acha "JOGO.BIN" se o arquivo é jogo.bin, nem lê um .cue com BOM."""
+
+    @pytest.mark.parametrize("bom", [b"", b"\xef\xbb\xbf"])
+    @pytest.mark.parametrize("cited", [b"JOGO.BIN", b"jogo.bin"])
+    def test_a_fixed_copy_is_used(self, config_factory, tmp_project, bom, cited):
+        rest = b" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"
+        cue = bom + b'FILE "' + cited + b'"' + rest
+        step, commands, sheets, _ = _compress_folder(
+            config_factory,
+            tmp_project,
+            "psx",
+            {"jogo.cue": cue, "jogo.bin": _sector(2)},
+            delete_original=True,
+        )
+        assert _states(step) == {"compressed": 1}
+        assert sheets == [(b'FILE "jogo.bin"' + rest).decode()]
+        same = not bom and cited == b"jogo.bin"
+        assert (commands[0][2] == "jogo.cue") is same  # certo: o próprio arquivo
+        folder = tmp_project / "source/roms/psx"
+        kept = {p.name: p.read_bytes() for p in folder.rglob(".emupipeline-original/*/files/*")}
+        assert kept == {"jogo.cue": cue, "jogo.bin": _sector(2)}  # o original, não a cópia
+
+    def test_two_files_that_differ_only_in_case(self, config_factory, tmp_project):
+        """Não dá para saber qual é: dito, e nada é feito."""
+        cue = b'FILE "JOGO.BIN" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n'
+        files = {"x.cue": cue, "jogo.bin": _sector(2), "Jogo.bin": _sector(2)}
+        _, commands, _, said = _compress_folder(config_factory, tmp_project, "psx", files)
+        assert "x.cue: cita JOGO.BIN, que não está na pasta" in said
+        assert all("x.cue" not in c for c in commands)
+
+
+def test_kept_originals_are_explained(config_factory, tmp_project):
+    """delete_original ligado depois: os originais antigos ficam, e o resumo diz por quê."""
+    from emupipeline.steps.step_compress import RomCompressor
+
+    assert "delete_original" in RomCompressor.default_skip_hints["skipped_exists"]
+
+
+class TestSheetEdges:
+    """Ramos do que um CUE ou GDI pode citar."""
+
+    def _folder(self, tmp_path: Path, **files: bytes) -> Path:
+        for name, data in files.items():
+            (tmp_path / name.replace("_", ".")).write_bytes(data)
+        return tmp_path
+
+    @pytest.mark.parametrize("name", ["../fora.bin", "/etc/hostname"])
+    def test_a_track_outside_the_folder_is_not_taken(self, tmp_path, name):
+        from emupipeline.steps.step_compress import _find_track
+
+        folder = tmp_path / "psx"
+        folder.mkdir()
+        (tmp_path / "fora.bin").write_bytes(b"x")
+        assert _find_track(folder, name) is None
+        assert _find_track(folder, "nao-existe/a.bin") is None
+
+    def test_an_empty_track_is_told(self, tmp_path):
+        """O chdman trava num GDI com uma faixa vazia."""
+        from emupipeline.steps.step_compress import _disc_problem
+
+        folder = self._folder(tmp_path, a_gdi=b"1\n1 0 4 2352 v.bin 0\n", v_bin=b"")
+        assert _disc_problem(folder / "a.gdi", "chd", dvd=False) == "cita v.bin, que está vazio"
+
+    def test_a_gdi_with_another_case_is_fixed(self, tmp_path):
+        from emupipeline.steps.step_compress import _tool_input
+
+        folder = self._folder(tmp_path, a_gdi=b"1\n1 0 4 2352 TRACK01.BIN 0\n", track01_bin=b"x")
+        with _tool_input(folder / "a.gdi", "chd") as sheet:
+            assert sheet.suffix == ".gdi"
+            assert sheet.read_bytes() == b"1\n1 0 4 2352 track01.bin 0\n"
+            assert (sheet.parent / "track01.bin").read_bytes() == b"x"
+        assert not sheet.exists()
+
+    def test_the_same_track_twice(self, tmp_path):
+        from emupipeline.steps.step_compress import _tool_input
+
+        cue = b'FILE "A.BIN" BINARY\nFILE "a.bin" BINARY\nFILE "sumiu.bin" BINARY\n'
+        folder = self._folder(tmp_path, x_cue=cue, a_bin=b"x")
+        with _tool_input(folder / "x.cue", "chd") as sheet:
+            assert sheet.read_bytes().count(b'"a.bin"') == 2
+
+    @pytest.mark.parametrize("magic", [b"WBFS", bytes.fromhex("01c00bb1")])
+    def test_containers_named_iso_go_to_dolphin(self, tmp_path, magic):
+        from emupipeline.steps.step_compress import _disc_problem
+
+        (tmp_path / "a.iso").write_bytes(magic.ljust(64, b"\0"))
+        assert _disc_problem(tmp_path / "a.iso", "rvz", dvd=False) == ""
+        (tmp_path / "a.gcz").write_bytes(b"x")
+        assert _disc_problem(tmp_path / "a.gcz", "rvz", dvd=False) == ""

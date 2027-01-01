@@ -692,9 +692,9 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 
 | Format | Sub-folder names | Program |
 |---|---|---|
-| **CHD** | `psx` (`ps1`), `ps2`, `dreamcast`, `saturn`, `segacd` (`megacd`), `3do`, `neogeocd`, `pcenginecd` (`tg-cd`), `pcfx`, `amigacd32` (`cd32`) | `chdman` |
+| **CHD** | `psx` (`ps1`), `ps2`, `dreamcast`, `saturn`, `segacd` (`megacd`), `3do`, `neogeocd`, `pcenginecd` (`tg-cd`), `pcfx`, `amigacd32` (`cd32`), `cdtv`, `cdimono1` (`cdi`) | `chdman` |
 | **RVZ** | `gc` (`gamecube`), `wii`, `primehacks` | `DolphinTool` |
-| **CSO** or **ZSO** | `psp` | `maxcso` |
+| **CSO**, **ZSO** or **CHD** | `psp` | `maxcso` (CHD: `chdman`) |
 
 - Sub-folders with other names are ignored. The log lists the ones with disc images, the discs outside a system folder, and the formats that the step does not compress (for example `.zip`: extract it first).
 - If two discs would become the same file (`a.cue` and `a.iso`), only one is compressed. A warning names the other: rename it.
@@ -704,10 +704,11 @@ Each name and value goes into `autorun.sh` quoted, so a folder name with spaces,
 - A disc list (`.m3u`) changes to the compressed discs when the original discs are not there. It also repairs a list that an earlier compression broke. The previous list goes to `.emupipeline-original/`.
 - A `.bin` or track file that a `.cue` or `.gdi` lists is not compressed alone. It goes into the CHD of its `.cue` or `.gdi`, and with `delete_original` it is removed together with it.
 - `chdman` cannot read `.img`, `.mdf`, `.pbp`, or `.cdi` files alone. The step skips them ("skipped_unsupported" in the summary, not an error). Convert them to CUE/BIN or GDI first. A `.img` that a `.cue` lists goes in through the `.cue`.
-- A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
-- A `.cue` or `.gdi` that names a track that is not in the folder is an error that names the track, and nothing is changed. (Without this check, `chdman` runs forever.)
+- A PS2 `.iso` is a DVD and becomes a CHD with `chdman createdvd` and the zstd codec, as in EmuDeck: about 4 times faster to make and to read, and about 2% larger. PCSX2 2.0 reads it. For an old emulator, set `compress.dvd_codec` to `chdman`. PS2 CD games come as `.cue`/`.bin` and use `createcd`, like the other systems.
+- Files that are not complete discs are skipped, with the reason, and nothing is changed: an empty or cut file, a BIOS in the system folder, a `.cue` or `.gdi` that names a track that is not in the folder, an `.iso` that is not a GameCube or Wii disc. (Without this check, `chdman` runs forever with some of them.)
+- A `.bin` without a `.cue` is compressed too, when it is the data track of a disc. A `.cue` made on Windows works, also when the letter case or the accents of its file names do not match. Your `.cue` is not changed.
 - Track names in a `.cue` or `.gdi` can have spaces, with or without quotes.
-- An RVZ is checked against the source disc: the content must have the same SHA-1. (`dolphin-tool verify` alone accepts a damaged RVZ.) This reads both files once more.
+- An RVZ, and the CHD of a DVD, are checked against the source disc: the content must have the same SHA-1. (`dolphin-tool verify` alone accepts a damaged RVZ.) This reads both files once more.
 - `compress.delete_original` is `false` by default. If you set it to `true`, the step deletes the source files after a good result (they go to `.emupipeline-original/`). For CSO/ZSO, the step then always does the full check (`verify_level: full`) before it removes the ISO.
 
 ### 7.12 Image triage (`image_triage`) — manual
@@ -1296,7 +1297,8 @@ mindmap
 | `compress` | `output_dir` | `""` | Empty means "in the same folder". |
 | `compress` | `rvz_compression` | `zstd` | `zstd`, `bzip2`, `lzma`, `lzma2`, or `none`. |
 | `compress` | `rvz_level` | `5` | From 1 to 9. |
-| `compress` | `psp_format` | `cso` | `cso` or `zso`. |
+| `compress` | `psp_format` | `cso` | `cso`, `zso`, or `chd`. `chd` is faster to make and to read, and about the same size. PPSSPP 1.17 reads it. |
+| `compress` | `dvd_codec` | `zstd` | Codec for the CHD of a DVD (PS2 `.iso`, PSP as `chd`). `zstd`: fast. `chdman`: its default codecs, slower and about 2% smaller. |
 | `compress` | `verify_level` | `basic` | `basic` or `full`. `full` also decompresses each CSO/ZSO and compares it with the source. It is slow. With `delete_original: true`, CSO/ZSO always use `full`. |
 | `safety` | `breaker.max_consecutive_errors` | `10` | Stop the step after this number of errors in sequence. |
 | `safety` | `breaker.max_error_ratio` | `0.20` | Stop the step when this part of the attempted files fails… |

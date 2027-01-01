@@ -8,9 +8,9 @@ adequado usando chdman, DolphinTool ou maxcso.
 Sistemas suportados
 -------------------
 CHD  : psx / ps2 / dreamcast / saturn / segacd / 3do / neogeocd / pcenginecd /
-       pcfx / amigacd32
+       pcfx / amigacd32 / cdtv / cdimono1
 RVZ  : gc / wii / primehacks
-CSO  : psp
+CSO  : psp (ou ZSO, ou CHD)
 
 O nome da pasta passa por `catalog.systems` (ps1 → psx, gamecube → gc, megacd → segacd)
 e pelos apelidos do usuário em `catalog.system_aliases`.
@@ -25,18 +25,23 @@ compress:
   output_dir: ""                # "" = in-place; caminho = diretório separado
   rvz_compression: "zstd"       # zstd | bzip2 | lzma | lzma2 | none
   rvz_level: 5                  # 1–9
-  psp_format: "cso"             # cso | zso
+  psp_format: "cso"             # cso | zso | chd
+  dvd_codec: "zstd"             # zstd | chdman (padrão do chdman: menor e bem mais lento)
 """
 
 from __future__ import annotations
 
 import logging
+import re
+import tempfile
 import time
+import unicodedata
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from emupipeline.catalog.systems import system_for_folder
+from emupipeline.catalog.systems import readable, system_for_folder
 from emupipeline.core import limits, verify
 from emupipeline.core.context import reverify_requested
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
@@ -48,12 +53,15 @@ from emupipeline.core.transaction import partial_path
 from emupipeline.core.trash import TrashError
 from emupipeline.tools.locate import binary_path, missing_tool
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 # Sistema (nome de catalog.systems) → (formato_saída, extensões_de_entrada_aceitas)
 _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
     # CHD — imagens de CD/DVD
     "psx": ("chd", [".iso", ".bin", ".cue"]),
     "ps2": ("chd", [".iso", ".bin", ".cue"]),
-    "dreamcast": ("chd", [".gdi", ".iso"]),
+    "dreamcast": ("chd", [".gdi", ".iso", ".cue"]),
     "saturn": ("chd", [".iso", ".bin", ".cue"]),
     "segacd": ("chd", [".iso", ".bin", ".cue"]),
     "3do": ("chd", [".iso", ".bin", ".cue"]),
@@ -61,6 +69,9 @@ _SYSTEM_MAP: dict[str, tuple[str, list[str]]] = {
     "pcenginecd": ("chd", [".iso", ".bin", ".cue"]),
     "pcfx": ("chd", [".iso", ".bin", ".cue"]),
     "amigacd32": ("chd", [".iso", ".bin", ".cue"]),
+    "cdtv": ("chd", [".iso", ".bin", ".cue"]),
+    "cdimono1": ("chd", [".iso", ".bin", ".cue"]),  # CD-i: a pasta do ES-DE e a do catálogo
+    "cdi": ("chd", [".iso", ".bin", ".cue"]),
     # RVZ — GameCube / Wii
     "gc": ("rvz", [".iso", ".gcm", ".gcz"]),
     "wii": ("rvz", [".iso", ".wbfs", ".gcz"]),
@@ -88,7 +99,22 @@ _COMPRESSED_EXTS = (".chd", ".rvz", ".cso", ".zso")
 _NOT_DISCS = (*_COMPRESSED_EXTS, ".m3u")
 
 # ISO destes sistemas é DVD (`chdman createdvd`); os jogos deles em CD vêm em CUE/BIN.
-_DVD_ISO_SYSTEMS = frozenset({"ps2"})
+_DVD_ISO_SYSTEMS = frozenset({"ps2", "psp"})
+
+_PSP_HUNK = "2048"  # um setor por bloco: o PPSSPP lê o UMD aos pedaços, sem descomprimir mais
+
+_SECTOR = 2048
+_RAW_SECTOR = 2352
+_CD_SECTORS = (_SECTOR, 2336, _RAW_SECTOR)  # tamanhos de setor que o createcd aceita numa ISO
+_RAW_SYNC = b"\0" + b"\xff" * 10 + b"\0"  # começo de todo setor de dados bruto
+_ISO9660 = slice(16 * _SECTOR + 1, 16 * _SECTOR + 6)  # onde fica o "CD001"
+_UTF8_BOM = b"\xef\xbb\xbf"
+
+# Marcas no começo de um disco de Wii (0x18) e de GameCube (0x1c); e as de WBFS e GCZ,
+# que o dolphin-tool também reconhece com a extensão .iso.
+_WII_MAGIC = bytes.fromhex("5d1c9ea3")
+_GC_MAGIC = bytes.fromhex("c2339f3d")
+_DOLPHIN_CONTAINERS = (b"WBFS", bytes.fromhex("01c00bb1"))
 
 
 @register
@@ -109,10 +135,12 @@ class RomCompressor(WholeRunStep):
     default_skip_hints = {
         "skipped_exists": (
             "o comprimido já existe. Para conferir e refazer os ruins: --reverify. Se ele é de "
-            "outro disco com o mesmo nome, renomeie este"
+            "outro disco com o mesmo nome, renomeie este. Os originais ficam: "
+            "delete_original só vale para o que for comprimido na própria execução"
         ),
     }
     default_stat_labels = {
+        "skipped_bad_disc": "não são discos inteiros (vazio, cortado, sem faixa, BIOS…)",
         "skipped_unsupported": "formatos que o chdman não lê (pulados)",
         "playlists_updated": "listas de discos (.m3u) atualizadas",
     }
@@ -213,6 +241,9 @@ class RomCompressor(WholeRunStep):
                 continue
 
             fmt, src_exts = _SYSTEM_MAP[system]
+            cd_folder = fmt == "chd"  # não o PSP: lá, .pbp é jogo da PSN
+            if fmt == "cso" and psp_format == "chd":
+                fmt = "chd"
             out_base: Path = Path(output_dir_raw) / sys_dir.name if output_dir_raw else sys_dir
 
             files = list(self.walk(sys_dir, on_skip=folders.append))
@@ -231,7 +262,7 @@ class RomCompressor(WholeRunStep):
             for rom_file in files:
                 if rom_file in tracks:
                     continue
-                if fmt == "chd" and rom_file.suffix.lower() in _CHD_UNREADABLE:
+                if cd_folder and rom_file.suffix.lower() in _CHD_UNREADABLE:
                     unreadable += 1
                     self.update_stat("skipped_unsupported")
                     continue
@@ -295,10 +326,13 @@ class RomCompressor(WholeRunStep):
                 self.discard(dest, reason=f"falhou na conferência: {checked}")
                 self.update_stat("reverified_bad")
 
-            broken = _sheet_problem(rom_file)
-            if broken:  # o chdman giraria para sempre atrás da faixa que falta
-                self.logger.error(f"{rom_file.name}: {broken}. Nada foi alterado.")
-                self.record_file(rom_file, "error", detail=broken)
+            # Antes do programa: o chdman gira para sempre em vários destes, e três erros
+            # seguidos parariam o lote inteiro (disjuntor).
+            dvd = system_for_folder(system_name, aliases) in _DVD_ISO_SYSTEMS
+            broken = _disc_problem(rom_file, fmt, dvd=dvd)
+            if broken:
+                self.logger.warning(f"{rom_file.name}: {broken}. Pulado; nada foi alterado.")
+                self.record_file(rom_file, "skipped_bad_disc", detail=broken)
                 continue
 
             if self._mode == ExecutionMode.AUDIT:
@@ -438,17 +472,18 @@ class RomCompressor(WholeRunStep):
         system: str = "",
     ) -> bool:
         """Chama a ferramenta de compressão. Retorna True em caso de sucesso."""
-        cmd = self._build_cmd(
-            fmt, src, dest, bin_path, rvz_compression, rvz_level, psp_format, system=system
-        )
-        if cmd is None:
-            return False
+        with _tool_input(src, fmt) as source:
+            cmd = self._build_cmd(
+                fmt, source, dest, bin_path, rvz_compression, rvz_level, psp_format, system=system
+            )
+            if cmd is None:
+                return False
 
-        self.logger.info(f"Comprimindo [{fmt.upper()}]: {src.name} → {dest.name}")
-        if fmt != "rvz":
-            return self._run_tool(cmd, src, dest)
-        with verify.dolphin_user_dir() as user:
-            return self._run_tool([*cmd, "-u", user], src, dest)
+            self.logger.info(f"Comprimindo [{fmt.upper()}]: {src.name}")
+            if fmt != "rvz":
+                return self._run_tool(cmd, src, dest)
+            with verify.dolphin_user_dir() as user:
+                return self._run_tool([*cmd, "-u", user], src, dest)
 
     def _run_tool(self, cmd: list[str], src: Path, dest: Path) -> bool:
         """Roda a ferramenta com o limite de tempo do config."""
@@ -481,7 +516,12 @@ class RomCompressor(WholeRunStep):
                     input_file = cue
             dvd = system in _DVD_ISO_SYSTEMS and input_file.suffix.lower() == ".iso"
             create = "createdvd" if dvd else "createcd"
-            return [bin_path, create, "-i", str(input_file), "-o", str(dest)]
+            cmd = [bin_path, create, "-i", str(input_file), "-o", str(dest)]
+            if dvd and system == "psp":
+                cmd += ["-hs", _PSP_HUNK]
+            if dvd and self.config.get("compress").dvd_codec == "zstd":
+                cmd += ["-c", "zstd"]
+            return cmd
 
         if fmt == "rvz":
             return [
@@ -514,8 +554,8 @@ class RomCompressor(WholeRunStep):
         companions: list[Path] = [src]
 
         for name in _sheet_tracks(src):
-            track = src.parent / name
-            if track.exists() and track not in companions:
+            track = _find_track(src.parent, name)
+            if track is not None and track not in companions:
                 companions.append(track)
         return companions
 
@@ -555,47 +595,188 @@ def _updated_playlist(data: bytes, folder: Path, leaving: dict[Path, Path]) -> b
     return "".join(lines).encode("utf-8", "surrogateescape")
 
 
-def _sheet_problem(sheet: Path) -> str:
-    """Por que o CUE/GDI não pode ser comprimido (faixa que não está na pasta), ou vazio."""
-    if sheet.suffix.lower() not in (".cue", ".gdi"):
-        return ""
-    tracks = _sheet_tracks(sheet)
-    if not tracks:
-        return "não cita nenhuma faixa (arquivo estragado?)"
-    missing = [name for name in tracks if not (sheet.parent / name).is_file()]
-    if missing:
-        return f"cita {', '.join(missing[:_NAMES])}, que não está na pasta"
+def _disc_problem(path: Path, fmt: str, *, dvd: bool) -> str:
+    """Por que o arquivo não pode ser comprimido (lê só o começo dele), ou vazio."""
+    try:
+        size = path.stat().st_size
+        if size == 0:
+            return "está vazio"
+        suffix = path.suffix.lower()
+        if suffix in (".cue", ".gdi", ".bin"):
+            return _loose_bin_problem(path) if suffix == ".bin" else _sheet_problem(path)
+        if fmt == "rvz":
+            return _dolphin_problem(path)
+    except OSError as exc:
+        return f"não consegui ler: {exc}"
+    sectors = (_SECTOR,) if dvd else _CD_SECTORS
+    if all(size % sector for sector in sectors):
+        return "o tamanho não fecha setores inteiros (cortado, ou não é uma ISO)"
     return ""
 
 
-def _sheet_tracks(sheet: Path) -> list[str]:
+def _dolphin_problem(path: Path) -> str:
+    """Por que a imagem de GameCube/Wii não serve, ou vazio (.gcz e .wbfs: o dolphin-tool diz)."""
+    if path.suffix.lower() not in (".iso", ".gcm"):
+        return ""
+    with path.open("rb") as fh:
+        head = fh.read(0x20)
+    if head[0x18:0x1C] == _WII_MAGIC or head[0x1C:] == _GC_MAGIC:
+        return ""
+    if head.startswith(_DOLPHIN_CONTAINERS):
+        return ""
+    return "não é um disco de GameCube nem de Wii"
+
+
+def _loose_bin_problem(path: Path) -> str:
+    """Por que um .bin sem .cue não pode virar disco, ou vazio."""
+    if re.search(r"\(Track \d+\)", path.name, re.IGNORECASE):
+        return "é uma faixa, e o .cue do disco não está na pasta"
+    if '"' in path.name:
+        return "o nome tem aspas, que um .cue não aceita; renomeie"
+    if _bin_track(path) is None:
+        return "não é a imagem de um disco (BIOS?), ou está cortado"
+    return ""
+
+
+def _bin_track(path: Path) -> str | None:
+    """O tipo da faixa de dados de um .bin, como num CUE (None: não é um disco de dados)."""
+    size = path.stat().st_size
+    with path.open("rb") as fh:
+        head = fh.read(_ISO9660.stop)
+    if size % _RAW_SECTOR == 0 and head.startswith(_RAW_SYNC):
+        return {1: "MODE1/2352", 2: "MODE2/2352"}.get(head[15])
+    if size % _SECTOR == 0 and head[_ISO9660] == b"CD001":
+        return "MODE1/2048"
+    return None
+
+
+@contextmanager
+def _tool_input(src: Path, fmt: str) -> Iterator[Path]:
     """
-    Nomes das faixas citadas por um CUE ou GDI (vazio para outros arquivos).
+    O arquivo a entregar à ferramenta: o próprio, ou um CUE/GDI que o chdman entenda.
+
+    O chdman gira para sempre com um .bin direto; e, num CUE feito no Windows, não lê o
+    que vem com BOM nem acha "JOGO.BIN" quando o arquivo é jogo.bin. A cópia certa fica numa
+    pasta temporária, com atalhos para as faixas: nada é escrito na pasta do usuário.
+    """
+    files: list[tuple[str, Path]] = []
+    if fmt == "chd" and src.suffix.lower() == ".bin":
+        text = f'FILE "{src.name}" BINARY\n  TRACK 01 {_bin_track(src)}\n    INDEX 01 00:00:00\n'
+        files.append((src.name, src))
+    else:
+        text, files = _fixed_sheet(src)
+    if not files:
+        yield src
+        return
+    with tempfile.TemporaryDirectory(prefix="emupipeline-cue-") as tmp:
+        suffix = ".gdi" if src.suffix.lower() == ".gdi" else ".cue"
+        sheet = Path(tmp) / f"disco{suffix}"
+        sheet.write_bytes(text.encode("utf-8", "surrogateescape"))
+        for name, track in files:
+            link = Path(tmp) / name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if not link.is_symlink():  # a mesma faixa pode ser citada duas vezes
+                link.symlink_to(track.absolute())
+        yield sheet
+
+
+def _fixed_sheet(sheet: Path) -> tuple[str, list[tuple[str, Path]]]:
+    """O CUE/GDI com os nomes como estão no disco, e as faixas; lista vazia se já está certo."""
+    if sheet.suffix.lower() not in (".cue", ".gdi"):
+        return "", []
+    lines, cited = _read_sheet(sheet)
+    wrong = sheet.read_bytes().startswith(_UTF8_BOM)
+    files: list[tuple[str, Path]] = []
+    for index, start, name in cited:
+        track = _find_track(sheet.parent, name)
+        if track is None:
+            continue  # _sheet_problem já barrou
+        real = str(track.relative_to(sheet.parent))
+        files.append((real, track))
+        if real != name:
+            wrong = True
+            lines[index] = lines[index][:start] + real + lines[index][start + len(name) :]
+    return "".join(lines), files if wrong else []
+
+
+def _sheet_problem(sheet: Path) -> str:
+    """Por que o CUE/GDI não pode ser comprimido (faixa que não está na pasta), ou vazio."""
+    lines, cited = _read_sheet(sheet)
+    if not cited:
+        return "não cita nenhuma faixa (arquivo estragado?)"
+    if sheet.suffix.lower() == ".cue" and not any(
+        line.split()[:1] == ["TRACK"] for line in (raw.upper() for raw in lines)
+    ):
+        return "não tem nenhuma linha TRACK (arquivo estragado?)"
+    found = {name: _find_track(sheet.parent, name) for _, _, name in cited}
+    missing = [readable(name) for name, track in found.items() if track is None]
+    if missing:
+        return f"cita {', '.join(missing[:_NAMES])}, que não está na pasta"
+    empty = [track.name for track in found.values() if track and track.stat().st_size == 0]
+    if empty:
+        return f"cita {', '.join(empty[:_NAMES])}, que está vazio"
+    return ""
+
+
+def _find_track(folder: Path, name: str) -> Path | None:
+    """
+    O arquivo que um CUE/GDI cita, dentro da pasta dele.
+
+    Sem um de nome idêntico, vale o único que só difere em maiúsculas ou na codificação
+    do acento (CUE feito no Windows); com dois assim, nenhum.
+    """
+    track = folder / name
+    if Path(name).is_absolute() or ".." in Path(name).parts:
+        return None
+    if track.is_file():
+        return track
+    try:
+        same = [p for p in track.parent.iterdir() if _name_key(p.name) == _name_key(track.name)]
+    except OSError:
+        return None
+    return same[0] if len(same) == 1 and same[0].is_file() else None
+
+
+def _name_key(name: str) -> str:
+    """Nome para comparar sem ligar para maiúsculas nem para a codificação do acento."""
+    return unicodedata.normalize("NFC", readable(name)).casefold()
+
+
+def _sheet_tracks(sheet: Path) -> list[str]:
+    """Nomes das faixas citadas por um CUE ou GDI (vazio para outros arquivos)."""
+    if sheet.suffix.lower() not in (".cue", ".gdi"):
+        return []
+    return [name for _, _, name in _read_sheet(sheet)[1]]
+
+
+def _read_sheet(sheet: Path) -> tuple[list[str], list[tuple[int, int, str]]]:
+    """
+    Linhas de um CUE/GDI (sem BOM) e, de cada faixa citada: linha, posição e nome.
 
     CUE: `FILE "nome com espaços.bin" BINARY` ou `FILE nome.bin BINARY` (o último
     campo é o tipo). GDI: `faixa lba tipo setor nome deslocamento`, com o nome entre
     aspas ou não (com espaços, tudo entre o 4º campo e o último).
     """
-    suffix = sheet.suffix.lower()
-    if suffix not in (".cue", ".gdi"):
-        return []
-    names: list[str] = []
-    for line in sheet.read_text(errors="ignore").splitlines():
-        parts = line.split(maxsplit=1 if suffix == ".cue" else 4)
-        if suffix == ".cue":
+    cue = sheet.suffix.lower() == ".cue"
+    data = sheet.read_bytes().removeprefix(_UTF8_BOM)
+    lines = data.decode("utf-8", "surrogateescape").splitlines(keepends=True)
+    cited: list[tuple[int, int, str]] = []
+    for index, line in enumerate(lines):
+        parts = line.split(maxsplit=1 if cue else 4)
+        if cue:
             if len(parts) < 2 or parts[0].upper() != "FILE":
                 continue
         elif len(parts) < 5:
             continue
         name = _sheet_name(parts[-1])
         if name:
-            names.append(name)
-    return names
+            start = len(line) - len(parts[-1]) + parts[-1].startswith('"')
+            cited.append((index, start, name))
+    return lines, cited
 
 
 def _sheet_name(rest: str) -> str:
     """O nome no começo de `rest` (entre aspas, ou tudo menos o último campo)."""
     if rest.startswith('"'):
-        return rest[1:].split('"', 1)[0]
-    fields = rest.rsplit(maxsplit=1)
-    return fields[0]
+        return rest[1:].split('"', 1)[0].rstrip("\r\n")
+    return rest.rsplit(maxsplit=1)[0]

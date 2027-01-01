@@ -101,6 +101,7 @@ LABELS: dict[str, str] = {
     "compress.rvz_compression": "Método do RVZ",
     "compress.rvz_level": "Nível do RVZ",
     "compress.psp_format": "Formato para PSP",
+    "compress.dvd_codec": "Compressão do CHD de DVD",
     "compress.verify_level": "Conferência",
     "compress.timeout_min": "Tempo máximo por jogo (minutos)",
     "catalog.full_hash_max_mb": "Hash completo até (MB)",

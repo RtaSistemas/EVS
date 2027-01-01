@@ -378,8 +378,13 @@ class CompressConfig(Section):
     """Compressão do RVZ (GameCube/Wii)."""
     rvz_level: int = Field(default=5, ge=1, le=9)
     """Nível da compressão do RVZ (1–9)."""
-    psp_format: str = Field(default="cso", pattern="^(cso|zso)$")
-    """Formato dos jogos de PSP. O ES-DE lista .cso na pasta psp; .zso não."""
+    psp_format: str = Field(default="cso", pattern="^(cso|zso|chd)$")
+    """Formato dos jogos de PSP. O ES-DE lista .cso e .chd na pasta psp; .zso não. chd: mais
+    rápido de fazer e de ler que o cso, no mesmo tamanho; pede um PPSSPP recente (1.17)."""
+    dvd_codec: str = Field(default="zstd", pattern="^(zstd|chdman)$")
+    """Compressão do CHD de DVD (ISO de PS2, e de PSP em chd). zstd: umas 4 vezes mais rápido
+    para fazer e para ler, cerca de 2% maior; pede PCSX2 2.0. chdman: o padrão dele, para
+    emuladores antigos."""
     verify_level: str = Field(default="basic", pattern="^(basic|full)$")
     """basic: CHD/RVZ pela própria ferramenta, CSO/ZSO pelo cabeçalho; full: CSO/ZSO também
     descomprimidos e comparados com a origem (lento). Com delete_original, CSO/ZSO é

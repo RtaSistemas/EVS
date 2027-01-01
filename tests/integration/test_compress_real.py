@@ -206,3 +206,67 @@ def test_dolphin_tool_does_not_crash(tmp_path: Path) -> None:
                    timeout=60)  # fmt: skip
         codes.add(done.returncode)
     assert codes == {0}
+
+
+def _raw_cd(sectors: int) -> bytes:
+    """Setores brutos (2352 bytes) de um CD de dados, modo 2."""
+    sync = b"\0" + b"\xff" * 10 + b"\0"
+    return b"".join(sync + bytes([0, 2, n % 75, 2]) + os.urandom(2336) for n in range(sectors))
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman não instalado")
+@pytest.mark.parametrize("sheet", [None, b"\xef\xbb\xbf"])
+def test_what_chdman_cannot_take_directly(config_factory, tmp_project: Path, sheet) -> None:
+    """Um .bin sem .cue trava o chdman; um CUE do Windows (BOM, maiúsculas) ele não lê."""
+    import subprocess
+
+    config_factory({"compress": {"timeout_min": 1}})
+    folder = tmp_project / "source" / "roms" / "psx"
+    folder.mkdir(parents=True)
+    data = _raw_cd(600)
+    (folder / "jogo.bin").write_bytes(data)
+    if sheet is not None:
+        lines = b'FILE "JOGO.BIN" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n'
+        (folder / "jogo.cue").write_bytes(sheet + lines)
+    from emupipeline.steps.step_compress import RomCompressor
+
+    rc = RomCompressor(mode=ExecutionMode.NORMAL)
+    rc.run()
+    assert rc.get_stats().get("compressed") == 1, rc.get_stats()
+    out = tmp_project / "volta.bin"
+    cue = tmp_project / "volta.cue"
+    subprocess.run(
+        [
+            shutil.which("chdman") or "",
+            "extractcd",
+            "-i",
+            folder / "jogo.chd",
+            "-o",
+            cue,
+            "-ob",
+            out,
+        ],
+        check=True,
+        capture_output=True,
+    )
+    assert out.read_bytes() == data
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman não instalado")
+@pytest.mark.parametrize("codec", ["zstd", "chdman"])
+def test_psp_as_chd(config_factory, tmp_project: Path, codec: str) -> None:
+    from emupipeline.core import verify
+
+    config_factory({"compress": {"psp_format": "chd", "dvd_codec": codec}})
+    iso = _iso(tmp_project / "source" / "roms" / "psp" / "game.iso")
+    from emupipeline.steps.step_compress import RomCompressor
+
+    rc = RomCompressor(mode=ExecutionMode.NORMAL)
+    rc.run()
+    assert rc.get_stats().get("compressed") == 1, rc.get_stats()
+    chd = iso.with_suffix(".chd")
+    assert verify.chd(chd, iso) == verify.Verified("mesmo disco que a origem (SHA-1)")
+    other = _iso(tmp_project / "outro.iso")
+    assert verify.chd(chd, other) == verify.Failed("o disco no CHD é diferente da origem")

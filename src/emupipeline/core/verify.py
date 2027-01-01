@@ -26,7 +26,7 @@ from pathlib import Path
 
 from emupipeline.core import limits
 from emupipeline.core.exec import run as run_program
-from emupipeline.core.hashing import file_sha256
+from emupipeline.core.hashing import file_digest, file_sha256
 from emupipeline.tools.locate import binary_or_name
 
 DURATION_TOLERANCE_S = 1.0
@@ -199,9 +199,36 @@ def _tool_verify(tool: str, path: Path) -> Result:
     return Verified(f"{tool} verify ok")
 
 
-def chd(path: Path) -> Result:
-    """`chdman verify -i` (confere os hashes gravados no próprio CHD)."""
-    return _tool_verify("chdman", path)
+def chd(path: Path, source: Path | None = None) -> Result:
+    """
+    `chdman verify` (confere os hashes gravados no próprio CHD).
+
+    Com a ISO de origem e um CHD de DVD, também prova que é o mesmo disco: o SHA-1 dos
+    dados é o da ISO. No CHD de CD não há o que comparar (o setor é guardado noutro formato).
+    """
+    checked = _tool_verify("chdman", path)
+    if not checked or source is None or source.suffix.lower() != ".iso":
+        return checked
+    return _same_dvd(path, source, checked)
+
+
+def _same_dvd(path: Path, source: Path, checked: Result) -> Result:
+    """O SHA-1 dos dados de um CHD de DVD é o da ISO? `checked` se o CHD é de CD."""
+    try:
+        r = _run([binary_or_name("chdman"), "info", "-i", str(path)], limits.seconds(_limit()))
+        digest = re.search(r"^Data SHA1:\s+([0-9a-f]{40})", r.stdout, re.MULTILINE)
+        if r.returncode != 0 or digest is None:
+            return Failed("chdman info não informou o SHA-1 do disco")
+        if "Tag='DVD" not in r.stdout:
+            return checked
+        ours = file_digest(source, "sha1")  # pragma: no mutate — "SHA1" é o mesmo
+        if ours != digest[1]:
+            return Failed("o disco no CHD é diferente da origem")
+    except subprocess.TimeoutExpired:
+        return Failed(f"chdman info: {_too_long()}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return Failed(f"não consegui comparar com a origem: {exc}")
+    return Verified("mesmo disco que a origem (SHA-1)")
 
 
 def dolphin_user_dir() -> tempfile.TemporaryDirectory[str]:
@@ -304,7 +331,7 @@ def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Resu
 def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str = "basic") -> Result:
     """Despacha pelo formato de saída do step de compressão."""
     if fmt == "chd":
-        return chd(path)
+        return chd(path, source)
     if fmt == "rvz":
         return rvz(path, source)
     if fmt in ("cso", "zso"):

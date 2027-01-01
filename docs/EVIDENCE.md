@@ -288,3 +288,33 @@ da especificação. ES-DE real e Wine 9.0 real.
 
 Limites: no Wine desta prova só há programas de 64 bits. GameMode, MangoHud e umu-run não foram abertos de
 verdade. O ES-DE mostra o nome do arquivo do atalho, com `_` no lugar de `$`, aspas, crase e barra invertida.
+
+## Step 12: comprimir ROMs (2027-01-01)
+
+Biblioteca de 36 arquivos em 7 sistemas, com `chdman` 0.289, `dolphin-tool` 0.2512.1 e `maxcso` 1.13 reais. Os
+discos foram montados para a prova (setores e cabeçalhos certos, conteúdo inventado): não são jogos comerciais.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| A biblioteca inteira | 9 de 14 jogos; parou com 3 erros | 14 de 14; 7 ruins pulados, com o motivo |
+| `.bin` sem `.cue` | o `chdman` gira até o limite de 60 min | comprimido |
+| Conteúdo de cada comprimido, extraído | – | 14 de 14 iguais aos originais |
+| Restaurar os originais | – | os 36 arquivos iguais (SHA-256) |
+| `kill -9` em 10 momentos | – | nada perdido, nenhum CHD ruim; rodar de novo termina e limpa o parcial |
+| 2ª execução | – | 0,3 s, nada refeito |
+
+Velocidade e tamanho, com 532 MB de dados variados (programas, textos, vídeos, zeros), 4 núcleos:
+
+| Formato | Comprimir | Tamanho | Extrair (1 núcleo) |
+|---|---|---|---|
+| CHD de DVD, padrão do `chdman` (antes) | 150 s | 276 MB | 10,9 s |
+| CHD de DVD, zstd (agora; EmuDeck) | 40 s | 281 MB | 2,5 s |
+| PSP em CSO (padrão) | 107 s | 298 MB | 4,8 s |
+| PSP em CHD, zstd, bloco de 2048 | 42 s | 294 MB | 2,9 s |
+
+Os comandos do EmuDeck na mesma biblioteca falham nos dois CUEs feitos no Windows e travam no CUE sem faixa. O
+script dele apaga o original com `rm` depois do código 0, sem conferir o conteúdo; isso não foi copiado.
+
+Limites: nenhum jogo foi aberto num emulador; o suporte a zstd foi visto no código do PCSX2 2.0.0 e do PPSSPP
+1.17.1. Dentro de um jogo grande o painel não mostra a porcentagem. Um `.bin` sem `.cue` cuja primeira faixa é
+áudio não é reconhecido.
