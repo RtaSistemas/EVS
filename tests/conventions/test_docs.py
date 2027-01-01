@@ -14,11 +14,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-# Registro interno em português (decisões e provas): outras regras.
+# Records (decisions and evidence): longer sentences are permitted; the links are checked.
 INTERNAL = {"DECISIONS.md", "EVIDENCE.md"}
 GUIDES = [
     ROOT / "README.md",
     *(p for p in sorted((ROOT / "docs").glob("*.md")) if p.name not in INTERNAL),
+]
+RECORDS = [
+    *(ROOT / "docs" / name for name in sorted(INTERNAL)),
+    *(ROOT / name for name in ("CHANGELOG.md", "CLAUDE.md", "CONTRIBUTING.md")),
+    *sorted((ROOT / "docs/work-orders").glob("*.md")),
 ]
 MAX_WORDS = 25  # STE: 25 numa descrição (20 numa instrução)
 BANNED = re.compile(
@@ -62,7 +67,7 @@ def test_sentences_are_short_and_plain(path: Path) -> None:
     assert not banned, "words that are not in STE:\n" + "\n".join(banned)
 
 
-@pytest.mark.parametrize("path", GUIDES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [*GUIDES, *RECORDS], ids=lambda p: p.name)
 def test_links_and_pictures_exist(path: Path) -> None:
     broken = []
     for target in re.findall(r"\]\(([^)\s]+)\)", _prose(path)):

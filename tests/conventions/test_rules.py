@@ -402,20 +402,39 @@ def _text_after(path: Path, marker: str, lines: int, before: int = 0) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Ordens de serviço: resumo em português (o dono aprova o resumo)
+# One language: English (D41)
 # ---------------------------------------------------------------------------
 
+# Words that are frequent in Portuguese and are not English words. Names in snake_case (an old
+# name in a migration) do not match: "_" is part of the word.
+PORTUGUESE = re.compile(
+    r"(?<![\w.@/-])("
+    r"não|nao|para|com|uma|umas|dos|das|pelo|pela|pelos|pelas|são|está|estão|já|só|também|até|"
+    r"então|porque|quando|onde|qual|quais|cada|todo|toda|todos|todas|outro|outra|mesmo|mesma|"
+    r"sem|sobre|entre|depois|antes|agora|ainda|nunca|sempre|aqui|isso|isto|esse|essa|este|esta|"
+    r"ele|ela|eles|elas|seu|sua|seus|suas|foi|ser|tem|têm|deve|pode|fica|ficam|vai|vão|faz|"
+    r"arquivo|arquivos|pasta|pastas|imagem|imagens|vídeo|vídeos|jogo|jogos|caminho|erro|erros|"
+    r"aviso|motivo|nome|nomes|tamanho|teste|testes|configuração|execução|versão|saída|entrada|"
+    r"antigo|antiga|novo|nova|velho|velha|vazio|vazia|igual|iguais|falta|faltam|linha|linhas|"
+    r"comando|programa|painel|disco|conteúdo|lê|grava|roda|apaga|mostra|confere|devolve"
+    r")(?![\w-])|[ãõ]",
+    re.IGNORECASE,
+)
 
-def test_every_work_order_has_a_portuguese_summary() -> None:
-    """A OS é escrita em inglês; quem decide lê o resumo em português no topo."""
-    missing = []
-    for path in sorted((ROOT / "docs" / "work-orders").glob("EVS-WO-*.md")):
-        text = path.read_text(encoding="utf-8")
-        head, _, _ = text.partition("\n## ")  # a tabela de cabeçalho vem antes da 1ª seção
-        rest = text[len(head) :]
-        if not rest.startswith("\n## Resumo (pt-BR)"):
-            missing.append(path.name)
-    assert not missing, f"sem '## Resumo (pt-BR)' como primeira seção: {missing}"
+
+def _project_texts() -> list[Path]:
+    return [*ROOT.glob("*.md"), *sorted((ROOT / "docs").rglob("*.md"))]
+
+
+def test_the_project_is_in_english() -> None:
+    """All the text of the project is in English, with no exception (D41)."""
+    found = [
+        f"{_rel(path)}:{number}: {match.group()}"
+        for path in _project_texts()
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if (match := PORTUGUESE.search(line))
+    ]
+    assert not found, "\n".join(found[:50])
 
 
 # Registros: citam o que valia na época.

@@ -81,10 +81,10 @@ This step compares `compare.source_a` with `compare.source_b`, with their subfol
 
 | Result | Meaning |
 |---|---|
-| em comum | Both folders have the same name and the same content. |
-| mesmo nome, conteúdo diferente | The name is the same, but the content is not. |
-| mesmo conteúdo, outro nome | The content is the same, but the name is not. |
-| só na pasta A / só na pasta B | The other folder does not have this content. |
+| Common | Both folders have the same name and the same content. |
+| Same name, different contents | The name is the same, but the content is not. |
+| Same contents, different name | The content is the same, but the name is not. |
+| Only in folder A / Only in folder B | The other folder does not have this content. |
 
 The CSV report has all the files. To compare devices that are not connected at the same time, use the [catalog](catalog.md).
 

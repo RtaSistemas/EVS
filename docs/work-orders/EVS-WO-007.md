@@ -5,16 +5,10 @@
 | Repository | `rtasistemas/evs` (EmuPipeline) |
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `0b21967` (2026-12-05) |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese. |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Rules | D13, D14, D15 (every test is born red). |
 | Version | v1 (2026-12-05) |
 | **Status** | **Done (2026-12-05).** Found on the way: a run that was restored stayed in the originals list with 0 files (now hidden); the triage HTML report used `file://`, which the panel CSP blocks (thumbnails now come from the server). |
-
-## Resumo (pt-BR)
-
-**Tema:** tudo que o terminal faz, também pelo painel.
-
-**O que ficou decidido e feito:** cartão de originais (listar, restaurar, apagar por idade); opção de reverificar; benchmark do upscale; triagem com miniaturas; catálogo (varrer pasta, importar DAT, resumo). O painel não tem lógica própria: chama o mesmo código ou roda o mesmo comando do terminal. **Status:** concluída.
 
 ## Owner decision (2026-12-05)
 

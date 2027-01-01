@@ -5,16 +5,10 @@
 | Repository | `rtasistemas/evs` (EmuPipeline) |
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `d64031c` (2026-12-04) |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese. |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Rules | D13, D14, D15 (every test is born red; mutation gate stays at zero). |
 | Version | v1 (2026-12-05) |
 | **Status** | **Done (2026-12-05)**, commits `3efdc8c` (T0–T5) and the T6 commit. Found on the way: a stale `EMUPIPELINE_CONFIG` to a missing file blocked a configured database (fixed); pydantic messages were in English (now Portuguese); with nothing configured, the panel asked for tools and preview and logged 400/500 (now it waits). |
-
-## Resumo (pt-BR)
-
-**Tema:** a configuração sai do `config.yaml` e vai para um banco com histórico, editada no painel.
-
-**O que ficou decidido e feito:** a configuração mora em `~/.config/emupipeline/settings.db`; cada gravação é uma versão e dá para voltar a uma antiga; nada inválido é gravado (o erro aparece campo a campo, em português); tela Configurações no painel, gerada do schema, com seletor de pasta e histórico; `emupipeline config` no terminal; um `config.yaml` antigo é importado uma vez e depois ignorado. **Status:** concluída.
 
 ## Owner decision (2026-12-05)
 
@@ -28,7 +22,7 @@ This reverses D5 (the configuration is a YAML file the user writes). It comes be
 4. **A save during a run changes only the next runs** (already true through `RunContext`).
 5. **Terminal:** `emupipeline config show|get|set|unset|history|restore|import|export`. JSON export and import for backup and for another machine.
 6. **Migration:** with an empty database, an old `config.yaml` (`EMUPIPELINE_CONFIG` or `./config.yaml`) is imported once; the file is not changed. After that the database wins and the file is ignored with a warning in the log. `--config` is removed.
-7. **No configuration at all:** the panel opens on the Configurações screen with the defaults, instead of an error.
+7. **No configuration at all:** the panel opens on the Settings screen with the defaults, instead of an error.
 
 ## Tasks
 
@@ -48,7 +42,7 @@ Table `revision(id, saved_at, source, data, notes)`, `PRAGMA user_version` (a ne
 
 `GET/POST /api/settings` (values, effective values with defaults, JSON schema; save with `expected`: 422 with the fields, 409 on conflict), `GET /api/settings/history`, `GET /api/settings/revision/{id}`, `POST /api/settings/restore`, `GET /api/fs/dirs` (folder picker: absolute path, visible subfolders only). `/api/info` says `configured` and `config_origin`.
 
-### T4. Configurações screen
+### T4. Settings screen
 
 Generated from the JSON schema: one group per section; number fields with the schema range, choices for closed values, switches for booleans, a folder picker for paths, JSON for maps. Each field shows its description, its default, and its error next to it. History with what changed and a restore button. Opens by itself when nothing is configured.
 

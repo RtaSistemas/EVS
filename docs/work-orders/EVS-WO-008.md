@@ -5,20 +5,14 @@
 | Repository | `rtasistemas/evs` (EmuPipeline) |
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `9cb090d` (2026-12-06) |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese. |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Rules | D13, D14, D15 (every test is born red; mutation gate stays at zero). |
 | Version | v1 (2026-12-06) |
 | **Status** | **Done except Redump and upload (2026-12-06).** The panel card for DATs and the pack is T4 (done). The real source URLs are unverified from the build sandbox: run `emupipeline dats check` with internet. |
 
-## Resumo (pt-BR)
-
-**Tema:** buscar arquivos DAT na internet, do mesmo jeito que se buscam as ferramentas, e empacotar tudo que foi baixado para um backup.
-
-**O que ficou decidido e feito:** `emupipeline dats list|fetch|status|check` baixa DATs do FBNeo, do libretro e do MAME (GitHub), confere que é um DAT de verdade, guarda cada versão antiga (nunca apaga) e registra tudo em `dats.lock.json`. `emupipeline archive pack` reúne ferramentas e DATs baixados numa pasta com `MANIFEST.json` (de onde veio cada arquivo), `SHA256SUMS` e um README, confere antes e depois; `archive verify` confere um pacote. **Nada é enviado a lugar nenhum.** O envio ao Internet Archive só será feito quando o dono pedir, com a conta dele. **Painel:** cartão "DATs da internet" (baixar, ver o estado de cada arquivo, empacotar com "só mostrar" ligado por padrão). **Pendente:** fonte Redump, conferir as URLs reais com `dats check`, e o dono conferir as licenças de redistribuição (No-Intro/Redump). **Status:** concluída, menos Redump e envio.
-
 ## Open items (2026-12-10)
 
-1. **Owner:** run `emupipeline dats check` on a machine with internet. The GitHub URLs and the MAME file pattern (`mame<versão>lx.zip`) were never reached from the build sandbox; nothing was downloaded for real.
+1. **Owner:** run `emupipeline dats check` on a machine with internet. The GitHub URLs and the MAME file pattern (`mame<version>lx.zip`) were never reached from the build sandbox; nothing was downloaded for real.
 2. **Waiting for the owner's go-ahead:** Redump source, and `archive upload` to the Internet Archive (official `ia` CLI, the owner's account; never from the sandbox). The owner also checks the redistribution terms first.
 
 ## Owner decision (2026-12-06)

@@ -5,16 +5,10 @@
 | Repository | `rtasistemas/evs` (EmuPipeline) |
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `12c22fa` (2026-12-04) |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese (as `CLAUDE.md` shows). |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Rules | D13 (one tool per function), D14 (one implementation per function), D15 (every test is born red; mutation gate stays at zero). |
 | Version | v1 (2026-12-04) |
 | **Status** | **Done (2026-12-04)**, commits `6ae9b6a`…(this T3/T4 commit). Every DoD item is met. Found on the way: `scan()` gave zero files under a hidden parent (Flatpak paths). |
-
-## Resumo (pt-BR)
-
-**Tema:** originais ao lado do arquivo, um só percorredor de pastas, rota do upscale ligada.
-
-**O que ficou decidido e feito:** o arquivo que um step substitui vai para `.emupipeline-original/` na própria pasta (com `noload.txt`, que o ES-DE 3.1 ou mais novo ignora); não existe mais lixeira separada; todas as leituras de pasta passam por `walk_files`; a "rota" do upscale (pula imagem vazia ou já grande, amplia pixel art por vizinho mais próximo) passa a vir ligada. **Status:** concluída.
 
 ## Owner decisions (2026-12-04)
 
@@ -43,7 +37,7 @@ A discarded file goes to `<folder of the file>/.emupipeline-original/<run_id>/fi
 
 ### T2. Words the user reads
 
-Messages, step descriptions, CLI help and the panel say "pasta de originais" (`.emupipeline-original`). The command stays `emupipeline trash …` (no rename; the README says so).
+Messages, step descriptions, CLI help and the panel say "folder of originals" (`.emupipeline-original`). The command stays `emupipeline trash …` (no rename; the README says so).
 
 ### T3. `upscale.route` on by default
 

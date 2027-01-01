@@ -6,22 +6,16 @@
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `20274e6` (2026-12-04) |
 | Replaces | EVS-WO-002 (closed without execution; its image work is rewritten here under the new principle) |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | Code, commits and this order in English. `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI stay in Portuguese. |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Execution order | Follow "Order and size" at the end. |
 | Version | v1 (2026-12-04) |
 | **Status** | **Done (2026-12-04)**, commits `b908727`…(this T16 commit). Every DoD item below is met; mutation testing gates all eight modules, not only `trash`, `paths`, `presets`. Deviations: commit bodies are in Portuguese, following the `CLAUDE.md` examples, not English as this order asked; the D16/D17 commits change no behaviour and have no red run. Open for the owner: trash location (hidden folder next to the file, see D16: ES-DE shows hidden folders by default); `upscale.route` default (`false`; `true` recommended). WebP conversion flattened transparency on white: fixed after closing (the owner called it wrong); the WebP now keeps alpha. |
 
-## Resumo (pt-BR)
-
-**Tema:** uma ferramenta por função e uma implementação por função.
-
-**O que ficou decidido e feito:** imagem só pelo ImageMagick (o Pillow saiu); ampliação só pelo upscayl-bin, com modelos fixados; presets de restauração escolhidos medindo o erro; triagem de imagens (vazias, borradas, pequenas, duplicadas) que só relata; normalizar capas, logos e telas para o tamanho do aparelho; hash, programa externo e leitura de pasta cada um em um lugar só; todo teste nasce vermelho e o teste de mutação dos módulos de segurança fica em zero sobreviventes. **Status:** concluída.
-
 ## The principle (owner's definition)
 
-> Não faz sentido ter duas ferramentas para a mesma coisa e uma de fallback.
-> Preciso do melhor e mais otimizado para a tarefa e ser especialista nesse.
-> Fonte única de funções.
+> It makes no sense to have two tools for the same thing and one as a fallback.
+> I need the best and most optimized one for the task, and to be a specialist in it.
+> One source for each function.
 
 In practice:
 
@@ -55,7 +49,7 @@ In practice:
 | E2 | Neural upscale | **Two engines**: `waifu2x-ncnn-vulkan` and `realesrgan-ncnn-vulkan` (both pinned, 2022 builds). Real-ESRGAN runs with no `-n`, so it uses its default model `realesr-animevideov3` (a fast anime-video model), not the best one for box art. | `steps/step_upscale.py:47-115`, `tools/manifest.py:145-158,312-345` |
 | E3 | Config validation | `pydantic` **or** a basic fallback check when pydantic is not installed (`_PYDANTIC = False`). | `core/config_schema.py:18-26` |
 | E4 | Open a folder from the panel | `xdg-open` **or** `open` (macOS). macOS is out of scope. | `web/server.py:503-508` |
-| E5 | Sharpen when Pillow is missing | "Pillow não instalado — pós-processamento ignorado": the step continues with less work. | `steps/step_upscale.py:131-135` |
+| E5 | Sharpen when Pillow is missing | "Pillow not installed: post-processing ignored": the step continues with less work. | `steps/step_upscale.py:131-135` |
 
 ### 1.2 Duplicate implementations
 
@@ -106,7 +100,7 @@ Add each to `docs/DECISIONS.md` in the task that implements it.
 ### T0. Write the rules down and enforce them
 
 **Do.**
-1. `CLAUDE.md`: D13, D14, D15 in a new section "Princípios", each with the test that enforces it.
+1. `CLAUDE.md`: D13, D14, D15 in a new section "Principles", each with the test that enforces it.
 2. `docs/DECISIONS.md`: D13–D15.
 3. Convention tests (AST), each first written against today's code and seen failing on the copies listed in E6–E8, E10; they pass only after T1:
    - `hashlib.sha256()`/`sha1()` on file content only in `core/hashing.py`;
@@ -198,11 +192,11 @@ New manual step `image_triage`. One `magick identify -format` call per image giv
 
 ### T11. Before/after preview in the panel
 
-`POST /api/imaging/preview {preset, image}` (image relative to a configured image folder, checked with `core.paths.ensure_within`), result in `base_dir/.cache/previews/` (bounded), served by id only. Panel: "Ver prévia" with a slider. Tests: path outside → 400; `..` → 400; cache never over its limit; browser test shows two images.
+`POST /api/imaging/preview {preset, image}` (image relative to a configured image folder, checked with `core.paths.ensure_within`), result in `base_dir/.cache/previews/` (bounded), served by id only. Panel: "Show preview" with a slider. Tests: path outside → 400; `..` → 400; cache never over its limit; browser test shows two images.
 
 ### T12. Normalize for the frontend and restoration presets
 
-`image_normalize` step with per-media profiles (box, fit, trim, transparent background, sRGB, strip) and device variants (`deck`, `tv`). Built-in restoration presets (`scan_antigo`, `capa_desbotada`, `jpeg_ruim`), all from T9 operations. Integration: a synthetic logo on white comes out trimmed with alpha; a noisy, color-cast synthetic image has lower RMSE to its clean original after `scan_antigo`.
+`image_normalize` step with per-media profiles (box, fit, trim, transparent background, sRGB, strip) and device variants (`deck`, `tv`). Built-in restoration presets (`old_scan`, `faded_cover`, `bad_jpeg`), all from T9 operations. Integration: a synthetic logo on white comes out trimmed with alpha; a noisy, color-cast synthetic image has lower RMSE to its clean original after `old_scan`.
 
 ### T13. Frontend spike (ES-DE)
 

@@ -5,16 +5,10 @@
 | Repository | `rtasistemas/evs` (EmuPipeline) |
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `e9c7bdc` (2026-12-04), after EVS-WO-001 |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | Code, commits and this order in English. `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI stay in Portuguese. |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Execution order | Follow the table "Order and size" at the end. Do not start a row before the previous row is merged. |
 | Version | v1 (2026-12-04) |
-| **Status** | **Encerrada sem execução (2026-12-04).** Substituída pela [EVS-WO-003](EVS-WO-003.md): o dono definiu o princípio "uma ferramenta por função, sem fallback" (Pillow sai, ImageMagick fica; um upscaler só). As frentes de imagem desta ordem foram reescritas lá sobre esse princípio. |
-
-## Resumo (pt-BR)
-
-**Tema:** pós-processamento de imagens com ImageMagick.
-
-**Status:** encerrada sem execução. Você definiu o princípio "uma ferramenta por função, sem fallback", e o trabalho foi reescrito na EVS-WO-003.
+| **Status** | **Closed without execution (2026-12-04).** Replaced by [EVS-WO-003](EVS-WO-003.md): the owner set the principle "one tool per function, no fallback" (Pillow goes, ImageMagick stays; one upscaler only). The image work of this order was written again there on that principle. |
 
 **Goal.** Today the project uses images for three things only: convert to WebP, check that the WebP decodes, and apply one fixed sharpen filter after the upscale. This order adds six capabilities, all built on ImageMagick:
 
@@ -119,7 +113,7 @@ Add each to `docs/DECISIONS.md` in the task that implements it.
 ### T2. Read-only triage step
 
 **Do.**
-1. New step `image_triage` (manual, `destructive=False`, group "Imagens"). It only reads images and writes a report and the cache (D10, D11).
+1. New step `image_triage` (manual, `destructive=False`, group "Pictures"). It only reads images and writes a report and the cache (D10, D11).
 2. Measurements per image, with one `magick` call per image where possible (`identify -format` with `%w %h %k %[fx:mean] %[fx:standard_deviation]`, plus a Laplacian variance for blur, plus the perceptual hash):
 
    | Measure | Class | Config key (default from D12) |
@@ -179,7 +173,7 @@ Add each to `docs/DECISIONS.md` in the task that implements it.
    | `strip` | — | `-strip` |
 
 2. Config: `image_presets: {name: [operation, …]}`. Each item is `name` or `{name: {param: value}}`. Validation in the schema: unknown operation or parameter out of range is refused at load, with the field name.
-3. Built-in presets (overridable): `nitidez_suave`, `nitidez_forte`, `pixel_art`, `capa_restaurada`, `logo_transparente`.
+3. Built-in presets (overridable): `sharpen_light`, `sharpen_strong`, `pixel_art`, `restored_cover`, `transparent_logo`.
 4. Compatibility: `upscale.unsharp` maps to a one-step preset (`unsharp` with the same values) and `upscale.post_process: true` uses it. The Pillow sharpen path is removed (E2). `upscale.post_preset` selects another preset.
 5. New step `image_presets` (manual): applies a preset to a folder. Output to `paths.output_imgs_processed/<preset>/…` (D9). With `replace_source: true`: write to a temporary file, verify (`verify.image` + same aspect unless the preset resizes), then `atomic_write(..., discard_existing=…)`.
 
@@ -193,7 +187,7 @@ Add each to `docs/DECISIONS.md` in the task that implements it.
 **Do.**
 1. `POST /api/imaging/preview` with `{preset, image}`: `image` is a path **relative to a configured image folder** (checked with `core.paths.ensure_within`; anything else → 400). The server writes the result into a cache folder under `base_dir/.cache/previews/` (bounded size, oldest deleted first) and returns two URLs.
 2. `GET /api/imaging/preview/{id}`: serves only files from that cache folder, by id (no path in the URL).
-3. Panel: in the step options of `image_presets` and `upscale_images`, a "Ver prévia" button: pick an image (list from the configured folders), see before and after side by side, with a slider.
+3. Panel: in the step options of `image_presets` and `upscale_images`, a "Show preview" button: pick an image (list from the configured folders), see before and after side by side, with a slider.
 4. The preview never writes outside the cache folder. Origin check and CSP from EVS-WO-001 T15 apply (no CSP change: E10).
 
 **Acceptance.** `tests/unit/test_web_server.py`: a path outside the image folders → 400; `..` → 400; a preview id that does not exist → 404; the cache folder never grows over its limit. Browser test (`tests/e2e/test_panel_browser.py`): the preview opens and shows two images.
@@ -224,11 +218,11 @@ Add each to `docs/DECISIONS.md` in the task that implements it.
 ### T7. Restoration presets
 
 **Do.**
-1. Built-in presets for old images, made from T4 operations: `scan_antigo` (deskew, trim, auto-level, white balance, light denoise), `capa_desbotada` (auto-gamma, contrast stretch, modulate saturation), `jpeg_ruim` (denoise, then light unsharp).
+1. Built-in presets for old images, made from T4 operations: `old_scan` (deskew, trim, auto-level, white balance, light denoise), `faded_cover` (auto-gamma, contrast stretch, modulate saturation), `bad_jpeg` (denoise, then light unsharp).
 2. For heavy JPEG artifacts, the preset can call the upscaler at ×1 or ×2 with a noise level (waifu2x `-n 2/3`) before the ImageMagick operations. This needs the neural step as an operation type `neural_denoise`, run through the same tool location rules as the upscale.
 3. Document in the README which preset to use for which problem, with an example image pair (synthetic) per preset.
 
-**Acceptance.** Integration: on a synthetic image with added noise and a color cast, `scan_antigo` lowers the error against the clean original (RMSE before > RMSE after). The original is unchanged (D9).
+**Acceptance.** Integration: on a synthetic image with added noise and a color cast, `old_scan` lowers the error against the clean original (RMSE before > RMSE after). The original is unchanged (D9).
 
 ---
 

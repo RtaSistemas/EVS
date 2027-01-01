@@ -107,7 +107,7 @@ The settings are with each step: [pictures](steps-images.md) and [videos](steps-
 | Setting | Default | Meaning |
 |---|---|---|
 | `catalog.full_hash_max_mb` | `1024` | A larger file gets only a quick fingerprint. `0`: full hash for all files. |
-| `catalog.system_aliases` | empty | Your folder names. Example: `{"Jogos PS1": "psx"}`. |
+| `catalog.system_aliases` | empty | Your folder names. Example: `{"My PS1 games": "psx"}`. |
 | `catalog.ignore_dirs` | empty | More folders to skip. `*` and `?` are wildcards. `!name` reads a folder that is normally skipped. |
 | `catalog.ignore_files` | empty | File names to skip. Example: `*.bak`. |
 | `catalog.ignore_extensions` | empty | More extensions to skip. `!ogg` reads an extension that is normally skipped. |

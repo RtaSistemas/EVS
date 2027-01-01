@@ -5,16 +5,10 @@
 | Repository | `rtasistemas/evs` (EmuPipeline) |
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `0de73c7` (2026-12-03) |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | Code, commits and this order in English. `CLAUDE.md`, `CHANGELOG.md` and the UI stay in Portuguese. |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Execution order | Follow the table "Order and size" at the end. Do not start a row before the previous row is merged. |
 | Version | v2 (2026-12-04). Changes from v1 are listed in the last section. |
-| **Status** | **Concluída (2026-12-04)**, commits `6d935f4`…`e9c7bdc`, CI verde. Desvios: um branch só (não há `main`; nenhum PR), Python mínimo 3.11, nota de migração do config em DEBUG. Pendências registradas: ffmpeg, ImageMagick e igir sem versão fixa (ImageMagick resolvido na EVS-WO-003); 41 achados de complexidade suprimidos com motivo; teste de navegador pulado no CI; RVZ não testado com o `dolphin-tool` real. |
-
-## Resumo (pt-BR)
-
-**Tema:** tornar seguras as operações que mexem nos seus arquivos e tornar a compilação reproduzível.
-
-**O que ficou decidido e feito:** nada é apagado direto (vai para uma pasta de originais e dá para restaurar); a saída de um step é conferida lendo o conteúdo antes de descartar o original; caminhos perigosos (`/`, a home) são recusados; um lote em que tudo falha para sozinho (disjuntor); ferramentas externas têm versão e checksum fixados; o painel recusa pedidos de fora (Origin) e não usa nada inline (CSP); a suíte de testes nunca toca a sua configuração real. **Status:** concluída.
+| **Status** | **Done (2026-12-04)**, commits `6d935f4`…`e9c7bdc`, CI green. Deviations: one branch only (there is no `main`; no pull request), minimum Python 3.11, migration note of the config in DEBUG. Recorded as open: ffmpeg, ImageMagick and igir without a fixed version (ImageMagick solved in EVS-WO-003); 41 findings of complexity suppressed with a reason; browser test skipped in the CI; RVZ not tested with the real `dolphin-tool`. |
 
 ---
 
@@ -61,8 +55,8 @@ All facts below were checked on `0de73c7` on 2026-12-04.
 | E8 | DAT cache is `pickle`, stored next to the DAT (`<dat>.pickle`). Cache key = SHA-256 of the first 512 KB + last 64 KB for DATs > 10 MB. | `core/dat_manager.py:16,116,136-160` |
 | E9 | Version in 3 places: `pyproject.toml:10`, `__init__.py:5`, `cli.py:251` (literal string). | — |
 | E10 | CI ignores `uv.lock`: `pip install` with open ranges (`ci.yml:32,65,111,136,174`); `npm install -g igir` without version (`:108`). `uv lock --check` passes today. | `.github/workflows/ci.yml` |
-| E11 | **Proven:** the release binary has no steps. Built with the exact CI command: `--list-steps` prints an empty table, `--step 10 --dry-run` prints "Step '10' não encontrado", `/api/steps` returns `"steps": []`. Adding `--collect-submodules emupipeline` gives 13 steps and a working dry run. | `ci.yml:177-192`, `core/registry.py:56-72` |
-| E12 | The tool installer installs the **newest** release. If the source publishes no checksum, it installs with a warning ("conferido só pelo HTTPS"). | `tools/installer.py:326-341`, `tools/manifest.py:44-49` |
+| E11 | **Proven:** the release binary has no steps. Built with the exact CI command: `--list-steps` prints an empty table, `--step 10 --dry-run` prints "Step '10' not found" (in Portuguese), `/api/steps` returns `"steps": []`. Adding `--collect-submodules emupipeline` gives 13 steps and a working dry run. | `ci.yml:177-192`, `core/registry.py:56-72` |
+| E12 | The tool installer installs the **newest** release. If the source publishes no checksum, it installs with a warning ("checked by HTTPS only"). | `tools/installer.py:326-341`, `tools/manifest.py:44-49` |
 | E13 | Tests are not isolated from the real machine. Without `EMUPIPELINE_CONFIG`, the loader reads `cwd/config.yaml`, **then `<repository root>/config.yaml`** (where the developer keeps the real one). Proven: with a `config.yaml` at the repository root pointing to a sentinel folder, the full suite passes and writes `output/logs/pipeline.log` into the sentinel. The leak comes from the logger's file handler, which stays attached between tests. | `core/config.py:42-56`, `tests/conftest.py:176-191`, `core/logger.py` |
 | E14 | Coverage gate 75 % overall; `omit` excludes `*/cli.py` (3 modules) and `*/__init__.py`. Branch coverage is already on. Measured today: overall 95 % with the 3 `cli.py` included (`cli.py` 57 %, `catalog/cli.py` 97 %, `tools/cli.py` 92 %); `core/` 98 %; destructive steps 96 %. | `pyproject.toml:111,124-125` |
 | E15 | Web panel: `TrustedHostMiddleware` (good). No `Origin` check; no CSP or other security headers. `POST /api/cancel` and `/api/config/reload` take no body, so any web page can call them. | `web/server.py:168-171,224,383` |
@@ -180,7 +174,7 @@ Also remove the `<repository root>/config.yaml` fallback from `core/config.py` (
 - Replace every user-file `unlink`/`rmtree`/`os.remove` in `steps/` with `discard`. Temporary files the step created itself keep using `atomic_write`/`StagingTransaction` cleanup.
 - CLI: `emupipeline trash list`, `emupipeline trash restore <run_id> [--dry-run]`, `emupipeline trash purge --older-than <days>`. Restore refuses to overwrite an existing file and reports it. `list` shows size per run and per volume.
 - Config: `safety.delete_mode: trash | permanent` (default `trash`).
-- Panel and terminal summary: "N arquivos na lixeira (X MB). O espaço só é liberado ao esvaziar a lixeira: `emupipeline trash purge`." The space-saved line of Optimize/Compress shows both numbers: saved after purge, and saved now.
+- Panel and terminal summary: "N files in the trash (X MB). Disk space becomes free only when the trash is emptied: `emupipeline trash purge`." The space-saved line of Optimize/Compress shows both numbers: saved after purge, and saved now.
 
 **Acceptance.**
 - For each destructive step: NORMAL run → files in trash + manifest → `trash restore` → byte-identical originals back (compare SHA-256).
@@ -302,7 +296,7 @@ Set `destructive=True` on clean, compress, optimize, convert, organize, compare,
    - start `--web --no-browser --port <p>` in the background; `curl /api/info` returns 200 and `curl /api/steps` returns a non-empty `steps` list; then stop it.
 6. New weekly workflow `audit.yml`: `uv export --frozen | pip-audit -r /dev/stdin`.
 
-**Acceptance.** All jobs green. `CHANGELOG.md` records E11 as a fixed defect ("o binário de release não tinha nenhum step").
+**Acceptance.** All jobs green. `CHANGELOG.md` records E11 as a fixed defect ("the release binary had no steps").
 
 ### T12. One source for the version
 
@@ -322,9 +316,9 @@ Set `destructive=True` on clean, compress, optimize, convert, organize, compare,
   - ffmpeg: BtbN publishes rolling `latest`/`autobuild-*` releases. Check whether old autobuild releases are removed. If they are, a pinned hash breaks when the build is removed: propose another versioned source (for example a static build with fixed version URLs) before you change the manifest.
   - ImageMagick: the HTML index lists only the current version. Use the versioned archive URL if one exists; otherwise propose an alternative.
   - npm packages (chdman, maxcso, dolphin-tool), igir, 7-Zip, waifu2x, Real-ESRGAN: fixed versions exist; pin them.
-- `install` and `update` default to the pinned version. New flag `--latest` (CLI) and a checkbox in the panel ("Versão mais nova, não testada").
+- `install` and `update` default to the pinned version. New flag `--latest` (CLI) and a checkbox in the panel ("Newest version, not tested").
 - With `--latest`: use the published checksum when it exists. If none exists, **refuse** unless `--allow-unverified` is also given. Record the SHA-256 of what was installed in `<tools root>/tools.lock.json`.
-- `tools doctor` shows, per tool: pinned version, installed version, and "não testada" when they differ.
+- `tools doctor` shows, per tool: pinned version, installed version, and "not tested" when they differ.
 - Panel: `--allow-unverified` is not offered in the panel. Terminal only.
 
 **Acceptance.**

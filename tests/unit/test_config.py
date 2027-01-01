@@ -615,7 +615,7 @@ class TestDescriptions:
         assert missing == []
 
 
-class TestRefusalInPortuguese:
+class TestRefusalInPlainWords:
     """A recusa aparece na tela e no terminal em português (EVS-WO-006 T4)."""
 
     @pytest.mark.parametrize(
