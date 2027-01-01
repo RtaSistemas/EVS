@@ -30,6 +30,8 @@ const { chromium } = require("playwright");
   out.selected = await page.locator(".step-list input:checked").evaluateAll((all) => all.map((i) => i.value));
   out.listTop = await page.evaluate(() => document.querySelector("#step-list").getBoundingClientRect().top);
   out.splitTags = await page.locator(".step-item", { has: step("dat_split") }).locator(".tag").allTextContents();
+  out.missingIcon = await page.locator(".step-item", { has: step("dat_split") }).locator(".tag-missing").first()
+    .evaluate((e) => getComputedStyle(e, "::before").maskImage);
   out.webpTags = await page.locator(".step-item", { has: step("convert_webp") }).locator(".tag").allTextContents();
   await page.click("#btn-preset-pipeline");
   out.leftOut = await page.textContent(".toast");

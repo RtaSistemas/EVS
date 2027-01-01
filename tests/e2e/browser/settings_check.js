@@ -40,7 +40,6 @@ const { chromium } = require("playwright");
       [...document.querySelectorAll(".badge, .tag-missing, .nav-note-warn:not(:empty), #config-alert")]
         .filter((e) => getComputedStyle(e, "::before").maskImage.indexOf("icons/") < 0)
         .map((e) => e.id || e.textContent));
-    out.tagsSeen = await page.locator(".tag-missing").count();
     const waiting = () => [...document.querySelectorAll("main .hint, main .muted, .view .hint, .view .muted, .badge, #pv-image option")]
       .filter((e) => /Carregando|Verificando|Ferramentas…|Clique em/.test(e.textContent)).map((e) => e.id || e.textContent);
     for (let i = 0; i < 20; i += 1) {
