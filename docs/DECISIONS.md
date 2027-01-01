@@ -130,7 +130,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D10. Medidas de imagem ficam em cache no `state.db`
 
-- **Decisão.** A triagem guarda as medidas (`image_facts`) pela chave SHA-256 do conteúdo **e** versão do ImageMagick. Arquivo mudado é medido de novo; arquivo movido, não; ImageMagick novo mede tudo de novo.
+- **Decisão.** A triagem guarda as medidas (`image_measures`) pela chave SHA-256 do conteúdo **e** versão do ImageMagick. Arquivo mudado é medido de novo; arquivo movido, não; ImageMagick novo mede tudo de novo.
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_triage.py::TestStep::test_second_run_uses_the_cache`, `::test_changed_file_is_measured_again`.
 
@@ -148,12 +148,13 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
   |---|---|---|
   | `min_long_side` | 640 | `small` abaixo (só no relatório; o upscale usa `upscale.max_long_side`, D29) |
   | `blank_stddev` | 0,02 | `blank` abaixo (desvio do brilho) |
-  | `blur_sharpness` | 0,005 | `blurry` abaixo |
-  | `pixel_art_max_colors` / `pixel_art_min_sharpness` | 256 / 0,05 | `pixel_art`: poucas cores **e** bordas duras |
-  | `dhash_distance` | 6 | duplicatas até esta distância (de 64 bits) |
+  | `blur_detail` | 0,45 | `blurry` abaixo (detalhe fino ÷ detalhe médio) |
+  | `pixel_art_max_colors` | 256 | `pixel_art`: poucas cores **e** contornos sem meio-tom |
+  | `dhash_distance` | 6 | candidatas a duplicata; quem decide é a comparação dos pixels (16x16) |
 
 - **Como foi medido.** Conjunto sintético gerado na hora pelo próprio teste (nada de arte de jogo no repositório), cada imagem com a classe esperada. Nitidez = RMSE entre a imagem (cinza, até 512 px) e ela mesma borrada `0x2`. A primeira tentativa (variância do Laplaciano no build HDRI) deu valores sem sentido e foi descartada.
 - **Data.** 2026-12.
+- **Refeito em 2027-01-01** com as artes do box3d: a nitidez antiga (um valor absoluto) deixava passar capas borradas; foto em cinza e PNG de 256 cores saíam como pixel art; 64 moldes transparentes formavam um grupo de duplicadas. Nitidez agora = RMSE do borrão `0x1` ÷ RMSE do borrão `0x2`, que não depende do contraste. Números em `docs/EVIDENCE.md`, step 15.
 - **Reabrir se.** Imagens reais caírem na classe errada: acrescente o caso ao conjunto e ajuste.
 - **Testes.** `tests/integration/test_triage_real.py::test_calibration_set`.
 

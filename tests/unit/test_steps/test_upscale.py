@@ -19,6 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from tests.conftest import measured
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 PNG = (FIXTURES / "valid.png").read_bytes()
@@ -333,8 +334,8 @@ class TestSharpen:
 class TestRoute:
     """upscale.route: a triagem decide o que cada imagem precisa (WO-003 T10)."""
 
-    def _measures(self, env: Any, sizes: dict[str, tuple[int, int, int, str, str]]) -> None:
-        """nome → (largura, altura, cores, desvio, nitidez) que o magick simulado responde."""
+    def _measures(self, env: Any, sizes: dict[str, tuple[int, int, int, float, bool]]) -> None:
+        """nome → (largura, altura, cores, desvio, contorno duro) que o magick simulado responde."""
 
         # Conteúdos diferentes: o cache da triagem é por conteúdo (iguais = mesma medida).
         def answer(cmd: list[str]) -> Any:  # noqa: PLR0911 — uma resposta por tipo de comando
@@ -342,17 +343,14 @@ class TestRoute:
                 return (0, "Version: ImageMagick 7.1.2-35", "")
             name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
             own = name.startswith(".")  # .sf2.src.png e .sf2.raw.png: o step mede as dele
-            w, h, colors, sd, sharp = sizes.get(name, (320, 240, 5000, "0.2", "0.03"))
+            w, h, colors, sd, hard = sizes.get(name, (320, 240, 5000, 0.2, False))
             if own:
                 return env.magick(cmd)
             if cmd[1] == "identify":
-                if "%k" in cmd:  # só a contagem de cores (amostra)
-                    return (0, str(colors), "")
-                return (0, f"PNG {w} {h} {colors} 0.5 {sd}\n", "")
-            if "-compare" in cmd:
-                return (0, sharp, "")
-            if cmd[-1] == "gray:-":
-                return (0, bytes(range(9)) * 8, b"")
+                return (0, f"PNG {w} {h}\n", "")
+            known = measured(cmd, size=(w, h), colors=colors, spread=sd, contrast=sd, hard=hard)
+            if known:
+                return known
             return env.magick(cmd)
 
         env.programs.on("magick", answer)
@@ -381,7 +379,7 @@ class TestRoute:
         assert config_factory().schema.upscale.route is True
 
     def test_route_off_upscales_everything(self, env: Any) -> None:
-        self._measures(env, {"sf2.png": (1920, 1080, 5000, "0.2", "0.03")})
+        self._measures(env, {"sf2.png": (1920, 1080, 5000, 0.2, False)})
         env.make(post_preset=None, route=False)().run()
         assert len(_calls(env)) == 2
 
@@ -400,7 +398,7 @@ class TestRoute:
     def test_only_larger_than_the_limit_is_skipped(
         self, env: Any, route: bool, size: tuple[int, int], limit: dict[str, int], enlarged: bool
     ) -> None:
-        self._measures(env, {"sf2.png": (*size, 5000, "0.2", "0.03")})
+        self._measures(env, {"sf2.png": (*size, 5000, 0.2, False)})
         up = env.make(post_preset=None, route=route, **limit)()
         up.run()
         assert up.get_stats().get("skipped_large_enough", 0) == (0 if enlarged else 1)
@@ -408,7 +406,7 @@ class TestRoute:
 
     def test_too_large_is_skipped_by_the_header_alone(self, env: Any) -> None:
         """Medir uma imagem de 12 MP levava 40 s, para depois pulá-la pelo tamanho."""
-        self._measures(env, dict.fromkeys(("sf2.png", "kof97.png"), (5000, 9, 9, "0", "0")))
+        self._measures(env, dict.fromkeys(("sf2.png", "kof97.png"), (5000, 9, 9, 0.0, False)))
         env.make(post_preset=None, route=True)().run()
         images = [c for c in env.programs.called("magick") if c[1] != "-version"]
         assert len(images) == 2 and all("-ping" in c for c in images)
@@ -416,7 +414,7 @@ class TestRoute:
     @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
     def test_an_almost_plain_picture_is_enlarged_too(self, env: Any, mode: ExecutionMode) -> None:
         """Decisão do dono (2026-12-31): imagem quase de uma cor só não é pulada."""
-        self._measures(env, {"kof97.png": (320, 240, 1, "0.0", "0.0")})
+        self._measures(env, {"kof97.png": (320, 240, 1, 0.0, False)})
         up = env.make(post_preset=None, route=True)(mode=mode)
         up.run()
         done = "upscaled" if mode == ExecutionMode.NORMAL else "dry_run"
@@ -424,7 +422,7 @@ class TestRoute:
         assert not [k for k in up.get_stats() if k.startswith("skipped")]
 
     def test_pixel_art_is_scaled_by_nearest_neighbour(self, env: Any) -> None:
-        self._measures(env, {"sf2.png": (320, 224, 40, "0.3", "0.12")})
+        self._measures(env, {"sf2.png": (320, 224, 40, 0.3, True)})
         up = env.make(post_preset=None, route=True, scale=3)()
         up.run()
         called = [_given(c) for c in _calls(env)]
@@ -441,8 +439,8 @@ class TestSimulationMatchesTheRealRun:
 
     _measures = TestRoute._measures
     SIZES = {
-        "sf2.png": (5000, 1080, 5000, "0.2", "0.03"),
-        "kof97.png": (320, 224, 40, "0.3", "0.12"),
+        "sf2.png": (5000, 1080, 5000, 0.2, False),
+        "kof97.png": (320, 224, 40, 0.3, True),
     }
 
     def test_dry_run_tells_skips_and_pixel_art(self, env: Any) -> None:

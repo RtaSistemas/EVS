@@ -9,6 +9,16 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 15, triagem de imagens (2027-01-01)
+
+- Borradas: a medida antiga deixava passar a maioria das capas borradas; a nova não depende do contraste.
+- Pixel art: foto em tons de cinza e PNG de 256 cores não entram mais. No step 7 elas seriam ampliadas com pixels estourados.
+- Duplicadas: os pixels são comparados. Antes, 64 artes diferentes formavam um grupo só.
+- Estragadas: arquivo vazio, cortado ou que não é imagem aparece no relatório, com o motivo.
+- Relatório e painel: pasta e tamanho de cada imagem; pixel art também no HTML; nome que não é UTF-8 não derruba o relatório.
+- Mais rápido: 223 artes em 37 s (eram 144 s); na segunda vez, 1,5 s (eram 26 s).
+- Configuração: `imaging.triage.blur_detail` no lugar de `blur_sharpness` e `pixel_art_min_sharpness` (a migração avisa se você tinha mudado).
+
 ### 🔬 Revisão com prova real: step 6, converter para WebP (2027-01-01)
 
 - Cor mais fiel (*sharp YUV*) com a mesma qualidade 85 e o mesmo tempo; vale também para upscale, presets e normalizar.

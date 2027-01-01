@@ -18,6 +18,8 @@ magick (ele troca `%d`/`%o`/`%x` pelo número da cena: `50%d off.png` vira
 from __future__ import annotations
 
 import functools
+import itertools
+import math
 import os
 import re
 import shutil
@@ -54,9 +56,13 @@ class ImageStats:
     width: int
     height: int
     colors: int  # cores diferentes
-    mean: float  # brilho médio, 0–1
     stddev: float  # desvio do brilho, 0–1 (≈ 0: imagem vazia)
-    sharpness: float  # quanto a imagem muda ao ser borrada (≈ 0: sem detalhe)
+    contrast: float  # do ponto mais escuro ao mais claro, 0–1
+    sharpness: (
+        float  # detalhe fino ÷ detalhe médio (nítida: acima de 0,55; borrada: abaixo de 0,45)
+    )
+    hard_edges: bool  # as cores mudam de uma vez, sem meio-tom (pixel art)
+    look: bytes  # a imagem em 16x16 (os R, os G e os B), para achar as parecidas
 
 
 @dataclass(frozen=True)
@@ -211,8 +217,8 @@ def _error(result: subprocess.CompletedProcess[str]) -> str:
 _SAME_SHARE = 0.6
 _SAME_FLOOR = 0.05
 
-_SAMPLE_SIDE = 512  # amostra para contar cores (pixels de lado)
-_FEW_COLORS = 4096  # até aqui, conta as da imagem inteira (limite de pixel_art_max_colors)
+_SAMPLE_SIDE = 512  # as medidas da triagem são feitas neste tamanho (pixels de lado)
+_FEW_COLORS = 4096  # até aqui, olha os contornos (limite de pixel_art_max_colors)
 
 
 def identify(path: Path, *, parallel: bool = False) -> ImageInfo:
@@ -418,97 +424,121 @@ def rmse(a: Path, b: Path) -> float:
 
 def measure(path: Path, *, parallel: bool = False) -> ImageStats:
     """
-    Medidas para a triagem.
+    Medidas para a triagem, com uma leitura da imagem (em pé, sobre cinza onde é transparente).
 
-    Cores: exatas até `_FEW_COLORS`; acima disso, pelo menos as contadas numa amostra do
-    meio da imagem (contar todas em 12 MP leva meio minuto, e só importa se são poucas).
-
-    Nitidez = RMSE entre a imagem (em cinza, até 512 px) e ela mesma borrada
-    (0x2): imagem nítida muda muito, imagem já borrada quase nada.
+    - Cores: de uma amostra espalhada de até 512 px (exatas numa imagem até esse tamanho).
+    - Nitidez: quanto a imagem (em cinza, até 512 px) muda borrada de leve (0x1), dividido
+      por quanto muda borrada mais forte (0x2). Não depende do contraste: uma capa escura e
+      nítida e uma capa clara e nítida dão o mesmo.
     """
     with _SafeNames() as names:
-        return _measure(file_arg(names.src(path)), parallel=parallel)
+        return _measure(file_arg(names.src(path)) + "[0]", parallel=parallel)
 
 
-def _many_colors(arg: str, info: ImageInfo, *, parallel: bool) -> int | None:
-    """Cores na amostra do meio, se já passam de `_FEW_COLORS`; None: é preciso contar tudo."""
-    side = _SAMPLE_SIDE
-    if info.width * info.height <= side * side:
-        return None
-    x, y = max(0, (info.width - side) // 2), max(0, (info.height - side) // 2)
-    sample = run_magick(
-        ["identify", "-format", "%k", f"{arg}[{side}x{side}+{x}+{y}]"], parallel=parallel
-    )
-    if sample.returncode != 0:
-        raise ImagingError(_error(sample))
-    colors = int(sample.stdout.split()[0])
-    return colors if colors > _FEW_COLORS else None
+_LOOK_SIDE = 16
+_LOOK_BYTES = _LOOK_SIDE * _LOOK_SIDE * 3
+# Depois de reduzir: na imagem inteira, metade do tempo da triagem ia nisto.
+_OPAQUE = ("-background", "#808080", "-alpha", "remove", "-alpha", "off",
+           "-colorspace", "sRGB")  # fmt: skip
 
 
-def _measure(arg: str, *, parallel: bool) -> ImageStats:
-    """As chamadas de `measure` (`arg` já é o argumento do magick)."""
-    first = f"{arg}[0]"
-    colors = _many_colors(arg, _identify(arg, parallel=parallel), parallel=parallel) or "%k"
+def _changed_by_blur(sigma: int) -> list[str]:
+    """Escreve quanto a última imagem da lista muda ao ser borrada (e deixa a lista igual)."""
+    return ["(", "+clone", "(", "+clone", "-blur", f"0x{sigma}", ")", "-metric", "RMSE",
+            "-compare", "-format", "%[distortion] ", "-write", "info:-", "+delete", ")"]  # fmt: skip
+
+
+def _measure(first: str, *, parallel: bool) -> ImageStats:
+    """A chamada de `measure`: as medidas em texto e, no fim, os pixels 16x16."""
+    small = f"{_SAMPLE_SIDE}x{_SAMPLE_SIDE}>"
     r = run_magick(
-        [
-            "identify",
-            "-format",
-            f"%m %w %h {colors} %[fx:mean] %[fx:standard_deviation]\n",
-            first,
-        ],
+        [first, "-auto-orient", "-format", "%m %w %h ", "-write", "info:-",
+         "(", "+clone", "-sample", small, *_OPAQUE, "-format", "%k ", "-write", "info:-",
+         "+delete", ")",
+         "-resize", small, *_OPAQUE,
+         "(", "+clone", "-colorspace", "gray", "-format",
+         "%[fx:standard_deviation] %[fx:maxima-minima] ", "-write", "info:-",
+         *_changed_by_blur(1), *_changed_by_blur(2), "+delete", ")",
+         "-resize", f"{_LOOK_SIDE}x{_LOOK_SIDE}!", "-channel", "RGB", "-separate",
+         "-append", "-depth", "8", "gray:-"],
         parallel=parallel,
-    )
-    if r.returncode != 0:
-        raise ImagingError(_error(r))
-    fmt, w, h, k, mean, sd = r.stdout.split()[:6]
-    blur = run_magick(
-        [
-            first,
-            "-resize",
-            "512x512>",
-            "-colorspace",
-            "gray",
-            "(",
-            "+clone",
-            "-blur",
-            "0x2",
-            ")",
-            "-metric",
-            "RMSE",
-            "-compare",
-            "-format",
-            "%[distortion]",
-            "info:",
-        ],
-        parallel=parallel,
-    )
-    if blur.returncode != 0:
-        raise ImagingError(_error(blur))
-    return ImageStats(fmt, int(w), int(h), int(k), float(mean), float(sd), float(blur.stdout))
+        text=False,
+    )  # fmt: skip
+    out = bytes(r.stdout)
+    fields = out[:-_LOOK_BYTES].split()
+    if r.returncode != 0 or len(fields) != 8:
+        err = bytes(r.stderr).decode(errors="replace").strip()[-200:]
+        raise ImagingError(err or "o magick não devolveu as medidas")
+    fmt, w, h, k = fields[0].decode(), int(fields[1]), int(fields[2]), int(fields[3])
+    spread, contrast, fine, coarse = map(float, fields[4:])
+    hard = k <= _FEW_COLORS and _hard_edges(first, w, h, parallel=parallel)
+    sharpness = fine / coarse if coarse else 0.0
+    return ImageStats(fmt, w, h, k, spread, contrast, sharpness, hard, out[-_LOOK_BYTES:])
 
 
-def dhash(path: Path, *, parallel: bool = False) -> int:
+_ROWS = 128  # linhas da imagem lidas para ver os contornos
+_EDGE = 32  # diferença de brilho (de 255) que conta como contorno
+_NATIVE_SIDE = 1024  # acima disto nenhum console desenhava: pixel art só se foi ampliada
+_SOFT_EDGES = 0.4  # contornos com um meio-tom no meio: pixel art mede até 0,16; capa, 0,45 ou mais
+_SOFT_LINES = 0.25  # o mesmo, entre duas áreas lisas (a borda suave de um logo): até 0,19 × 0,40
+_BUSY = 0.015  # mudanças de cor por pixel da linha: pixel art mede 0,02 ou mais
+_GRADIENT = 0.05  # mudanças de até 3 níveis: pixel art mede até 0,02
+
+
+def _hard_edges(first: str, width: int, height: int, *, parallel: bool) -> bool:
     """
-    Hash perceptual de 64 bits (dHash): cinza 9x8, cada bit diz se um pixel é
-    mais claro que o vizinho da direita. Imagens parecidas têm hashes próximos.
+    As cores mudam de uma vez, como em pixel art?
+
+    Poucas cores não bastam: uma foto em tons de cinza tem no máximo 256, e um PNG
+    reduzido a 256 cores também. Neles o contorno passa por um meio-tom.
     """
-    with _SafeNames() as names:
-        first = file_arg(names.src(path)) + "[0]"
-        r = run_magick(
-            [first, "-colorspace", "gray", "-resize", "9x8!", "-depth", "8", "gray:-"],
-            parallel=parallel,
-            text=False,
-        )
+    rows = min(height, _ROWS)
+    r = run_magick(
+        [first, "-auto-orient", "-sample", f"{width}x{rows}!", *_OPAQUE, "-colorspace", "gray", "-depth", "8",
+         "gray:-"],
+        parallel=parallel,
+        text=False,
+    )  # fmt: skip
     px = bytes(r.stdout)
-    if r.returncode != 0 or len(px) != 72:
-        err = bytes(r.stderr).decode(errors="replace")[-200:]
-        why = err or f"o magick devolveu {len(px)} bytes; esperava 72 (9x8 em cinza)"
-        raise ImagingError(f"dHash: {why}")
-    bits = 0
-    for row in range(8):
-        for col in range(8):
-            bits = (bits << 1) | (px[row * 9 + col] > px[row * 9 + col + 1])
-    return bits
+    if r.returncode != 0 or len(px) != width * rows:
+        raise ImagingError(bytes(r.stderr).decode(errors="replace").strip()[-200:])
+    return _hard_lines([px[y * width : (y + 1) * width] for y in range(rows)])
+
+
+def _hard_lines(lines: list[bytes]) -> bool:
+    """`_hard_edges` a partir das linhas em cinza."""
+    width = len(lines[0])
+    block = changes = slight = 0
+    for line in lines:
+        for x, (a, b) in enumerate(itertools.pairwise(line), 1):
+            if a != b:
+                block = math.gcd(block, x)
+                changes += 1
+                slight += abs(a - b) <= 3
+        if block == 1 and width > _NATIVE_SIDE:
+            return False
+    if changes * block < _BUSY * width * len(lines):  # meia dúzia de retângulos não é um desenho
+        return False
+    if block > 1:  # todo pixel virou um bloco: pixel art ampliada um número inteiro de vezes
+        return True
+    return slight <= _GRADIENT * changes and _few_half_tones(lines)
+
+
+def _few_half_tones(lines: list[bytes]) -> bool:
+    """Quase todo contorno vai de uma cor à outra sem um meio-tom no pixel do meio?"""
+    edges = soft = flat = soft_flat = 0
+    for line in lines:
+        five = zip(line, line[1:], line[2:], line[3:], line[4:], strict=False)  # pragma: no mutate — sem strict é igual  # fmt: skip
+        for v, a, b, c, d in five:
+            if abs(a - c) < _EDGE:
+                continue
+            middle = min(a, c) + 4 <= b <= max(a, c) - 4
+            edges += 1
+            soft += middle
+            if v == a and c == d:
+                flat += 1
+                soft_flat += middle
+    return soft <= _SOFT_EDGES * edges and soft_flat <= _SOFT_LINES * flat
 
 
 @functools.lru_cache(maxsize=1)

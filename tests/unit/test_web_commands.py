@@ -443,7 +443,7 @@ class TestCatalogView:
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-CSV_HEADER = "arquivo,classes,grupo_duplicado,largura,altura,cores,desvio,nitidez,dhash\n"
+CSV_HEADER = "arquivo,classes,grupo_duplicado,largura,altura,cores,desvio,nitidez,motivo\n"
 
 
 class TestTriageView:
@@ -464,10 +464,10 @@ class TestTriageView:
         ):
             (images / name).parent.mkdir(parents=True, exist_ok=True)
             (images / name).write_bytes(png + name.encode())
-            rows.append(f"{images / name},{classes},{group},100,80,5,0.01,0.01,00ff\n")
+            rows.append(f"{images / name},{classes},{group},100,80,5,0.01,0.01,\n")
         outside = tmp_project / "fora.png"
         outside.write_bytes(png)
-        rows.append(f"{outside},blank,,10,10,1,0,0,00\n")  # fora de paths.images: não aparece
+        rows.append(f"{outside},blank,,10,10,1,0,0,\n")  # fora de paths.images: não aparece
         (reports / "triagem-20200101-000000.csv").write_text(
             CSV_HEADER + "".join(rows), encoding="utf-8"
         )
@@ -482,7 +482,7 @@ class TestTriageView:
     def test_summary_uses_the_newest_report(self, report: dict[str, Any]) -> None:
         assert report["report"] == "triagem-20200102-000000.csv"
         assert report["counts"] == {"blank": 1, "blurry": 1, "small": 1, "duplicate": 2}
-        assert report["groups"] == [["snes/c.png", "snes/d.png"]]
+        assert [[i["path"] for i in g] for g in report["groups"]] == [["snes/c.png", "snes/d.png"]]
         assert sorted(i["path"] for i in report["items"]["blank"]) == ["snes/a.png"]
         assert report["items"]["small"][0]["size"] == "100x80"
 

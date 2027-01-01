@@ -122,3 +122,27 @@ Comparação com o box3d, que grava com qualidade 95 (32 artes sorteadas; erro R
 | EVS agora (85) | 14,2% | 0,0039 | 0,0096 | 0 |
 
 Limite: a imagem maior que o WebP aceita só aparece na execução real, não na simulação.
+
+## Step 15: triagem de imagens (2027-01-01)
+
+Dois conjuntos: as 223 artes do box3d, e 506 imagens com resposta conhecida (45 artes sorteadas em
+versões menores, comprimidas, borradas, ampliadas, em cinza e com 256 cores; e 14 telas e cenários
+de pixel art e 28 desenhos lisos dos pacotes `pyxel` e `arcade`). Telas de jogos do libretro não
+foram usadas: a rede do teste não permite.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| 223 artes: tempo / segunda vez | 144 s / 26 s | 37 s / 1,5 s |
+| 223 artes: maior grupo de duplicadas | 64 artes diferentes | 2 quase iguais |
+| 223 artes: falsas "pixel art" | 6 | 0 |
+| Borradas de propósito (90) | não medido neste conjunto | 81 achadas; as outras 9 saem como vazias |
+| Nítidas marcadas como borradas (45 originais e 270 versões) | — | 0 |
+| Cópias em outro tamanho ou em WebP (90) | — | 88 achadas; as outras 2 são de uma arte quase lisa (sai como vazia) |
+| Grupos que misturam artes diferentes | — | 0 |
+| Pixel art (14, e ampliadas 3 vezes) | — | 25 de 28 |
+| Desenhos lisos marcados como pixel art (28) | — | 4, pequenos e de linhas retas |
+| 26 arquivos difíceis | — | 3 estragados com o motivo; MD5 de todos igual |
+| 10 mil imagens: procurar duplicadas | — | 7 s |
+
+Limites: uma imagem ampliada só 4 vezes é apontada como borrada em 1 de cada 3; um logo transparente
+e a cópia dele em JPEG com fundo branco não são reconhecidos como duplicados.

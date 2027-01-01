@@ -256,6 +256,24 @@ def programs(monkeypatch: pytest.MonkeyPatch) -> FakePrograms:
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
+LOOK = bytes(range(256)) * 3  # 16x16: um degradê
+
+
+def measured(  # noqa: PLR0913 — as medidas que o magick simulado responde
+    cmd: list[str], *, size: tuple[int, int] = (10, 10), colors: int = 5000, spread: float = 0.2,
+    contrast: float = 0.9, sharpness: float = 0.6, hard: bool = False, look: bytes = LOOK,
+) -> tuple[int, bytes, bytes] | None:  # fmt: skip
+    """Resposta das duas chamadas de `imaging.measure` (None: `cmd` não é uma delas)."""
+    if cmd[-1] != "gray:-":
+        return None
+    if "-separate" in cmd:
+        text = f"PNG {size[0]} {size[1]} {colors} {spread} {contrast} {sharpness} 1.0 "
+        return (0, text.encode() + look, b"")
+    total = size[0] * min(size[1], 128)
+    line = (b"\x00\x00\xc8" if hard else b"\x00\x64\xc8\x64") * total
+    return (0, line[:total], b"")
+
+
 class FakeMagick:
     """
     ImageMagick simulado (testes de unidade; o real fica em tests/integration).
@@ -274,10 +292,12 @@ class FakeMagick:
         self.difference = 0.0
         self._truncated = (_FIXTURES / "truncated.webp").read_bytes()
 
-    def __call__(  # noqa: PLR0911 — uma resposta por tipo de comando
+    def __call__(  # noqa: C901, PLR0911 — uma resposta por tipo de comando
         self, cmd: list[str]
-    ) -> tuple[int, str, str] | None:
+    ) -> tuple[int, Any, Any] | None:
         files = [Path(a.split("[")[0]) for a in cmd[1:] if a.startswith("/")]
+        if answer := measured(cmd):
+            return answer
         if cmd[-1] == "info:" and "%[fx:standard_deviation]" in cmd:
             return (0, "0.2", "")
         if cmd[-1] == "info:" and "-compare" in cmd and "-blur" not in cmd:

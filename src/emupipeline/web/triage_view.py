@@ -22,7 +22,7 @@ from emupipeline.core.hashing import text_sha256
 from emupipeline.core.paths import UnsafePathError, ensure_within
 from emupipeline.web.preview import EXTS, PreviewError, folder_for, render_into_cache
 
-CLASSES = ("blank", "blurry", "small", "pixel_art")
+CLASSES = ("broken", "blank", "blurry", "small", "pixel_art")
 PER_CLASS = 200  # miniaturas por classe mostradas de uma vez
 MAX_GROUPS = 100  # grupos de duplicadas mostrados de uma vez (o total vem em groups_total)
 CACHE_FILES = 800
@@ -72,16 +72,17 @@ def summary(cfg: Any) -> dict[str, Any]:
         return body
     body["report"] = report.name
     counts = dict.fromkeys(CLASSES, 0)
-    groups: dict[str, list[str]] = {}
-    with report.open(newline="", encoding="utf-8") as fh:
+    groups: dict[str, list[dict[str, str]]] = {}
+    with report.open(newline="", encoding="utf-8", errors="surrogateescape") as fh:
         for row in csv.DictReader(fh):
             rel = _relative(library, row.get("arquivo"))
             if rel is None:
                 body["outside"] += 1
                 continue
+            size = row.get("motivo") or f"{row.get('largura')}x{row.get('altura')}"
+            item = {"path": rel, "size": size}
             if row.get("grupo_duplicado"):
-                groups.setdefault(row["grupo_duplicado"], []).append(rel)
-            item = {"path": rel, "size": f"{row.get('largura')}x{row.get('altura')}"}
+                groups.setdefault(row["grupo_duplicado"], []).append(item)
             for cls in (row.get("classes") or "").split():  # pragma: no mutate — "XXXX" não é uma classe  # fmt: skip
                 if cls in counts:
                     counts[cls] += 1

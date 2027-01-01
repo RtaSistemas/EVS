@@ -14,6 +14,7 @@ import pytest
 
 from emupipeline.core import imaging
 from emupipeline.core.verify import Failed, Verified
+from tests.conftest import LOOK, measured
 
 
 @pytest.fixture
@@ -278,12 +279,6 @@ class TestCommandContract:
                 (0, "", ""),
             ),
             (
-                lambda p, par: imaging.dhash(p, parallel=par),
-                lambda p: [f"{p}[0]", "-colorspace", "gray", "-resize", "9x8!", "-depth", "8",
-                           "gray:-"],  # fmt: skip
-                (0, bytes(72), b""),
-            ),
-            (
                 lambda p, par: imaging.apply(
                     p, p.with_suffix(".o"), __import__("emupipeline.core.presets").core.presets
                     .parse(["strip"]), fmt="png", parallel=par),
@@ -305,18 +300,17 @@ class TestCommandContract:
         assert ("MAGICK_THREAD_LIMIT" in programs.envs[-1]) is parallel
         kw = programs.kwargs[-1]
         assert kw["timeout"] == 300 + imaging.GRACE_S
-        assert kw["text"] is (args(p)[-1] != "gray:-")  # só os pixels crus vêm em bytes
+        assert kw["text"] is True  # só os pixels crus da triagem vêm em bytes
 
     def test_default_is_not_parallel(self, magick: Path, programs: Any, tmp_path: Path) -> None:
         from emupipeline.core import presets
 
         p = _file(tmp_path)
-        programs.on("magick", lambda cmd: (0, bytes(72), b"") if cmd[-1] == "gray:-"
-                    else (0, "PNG 1 1 1 0.5 0.1\n", ""))  # fmt: skip
+        programs.on("magick", lambda cmd: measured(cmd) or (0, "PNG 1 1\n", ""))
         imaging.identify(p)
         imaging.decode_check(p)
         imaging.to_webp(p, p, quality=1)
-        imaging.dhash(p)
+        imaging.measure(p)
         imaging.apply(p, p, presets.parse(["strip"]), fmt="png")
         assert all("MAGICK_THREAD_LIMIT" not in env for env in programs.envs)
 
@@ -325,20 +319,35 @@ class TestCommandContract:
         self, magick: Path, programs: Any, tmp_path: Path, parallel: bool
     ) -> None:
         p = _file(tmp_path)
-        programs.on("magick", lambda cmd: (0, "PNG 8 6 40 0.5 0.2\n", "") if cmd[1] == "identify"
-                    else (0, "0.03", ""))  # fmt: skip
+        programs.on("magick", lambda cmd: measured(cmd, size=(40, 200), colors=40, spread=0.25,
+                    contrast=0.75, sharpness=0.5, hard=True))  # fmt: skip
         stats = imaging.measure(p, parallel=parallel)
-        assert stats == imaging.ImageStats("PNG", 8, 6, 40, 0.5, 0.2, 0.03)
-        first, second = (c[1:] for c in programs.calls[-2:])
-        assert first == ["identify", "-format",
-                         "%m %w %h %k %[fx:mean] %[fx:standard_deviation]\n", f"{p}[0]"]  # fmt: skip
-        assert second == [f"{p}[0]", "-resize", "512x512>", "-colorspace", "gray", "(", "+clone",
-                          "-blur", "0x2", ")", "-metric", "RMSE", "-compare", "-format",
-                          "%[distortion]", "info:"]  # fmt: skip
-        assert [("MAGICK_THREAD_LIMIT" in e) for e in programs.envs[-2:]] == [parallel] * 2
-        if not parallel:
-            imaging.measure(p)
-            assert "MAGICK_THREAD_LIMIT" not in programs.envs[-1]
+        assert stats == imaging.ImageStats(
+            "PNG", 40, 200, 40, 0.25, 0.75, 0.5, hard_edges=True, look=LOOK
+        )
+        flat = ["-background", "#808080", "-alpha", "remove", "-alpha", "off",
+                "-colorspace", "sRGB"]  # fmt: skip
+
+        def blurred(sigma: str) -> list[str]:
+            return ["(", "+clone", "(", "+clone", "-blur", sigma, ")", "-metric", "RMSE",
+                    "-compare", "-format", "%[distortion] ", "-write", "info:-", "+delete",
+                    ")"]  # fmt: skip
+
+        first, second = (c[1:] for c in programs.calls)
+        assert first == [
+            f"{p}[0]", "-auto-orient", "-format", "%m %w %h ", "-write", "info:-",
+            "(", "+clone", "-sample", "512x512>", *flat, "-format", "%k ", "-write", "info:-",
+            "+delete", ")", "-resize", "512x512>", *flat,
+            "(", "+clone", "-colorspace", "gray", "-format",
+            "%[fx:standard_deviation] %[fx:maxima-minima] ", "-write", "info:-",
+            *blurred("0x1"), *blurred("0x2"), "+delete", ")",
+            "-resize", "16x16!", "-channel", "RGB", "-separate", "-append", "-depth", "8",
+            "gray:-",
+        ]  # fmt: skip
+        assert second == [f"{p}[0]", "-auto-orient", "-sample", "40x128!", *flat,
+                          "-colorspace", "gray", "-depth", "8", "gray:-"]  # fmt: skip
+        assert [("MAGICK_THREAD_LIMIT" in e) for e in programs.envs] == [parallel] * 2
+        assert [k["text"] for k in programs.kwargs] == [False] * 2
 
     def test_size_limits_come_from_config(
         self, tmp_path: Path, config_factory: Any, programs: Any
@@ -413,34 +422,11 @@ class TestExactResults:
         with pytest.raises(imaging.ImagingError, match=r"falhou \(0.5\)"):
             imaging.rmse(_file(tmp_path), _file(tmp_path))
 
-    def test_dhash_equal_neighbours_are_zero_bits(
-        self, magick: Path, programs: Any, tmp_path: Path
-    ) -> None:
-        programs.on("magick", lambda cmd: (0, bytes([7]) * 72, b""))
-        assert imaging.dhash(_file(tmp_path)) == 0
-
-    @pytest.mark.parametrize(
-        ("err", "expected"),
-        [
-            (b"\xffruim", "dHash: �ruim"),
-            (b"e" * 300, "dHash: " + "e" * 200),
-            (b"", "dHash: o magick devolveu 10 bytes; esperava 72 (9x8 em cinza)"),
-        ],
-    )
-    def test_dhash_error_message(
-        self, magick: Path, programs: Any, tmp_path: Path, err: bytes, expected: str
-    ) -> None:
-        programs.on("magick", lambda cmd: (1, bytes(10), err))
-        with pytest.raises(imaging.ImagingError) as info:
-            imaging.dhash(_file(tmp_path))
-        assert str(info.value) == expected
-
 
 @pytest.mark.parametrize(
     ("call", "out"),
     [
         (imaging.identify, "PNG 10 20\nPNG 10 20\n"),  # quadro a mais
-        (imaging.measure, "PNG 8 6 40 0.5 0.2\nPNG 8 6 40 0.5 0.2\n"),
     ],
 )
 def test_extra_output_is_ignored(
@@ -499,7 +485,6 @@ class TestPercentInNames:
         [
             lambda p, o: imaging.identify(p),
             lambda p, o: imaging.decode_check(p),
-            lambda p, o: imaging.dhash(p),
             lambda p, o: imaging.measure(p),
             lambda p, o: imaging.rmse(p, p),
             lambda p, o: imaging.to_webp(p, o, quality=80),
@@ -521,8 +506,8 @@ class TestPercentInNames:
             for a in cmd[1:]:
                 if "/" in a and ":" not in a.split("/")[0]:
                     seen.append(Path(a.split("[")[0]).read_bytes())
-            if cmd[-1] == "gray:-":
-                return (0, bytes(72), b"")
+            if known := measured(cmd, colors=9):
+                return known
             if cmd[1] == "compare":
                 return (0, "", "0 (0)")
             if cmd[-1].startswith(("webp:", "png:")):
@@ -798,79 +783,161 @@ class TestResize:
         assert out.read_bytes() == b"b"
 
 
-class TestColorsOfALargePicture:
-    """Contar todas as cores de 12 MP levava 32 s; só importa se são poucas (pixel art)."""
+class TestMeasure:
+    def _measure(self, programs: Any, tmp_path: Path, **values: Any) -> imaging.ImageStats:
+        programs.on("magick", lambda cmd: measured(cmd, **values))
+        return imaging.measure(_file(tmp_path))
 
-    def _measure(
-        self, programs: Any, fake_magick: Any, tmp_path: Path, size: tuple[int, int], sample: int
-    ) -> tuple[Any, list[list[str]]]:
-        def answer(cmd: list[str]) -> Any:
-            if cmd[1] == "identify":
-                if "%k" in cmd:
-                    return (0, f"{sample}\n", "")
-                asked = cmd[cmd.index("-format") + 1].split()
-                colors = "" if "-ping" in cmd else asked[3].replace("%k", "77")
-                return (0, f"PNG {size[0]} {size[1]} {colors} 0.5 0.2\n", "")
-            return (0, "0.03", "")
-
-        programs.on("magick", answer)
-        image = tmp_path / "x.png"
-        image.write_bytes(b"x")
-        stats = imaging.measure(image)
-        return stats, [c for c in programs.called("magick") if "%k" in c]
-
-    def test_many_colors_in_the_sample_are_enough(
-        self, programs: Any, fake_magick: Any, tmp_path: Path
+    @pytest.mark.parametrize(("colors", "calls"), [(4096, 2), (4097, 1)])
+    def test_edges_are_read_only_with_few_colors(
+        self, programs: Any, magick: Path, tmp_path: Path, colors: int, calls: int
     ) -> None:
-        stats, (cmd,) = self._measure(programs, fake_magick, tmp_path, (4000, 3000), 4097)
-        assert stats.colors == 4097
-        assert cmd[-1].endswith("x.png[512x512+1744+1244]")  # o meio da imagem
+        stats = self._measure(programs, tmp_path, colors=colors, hard=True, size=(30, 30))
+        assert stats.colors == colors and stats.hard_edges is (calls == 2)
+        assert len(programs.calls) == calls
 
-    def test_few_colors_in_the_sample_count_everything(
-        self, programs: Any, fake_magick: Any, tmp_path: Path
+    def test_sharpness_is_fine_over_coarse_detail(
+        self, programs: Any, magick: Path, tmp_path: Path
     ) -> None:
-        stats, samples = self._measure(programs, fake_magick, tmp_path, (4000, 3000), 4096)
-        assert stats.colors == 77 and len(samples) == 1
-
-    @pytest.mark.parametrize(("size", "sampled"), [((512, 512), 0), ((513, 512), 1)])
-    def test_small_pictures_are_counted_whole(
-        self, programs: Any, fake_magick: Any, tmp_path: Path, size: Any, sampled: int
-    ) -> None:
-        stats, samples = self._measure(programs, fake_magick, tmp_path, size, 9999)
-        assert len(samples) == sampled
-        assert stats.colors == (9999 if sampled else 77)
+        for coarse, expected in ((b"0.4", 0.5), (b"0.0", 0.0)):  # lisa: 0, sem dividir por zero
+            out = b"PNG 9 9 9999 0.1 0.2 0.2 " + coarse + b" " + LOOK
+            programs.on("magick", lambda cmd, out=out: (0, out, b""))
+            assert imaging.measure(_file(tmp_path)).sharpness == expected
 
     @pytest.mark.parametrize(
-        ("size", "crop"),
-        [((9000, 100), "[512x512+4244+0]"), ((100, 9000), "[512x512+0+4244]")],
+        ("answer", "said"),
+        [
+            ((1, b"", b" \xffruim\n"), "\ufffdruim"),
+            ((1, b"PNG 9 9 9999 0 0 0 0 " + LOOK, b"e" * 300), "e" * 200),
+            ((0, b"PNG 9 9 " + LOOK, b""), "o magick não devolveu as medidas"),
+        ],
     )
-    def test_the_sample_of_a_narrow_picture_starts_at_the_edge(
-        self, programs: Any, fake_magick: Any, tmp_path: Path, size: Any, crop: str
+    def test_failures(
+        self, programs: Any, magick: Path, tmp_path: Path, answer: Any, said: str
     ) -> None:
-        _, (cmd,) = self._measure(programs, fake_magick, tmp_path, size, 9999)
-        assert cmd[1:] == ["identify", "-format", "%k", f"{tmp_path / 'x.png'}{crop}"]
+        programs.on("magick", lambda cmd: answer)
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.measure(_file(tmp_path))
+        assert str(info.value) == said
 
-    @pytest.mark.parametrize("parallel", [False, True])
-    def test_every_call_follows_parallel(
-        self, programs: Any, fake_magick: Any, tmp_path: Path, parallel: bool
+    @pytest.mark.parametrize(
+        ("answer", "said"),
+        [((1, bytes(100), b"e" * 300), "e" * 200), ((1, b"", b" \xffx\n"), "\ufffdx"),
+         ((0, b"", b""), "")],
+    )  # fmt: skip
+    def test_failure_reading_the_edges(
+        self, programs: Any, magick: Path, tmp_path: Path, answer: Any, said: str
     ) -> None:
-        self._measure(programs, fake_magick, tmp_path, (900, 900), 9999)
-        programs.envs.clear()
-        imaging.measure(tmp_path / "x.png", parallel=parallel)
-        assert ["MAGICK_THREAD_LIMIT" in env for env in programs.envs] == [parallel] * 4
+        programs.on("magick", lambda cmd: measured(cmd, colors=9) if "-separate" in cmd else answer)
+        with pytest.raises(imaging.ImagingError) as info:
+            imaging.measure(_file(tmp_path))
+        assert str(info.value) == said
 
-    @pytest.mark.parametrize("stage", ["-ping", "%k", "%m %w %h 9999"])
-    def test_the_reason_of_each_failure(
-        self, programs: Any, fake_magick: Any, tmp_path: Path, stage: str
-    ) -> None:
-        def answer(cmd: list[str]) -> Any:
-            if any(a.startswith(stage) for a in cmd):
-                return (1, "", f"falhou em {stage}")
-            return (0, "9999" if "%k" in cmd else "PNG 900 900 9999 0.5 0.2", "")
 
-        programs.on("magick", answer)
-        with pytest.raises(imaging.ImagingError, match=f"falhou em {stage}"):
-            imaging.measure(tmp_path / "x.png")
+def test_edges_are_read_line_by_line(
+    programs: Any, magick: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[list[bytes]] = []
+    monkeypatch.setattr(imaging, "_hard_lines", lambda lines: bool(seen.append(lines)))
+    programs.on("magick", lambda cmd: measured(cmd, size=(4, 2), colors=9)
+                if "-separate" in cmd else (0, b"abcdefgh", b""))  # fmt: skip
+    imaging.measure(_file(tmp_path))
+    assert seen == [[b"abcd", b"efgh"]]
+
+
+def _bars(*widths_and_tones: tuple[int, int]) -> bytes:
+    return b"".join(bytes([tone]) * width for width, tone in widths_and_tones)
+
+
+class TestHardLines:
+    """Pixel art × foto em cinza, PNG de 256 cores e logo com borda suave (step 15, real)."""
+
+    @pytest.mark.parametrize(
+        ("line", "hard"),
+        [
+            (_bars((3, 0), (4, 200), (5, 90)) * 4, True),
+            (_bars((3, 0), (1, 100), (4, 200), (1, 100)) * 4, False),  # meio-tom em todo contorno
+            (_bars((1, 0), (1, 60), (1, 120), (1, 60)) * 9, False),  # foto: nada é liso
+            (_bars((8, 0), (4, 200), (8, 90)) * 4, True),  # ampliada 4 vezes
+            (_bars((60, 0), (61, 200), (60, 0)) * 5, False),  # só três áreas: um retângulo
+            (bytes(99), False),
+        ],
+    )
+    def test_by_line(self, line: bytes, hard: bool) -> None:
+        assert imaging._hard_lines([line] * 3) is hard
+
+    def test_few_changes_count_the_enlarged_pixel(self) -> None:
+        """Ampliada 10 vezes, tem um décimo das mudanças por pixel: continua pixel art."""
+        line = _bars((3, 0), (4, 200), (26, 90)) * 3
+        big = b"".join(bytes([t]) * 10 for t in line)
+        assert imaging._hard_lines([line]) and imaging._hard_lines([big])
+
+    @pytest.mark.parametrize(("width", "hard"), [(1024, True), (1025, False)])
+    def test_larger_than_any_console(self, width: int, hard: bool) -> None:
+        line = (_bars((3, 0), (4, 200), (5, 90)) * 90)[:width]
+        assert imaging._hard_lines([bytes(width), line]) is hard
+
+    def test_a_large_picture_enlarged_by_a_whole_number(self) -> None:
+        assert imaging._hard_lines([_bars((6, 0), (4, 200), (2, 90)) * 90])
+
+    @pytest.mark.parametrize(("slight", "hard"), [(1, True), (2, False)])
+    def test_a_gradient_is_not_pixel_art(self, slight: int, hard: bool) -> None:
+        """20 mudanças: uma de 3 níveis (5%) passa; duas, não."""
+        tones = [0, 3] + ([6] if slight == 2 else [])
+        while len(tones) < 21:
+            tones.append(200 if tones[-1] < 150 else 100)
+        line = _bars(*((2 + n % 2, t) for n, t in enumerate(tones)))
+        assert imaging._hard_lines([line]) is hard
+
+    def test_a_gradient_enlarged_twice_is_pixel_art(self) -> None:
+        assert imaging._hard_lines([_bars(*((2, 3 * n) for n in range(21)))])
+
+    @pytest.mark.parametrize(("changes", "hard"), [(15, True), (14, False)])
+    def test_the_least_drawing(self, changes: int, hard: bool) -> None:
+        """Mil pixels: 15 mudanças de cor já são um desenho; 14, não."""
+        bars = [(7 + n % 2, 200 * (n % 2)) for n in range(changes)]
+        used = sum(w for w, _ in bars)
+        line = _bars(*bars, (1000 - used, 200 * (changes % 2)))
+        assert imaging._hard_lines([line]) is hard
+
+    def test_a_step_of_four_levels_is_not_slight(self) -> None:
+        assert imaging._hard_lines([_bars(*((2 + n % 2, 4 * n) for n in range(21)))])
+
+
+class TestHalfTones:
+    @pytest.mark.parametrize(("soft", "few"), [(2, True), (3, False)])
+    def test_share_among_all_edges(self, soft: int, few: bool) -> None:
+        """Contornos sem área lisa dos dois lados: até 40% com meio-tom."""
+        lines = [bytes([9, 0, 50, 100, 109])] * soft + [bytes([9, 0, 0, 100, 109])] * (5 - soft)
+        assert imaging._few_half_tones(lines) is few
+
+    @pytest.mark.parametrize(("soft", "few"), [(1, True), (2, False)])
+    def test_share_between_flat_areas(self, soft: int, few: bool) -> None:
+        """Entre duas áreas lisas (a borda suave de um logo): até 25%."""
+        lines = [bytes([0, 0, 50, 100, 100])] * soft + [bytes([0, 0, 0, 100, 100])] * (
+            4 if soft == 1 else 5
+        )
+        assert imaging._few_half_tones(lines[: 4 if soft == 1 else 7]) is few
+
+    def test_flat_areas_are_not_edges(self) -> None:
+        soft = [bytes([9, 0, 50, 100, 109])] * 3 + [bytes([9, 0, 0, 100, 109])] * 2
+        assert not imaging._few_half_tones([*soft, *[bytes([200] * 5)] * 9])
+
+    def test_flat_on_one_side_only_is_not_between_flat_areas(self) -> None:
+        lines = [bytes([9, 0, 50, 100, 100]), bytes([0, 0, 50, 100, 109])]
+        assert imaging._few_half_tones([*lines, *[bytes([9, 0, 0, 100, 109])] * 3])
+
+    @pytest.mark.parametrize(
+        ("middle", "few"),
+        [(4, False), (3, True), (96, False), (97, True), (0, True), (100, True)],
+    )
+    def test_what_a_half_tone_is(self, middle: int, few: bool) -> None:
+        for a, c in ((0, 100), (100, 0)):
+            assert imaging._few_half_tones([bytes([a, a, middle, c, c])]) is few
+
+    @pytest.mark.parametrize(("tone", "few"), [(31, True), (32, False)])
+    def test_what_an_edge_is(self, tone: int, few: bool) -> None:
+        assert imaging._few_half_tones([bytes([0, 0, 15, tone, tone])]) is few
 
 
 class TestTimeLimit:

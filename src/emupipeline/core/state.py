@@ -5,7 +5,7 @@ O que fica aqui é produzido pelo programa e vale só para esta máquina:
 
 - `trash_dirs`: onde ficaram os originais de cada execução (uma pasta por pasta de arquivos);
 - `dat_cache` / `dat_cache_game` (T10): índice do DAT, sem pickle.
-- `image_facts` (WO-003 T8): medidas da triagem por conteúdo (SHA-256) e versão do ImageMagick.
+- `image_measures` (WO-003 T8): medidas da triagem por conteúdo (SHA-256) e versão do ImageMagick.
 - `produced` (WO-005 T2): o que cada step já produziu (core/done.py), para não refazer.
 - `archives_ok`: zips de ROMs já lidos e bons (core/archives.py), para não ler de novo.
 
@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 _PRODUCED_SINCE = 3  # versão que criou `produced`: dali em diante `peek` responde
 
 _MIGRATIONS: dict[int, str] = {
@@ -73,6 +73,24 @@ _MIGRATIONS: dict[int, str] = {
             path       TEXT PRIMARY KEY,
             size       INTEGER NOT NULL,
             mtime_ns   INTEGER NOT NULL
+        )
+    """,
+    # Medidas novas da triagem; as antigas são só cache e são refeitas.
+    5: "DROP TABLE IF EXISTS image_facts",
+    6: """
+        CREATE TABLE IF NOT EXISTS image_measures (
+            sha256     TEXT NOT NULL,
+            magick     TEXT NOT NULL,
+            format     TEXT NOT NULL,
+            width      INTEGER NOT NULL,
+            height     INTEGER NOT NULL,
+            colors     INTEGER NOT NULL,
+            stddev     REAL NOT NULL,
+            contrast   REAL NOT NULL,
+            sharpness  REAL NOT NULL,
+            hard_edges INTEGER NOT NULL,
+            look       BLOB NOT NULL,
+            PRIMARY KEY (sha256, magick)
         )
     """,
 }

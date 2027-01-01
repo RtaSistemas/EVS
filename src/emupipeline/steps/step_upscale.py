@@ -254,7 +254,7 @@ class Upscaler(BaseProcessor):
             return "neural"
         store = self._mode == ExecutionMode.NORMAL  # simular e auditar só leem o cache
         base = Path(self.config.base_dir)
-        stats, _, _ = triage.facts(file_path, base, parallel=True, store=store)
+        stats, _ = triage.facts(file_path, base, parallel=True, store=store)
         classes = triage.classify(stats, self._thresholds)
         return "nearest" if "pixel_art" in classes else "neural"
 

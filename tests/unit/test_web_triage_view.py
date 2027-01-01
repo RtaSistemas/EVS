@@ -11,7 +11,7 @@ import pytest
 from emupipeline.web import triage_view
 from emupipeline.web.preview import PreviewError
 
-HEADER = "arquivo,classes,grupo_duplicado,largura,altura,cores,desvio,nitidez,dhash\n"
+HEADER = "arquivo,classes,grupo_duplicado,largura,altura,cores,desvio,nitidez,motivo\n"
 PNG = (Path(__file__).resolve().parents[1] / "fixtures" / "valid.png").read_bytes()
 
 
@@ -34,7 +34,7 @@ def lib(config_factory: Any, tmp_project: Path) -> Any:
 def _image(lib: Any, rel: str, extra: bytes = b"") -> Path:
     path = lib.images / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(PNG + extra + rel.encode())
+    path.write_bytes(PNG + extra + os.fsencode(rel))
     return path
 
 
@@ -45,7 +45,15 @@ def _report(
 
 
 def _row(path: Path, classes: str = "", group: str = "", w: int = 10, h: int = 20) -> str:
-    return f"{path},{classes},{group},{w},{h},5,0.01,0.01,00ff"
+    return f"{path},{classes},{group},{w},{h},5,0.01,0.01,"
+
+
+def test_a_latin1_name(lib: Any) -> None:
+    """Um nome que não é UTF-8 no CSV derrubava o cartão inteiro."""
+    a = _image(lib, os.fsdecode(b"lat\xe7.png"))
+    text = HEADER + _row(a, "blank") + "\n"
+    (lib.reports / "triagem-20200101-000000.csv").write_bytes(os.fsencode(text))
+    assert triage_view.summary(lib.cfg)["items"]["blank"][0]["path"] == a.name
 
 
 class TestPaths:
@@ -57,7 +65,7 @@ class TestSummary:
     def test_no_report_exact_body(self, lib: Any) -> None:
         assert triage_view.summary(lib.cfg) == {
             "report": None, "counts": {}, "groups": [], "groups_total": 0, "outside": 0,
-            "items": {"blank": [], "blurry": [], "small": [], "pixel_art": []},
+            "items": {"broken": [], "blank": [], "blurry": [], "small": [], "pixel_art": []},
         }  # fmt: skip
 
     def test_reports_folder_missing(self, lib: Any) -> None:
@@ -85,6 +93,7 @@ class TestSummary:
 
     def test_exact_items_counts_and_groups(self, lib: Any) -> None:
         a, b, c, d, e = (_image(lib, f"snes/{n}.png") for n in "abcde")
+        f = _image(lib, "snes/f.png")
         _report(
             lib,
             [
@@ -93,24 +102,30 @@ class TestSummary:
                 _row(c, "", "1"),
                 _row(d, "", "1"),
                 _row(e, "pixel_art", "2", w=8, h=8),
+                f"{f},broken,,,,,,,cortada",
                 _row(lib.images.parent / "fora.png", "blank"),  # fora da biblioteca
             ],
         )
         body = triage_view.summary(lib.cfg)
         assert body["items"] == {
+            "broken": [{"path": "snes/f.png", "size": "cortada"}],
             "blank": [{"path": "snes/a.png", "size": "1x2"}],
             "blurry": [{"path": "snes/b.png", "size": "30x40"}],
             "small": [{"path": "snes/b.png", "size": "30x40"}],
             "pixel_art": [{"path": "snes/e.png", "size": "8x8"}],
         }
         assert body["counts"] == {
+            "broken": 1,
             "blank": 1,
             "blurry": 1,
             "small": 1,
             "pixel_art": 1,
             "duplicate": 3,
         }
-        assert body["groups"] == [["snes/c.png", "snes/d.png"], ["snes/e.png"]]
+        assert body["groups"] == [
+            [{"path": "snes/c.png", "size": "10x20"}, {"path": "snes/d.png", "size": "10x20"}],
+            [{"path": "snes/e.png", "size": "8x8"}],
+        ]
 
     def test_duplicate_groups_are_capped_but_counted(
         self, lib: Any, monkeypatch: pytest.MonkeyPatch
@@ -123,7 +138,8 @@ class TestSummary:
                 rows.append(_row(_image(lib, f"d/{g}-{n}.png"), "", str(g)))
         _report(lib, rows)
         body = triage_view.summary(lib.cfg)
-        assert body["groups"] == [["d/0-0.png", "d/0-1.png"], ["d/1-0.png", "d/1-1.png"]]
+        paths = [[i["path"] for i in g] for g in body["groups"]]
+        assert paths == [["d/0-0.png", "d/0-1.png"], ["d/1-0.png", "d/1-1.png"]]
         assert body["groups_total"] == 3 and body["counts"]["duplicate"] == 6
 
     def test_the_default_cap(self) -> None:

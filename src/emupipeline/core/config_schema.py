@@ -528,14 +528,12 @@ class TriageConfig(Section):
     """Lado maior abaixo disto: "small" (só no relatório; o limite do upscale é outro)."""
     blank_stddev: float = Field(default=0.02, ge=0)
     """Variação abaixo disto: "blank" (vazia)."""
-    blur_sharpness: float = Field(default=0.005, ge=0)
-    """Nitidez abaixo disto: "blurry"."""
+    blur_detail: float = Field(default=0.45, ge=0, le=1)
+    """Detalhe fino ÷ detalhe médio abaixo disto: "blurry" (uma capa nítida mede 0,55 ou mais)."""
     pixel_art_max_colors: int = Field(default=256, ge=2, le=4096)
-    """Pixel art tem no máximo estas cores…"""
-    pixel_art_min_sharpness: float = Field(default=0.05, ge=0)
-    """…e pelo menos esta nitidez."""
+    """Pixel art tem no máximo estas cores (e contornos duros, sem meio-tom)."""
     dhash_distance: int = Field(default=6, ge=0, le=64)
-    """Duplicatas: até esta distância (de 64)."""
+    """Duplicatas: candidatas até esta distância (de 64); depois os pixels são comparados."""
 
 
 class ApplyConfig(Section):

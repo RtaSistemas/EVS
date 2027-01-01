@@ -38,7 +38,7 @@ from emupipeline.core.config_schema import (
 )
 
 # Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 class _Refused(Exception):
@@ -259,6 +259,17 @@ def _migrate_7_to_8(raw: dict[str, Any]) -> str:
     return "images.organization_mode continua subfolders; para o ES-DE achar as imagens: es-de"
 
 
+def _migrate_8_to_9(raw: dict[str, Any]) -> str:
+    """A nitidez da triagem passou a ser medida de outro jeito: os limites antigos não servem."""
+    raw["schema_version"] = 9
+    limits = _dict_at(_dict_at(raw, "imaging"), "triage")
+    old = {"blur_sharpness": 0.005, "pixel_art_min_sharpness": 0.05}
+    changed = [k for k, v in old.items() if limits.pop(k, v) != v]
+    if not changed:
+        return ""
+    return f"imaging.triage: {', '.join(changed)} saiu; a nitidez agora é blur_detail (0 a 1)"
+
+
 _MIGRATIONS = {
     0: _migrate_0_to_1,
     1: _migrate_1_to_2,
@@ -268,6 +279,7 @@ _MIGRATIONS = {
     5: _migrate_5_to_6,
     6: _migrate_6_to_7,
     7: _migrate_7_to_8,
+    8: _migrate_8_to_9,
 }
 
 

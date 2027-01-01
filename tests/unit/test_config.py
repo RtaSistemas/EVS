@@ -1059,6 +1059,36 @@ class TestSchema8:
         assert [e.field for e in info.value.errors] == ["images.media_folder"]
 
 
+class TestTriageLimitsInSchema9:
+    """v8 → v9: a nitidez é medida de outro jeito; um limite antigo não serve mais."""
+
+    @pytest.mark.parametrize(
+        ("limits", "told"),
+        [
+            ({"blur_sharpness": 0.01, "blank_stddev": 0.03}, "blur_sharpness"),
+            ({"blur_sharpness": 0.005, "pixel_art_min_sharpness": 0.05}, ""),
+            ({"pixel_art_min_sharpness": 0.1}, "pixel_art_min_sharpness"),
+        ],
+    )
+    def test_old_limits_leave(self, tmp_path, limits, told):
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": 8, "global": {"base_dir": str(tmp_path)},
+               "imaging": {"triage": limits}}  # fmt: skip
+        schema, migrated, notes = m.parse(raw, "t")
+        assert schema.imaging.triage.blur_detail == 0.45
+        left = {k: v for k, v in limits.items() if k == "blank_stddev"}
+        assert migrated["imaging"]["triage"] == left
+        said = " ".join(notes)
+        assert ("blur_detail" in said) is bool(told) and told in said
+
+    def test_a_config_without_the_section(self, tmp_path):
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": 8, "global": {"base_dir": str(tmp_path)}}
+        assert m.parse(raw, "t")[1]["schema_version"] == 9
+
+
 class TestRemovedInSchema7:
     """v6 → v7 (D34): o que saiu do programa sai do config, e a nota diz o que muda."""
 

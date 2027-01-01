@@ -703,14 +703,15 @@ The step measures each picture in `paths.images` with ImageMagick and gives it z
 | Class | Meaning | Setting (default) |
 |---|---|---|
 | `small` | The long side is less than the limit. | `min_long_side` (640) |
+| `broken` | The file is empty, cut, or not a picture. The report tells you the reason. | — |
 | `blank` | Almost one color. | `blank_stddev` (0.02) |
-| `blurry` | Almost no change when blurred. | `blur_sharpness` (0.005) |
-| `pixel_art` | Few colors and hard edges. | `pixel_art_max_colors` (256), `pixel_art_min_sharpness` (0.05) |
-| duplicate | Pictures that look the same (perceptual hash). | `dhash_distance` (6 of 64 bits) |
+| `blurry` | There is little fine detail, compared with the larger detail. | `blur_detail` (0.45) |
+| `pixel_art` | Few colors, and the edges have no middle tones. | `pixel_art_max_colors` (256) |
+| duplicate | The same picture, also in a different size, format, or quality. A perceptual hash finds the candidates, then the step compares the pixels. | `dhash_distance` (6 of 64 bits) |
 
 The result is two files in `paths.output_reports`: `triagem-<date>.csv` and `triagem-<date>.html` (with small previews, at most 160 px, embedded in the file, so it opens the same from the panel or from disk; above 300 pictures the rest are listed by name). You decide what to do with each picture.
 
-The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from a test set of generated pictures (`tests/integration/test_triage_real.py`).
+The measurements are kept in `.emupipeline/state.db`, by the content of the file. The next run measures only new or changed pictures. The defaults come from real art with known answers (`docs/EVIDENCE.md`, step 15). Limits: a small drawing with straight edges can be listed as pixel art, and a picture that was enlarged only a little can pass as sharp.
 
 ### 7.13 Image presets (`image_presets`) — manual
 
