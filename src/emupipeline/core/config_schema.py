@@ -476,13 +476,15 @@ class PortsConfig(Section):
     source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))
     """Pasta com uma pasta por port."""
     output_dir: ExpandedPath = Field(default=Path("~/Emulation/tools/ports_launchers"))
-    """Onde gravar os .desktop. Para aparecerem no ES-DE: a pasta ports das ROMs."""
+    """Onde gravar os .desktop (outra pasta que não a dos jogos). Para aparecerem no ES-DE: a
+    pasta ports das ROMs."""
     windows_runner: str = "wine"
-    """Programa para executáveis Windows (wine, ou o caminho do WineGE/Proton)."""
+    """Programa para executáveis Windows (wine, umu-run, ou o caminho de um WineGE).
+    O Proton não abre um .exe sozinho: use o umu-run."""
     enable_gamemode: bool = False
-    """Roda com gamemoderun (precisa do GameMode)."""
+    """Roda com gamemoderun, também no Wine (precisa do GameMode)."""
     enable_mangohud: bool = False
-    """Roda com mangohud (precisa do MangoHud)."""
+    """Roda com mangohud, também no Wine (precisa do MangoHud)."""
     windows_extensions: list[str] = Field(default=[".exe"])
     """Extensões de executável Windows."""
     windows_environment: dict[str, str] = Field(default_factory=dict)

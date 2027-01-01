@@ -9,6 +9,18 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 11, atalhos de Ports (2027-01-01)
+
+- **Um nome de pasta podia executar um comando.** O ES-DE entrega a linha `Exec=` ao shell sem desfazer o escape: uma pasta com `` `comando` `` no nome rodava o comando, e com `$` ou aspas o jogo não abria. Esses caracteres viram `_` no arquivo do atalho.
+- **O programa sem permissão de execução abre.** Saído de um zip, ele dava "Permission denied", ou nem era achado.
+- **O programa certo é escolhido:** pelo conteúdo (num disco NTFS, `LICENSE` era escolhido), com os auxiliares por último (o relator de falhas do Unity ganhava do jogo) e também em subpastas (`Jogo/Jogo-1.0/…`).
+- Depois do primeiro jogo Windows, o ES-DE listava os programas do Wine como jogos (16 viravam 220).
+- Um nome de pasta fora do UTF-8 parava o step, e os ports seguintes ficavam sem atalho.
+- `output_dir` igual a `source_dir` é recusado: o atalho ia para dentro do jogo e, em jogos abertos por script, abria a si mesmo.
+- Avisos novos: wine, gamemoderun ou mangohud que faltam; arquivos soltos; atalhos sem o jogo; variável com nome inválido.
+- GameMode e MangoHud valem também nos jogos Windows. A simulação não anuncia o que já está pronto.
+- Os atalhos existentes são gerados de novo uma vez; os anteriores ficam nos originais.
+
 ### 🔬 Revisão com prova real: step 9, gamelist.xml (2027-01-01)
 
 - **Ano e fabricante no ES-DE.** O DAT já trazia os dois e o step jogava fora; a tela do jogo ficava vazia. Quem publicou sob licença vai em "publisher". O que você ou o scraper gravou continua vencendo.

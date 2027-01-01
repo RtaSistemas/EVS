@@ -270,3 +270,21 @@ antigos dele, e mostra o resto quando reabrir.
 
 Limites: só lê `.zip`. Uma BIOS que uma versão anterior já gravou continua no arquivo (o ES-DE a ignora). O
 ano vira 1º de janeiro, porque o DAT só tem o ano.
+
+## Step 11: atalhos de Ports (2027-01-01)
+
+18 pastas com programas reais compilados (Linux e Windows), cada atalho **aberto**, do jeito do ES-DE e do jeito
+da especificação. ES-DE real e Wine 9.0 real.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| Atalhos que abrem | 5 dos 12 criados abriam o jogo; o step parou numa pasta em latin-1 | 16 de 16; 2 pastas de fora, com o motivo (vazia, latin-1) |
+| Pasta `` Jogo $HOME `x` `` | o ES-DE tentava executar `x` | abre o jogo |
+| `.exe` no Wine, com `ESYNC=1` | escolhia o relator de falhas | abre `Zelda.exe`, com a variável |
+| Ports no ES-DE depois de um jogo Windows | 220 itens | 16 |
+| 2ª execução | – | nada gravado |
+
+100 jogos com 100 mil arquivos: 0,3 s.
+
+Limites: no Wine desta prova só há programas de 64 bits. GameMode, MangoHud e umu-run não foram abertos de
+verdade. O ES-DE mostra o nome do arquivo do atalho, com `_` no lugar de `$`, aspas, crase e barra invertida.

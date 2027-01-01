@@ -122,6 +122,7 @@ STAT_LABELS: dict[str, str] = {
     "skipped_codec": "pulados — já estão no codec alvo",
     "skipped_no_bin": "pulados — falta o programa",
     "skipped_no_exec": "pulados — sem executável",
+    "skipped_bad_name": "pulados — nome de pasta que não dá para usar",
     SIZE_BEFORE: "tamanho antes",
     SIZE_AFTER: "tamanho depois",
 }

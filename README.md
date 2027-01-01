@@ -665,20 +665,26 @@ flowchart TD
 
 **Goal:** Make a launcher for each "port" (a native Linux game or a Windows game that runs with Wine).
 
-Each sub-folder of `ports.source_dir` is one port. For each port, the step finds the main program and writes two files to `ports.output_dir`: `autorun.sh` and a `.desktop` file.
+Each sub-folder of `ports.source_dir` is one port. For each port, the step finds the main program and writes two files to `ports.output_dir`: `autorun.sh` and a `.desktop` file. Use two different folders for the games and the launchers.
 
 | Port type | What the step looks for | What runs |
 |---|---|---|
-| Linux | An executable file, or a `.sh` file | The file directly |
+| Linux | A Linux program (found by its content, not by its name), `.AppImage`, `.x86_64`, or `.sh` | The file directly. If it has no execute permission (usual after a zip), the launcher gives it when you open the game |
 | Windows | A file in `ports.windows_extensions` (default `.exe`) | The file with `ports.windows_runner` (default `wine`) |
 
-Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` and `mangohud` before the command. For Windows ports, `ports.windows_environment` sets extra variables such as `ESYNC` and `FSYNC`.
+**How the step chooses.** It looks in the folder of the port, then in its sub-folders (4 levels), and stops at the first level with a program. The program with the name of the folder comes first. Crash reporters, installers, and uninstallers come last. If there is more than one, the log says which one it used.
 
-Each launcher folder gets a `noload.txt`, so that ES-DE shows the `.desktop` file only and not `autorun.sh` too.
+**What the log tells you:** loose files that are not in a folder of their own, launchers whose game is gone (the step does not delete them), and a program that is missing (`wine`, `gamemoderun`, `mangohud`).
+
+Windows games share one Wine folder, `.wine_ports`, in `ports.output_dir`. Proton does not open an `.exe` alone: use `umu-run`.
+
+Options `ports.enable_gamemode` and `ports.enable_mangohud` add `gamemoderun` and `mangohud` before the command, also for Windows games. For Windows ports, `ports.windows_environment` sets extra variables such as `ESYNC` and `FSYNC`.
+
+Each launcher folder and the Wine folder get a `noload.txt`, so that ES-DE shows the `.desktop` files only, and not `autorun.sh` and the programs of Wine too.
 
 If you edited a launcher, the step makes it again and keeps yours in `.emupipeline-original/`, with a warning. A launcher that did not change is not written.
 
-Each name and value goes into `autorun.sh` quoted, so a folder name with spaces, quotes, or `$(…)` cannot run a command. A Linux program runs as `./name` from its folder. A folder whose name has a control character (for example a line break) is skipped with a warning.
+Each name and value goes into `autorun.sh` quoted, so a folder name with spaces, quotes, or `$(…)` cannot run a command. A Linux program runs as `./name` from its folder. In the file name of a launcher, `"`, `$`, `` ` ``, and `\` become `_`, because ES-DE gives the line to a shell. A folder whose name has a control character (for example a line break) or is not UTF-8 is skipped with a warning.
 
 ### 7.11 Compress ROMs (`compress_roms`)
 
