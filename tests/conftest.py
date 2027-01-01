@@ -9,6 +9,7 @@ Design:
 
 from __future__ import annotations
 
+import json
 import os
 import textwrap
 from pathlib import Path
@@ -348,6 +349,12 @@ def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> Fake
     fake = FakeMagick()
     programs.on("magick", fake)
     return fake
+
+
+def probed(codec: str, *more: dict[str, Any], duration: str = "10.0") -> str:
+    """A resposta do ffprobe (core.media.probe) para um vídeo em `codec`, com outras faixas."""
+    video = {"codec_type": "video", "codec_name": codec, "width": 320, "height": 240}
+    return json.dumps({"streams": [video, *more], "format": {"duration": duration}})
 
 
 @pytest.fixture

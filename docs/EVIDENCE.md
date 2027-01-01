@@ -223,3 +223,28 @@ Tempo: 38 s na primeira execução (4 por vez), 0,5 s na segunda.
 
 Limites: uma foto na pasta `marquees` é reduzida ao tamanho de logo (800x320). Fundo preto de logo não
 sai. Dados do arquivo (EXIF) ficam numa imagem que não foi regravada.
+
+## Step 8: vídeos (2027-01-01)
+
+Trechos dos 4 vídeos do box3d, em 27 arquivos: H.264, Xvid, MPEG-2, VP8, VP9, AV1, FFV1, sem compressão; áudio
+AAC, MP3, Opus, Vorbis, FLAC, PCM, ADPCM; duas faixas com legenda, girado, entrelaçado, 10 bits, 4:4:4,
+taxa variável, tamanho ímpar, capa embutida, nomes difíceis; e 5 arquivos estragados. ffmpeg 6.1.1.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| Lote com arquivos estragados | parou no 3º erro; a 2ª execução parou no mesmo lugar | 19 reencodados, 5 pulados com o motivo, 0 erro |
+| Capa embutida, tamanho ímpar, áudio ADPCM | erro | funcionam |
+| `smart_skip: false`, três execuções | 105 → 100 → 98 KB, recomprimindo | a 2ª não toca |
+| AV1 | reencodado (perda) | fica |
+
+Originais: todos os 27 conteúdos continuam no disco (MD5). `kill -9` no meio: vídeos intactos; os restos
+ocultos saem na execução seguinte.
+
+| 1080p, 4 núcleos, 2 por vez | Resultado |
+|---|---|
+| 4 trechos de 30 s em H.264 pesado (50,5 MB) | 4,8 MB (−90%), SSIM 0,994 a 0,998, 92 s |
+| 4 trechos de 1 min como estão no box3d (8 MB) | o H.265 sairia 23% a 32% maior: ficam; 175 s na 1ª vez, lembrado depois |
+
+Limites: só dá para saber que o novo não fica menor depois de reencodar. O painel mostra o andamento por
+arquivo, não dentro de um vídeo longo. A cor 4:4:4 e a RGB são mantidas, e alguns players não as tocam.
+Um vídeo cortado antes do fim só é descoberto na execução real (a simulação lê só o cabeçalho).

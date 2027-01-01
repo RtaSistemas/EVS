@@ -288,7 +288,7 @@ class VideosConfig(Section):
     )
     """Velocidade × eficiência: mais lento dá arquivo menor."""
     smart_skip: bool = True
-    """Pula vídeos que já estão no codec escolhido."""
+    """Pula vídeos que já estão no codec escolhido (e, para H.265, os em AV1, que é melhor)."""
     extensions: list[str] = Field(default=[".mp4", ".avi", ".mkv", ".mov", ".webm"])
     """Extensões de vídeo lidas."""
     timeout_min: Minutes = 60

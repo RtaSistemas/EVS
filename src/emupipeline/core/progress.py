@@ -111,6 +111,7 @@ STAT_LABELS: dict[str, str] = {
     "different": "mesmo nome, conteúdo diferente",
     "skipped_nothing_left": "o preset apagaria a imagem inteira (ficaram como estavam)",
     "interrupted": "interrompidos (Ctrl+C)",
+    "skipped_bad_video": "não são vídeos inteiros (vazio, cortado, sem imagem…)",
     "skipped_bad_picture": "não são imagens inteiras (vazio, cortada…)",
     "renamed": "mesmo conteúdo, outro nome",
     "skipped": "pulados",

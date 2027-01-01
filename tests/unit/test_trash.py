@@ -370,7 +370,7 @@ class TestStepsUseTrash:
         assert {p: file_sha256(p) for p in (bin_, cue)} == digests
 
     def _optimize(self, config_factory, tmp_project: Path, name: str) -> tuple[Path, str]:
-        from tests.conftest import FakePrograms
+        from tests.conftest import FakePrograms, probed
 
         videos = tmp_project / "source" / "videos"
         src = _file(videos / name, b"VIDEO-ORIGINAL" * 100)
@@ -380,7 +380,7 @@ class TestStepsUseTrash:
 
         opt = VideoOptimizer()
         programs = FakePrograms()
-        programs.on("ffprobe", out="h264\n")
+        programs.on("ffprobe", out=probed("h264"))
         programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"NOVO" * 50) and None)
 
         with (

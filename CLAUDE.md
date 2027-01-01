@@ -57,6 +57,7 @@ src/emupipeline/
 │   ├── space.py            não grava sem espaço: reserva de 1 GB (replace_in_place)
 │   ├── archives.py         zips de ROMs: CRCs do índice e leitura do conteúdo, uma vez por arquivo
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
+│   ├── media.py            faixas e duração de um vídeo (ffprobe)
 │   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
 │   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
 │   ├── presets.py          registro fechado de operações + presets embutidos (D8, D20)

@@ -13,14 +13,16 @@ Foco em:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.media import Media, Stream
 from emupipeline.core.verify import Failed, Verified
-from tests.conftest import FakePrograms
+from tests.conftest import FakePrograms, probed
 
 # A conferência do vídeo (ffprobe) tem testes próprios em test_verify.py.
 _OK = Verified("simulado")
@@ -28,8 +30,9 @@ _OK = Verified("simulado")
 
 @pytest.fixture(autouse=True)
 def _no_real_programs(programs, fake_ffmpeg):
-    """O smart-skip lê o codec em todo modo: nenhum teste daqui roda o ffprobe de verdade.
+    """O ffprobe lê as faixas em todo modo: nenhum teste daqui o roda de verdade.
     O ffmpeg conta como instalado (D13), a não ser com tools.ffmpeg.path no config."""
+    programs.on("ffprobe", out=probed("h264"))
     return programs
 
 
@@ -59,7 +62,7 @@ class TestSmartSkip:
     @patch("emupipeline.core.exec.subprocess.run")
     def test_skips_file_already_in_target_codec(self, mock_run, optimizer, tmp_path):
         """Arquivo já em hevc deve ser pulado sem chamar ffmpeg."""
-        mock_run.return_value = MagicMock(stdout="hevc\n", returncode=0)
+        mock_run.return_value = MagicMock(stdout=probed("hevc"), returncode=0)
 
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
@@ -73,7 +76,7 @@ class TestSmartSkip:
 
     def test_does_not_skip_different_codec(self, programs, optimizer, tmp_path):
         """Arquivo em mpeg4 deve ser processado."""
-        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffprobe", out=probed("mpeg4"))
         video = tmp_path / "game.avi"
         video.write_bytes(b"X" * 100)
 
@@ -84,7 +87,7 @@ class TestSmartSkip:
     def test_smart_skip_disabled_always_processes(self, programs, optimizer, tmp_path):
         """Com smart_skip=False, processa mesmo se já estiver no codec correto."""
         optimizer.smart_skip = False
-        programs.on("ffprobe", out="hevc\n")
+        programs.on("ffprobe", out=probed("hevc"))
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
 
@@ -105,10 +108,10 @@ class TestCommandConstruction:
     def test_crf_in_command(self, optimizer):
         assert optimizer.crf == 28
 
-    def test_target_codec_names_hevc(self, optimizer):
-        assert "hevc" in optimizer._target_codec_names
+    def test_good_codecs_hevc(self, optimizer):
+        assert "hevc" in optimizer._good_codecs
 
-    def test_target_codec_names_h264(self, config_factory):
+    def test_good_codecs_h264(self, config_factory):
         config_factory(
             {
                 "videos": {
@@ -123,13 +126,13 @@ class TestCommandConstruction:
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         opt = VideoOptimizer()
-        assert "h264" in opt._target_codec_names or "avc" in opt._target_codec_names
+        assert "h264" in opt._good_codecs or "avc" in opt._good_codecs
 
     def test_every_video_audio_and_subtitle_stream_goes_to_the_mp4(
         self, optimizer, programs, tmp_path
     ):
         """Antes: sem -map, o ffmpeg levava 1 vídeo e 1 áudio (2ª faixa e legendas sumiam)."""
-        optimizer._run_ffmpeg(tmp_path / "a.mkv", tmp_path / "a.tmp.mp4")
+        optimizer._run_ffmpeg(tmp_path / "a.mkv", tmp_path / "a.tmp.mp4", Media(()))
         (cmd,) = programs.called("ffmpeg")
         maps = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-map"]
         # Anexo (fonte do MKV) e dados ficam de fora: o MP4 não os guarda e o ffmpeg falharia.
@@ -164,7 +167,7 @@ class TestAtomicWrite:
     @pytest.mark.parametrize("name", ["game.avi", "game.mp4"])
     def test_zero_byte_output_not_committed(self, programs, optimizer, tmp_path, name):
         """ffmpeg sai com 0 mas não escreve nada: o original fica intacto."""
-        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffprobe", out=probed("mpeg4"))
         programs.on("ffmpeg")  # código 0, nenhum arquivo escrito
 
         folder = tmp_path / "videos"
@@ -180,7 +183,7 @@ class TestAtomicWrite:
 
     def test_ffmpeg_nonzero_return_is_error(self, programs, optimizer, tmp_path):
         """Returncode != 0 do ffmpeg deve resultar em 'error'."""
-        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffprobe", out=probed("mpeg4"))
 
         def broken(cmd):
             Path(cmd[-1]).write_bytes(b"meio arquivo")  # escreve algo, mas falha
@@ -216,7 +219,7 @@ class TestExecutionModes:
 
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
-        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffprobe", out=probed("mpeg4"))
 
         result = opt.process_file(video)
 
@@ -237,7 +240,7 @@ class TestExecutionModes:
         opt = VideoOptimizer(mode=mode, audit=report)
         video = tmp_path / "game.mp4"
         video.write_bytes(b"X" * 100)
-        programs.on("ffprobe", out="hevc\n")
+        programs.on("ffprobe", out=probed("hevc"))
 
         assert opt.process_file(video) == "skipped_codec"
         assert report.total == 0
@@ -343,25 +346,117 @@ class TestRunEarlyReturn:
         assert opt.get_stats() == {}
 
 
-# ---------------------------------------------------------------------------
-# _probe_codec — exception silenciada
-# ---------------------------------------------------------------------------
+class TestBadVideos:
+    """O defeito do arquivo é pulado com o motivo, em todo modo; só o do programa é erro."""
 
+    AUDIO = {"codec_type": "audio", "codec_name": "aac"}
+    COVER = {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
 
-class TestProbeCodec:
-    def test_probe_codec_returns_none_on_exception(self, config_factory, tmp_path):
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    @pytest.mark.parametrize(
+        ("data", "answer", "why"),
+        [
+            (b"", (0, probed("h264"), ""), "vazio"),
+            (b"x", (1, "", "moov atom not found"), "não é um vídeo, ou está cortado"),
+            (b"x", (0, "nada", ""), "não é um vídeo, ou está cortado"),
+            (b"x", (0, json.dumps({"streams": [AUDIO, COVER]}), ""), "não tem vídeo (só áudio)"),
+            (b"x", (0, "{}", ""), "não tem vídeo"),
+        ],
+    )
+    def test_is_skipped_with_the_reason(  # noqa: PLR0913 — fixtures e parâmetros
+        self, programs, config_factory, tmp_path, mode, data, answer, why
+    ):
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
-        opt = VideoOptimizer()
+        programs.on("ffprobe", lambda cmd: answer)
+        video = tmp_path / "a.mp4"
+        video.write_bytes(data)
+        step = VideoOptimizer(mode=mode, audit=AuditReport())
+        with patch.object(step.logger, "warning") as warning:
+            assert step.process_file(video) == "skipped_bad_video"
+        assert warning.call_args.args[0] == f"a.mp4: {why}; ficou como estava."
+        assert programs.called("ffmpeg") == [] and video.read_bytes() == data
 
-        video = tmp_path / "game.mp4"
+    def test_ffprobe_that_does_not_run_is_an_error(self, optimizer, tmp_path):
+        video = tmp_path / "a.mp4"
+        video.write_bytes(b"x")
+        with patch("emupipeline.core.exec.subprocess.run", side_effect=OSError("sem ffprobe")):
+            assert optimizer.process_file(video) == "error"
+
+    @pytest.mark.parametrize(
+        ("packets", "header", "state"),
+        [
+            ("0.0\nN/A\n4.0\n", "10.0", "skipped_bad_video"),
+            ("0.0\n9.0\n", "10.0", "error"),  # a origem está inteira: o defeito é da saída
+            ("", "10.0", "error"),
+            ("0.0\n4.0\n", "N/A", "error"),
+        ],
+    )
+    def test_a_cut_source_is_told_from_a_bad_output(
+        self, programs, optimizer, tmp_path, packets, header, state
+    ):
+        info = probed("h264", duration=header)
+        programs.on("ffprobe", lambda c: (0, packets if "packet=pts_time" in c else info, ""))
+        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"n") and None)
+        video = tmp_path / "a.mkv"
         video.write_bytes(b"X" * 100)
+        with (
+            patch("emupipeline.steps.step_optimize.verify.video", return_value=Failed("curto")),
+            patch.object(optimizer.logger, "warning") as warning,
+        ):
+            assert optimizer.process_file(video) == state
+            tries = len(programs.called("ffmpeg"))
+            assert optimizer.process_file(video) == state
+        # Cortado é lembrado: a próxima execução não reencoda de novo para descobrir.
+        again = 0 if state == "skipped_bad_video" else 1
+        assert len(programs.called("ffmpeg")) == tries + again
+        if state == "skipped_bad_video":
+            first = warning.call_args_list[0].args[0]
+            assert first == "a.mkv: cortado: tem 4 s dos 10 s; ficou como estava."
+        assert video.read_bytes() == b"X" * 100
 
-        with patch("emupipeline.core.exec.subprocess.run", side_effect=OSError("no ffprobe")):
-            result = opt._probe_codec(video)
 
-        assert result is None
+class TestPerStream:
+    """O que cada faixa pede no comando do ffmpeg."""
+
+    def _args(self, *streams):
+        from emupipeline.steps.step_optimize import _per_stream
+
+        return _per_stream(Media(streams))
+
+    def test_nothing_for_an_ordinary_video(self):
+        assert (
+            self._args(Stream("video", "h264", width=320, height=240), Stream("audio", "mp3")) == []
+        )
+
+    def test_each_case(self):
+        assert self._args(
+            Stream("video", "h264", width=320, height=240),
+            Stream("video", "png", width=3, height=3, is_cover=True),
+            Stream("video", "h264", width=321, height=240),
+            Stream("video", "h264", width=320, height=241),
+            Stream("audio", "aac"),
+            Stream("audio", "adpcm_ms"),
+        ) == [
+            "-c:v:1", "copy", "-disposition:v:1", "attached_pic",
+            "-filter:v:2", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-filter:v:3", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:a:1", "aac", "-b:a:1", "192k",
+        ]  # fmt: skip
+
+    def test_the_log_says_the_sound_changed(self, programs, optimizer, tmp_path):
+        sound = {"codec_type": "audio", "codec_name": "adpcm_ms"}
+        programs.on("ffprobe", out=probed("mpeg4", sound))
+        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"n") and None)
+        video = tmp_path / "a.avi"
+        video.write_bytes(b"X" * 100)
+        with (
+            patch("emupipeline.steps.step_optimize.verify.video", return_value=_OK),
+            patch.object(optimizer.logger, "info") as info,
+        ):
+            assert optimizer.process_file(video) == "optimized"
+        assert "mpeg4 → H.265, áudio adpcm_ms → AAC" in info.call_args.args[0]
 
 
 # ---------------------------------------------------------------------------
@@ -378,7 +473,7 @@ class TestRunFfmpegTimeout:
         from emupipeline.steps.step_optimize import VideoOptimizer
 
         opt = VideoOptimizer()
-        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffprobe", out=probed("mpeg4"))
 
         def hang(cmd):
             raise sp.TimeoutExpired(cmd, 3600)
@@ -402,7 +497,7 @@ class TestRunFfmpegTimeout:
 def _probe_by_name(cmd, **kw):
     """ffprobe: intro já está em hevc; ffmpeg: sucesso (a escrita é simulada)."""
     if "ffprobe" in cmd[0]:
-        return MagicMock(stdout="hevc\n" if "intro" in cmd[-1] else "h264\n", returncode=0)
+        return MagicMock(stdout=probed("hevc" if "intro" in cmd[-1] else "h264"), returncode=0)
     return MagicMock(stdout=b"", stderr=b"", returncode=0)
 
 
@@ -422,7 +517,7 @@ class TestFileDetails:
 
         opt = VideoOptimizer()
 
-        def fake_ffmpeg(src, tmp):
+        def fake_ffmpeg(src, tmp, media):
             tmp.write_bytes(b"X" * out_size)
 
         with (
@@ -447,7 +542,7 @@ class TestFileDetails:
         assert (stats["bytes_before"], stats["bytes_after"]) == (1000, 400)
         assert any(m.startswith("game.mkv: 1000 B → 400 B (−60%) em") for m in infos)
         assert not any("intro.mkv" in m for m in infos)  # pulados não ganham linha
-        assert any("pulados — já estão em H.265" in m for m in infos)
+        assert any("pulados — já estão em H.265 ou AV1" in m for m in infos)
         assert any(m.strip().startswith("Economia: 600 B") for m in infos)
         assert warnings == []
 
@@ -490,7 +585,7 @@ class TestVerifyBeforeReplace:
         src.write_bytes(b"ORIGINAL" * 100)
         opt = VideoOptimizer()
         programs = FakePrograms()
-        programs.on("ffprobe", out="h264\n")
+        programs.on("ffprobe", out=probed("h264"))
         programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"CORTADO") and None)
 
         with (
@@ -609,7 +704,7 @@ class TestFfmpegFailureText:
     caracteres, cortados no meio da palavra: "rsing failed")."""
 
     def _fail(self, programs, optimizer, tmp_path, rc, stderr):
-        programs.on("ffprobe", out="mpeg4\n")
+        programs.on("ffprobe", out=probed("mpeg4"))
         programs.on("ffmpeg", lambda cmd: (rc, "", stderr))
         video = tmp_path / "long.mkv"
         video.write_bytes(b"data")
@@ -695,7 +790,7 @@ class TestWhatTheMp4CannotHold:
 
     def _probe(self, answer):
         def probe(cmd):
-            return answer if "json" in cmd else (0, "h264\n", "")
+            return answer
 
         return probe
 
@@ -727,9 +822,8 @@ class TestWhatTheMp4CannotHold:
             "a.mkv" in line and "2 anexo(s) (fonte.ttf)" in line and "1 faixa(s) de dados" in line
         )
 
-    @pytest.mark.parametrize("answer", [(0, '{"streams": []}', ""), (0, "nada", ""), (1, "", "x")])
-    def test_nothing_to_say(self, programs, config_factory, tmp_path, answer):
-        got, said = self._run(programs, config_factory, tmp_path, answer)
+    def test_nothing_to_say(self, programs, config_factory, tmp_path):
+        got, said = self._run(programs, config_factory, tmp_path, (0, probed("h264"), ""))
         assert got == "optimized"
         assert not [s for s in said if "não cabe" in s]
 
@@ -740,7 +834,7 @@ class TestTimeLimit:
         config_factory({} if minutes is None else {"videos": {"timeout_min": minutes}})
         from emupipeline.steps.step_optimize import VideoOptimizer
 
-        VideoOptimizer()._run_ffmpeg(tmp_path / "a.avi", tmp_path / "b.mp4")
+        VideoOptimizer()._run_ffmpeg(tmp_path / "a.avi", tmp_path / "b.mp4", Media(()))
         (at,) = [i for i, c in enumerate(programs.calls) if Path(c[0]).name == "ffmpeg"]
         assert programs.kwargs[at]["timeout"] == seconds
 

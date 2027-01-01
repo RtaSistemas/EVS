@@ -253,8 +253,10 @@ class TestFullPipelineSmoke:
         # IGIR mock
         mock_igir_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
+        from tests.conftest import probed
+
         # ffprobe: todos os vídeos já estão em hevc → smart-skip
-        mock_opt_run.return_value = MagicMock(stdout="hevc\n", returncode=0)
+        mock_opt_run.return_value = MagicMock(stdout=probed("hevc"), returncode=0)
 
         from emupipeline.cli import _run_pipeline
         from emupipeline.core.dat_manager import DatMaster

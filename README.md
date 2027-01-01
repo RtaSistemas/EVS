@@ -634,9 +634,14 @@ flowchart TD
 - `videos.crf` sets quality. Lower is better and larger. `28` is good for retro videos.
 - Every video, audio, and subtitle track goes into the new `.mp4` (text subtitles become `mov_text`). If the new file has a different number of tracks of any of these kinds, it fails the check and the original stays. Attachments (for example fonts in an MKV) and data tracks are not copied: MP4 cannot hold them. A warning names them for each video. Picture subtitles (PGS, VobSub) do not fit in MP4, so such a video stays as it is (error in the summary).
 - The program writes the new file first and replaces the old file only at the end. A crash cannot leave a broken video.
+- A file that is empty, cut, not a video, or has only sound is skipped with the reason. It does not stop the other videos. A cut video is remembered, so the next run does not try it again.
+- An embedded cover stays as the cover. A video with an odd width or height gets one more line of pixels, because H.265 and H.264 need even sizes.
+- The sound is copied. Only a sound that MP4 cannot hold well (PCM, ADPCM, WMA) becomes AAC at 192 kbit/s. The log tells you.
+- AV1 is more efficient than H.265. With `codec: libx265`, an AV1 video is skipped too.
+- With `smart_skip: false`, a video that the step already made with the same settings is not encoded again.
 - ffmpeg uses many CPU cores. Therefore the step uses only half of `global.threads` for its own workers.
 - Each converted video gets one log line, for example `game.mkv: 48.0 MB → 19.0 MB (−60%) em 32 s`. If the new file is not smaller, it is thrown away and the old video stays (`ficaram como estavam — o novo não sairia menor` in the summary). The same settings are not tried again on that video.
-- Skipped videos do not get a log line. The summary at the end counts them and gives the reason, for example `pulados — já estão em H.265`.
+- Skipped videos do not get a log line. The summary at the end counts them and gives the reason, for example `pulados — já estão em H.265 ou AV1`.
 - The summary also shows the space that you saved, and the name of the per-file report (see [section 14](#14-output-files-and-logs)).
 
 ### 7.9 Make gamelist.xml (`generate_metadata`)

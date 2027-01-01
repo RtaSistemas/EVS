@@ -9,6 +9,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 8, vídeos (2027-01-01)
+
+- **Vídeos estragados não param mais o lote.** Três arquivos vazios ou cortados paravam tudo, e rodar de novo parava no mesmo lugar: os bons nunca eram feitos. Agora são pulados com o motivo, também na simulação. Um vídeo cortado é lembrado.
+- Passam a funcionar: vídeo com capa embutida (a capa continua capa), com largura ou altura ímpar, e com áudio ADPCM ou WMA (vira AAC; PCM também).
+- Com `smart_skip: false`, cada execução recomprimia o próprio resultado e perdia qualidade sem fim. Agora não repete.
+- AV1 não é mais reencodado para H.265, que é menos eficiente.
+- Uma leitura do `ffprobe` por vídeo antes de decidir; antes, duas.
+
 ### 🔬 Revisão com prova real: step 16, normalizar (2027-01-01)
 
 - **Imagem que já está certa não é regravada.** Um JPEG ou WebP que já cabia era comprimido de novo, perdia qualidade e ainda ocupava a pasta de originais. Agora conta como "já estavam no tamanho".
