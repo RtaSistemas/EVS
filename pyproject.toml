@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 # ===========================================================================
 [project]
 name = "emupipeline"
-version = "5.0.0"
+version = "5.1.0"
 description = "Pipeline modular para padronização e organização de bibliotecas de emulação"
 readme = "README.md"
 requires-python = ">=3.11"
