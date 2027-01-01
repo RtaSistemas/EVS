@@ -33,7 +33,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 from emupipeline.tools.locate import binary_path, installed_data_dir
 
 if TYPE_CHECKING:
@@ -135,6 +135,8 @@ class Upscaler(BaseProcessor):
         pipeline_order=999,
         destructive=True,
         needs=("paths.images",),
+        position=54,
+        after=(After("organize_images", "as imagens novas só entram na biblioteca nesse step"),),
     )
     default_stat_labels = {
         "upscaled": "ampliadas (rede neural)",

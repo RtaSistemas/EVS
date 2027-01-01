@@ -100,6 +100,7 @@ class PortsAutomator(WholeRunStep):
         pipeline_order=999,
         destructive=True,
         needs=("ports.source_dir",),
+        position=100,
     )
 
     default_stat_labels = {

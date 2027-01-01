@@ -167,14 +167,13 @@ class TestPipeline:
         """Um nome latin-1 no relatório de auditoria fazia Pipeline.run() levantar."""
         import json
         import os
-        from types import SimpleNamespace
+
+        from emupipeline.core.step_interface import StepMeta
 
         config_factory()
 
         class Dummy:
-            meta = SimpleNamespace(
-                id="d", label="D", menu_number=99, pipeline_order=1, requires_dat=False
-            )
+            meta = StepMeta("d", 99, "D", "g", "d", pipeline_order=1)
 
             def __init__(self, mode: Any = None, audit: Any = None) -> None:
                 self.audit = audit
@@ -488,3 +487,44 @@ class TestRunLock:
         Pipeline([get_all_steps()["compare_folders"]], ExecutionMode.NORMAL).run()
         with runlock.hold(cfg.base_dir, "depois"):
             pass
+
+
+class TestSequence:
+    """A ordem de execução: a recomendada, ou a que a pessoa escolheu."""
+
+    def test_every_step_has_a_place_that_follows_the_hints(self, config_factory: Any) -> None:
+        """A ordem recomendada nunca gera aviso de ordem."""
+        from emupipeline.core.pipeline import order_warnings
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        config_factory()
+        autodiscover()
+        steps = get_all_steps()
+        order = sort_steps(list(steps.values()))
+        assert order_warnings(order) == []
+        assert len({c.meta.place for c in order}) == len(order)  # sem empate
+        for cls in order:
+            assert {h.step for h in cls.meta.after} <= set(steps)
+
+    def test_manual_steps_go_where_they_belong(self, config_factory: Any) -> None:
+        """Antes, ampliar (manual) ia para o fim: depois do WebP e do gamelist."""
+        config_factory()
+        ids = ["generate_metadata", "convert_webp", "upscale_images", "organize_images"]
+        order = [c.meta.id for c in sort_steps([_cls(i) for i in ids])]
+        assert order == ["organize_images", "upscale_images", "convert_webp", "generate_metadata"]
+
+    def test_a_step_without_a_place_uses_the_pipeline_order(self) -> None:
+        from emupipeline.core.step_interface import StepMeta
+
+        assert StepMeta("x", 1, "X", "g", "d", pipeline_order=35).place == 35
+        assert StepMeta("x", 1, "X", "g", "d", pipeline_order=35, position=7).place == 7
+
+    def test_chosen_order_is_kept_and_a_bad_one_is_told(self, config_factory: Any) -> None:
+        config_factory()
+        classes = [_cls("generate_metadata"), _cls("organize_images"), _cls("generate_metadata")]
+        pipe = Pipeline(classes, ExecutionMode.DRY_RUN, keep_order=True)
+        assert [s.id for s in pipe.steps] == ["generate_metadata", "organize_images"]
+        with patch.object(pipe.log, "warning") as warning:
+            pipe.run()
+        (said,) = [c.args[0] for c in warning.call_args_list if "deve vir antes" in c.args[0]]
+        assert said.startswith("Ordem: 5. Organizar imagens pelo DAT deve vir antes de 9. Gerar")

@@ -8,6 +8,7 @@ const $ = (sel) => document.querySelector(sel);
 
 const state = {
   steps: [],            // metadados vindos de /api/steps
+  sequence: [],         // ids dos steps escolhidos, na ordem em que rodam
   job: null,            // última execução conhecida
   running: false,
   lastSeq: 0,
@@ -78,7 +79,7 @@ async function api(path, options = {}) {
     if (!detail && data && Array.isArray(data.errors)) {
       detail = data.errors.map((e) => `${e.field}: ${e.message}`).join("; ");
     }
-    throw new Error(detail || `Erro ${res.status}`);
+    throw Object.assign(new Error(detail || `Erro ${res.status}`), { status: res.status });
   }
   return data;
 }
@@ -95,7 +96,7 @@ function restoreFocus(overlay) {
 }
 
 // Diálogos abertos, do mais de cima para o de baixo (a mesma ordem do Esc).
-const DIALOG_ORDER = ["picker", "settings", "confirm", "missing", "tools", "cmd", "tri"];
+const DIALOG_ORDER = ["picker", "settings", "fav", "favdel", "confirm", "missing", "tools", "cmd", "tri"];
 const FOCUSABLE_IN_DIALOG = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
 
 function topDialog() {
@@ -199,7 +200,8 @@ function loadPrefs() {
 function savePrefs() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      selected: selectedSteps(),
+      sequence: selectedSteps(),
+      favorite: favState.current,
       mode: currentMode(),
       threads: $("#opt-threads").value,
       errors: $("#opt-errors").value,
@@ -281,7 +283,10 @@ async function loadSteps() {
   const data = await api("/api/steps");
   state.steps = data.steps;
   const prefs = loadPrefs();
-  const selected = new Set(prefs.selected || state.steps.filter(stepReady).map((s) => s.id));
+  // `selected`: o que uma versão anterior guardava, sem a ordem.
+  state.sequence = prefs.sequence ? prefs.sequence.filter(stepById)
+    : byPlace(prefs.selected || state.steps.filter(stepReady).map((s) => s.id));
+  const selected = new Set(state.sequence);
 
   // Grupos na ordem do menor número de menu de cada grupo.
   const groups = new Map();
@@ -304,7 +309,7 @@ async function loadSteps() {
         tags.push(el("span", { class: "tag tag-missing", title: `${t.label} não foi encontrado`, text: `falta ${t.id}` }));
       }
       const input = el("input", { type: "checkbox", value: s.id, checked: selected.has(s.id),
-                                  onchange: () => { savePrefs(); refreshRunButton(); } });
+                                  onchange: (e) => toggleStep(s.id, e.target.checked) });
       g.append(el("label", { class: "step-item", title: s.description },
         input,
         el("span", { class: "step-num", text: s.menu_number }),
@@ -314,18 +319,16 @@ async function loadSteps() {
     }
     box.append(g);
   }
+  renderSequence();
   refreshRunButton();
 }
 
 function selectedSteps() {
-  return [...document.querySelectorAll("#step-list input:checked")].map((i) => i.value);
+  return [...state.sequence];
 }
 
 function setSelection(ids) {
-  const wanted = new Set(ids);
-  for (const i of document.querySelectorAll("#step-list input")) i.checked = wanted.has(i.value);
-  savePrefs();
-  refreshRunButton();
+  setSequence(byPlace(ids));
 }
 
 function currentMode() {
@@ -355,6 +358,7 @@ function refreshRunButton() {
   for (const i of document.querySelectorAll("#step-list input, input[name=mode], #opt-threads, #opt-errors, #btn-reload, #btn-preset-pipeline, #btn-preset-none")) {
     i.disabled = state.running;
   }
+  $("#btn-seq-reset").disabled = state.running;
 }
 
 /* ── execução ───────────────────────────────────────────────────── */
@@ -363,6 +367,7 @@ function buildPayload() {
   const threads = parseInt($("#opt-threads").value, 10);
   return {
     steps: selectedSteps(),
+    keep_order: true,
     mode: currentMode(),
     stop_on_error: $("#opt-errors").value === "stop",
     threads: Number.isFinite(threads) ? threads : null,
@@ -404,7 +409,7 @@ function proceedRun(payload) {
 function openConfirm(payload) {
   const list = $("#confirm-list");
   list.replaceChildren();
-  const chosen = state.steps.filter((s) => payload.steps.includes(s.id));
+  const chosen = payload.steps.map(stepById).filter(Boolean);
   const risky = chosen.filter((s) => s.warnings.length);
   if (!risky.length) {
     list.append(el("li", {}, "Os steps escolhidos gravam o resultado nas pastas de saída. Os arquivos de entrada não mudam."));
@@ -413,6 +418,9 @@ function openConfirm(payload) {
     for (const w of s.warnings) {
       list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), w));
     }
+  }
+  for (const text of orderWarnings(payload.steps.filter(stepById))) {
+    list.append(el("li", {}, el("b", { text: "Ordem: " }), text));
   }
   const ok = $("#btn-confirm-ok");
   ok.onclick = () => {
@@ -457,6 +465,7 @@ function applyJob(job) {
   state.running = job && (job.status === "running" || job.status === "queued");
   renderJob();
   refreshRunButton();
+  if (wasRunning !== state.running && state.steps.length) renderSequence();
   if (wasRunning && !state.running && job) {
     const msg = { done: "Execução concluída.", failed: "Execução terminou com erro.", cancelled: "Execução cancelada." }[job.status];
     if (msg) toast(msg, job.status === "failed");
@@ -1227,6 +1236,7 @@ function restorePrefs() {
   }
   if (prefs.threads) $("#opt-threads").value = prefs.threads;
   if (prefs.errors) $("#opt-errors").value = prefs.errors;
+  favState.current = prefs.favorite || "";
 }
 
 function bindEvents() {
@@ -1269,6 +1279,8 @@ function bindEvents() {
     if (e.key !== "Escape") return;
     if (!$("#picker-overlay").classList.contains("hidden")) closePicker();
     else if (!$("#settings-overlay").classList.contains("hidden")) closeSettings();
+    else if (!$("#fav-overlay").classList.contains("hidden")) closeFavorite();
+    else if (!$("#favdel-overlay").classList.contains("hidden")) closeDeleteFavorite();
     else if (!$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
     else if (!$("#missing-overlay").classList.contains("hidden")) closeMissing();
     else if (!$("#tools-overlay").classList.contains("hidden")) closeTools();
@@ -1276,21 +1288,23 @@ function bindEvents() {
     else if (!$("#tri-overlay").classList.contains("hidden")) closeTriage();
   });
   for (const r of document.querySelectorAll('input[name="mode"]')) {
-    r.addEventListener("change", () => { savePrefs(); refreshRunButton(); });
+    r.addEventListener("change", () => { savePrefs(); refreshRunButton(); renderFavorites(); });
   }
   $("#opt-threads").addEventListener("change", savePrefs);
-  $("#opt-errors").addEventListener("change", savePrefs);
+  $("#opt-errors").addEventListener("change", () => { savePrefs(); renderFavorites(); });
 }
 
 async function init() {
   restorePrefs();
   bindEvents();
+  bindSequence();
   bindSettings();
   bindOriginals();
   bindCommands();
   bindTriage();
   let info = null;
   try {
+    await loadFavorites();  // antes dos steps: desenhar a lista apagaria o favorito atual
     [info] = await Promise.all([loadInfo(), loadSteps()]);
   } catch (e) {
     toast(`Falha ao carregar: ${e.message}`, true);

@@ -5,7 +5,8 @@ O terminal (`--pipeline`, `--step N`, menu) e o painel web usam esta classe.
 Antes havia três cópias deste laço, e elas já se comportavam diferente.
 
 Regras, iguais em todo lugar:
-  - Steps rodam na ordem (pipeline_order, menu_number).
+  - Steps rodam na ordem recomendada (StepMeta.place), ou na ordem dada com
+    `keep_order=True` (painel, favoritos). Uma ordem que estraga o resultado gera aviso.
   - Um step termina com "error" se levantar exceção, se contar `error` nas
     estatísticas, ou se gravar uma linha ERROR no log.
   - Depois de um erro, `decide_continue(step)` decide se segue (o menu pergunta
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from emupipeline.core.config import AppConfig
+    from emupipeline.core.step_interface import StepMeta
 
 
 @dataclass
@@ -122,9 +124,25 @@ class _ErrorCounter(logging.Handler):
 
 
 def sort_steps(classes: Sequence[type]) -> list[type]:
-    """Ordem de execução: pipeline_order, depois número do menu. Remove repetidos."""
+    """Ordem recomendada: o lugar de cada step, depois o número do menu. Remove repetidos."""
     unique = list(dict.fromkeys(classes))
-    return sorted(unique, key=lambda c: (c.meta.pipeline_order, c.meta.menu_number))  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+    return sorted(unique, key=lambda c: (c.meta.place, c.meta.menu_number))  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+
+
+def order_warnings(classes: Sequence[type]) -> list[str]:
+    """Uma linha para cada step que está antes de outro de que depende (StepMeta.after)."""
+    metas: list[StepMeta] = [c.meta for c in classes]  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+    found = []
+    for index, meta in enumerate(metas):
+        later = {m.id: m for m in metas[index + 1 :]}
+        for hint in meta.after:
+            first = later.get(hint.step)
+            if first is not None:
+                found.append(
+                    f"{first.menu_number}. {first.label} deve vir antes de "
+                    f"{meta.menu_number}. {meta.label}: {hint.why}"
+                )
+    return found
 
 
 def make_step(
@@ -177,6 +195,7 @@ class Pipeline:
         stop_on_error: bool = True,
         threads: int | None = None,
         reverify: bool = False,
+        keep_order: bool = False,
         config: AppConfig | None = None,
         dat: Any = None,
         cancel: threading.Event | None = None,
@@ -186,7 +205,7 @@ class Pipeline:
         export_reports: bool = True,
         logger: logging.Logger | None = None,
     ) -> None:
-        self.classes = sort_steps(classes)
+        self.classes = list(dict.fromkeys(classes)) if keep_order else sort_steps(classes)
         self.mode = mode
         self.audit = audit if audit is not None or mode != ExecutionMode.AUDIT else AuditReport()
         self.stop_on_error = stop_on_error
@@ -240,6 +259,8 @@ class Pipeline:
         add_global_handler(counter)
         collector = MetricsCollector(run_id=self.context.run_id)
         stopped = False  # parou por erro (não pelo usuário)
+        for warning in order_warnings(self.classes):
+            self.log.warning(f"Ordem: {warning}")
         try:
             with (
                 run_overrides(threads=self.threads, reverify=self.reverify),

@@ -47,6 +47,7 @@ src/emupipeline/
 │   ├── execution_mode.py   ExecutionMode enum + AuditReport thread-safe
 │   ├── processor.py        BaseProcessor — herdar para novos steps
 │   ├── pipeline.py         Pipeline — executor ÚNICO de steps (CLI, menu e painel web)
+│   ├── favorites.py        favoritos: steps, ordem e opções com nome (tabela no settings.db, D37)
 │   ├── context.py          run_overrides(threads=…) — valores só desta execução
 │   ├── run_context.py      RunContext (run_id, config, lixeira) + activate()
 │   ├── paths.py            guarda de caminhos + walk_files (único varredor de pastas)
@@ -90,6 +91,7 @@ src/emupipeline/
 ├── dats/           DATs da internet: manifest.py (fontes), store.py (baixar, versões, lock), cli.py (emupipeline dats)
 ├── archive/        pack.py (pacote com manifesto e SHA256SUMS), cli.py (emupipeline archive pack|verify); só empacota, não envia
 ├── config/cli.py   emupipeline config show|get|set|unset|history|restore|import|export
+├── favorites/cli.py  emupipeline favorites list | save | delete
 ├── trash/cli.py    emupipeline trash list | restore | purge
 ├── steps/
 │   ├── step_*.py           Cada step herda BaseProcessor + usa @register
@@ -110,7 +112,7 @@ src/emupipeline/
     ├── command_jobs.py     upscale-bench, catalog scan/import-dat, dats fetch, archive pack como subprocesso (5 comandos fixos)
     ├── idle.py             encerra comando/instalação calados por tempo demais (IdleGuard)
     ├── triage_view.py      triagem: CSV mais novo + miniaturas (ImageMagick) em cache limitado
-    └── ui/                 index.html, app.js, settings.js, originals.js, commands.js, triage.js,
+    └── ui/                 index.html, app.js, sequence.js, settings.js, originals.js, commands.js, triage.js,
                             style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess
@@ -231,7 +233,7 @@ def test_exemplo(config_factory, tmp_project, sample_dat):
 ```python
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 
 @register
 class MeuStep(BaseProcessor):
@@ -241,6 +243,8 @@ class MeuStep(BaseProcessor):
         label="Meu Step",
         group="Grupo",
         pipeline_order=120,
+        position=65,  # lugar na sequência recomendada (sem ele: pipeline_order)
+        after=(After("organize_images", "por que a ordem importa"),),  # só avisa (D37)
         needs=("paths.images",),  # entradas: sem elas o painel mostra "falta: …" (D35)
     )
 

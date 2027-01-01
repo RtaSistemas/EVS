@@ -36,7 +36,25 @@
             <button id="btn-preset-none" aria-label="Nenhum: desmarcar todos os steps" class="btn-chip" type="button">Nenhum</button>
           </span>
         </div>
+        <div class="fav-row">
+          <select id="fav-select" aria-label="Favorito: carrega os steps, a ordem e as opções salvas"></select>
+          <button id="btn-fav-save" class="btn-chip" type="button" aria-label="Salvar esta sequência como favorito">★ Salvar…</button>
+          <button id="btn-fav-delete" class="btn-chip" type="button" aria-label="Apagar este favorito">Apagar</button>
+        </div>
+        <p id="fav-status" class="hint" role="status"></p>
         <div id="step-list" class="step-list"><p class="muted">Carregando…</p></div>
+      </section>
+
+      <section class="card">
+        <div class="card-title card-title-row">
+          <h2>Sequência</h2>
+          <span class="title-actions">
+            <button id="btn-seq-reset" class="btn-chip hidden" type="button" aria-label="Voltar à ordem recomendada">Ordem recomendada</button>
+          </span>
+        </div>
+        <p id="seq-empty" class="muted">Marque os steps acima: eles rodam nesta ordem.</p>
+        <ol id="seq-list" class="seq-list" aria-label="Steps na ordem em que rodam"></ol>
+        <ul id="seq-warnings" class="warn-list seq-warnings" aria-label="Avisos de ordem"></ul>
       </section>
 
       <section class="card">
@@ -266,6 +284,35 @@
 </div>
 
 <!-- ── Ferramentas ──────────────────────────────────────────────────── -->
+<div id="fav-overlay" class="overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fav-title">
+    <form id="fav-form" class="modal-form" novalidate>
+    <h2 id="fav-title" class="modal-title">Salvar favorito</h2>
+    <p id="fav-summary" class="modal-text"></p>
+    <div class="field">
+      <label for="fav-name">Nome</label>
+      <input id="fav-name" type="text" maxlength="60" autocomplete="off" placeholder="ex.: Só imagens" aria-describedby="fav-error">
+    </div>
+    <p id="fav-error" class="job-error" role="alert"></p>
+    <div class="modal-actions">
+      <button id="btn-fav-cancel" class="btn-secondary" type="button">Voltar</button>
+      <button id="btn-fav-ok" class="btn-primary btn-inline" type="submit">Salvar</button>
+    </div>
+    </form>
+  </div>
+</div>
+
+<div id="favdel-overlay" class="overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="favdel-title">
+    <h2 id="favdel-title" class="modal-title">Apagar favorito</h2>
+    <p id="favdel-text" class="modal-text"></p>
+    <div class="modal-actions">
+      <button id="btn-favdel-cancel" class="btn-secondary" type="button">Voltar</button>
+      <button id="btn-favdel-ok" class="btn-danger" type="button">Apagar</button>
+    </div>
+  </div>
+</div>
+
 <div id="tools-overlay" class="overlay hidden">
   <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="tools-title">
     <div class="modal-head">
@@ -395,6 +442,7 @@
 <div id="toast" class="toast hidden" role="region" aria-label="Mensagem"><span id="toast-text"></span><button id="btn-toast-close" class="btn-chip hidden" type="button" aria-label="Fechar a mensagem">✕</button></div>
 <div id="announce-error" class="sr-only" role="alert"></div>
 
+<script src="sequence.js"></script>
 <script src="settings.js"></script>
 <script src="originals.js"></script>
 <script src="commands.js"></script>

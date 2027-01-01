@@ -15,7 +15,7 @@ from typing import Any
 from emupipeline.core import done, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 from emupipeline.steps.preset_step import EXTS, PresetStep, Recipe
 
 
@@ -30,6 +30,11 @@ class ImagePresets(PresetStep):
         pipeline_order=999,
         destructive=True,
         needs=("paths.images",),
+        position=56,
+        after=(
+            After("organize_images", "as imagens novas só entram na biblioteca nesse step"),
+            After("upscale_images", "ampliar depois desfaz o tamanho e a nitidez do preset"),
+        ),
     )
     default_stat_labels = {
         "applied": "processadas",

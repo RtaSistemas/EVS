@@ -9,6 +9,12 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### ★ Sequência dos steps e favoritos (2027-01-01)
+
+- **Você escolhe a ordem dos steps** no painel: arraste, ou use os botões ↑ e ↓. Uma ordem que estraga o resultado gera aviso e não bloqueia.
+- **Favoritos com nome** guardam os steps, a ordem, o modo, os arquivos ao mesmo tempo e o que fazer se um step falhar. No terminal: `emupipeline --favorite "Só imagens"` e `emupipeline favorites list|save|delete`.
+- **A ordem recomendada inclui os steps manuais.** Antes, "Ampliar" marcado junto com o pipeline rodava por último, depois do WebP e do `gamelist.xml`.
+
 ### 🔬 Revisão com prova real: step 12, comprimir ROMs (2027-01-01)
 
 - **Um `.bin` sem `.cue` travava o step por uma hora** (o `chdman` gira para sempre com ele). Agora é comprimido, com um `.cue` temporário; BIOS e faixa solta são puladas, com o motivo.

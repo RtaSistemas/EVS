@@ -28,7 +28,7 @@ from emupipeline.core import imaging, presets, triage, verify
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 # Miniaturas embutidas no HTML: só reduz, lado maior THUMB_SIDE; acima de MAX_THUMBS
@@ -60,6 +60,8 @@ class ImageTriage(BaseProcessor):
         description="Acha imagens estragadas, pequenas, vazias, borradas, pixel art e duplicadas.",
         pipeline_order=999,
         needs=("paths.images",),
+        position=52,
+        after=(After("organize_images", "as imagens novas só entram na biblioteca nesse step"),),
     )
     default_stat_labels = {"measured": "medidas", "cached": "do cache", **CLASS_LABELS}
 

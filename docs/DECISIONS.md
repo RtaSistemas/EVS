@@ -395,6 +395,14 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_config.py::TestDescriptions`, `::TestRefusalInPortuguese`, `test_processor.py::TestLargeBatch`, `test_web_server.py::TestInfo`, `test_panel_browser.py::test_first_run_from_settings_to_undo`.
 
+## D37. A pessoa escolhe a ordem; o programa avisa
+
+- **Decisão (dono, 2027-01-01).** Steps e sequência configuráveis, com favoritos.
+- **Ordem.** Cada step declara o lugar recomendado (`StepMeta.place`) e de quais outros depende (`StepMeta.after`, com o motivo). Uma ordem ao contrário gera aviso, na tela e no log; nunca recusa. O pipeline automático continua igual.
+- **Favoritos.** Tabela própria em `settings.db`: salvar um não cria versão da configuração, e voltar a uma versão antiga não apaga favoritos. `config export` não os leva. Opções de cada step (qualidade, tamanhos) continuam na configuração, para todos.
+- **Modo salvo.** Um favorito em modo Executar ainda pede a confirmação do painel. No terminal, `--dry-run` e `--audit` valem mais que o modo salvo.
+- **Testes.** `test_favorites.py`, `test_pipeline.py::TestSequence`, `test_web_server.py::TestFavorites`, `test_panel_browser.py::test_sequence_and_favorites`.
+
 ## D36. O resultado tem que aparecer no ES-DE, no jogo certo
 
 - **Decisão.** O padrão segue o que o ES-DE lê, conferido no código dele: imagem em `<mídia>/<sistema>/<tipo>/<nome da ROM>`, `<path>` relativo à pasta de ROMs do sistema. Configuração anterior ao schema 8 continua em `subfolders`.

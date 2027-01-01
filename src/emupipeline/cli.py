@@ -157,6 +157,32 @@ def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções
     ).run()
 
 
+def _run_favorite(args: argparse.Namespace) -> PipelineResult:
+    """`--favorite NOME`: o que foi salvo; o que vier na linha de comando vale mais."""
+    from emupipeline.core import favorites
+    from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+    from emupipeline.core.pipeline import Pipeline
+
+    fav = favorites.get(args.favorite)
+    classes = favorites.step_classes(fav)
+    asked = "audit" if args.audit else "dry-run" if args.dry_run else fav.mode
+    mode = {
+        "normal": ExecutionMode.NORMAL,
+        "dry-run": ExecutionMode.DRY_RUN,
+        "audit": ExecutionMode.AUDIT,
+    }[asked]
+    print(f"  Favorito '{fav.name}': {favorites.MODE_LABELS[asked]}, {len(classes)} step(s)")
+    return Pipeline(
+        classes,
+        mode,
+        audit=AuditReport() if mode == ExecutionMode.AUDIT else None,
+        stop_on_error=fav.stop_on_error and not args.continue_on_error,
+        threads=args.threads if args.threads is not None else fav.threads,
+        reverify=fav.reverify or args.reverify,
+        keep_order=True,
+    ).run()
+
+
 def run_full_pipeline(
     mode: ExecutionMode, audit: AuditReport | None = None, threads: int | None = None
 ) -> PipelineResult | None:
@@ -281,6 +307,7 @@ _COMMANDS = """\
 sem opções, abre o menu numerado. Outros comandos (cada um tem --help):
   emupipeline config         ver e mudar a configuração, com histórico
   emupipeline tools          verificar e instalar os programas externos
+  emupipeline favorites      guardar e listar sequências de steps
   emupipeline trash          listar, restaurar e apagar os originais guardados
   emupipeline catalog        catálogo das ROMs de cada dispositivo
   emupipeline dats           baixar e conferir DATs
@@ -302,6 +329,11 @@ def parse_args() -> argparse.Namespace:
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--pipeline", action="store_true", help="Executa pipeline completo sem menu")
     what.add_argument("--step", metavar="NUM", type=int, help="Executa step pelo número do menu")
+    what.add_argument(
+        "--favorite",
+        metavar="NOME",
+        help="Roda um favorito: os steps, a ordem e as opções salvas (veja: emupipeline favorites list)",
+    )
     # Simular ou auditar: um só (antes, os dois juntos rodavam só a auditoria, calado).
     how = parser.add_mutually_exclusive_group()
     how.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
@@ -388,6 +420,12 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
         raise SystemExit(config_main(sys.argv[2:]))
 
+    # `emupipeline favorites …`: steps, ordem e opções com um nome.
+    if len(sys.argv) > 1 and sys.argv[1] == "favorites":
+        from emupipeline.favorites.cli import main as favorites_main
+
+        raise SystemExit(favorites_main(sys.argv[2:]))
+
     if len(sys.argv) > 1 and sys.argv[1] == "trash":
         from emupipeline.trash.cli import main as trash_main
 
@@ -410,6 +448,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
     # Determina modo de execução
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+    from emupipeline.core.favorites import FavoriteError
     from emupipeline.core.runlock import RunInProgress
 
     if args.audit:
@@ -490,6 +529,10 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
             )
             _print_result(result)
             raise SystemExit(0 if result.status == "done" else 1)
+        elif args.favorite is not None:
+            result = _run_favorite(args)
+            _print_result(result)
+            raise SystemExit(0 if result.status == "done" else 1)
         elif args.step is not None:
             step_result = _run_step_by_number(args.step, mode, audit, threads, args.reverify)
             raise SystemExit(0 if step_result is not None and step_result.status == "done" else 1)
@@ -500,7 +543,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         sys.exit(130)  # 128 + SIGINT: quem chamou (script, CI) vê que foi interrompido
     except SystemExit:
         raise
-    except (NotConfigured, RunInProgress) as exc:
+    except (NotConfigured, RunInProgress, FavoriteError) as exc:
         print(f"\n{exc}", file=sys.stderr)
         sys.exit(2)
     except Exception as exc:  # noqa: BLE001 — última barreira: mostra o erro e sai com código 1

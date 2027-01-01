@@ -56,6 +56,7 @@ const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-pra
   await page.waitForFunction(() => /CONCLU|ERRO/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
   await check("fim de uma simulação");
 
+  await dialog("salvar favorito", "#btn-fav-save", "#fav-overlay");
   await dialog("ferramentas", "#btn-tools-open", "#tools-overlay");
   await dialog("importar DAT", "#btn-cat-dat", "#cmd-overlay");
   await dialog("varrer", "#btn-cat-scan", "#cmd-overlay");

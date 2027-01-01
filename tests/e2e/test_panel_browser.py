@@ -29,6 +29,7 @@ DIALOGS_SCRIPT = Path(__file__).with_name("browser") / "dialogs_check.js"
 FIXES_SCRIPT = Path(__file__).with_name("browser") / "fixes_check.js"
 RECONNECT_SCRIPT = Path(__file__).with_name("browser") / "reconnect_check.js"
 A11Y_SCRIPT = Path(__file__).with_name("browser") / "a11y_check.js"
+FAVORITES_SCRIPT = Path(__file__).with_name("browser") / "favorites_check.js"
 FIRST_RUN_SCRIPT = Path(__file__).with_name("browser") / "first_run_check.js"
 KEYBOARD_SCRIPT = Path(__file__).with_name("browser") / "keyboard_check.js"
 PC_WINDOWS = [("1366", "768"), ("1920", "1080")]  # D27: só tamanhos de janela de PC
@@ -409,3 +410,17 @@ def test_events_closed_by_a_server_error_retry_until_it_is_back(
     assert "OFFLINE" in report["badgeWhileRefused"]
     assert report["triesWhileRefused"] >= 2, report  # a primeira recusa e pelo menos uma nova
     assert "ONLINE" in report["badgeAfter"], report
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_sequence_and_favorites(config_factory) -> None:
+    """Mudar a ordem (botões, mouse), salvar com nome, recarregar, substituir, apagar e rodar."""
+    from emupipeline.core import favorites
+
+    config_factory()
+    report = _run_with_panel(FAVORITES_SCRIPT)
+    assert report["problems"] == [], report
+    fav = favorites.get("Noite")
+    assert fav.steps == ("convert_webp", "upscale_images", "organize_images")
+    assert (fav.mode, fav.threads, fav.stop_on_error) == ("audit", 2, False)
+    assert favorites.names() == ["Noite"]  # o outro foi apagado pela tela

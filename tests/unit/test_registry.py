@@ -17,6 +17,16 @@ import pytest
 import emupipeline.core.registry as registry_module
 from emupipeline.core.step_interface import StepMeta
 
+
+@pytest.fixture(autouse=True)
+def _every_step_already_imported() -> None:
+    """
+    Os testes trocam o registro por um temporário. Se um deles fosse o primeiro a importar os
+    steps, eles ficariam só no temporário, e sumiriam para os testes dos outros arquivos.
+    """
+    registry_module.autodiscover()
+
+
 # ---------------------------------------------------------------------------
 # register() decorator
 # ---------------------------------------------------------------------------

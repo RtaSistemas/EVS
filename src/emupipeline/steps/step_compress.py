@@ -48,7 +48,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 from emupipeline.core.transaction import partial_path
 from emupipeline.core.trash import TrashError
 from emupipeline.tools.locate import binary_path, missing_tool
@@ -131,6 +131,10 @@ class RomCompressor(WholeRunStep):
         pipeline_order=25,
         destructive=True,
         needs=("paths.input_roms",),
+        after=(
+            After("validate_roms", "o DAT lista os discos originais, não os comprimidos"),
+            After("rom_manager", "o DAT lista os discos originais, não os comprimidos"),
+        ),
     )
     default_skip_hints = {
         "skipped_exists": (

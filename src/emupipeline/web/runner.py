@@ -214,7 +214,7 @@ class JobManager:
 
     # ── controle ───────────────────────────────────────────────────────────
 
-    def start(
+    def start(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         step_ids: list[str],
         mode: str = "normal",
@@ -222,6 +222,7 @@ class JobManager:
         stop_on_error: bool = True,
         threads: int | None = None,
         reverify: bool = False,
+        keep_order: bool = False,
         wait: bool = False,
     ) -> Job:
         """
@@ -245,7 +246,9 @@ class JobManager:
         if unknown:
             raise JobRequestError(f"Step desconhecido: {', '.join(unknown)}.")
 
-        classes = sort_steps([registry[s] for s in step_ids])
+        classes: list[type] = [registry[s] for s in dict.fromkeys(step_ids)]
+        if not keep_order:
+            classes = sort_steps(classes)
         job = Job(
             id=uuid.uuid4().hex[:12],
             mode=mode,
@@ -318,6 +321,7 @@ class JobManager:
             stop_on_error=job.stop_on_error,
             threads=job.threads,
             reverify=job.reverify,
+            keep_order=True,  # `classes` já está na ordem certa
             cancel=self._cancel,
             on_step=lambda step: self._publish_step(job, step),
             on_progress=lambda step: self._publish_progress(job, step),

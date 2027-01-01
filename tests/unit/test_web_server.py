@@ -1170,3 +1170,48 @@ class TestOriginals:
             headers={"Origin": "https://evil.example"},
         )
         assert r.status_code == 403
+
+
+class TestFavorites:
+    """Favoritos no painel: os mesmos do terminal (core.favorites)."""
+
+    FAV = {"name": "Noite", "steps": ["convert_webp", "organize_images"], "mode": "normal"}
+
+    def test_save_list_replace_delete(self, client) -> None:
+        assert client.get("/api/favorites").json() == {"favorites": []}
+        r = client.post("/api/favorites", json={**self.FAV, "threads": 2, "reverify": True})
+        assert r.status_code == 200 and r.json()["favorite"]["steps"] == self.FAV["steps"]
+        (fav,) = client.get("/api/favorites").json()["favorites"]
+        assert fav["threads"] == 2 and fav["stop_on_error"] is True and fav["reverify"] is True
+        again = {**self.FAV, "steps": ["convert_webp"]}
+        r = client.post("/api/favorites", json=again)
+        assert r.status_code == 409 and "Noite" in r.json()["detail"]
+        assert client.post("/api/favorites", json={**again, "replace": True}).status_code == 200
+        assert client.post("/api/favorites/delete", json={"name": "noite"}).status_code == 200
+        assert client.post("/api/favorites/delete", json={"name": "noite"}).status_code == 404
+        assert client.get("/api/favorites").json() == {"favorites": []}
+
+    def test_bad_favorite_is_refused(self, client) -> None:
+        r = client.post("/api/favorites", json={**self.FAV, "steps": ["nao_existe"]})
+        assert r.status_code == 400 and "nao_existe" in r.json()["detail"]
+
+    def test_database_problem_is_told(self, client) -> None:
+        from emupipeline.core.settings import SettingsError
+
+        with patch("emupipeline.core.favorites.all_favorites", side_effect=SettingsError("novo")):
+            r = client.get("/api/favorites")
+        assert r.status_code == 500 and r.json()["detail"] == "novo"
+
+    def test_run_keeps_the_order_sent(self, client) -> None:
+        body = {"steps": ["compare_folders", "dat_split"], "mode": "dry-run", "keep_order": True}
+        job = client.post("/api/run", json=body).json()["job"]
+        assert [s["id"] for s in job["steps"]] == ["compare_folders", "dat_split"]
+        client.manager.wait(10)
+        job = client.get("/api/status").json()["job"]
+        assert [s["id"] for s in job["steps"]] == ["compare_folders", "dat_split"]
+
+    def test_steps_bring_place_and_hints(self, client) -> None:
+        steps = {s["id"]: s for s in client.get("/api/steps").json()["steps"]}
+        assert steps["upscale_images"]["place"] < steps["convert_webp"]["place"]
+        hints = {h["step"]: h["why"] for h in steps["convert_webp"]["after"]}
+        assert "WebP" in hints["upscale_images"]

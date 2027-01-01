@@ -26,6 +26,7 @@ import json
 import os
 import secrets
 import socket
+import sqlite3
 import struct
 import threading
 import time
@@ -42,9 +43,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from emupipeline.core import favorites
 from emupipeline.core import presets as preset_mod
 from emupipeline.core.exec import spawn
 from emupipeline.core.needs import missing_inputs
+from emupipeline.core.settings import SettingsError
 from emupipeline.tools.locate import binary_or_name
 from emupipeline.web import originals_api, preview, settings_api, triage_view
 from emupipeline.web.command_jobs import CommandError, CommandJobs
@@ -179,6 +182,25 @@ class RunRequest(BaseModel):
     stop_on_error: bool = True
     threads: int | None = Field(None, ge=1, le=64)
     reverify: bool = False  # confere o que já existe e refaz o que falhar (--reverify)
+    keep_order: bool = False  # na ordem de `steps`, e não na recomendada
+
+
+class FavoriteRequest(BaseModel):
+    """Favorito a gravar; core.favorites confere e diz o que recusou."""
+
+    name: str = Field(max_length=200)
+    steps: list[str] = Field(max_length=100)
+    mode: str = Field("dry-run", max_length=20)
+    threads: int | None = None
+    stop_on_error: bool = True
+    reverify: bool = False
+    replace: bool = False  # troca o que já tem este nome
+
+
+class FavoriteName(BaseModel):
+    """Favorito a apagar."""
+
+    name: str = Field(max_length=200)
 
 
 class ToolsRequest(BaseModel):
@@ -684,6 +706,8 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                     "requires_dat": meta.requires_dat,
                     "pipeline_order": meta.pipeline_order,
                     "in_pipeline": meta.pipeline_order < 999,
+                    "place": meta.place,
+                    "after": [{"step": a.step, "why": a.why} for a in meta.after],
                     "warnings": _step_warnings(meta.id, cfg),
                     "missing_tools": _missing_tools(meta.id, cfg, found),
                     "missing_paths": _missing_paths(meta.needs, cfg),
@@ -738,12 +762,56 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                     stop_on_error=payload.stop_on_error,
                     threads=payload.threads,
                     reverify=payload.reverify,
+                    keep_order=payload.keep_order,
                 )
         except JobBusyError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=409)
         except JobRequestError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=400)
         return JSONResponse({"started": True, "job": job.to_dict()}, status_code=202)
+
+    # ── favoritos ──────────────────────────────────────────────────────────
+
+    def _favorites(action: Callable[[], dict[str, Any]], *, refused: int = 400) -> JSONResponse:
+        """Roda `action`; recusa vira 409 (nome repetido) ou `refused`, com o motivo."""
+        try:
+            return JSONResponse(action())
+        except favorites.FavoriteExists as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=409)
+        except favorites.FavoriteError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=refused)
+        except (SettingsError, sqlite3.Error) as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=500)
+
+    @app.get("/api/favorites")
+    def favorites_list() -> JSONResponse:
+        """Os favoritos, por nome."""
+        return _favorites(lambda: {"favorites": [f.to_dict() for f in favorites.all_favorites()]})
+
+    @app.post("/api/favorites")
+    def favorites_save(payload: FavoriteRequest) -> JSONResponse:
+        """Grava um favorito. 409: o nome existe e `replace` não veio."""
+        fav = favorites.Favorite(
+            payload.name,
+            tuple(payload.steps),
+            payload.mode,
+            payload.threads,
+            payload.stop_on_error,
+            payload.reverify,
+        )
+        return _favorites(
+            lambda: {"favorite": favorites.save(fav, replace=payload.replace).to_dict()}
+        )
+
+    @app.post("/api/favorites/delete")
+    def favorites_delete(payload: FavoriteName) -> JSONResponse:
+        """Apaga um favorito."""
+
+        def drop() -> dict[str, Any]:
+            favorites.delete(payload.name)
+            return {"deleted": True}
+
+        return _favorites(drop, refused=404)
 
     # ── ferramentas ────────────────────────────────────────────────────────
 

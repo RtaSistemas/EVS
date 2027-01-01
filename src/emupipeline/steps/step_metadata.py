@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 from emupipeline.core.transaction import atomic_write
 from emupipeline.steps.step_organize import ImageLayout
 
@@ -61,6 +61,33 @@ class MetadataGenerator(WholeRunStep):
         pipeline_order=90,
         destructive=True,
         needs=("paths.dat_file",),
+        after=(
+            After("rom_manager", "o gamelist lista as ROMs que esse step coloca"),
+            After(
+                "organize_images",
+                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+            ),
+            After(
+                "upscale_images",
+                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+            ),
+            After(
+                "image_presets",
+                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+            ),
+            After(
+                "image_normalize",
+                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+            ),
+            After(
+                "convert_webp",
+                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+            ),
+            After(
+                "optimize_videos",
+                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+            ),
+        ),
     )
 
     default_stat_labels = {

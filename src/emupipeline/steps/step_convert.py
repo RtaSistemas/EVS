@@ -25,7 +25,7 @@ from emupipeline.core.hashing import file_sha256
 from emupipeline.core.processor import BaseProcessor, ExecutorType
 from emupipeline.core.progress import freed_size, size_change
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 
 
 @register
@@ -39,6 +39,12 @@ class WebPConverter(BaseProcessor):
         pipeline_order=60,
         destructive=True,
         needs=("paths.images",),
+        after=(
+            After("organize_images", "as imagens novas só entram na biblioteca nesse step"),
+            After("upscale_images", "ampliar um WebP parte de uma imagem que já perdeu qualidade"),
+            After("image_presets", "o preset num WebP comprime a imagem duas vezes"),
+            After("image_normalize", "normalizar um WebP comprime a imagem duas vezes"),
+        ),
     )
     default_stat_labels = {
         "converted": "convertidas",

@@ -282,7 +282,7 @@ The name of the system is the name of its ROM folder. Close ES-DE before the ste
 
 ## 6. How the pipeline works
 
-The automatic pipeline runs **8 steps**. They always run in this order.
+The automatic pipeline runs **7 steps**, in this order. In the Control Center you can change the order of the steps that you select, and save it as a favorite.
 
 ```mermaid
 flowchart TD
@@ -911,6 +911,7 @@ emupipeline [options]
 | *(no option)* | Open the menu. |
 | `--pipeline` | Run the 7 automatic steps. A step whose folder or file you never set is left out, with a message. A folder that you set but does not exist (a disk that is not connected?) is an error. |
 | `--step N` | Run one step. `N` is the menu number. |
+| `--favorite NAME` | Run a favorite: the saved steps, their order, and the saved options. `--dry-run`, `--audit`, and `--threads` replace the saved values. |
 | `--list-steps` | Show all steps and exit. |
 | `--skip N[,N...]` | With `--pipeline` only: skip these steps. Example: `--skip 6,8`. Each number must be a step of the pipeline. |
 | `--stop-on-error` | With `--pipeline`: stop at the first error. This is the default. |
@@ -922,7 +923,7 @@ emupipeline [options]
 | `--check-env` | Check the external programs, then exit. |
 | `--web` | Open the Control Center in the browser. See [section 10](#10-control-center-web-interface). |
 
-Use only one of `--pipeline`, `--step`, and `--web`. A wrong option or step number stops with a message and exit code 2. `Ctrl+C` stops with exit code 130.
+Use only one of `--pipeline`, `--step`, `--favorite`, and `--web`. A wrong option or step number stops with a message and exit code 2. `Ctrl+C` stops with exit code 130.
 | `--version` | Show the version. |
 
 Other commands:
@@ -931,6 +932,7 @@ Other commands:
 |---|---|
 | `emupipeline config …` | Show, change, import, and export the settings. See [section 13](#13-configuration-reference). |
 | `emupipeline tools …` | Check and install the external programs. See [section 4.2](#42-external-programs). |
+| `emupipeline favorites list \| save \| delete` | Show, save, and delete favorites. Example: `emupipeline favorites save "Pictures" --steps 5,7,6`. The steps run in the order of the list. |
 | `emupipeline trash list \| restore \| purge` | Put back or delete the files in the trash. See [section 8.1](#81-recover-a-deleted-or-replaced-file-the-originals-folder). |
 | `emupipeline catalog …` | The ROM catalog. See [section 11](#11-rom-catalog-compare-devices). |
 | `emupipeline upscale-bench` | Measure the upscale models on your GPU. See [the benchmark](#upscale-benchmark). |
@@ -1017,6 +1019,8 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 | Header | Version, external tools status, server status | Open **Settings** |
 | **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field (an error of the whole configuration shows at the top), and nothing is saved. JSON that is not finished stays in its box until you fix it. In **History**: see what changed in a version, and put it back. |
 | **Steps** (left) | All steps in groups, with tags: `manual`, `muda arquivos` (changes files; the previous ones are kept), `falta: …` (a folder or a program that the step needs) | Select steps, or click **Prontos** for the automatic steps that can run now. A message names the ones that stay out, and why |
+| **Sequence** (left) | The selected steps, in the order in which they run. A warning tells you when an order gives a worse result. | Drag a step, or use ↑ and ↓. **Recommended order** puts them back. |
+| **Favorites** (left, above the steps) | The saved sequences | Select one to load its steps, order, mode, and options. **Save** keeps what is on the screen, with a name. |
 | **Mode** and **Options** (left) | Simulate, Audit, or Execute, always visible above the run button | Set how many files run at the same time, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
 | **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: the program will make it (results). | Open a folder in the file manager |
 | **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |

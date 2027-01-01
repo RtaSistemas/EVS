@@ -53,6 +53,7 @@ class FolderComparator(WholeRunStep):
         description="Lista o que é igual, diferente ou só existe em uma das duas pastas.",
         pipeline_order=999,
         needs=("compare.source_a", "compare.source_b"),
+        position=30,
     )
 
     def __init__(

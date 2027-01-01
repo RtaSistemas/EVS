@@ -12,6 +12,14 @@ from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
+class After:
+    """Este step rende mais depois de outro (a ordem ao contrário gera aviso, não recusa)."""
+
+    step: str  # id do step que deve vir antes
+    why: str  # o que acontece na ordem errada
+
+
+@dataclass(frozen=True)
 class StepMeta:
     """Metadados declarativos de um step — sem instanciação da classe."""
 
@@ -28,6 +36,14 @@ class StepMeta:
     # Campos do config com a pasta ou o arquivo de entrada ("paths.images"): sem ele o
     # step não tem o que fazer, e o painel avisa antes de rodar.
     needs: tuple[str, ...] = ()
+    # Lugar na sequência recomendada, também dos manuais (None: o mesmo de pipeline_order).
+    position: int | None = None
+    after: tuple[After, ...] = ()
+
+    @property
+    def place(self) -> int:
+        """Lugar na sequência recomendada."""
+        return self.pipeline_order if self.position is None else self.position
 
 
 @runtime_checkable

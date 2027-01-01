@@ -1,0 +1,239 @@
+"""Testes de core/favorites.py e de `emupipeline favorites` (steps, ordem e opções com nome)."""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+import pytest
+
+from emupipeline.core import favorites, settings
+from emupipeline.core.favorites import Favorite, FavoriteError, FavoriteExists
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _fav(name: str = "Só imagens", *steps: str, **kw: Any) -> Favorite:
+    return Favorite(name, steps or ("organize_images", "convert_webp"), **kw)
+
+
+@pytest.fixture(autouse=True)
+def _db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "novo" / "settings.db"
+    monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(path))
+    return path
+
+
+class TestStore:
+    def test_keeps_order_and_options(self) -> None:
+        fav = _fav(
+            "  Noite  ",
+            "convert_webp",
+            "organize_images",
+            mode="normal",
+            threads=3,
+            stop_on_error=False,
+            reverify=True,
+        )
+        saved = favorites.save(fav)
+        assert saved.name == "Noite"  # sem os espaços das pontas
+        assert saved.steps == ("convert_webp", "organize_images")
+        assert favorites.get("noite") == saved
+        assert favorites.names() == ["Noite"]
+        assert saved.to_dict() == {
+            "name": "Noite",
+            "steps": ["convert_webp", "organize_images"],
+            "mode": "normal",
+            "threads": 3,
+            "stop_on_error": False,
+            "reverify": True,
+        }
+
+    def test_defaults_are_the_safe_ones(self) -> None:
+        fav = favorites.save(_fav())
+        assert (fav.mode, fav.threads, fav.stop_on_error, fav.reverify) == (
+            "dry-run",
+            None,
+            True,
+            False,
+        )
+
+    def test_asking_does_not_create_the_database(self, _db: Path) -> None:
+        assert favorites.all_favorites() == []
+        with pytest.raises(FavoriteError, match="não existe"):
+            favorites.get("x")
+        assert not _db.exists()
+
+    def test_same_name_needs_replace(self) -> None:
+        """Maiúsculas e acento composto não fazem outro favorito."""
+        favorites.save(_fav("Ação"))
+        other = _fav("AC\u0327A\u0303O", "convert_webp")
+        with pytest.raises(FavoriteExists, match="Ação"):
+            favorites.save(other)
+        assert len(favorites.get("ação").steps) == 2
+        favorites.save(other, replace=True)
+        (only,) = favorites.all_favorites()
+        assert only.steps == ("convert_webp",)
+
+    def test_listed_by_name(self) -> None:
+        for name in ("b", "É", "a"):
+            favorites.save(_fav(name))
+        assert favorites.names() == ["a", "b", "É"]
+
+    def test_delete(self) -> None:
+        favorites.save(_fav("a"))
+        favorites.save(_fav("b"))
+        favorites.delete("A")
+        assert favorites.names() == ["b"]
+        with pytest.raises(FavoriteError, match="não existe"):
+            favorites.delete("a")
+
+    def test_the_settings_are_not_touched(self, config_factory, _db: Path) -> None:
+        """Mesmo arquivo, outra tabela: nem versão nova, nem versão do banco."""
+        favorites.save(_fav())
+        assert settings.current() is None
+        config_factory()
+        before = settings.current()
+        favorites.save(_fav("b"))
+        assert settings.current() == before and len(favorites.names()) == 2
+        with sqlite3.connect(_db) as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == settings.DB_VERSION
+
+    @pytest.mark.parametrize(
+        ("fav", "said"),
+        [
+            (_fav("   "), "nome"),
+            (_fav("x" * 61), "60"),
+            (_fav("a\nb"), "nome"),
+            (Favorite("a", ()), "pelo menos um step"),
+            (_fav("a", "convert_webp", "convert_webp"), "repetido"),
+            (_fav("a", "nao_existe"), "nao_existe"),
+            (_fav("a", mode="apagar"), "apagar"),
+            (_fav("a", threads=0), "1 a 64"),
+            (_fav("a", threads=65), "1 a 64"),
+        ],
+    )
+    def test_refused_and_nothing_saved(self, fav: Favorite, said: str) -> None:
+        with pytest.raises(FavoriteError, match=said):
+            favorites.save(fav)
+        assert favorites.all_favorites() == []
+
+    def test_a_step_that_no_longer_exists_is_kept_and_told(self, _db: Path) -> None:
+        """Favorito de uma versão que tinha outro step: aparece na lista; rodar diz qual falta."""
+        favorites.save(_fav("a"))
+        with sqlite3.connect(_db) as conn:
+            conn.execute('UPDATE favorite SET steps = \'["antigo", "convert_webp"]\'')
+        fav = favorites.get("a")
+        assert fav.steps == ("antigo", "convert_webp")
+        with pytest.raises(FavoriteError, match="antigo"):
+            favorites.step_classes(fav)
+
+    def test_step_classes_in_order(self) -> None:
+        classes = favorites.step_classes(_fav("a", "convert_webp", "organize_images"))
+        assert [c.meta.id for c in classes] == ["convert_webp", "organize_images"]
+
+
+def _cli(*args: str) -> int:
+    from emupipeline.favorites.cli import main
+
+    return main(list(args))
+
+
+class TestFavoritesCommand:
+    def test_save_list_delete(self, capsys) -> None:
+        assert _cli("list") == 0
+        assert "Nenhum favorito" in capsys.readouterr().out
+        args = ("save", "Noite", "--steps", "6,5", "--mode", "normal", "--threads", "2")
+        assert _cli(*args, "--continue-on-error", "--reverify") == 0
+        out = capsys.readouterr().out
+        assert 'emupipeline --favorite "Noite"' in out
+        assert "deve vir antes" in out  # 6 antes de 5: avisa, e grava
+        fav = favorites.get("Noite")
+        assert fav == Favorite(
+            "Noite", ("convert_webp", "organize_images"), "normal", 2, False, True
+        )
+        assert _cli("list") == 0
+        out = capsys.readouterr().out
+        assert "Noite" in out and "6 → 5" in out and "Executar" in out
+        assert _cli("delete", "noite") == 0
+        assert favorites.names() == []
+
+    def test_errors_go_to_stderr_with_code_2(self, capsys) -> None:
+        assert _cli("save", "a", "--steps", "6") == 0
+        assert _cli("save", "a", "--steps", "6") == 2
+        assert "--replace" in capsys.readouterr().err
+        assert _cli("save", "a", "--steps", "5", "--replace") == 0
+        assert _cli("save", "b", "--steps", "6,99") == 2
+        assert "99" in capsys.readouterr().err
+        assert _cli("save", "b", "--steps", "6,6") == 2
+        assert _cli("delete", "b") == 2
+        assert "não existe" in capsys.readouterr().err
+
+    def test_list_shows_a_removed_step(self, _db: Path, capsys) -> None:
+        favorites.save(_fav("a"))
+        with sqlite3.connect(_db) as conn:
+            conn.execute("UPDATE favorite SET steps = '[\"antigo\"]'")
+        assert _cli("list") == 0
+        assert "antigo (não existe mais)" in capsys.readouterr().out
+
+
+class TestRunFromTheTerminal:
+    def _run(self, *args: str) -> tuple[Any, int]:
+        from emupipeline import cli
+
+        fake = type("R", (), {"status": "done"})()
+        with (
+            patch("emupipeline.core.pipeline.Pipeline") as pipe,
+            patch.object(cli, "_print_result"),
+            patch.object(sys, "argv", ["emupipeline", *args]),
+            pytest.raises(SystemExit) as exc,
+        ):
+            pipe.return_value.run.return_value = fake
+            cli.main()
+        return pipe, exc.value.code
+
+    def test_uses_what_was_saved(self, config_factory) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory()
+        favorites.save(
+            _fav("N", "convert_webp", "organize_images", mode="normal", threads=3, reverify=True)
+        )
+        pipe, code = self._run("--favorite", "n")
+        assert code == 0
+        classes, mode = pipe.call_args.args
+        assert [c.meta.id for c in classes] == ["convert_webp", "organize_images"]
+        assert mode == ExecutionMode.NORMAL
+        kw = pipe.call_args.kwargs
+        assert (kw["keep_order"], kw["threads"], kw["reverify"]) == (True, 3, True)
+        assert kw["stop_on_error"] is True
+
+    def test_the_command_line_wins(self, config_factory) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory()
+        favorites.save(_fav("N", mode="normal", threads=3))
+        pipe, _ = self._run("--favorite", "N", "--dry-run", "--threads", "1", "--continue-on-error")
+        assert pipe.call_args.args[1] == ExecutionMode.DRY_RUN
+        assert pipe.call_args.kwargs["threads"] == 1
+        assert pipe.call_args.kwargs["stop_on_error"] is False
+
+    def test_saved_as_audit_has_a_report(self, config_factory) -> None:
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory()
+        favorites.save(_fav("N", mode="audit"))
+        pipe, _ = self._run("--favorite", "N")
+        assert pipe.call_args.args[1] == ExecutionMode.AUDIT
+        assert pipe.call_args.kwargs["audit"] is not None
+
+    def test_unknown_name_lists_the_saved_ones(self, config_factory, capsys) -> None:
+        config_factory()
+        favorites.save(_fav("Noite"))
+        pipe, code = self._run("--favorite", "Dia")
+        assert code == 2 and not pipe.called
+        err = capsys.readouterr().err
+        assert "Dia" in err and "Noite" in err

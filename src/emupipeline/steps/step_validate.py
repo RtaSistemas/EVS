@@ -37,6 +37,7 @@ class RomValidator(WholeRunStep):
         description="Lê cada zip e diz o que está bom, estragado, incompleto ou faltando.",
         pipeline_order=999,
         needs=("paths.input_roms", "paths.dat_file"),
+        position=15,
     )
     default_stat_labels = {
         "rom_ok": "completas",
