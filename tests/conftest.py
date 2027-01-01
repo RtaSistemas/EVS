@@ -289,6 +289,7 @@ class FakeMagick:
     def __init__(self) -> None:
         self.bad: set[str] = set()
         self.scale = 2
+        self.seen = "4000 4000 TopLeft sRGB"
         self.difference = 0.0
         self._truncated = (_FIXTURES / "truncated.webp").read_bytes()
 
@@ -302,6 +303,8 @@ class FakeMagick:
             return (0, "0.2", "")
         if cmd[-1] == "info:" and "-compare" in cmd and "-blur" not in cmd:
             return (0, str(self.difference), "")
+        if cmd[1] == "identify" and any("%[orientation]" in c for c in cmd):
+            return (0, f"{self.seen}\n", "")  # grande: o step 16 tem o que fazer
         if cmd[1] == "identify" and "%[colorspace]\n" in cmd:
             return (0, "sRGB\n", "")
         if cmd[1] == "identify" and any("%[opaque]" in c for c in cmd):

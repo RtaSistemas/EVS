@@ -3,8 +3,8 @@ Step 16 — Normalizar imagens para o frontend (EVS-WO-003 T12; no lugar pela EV
 
 Cada pasta de mídia (covers, marquees, screenshots…) tem um preset, no tamanho
 de uma tela de 1920x1080. Trabalha em `paths.images`, no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
-(`imaging.normalize.profiles`) não é tocada. Preset com transparência grava PNG
-(sf2.jpg → sf2.png). O registro `core.done` evita normalizar de novo, também
+(`imaging.normalize.profiles`) não é tocada, nem uma imagem que já está certa. Um logo em
+JPEG, BMP ou GIF vira PNG (sf2.jpg → sf2.png), para guardar a transparência. O registro `core.done` evita normalizar de novo, também
 depois de o convert fazer WebP desse PNG (o WebP herda o registro).
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from emupipeline.core import done, presets
+from emupipeline.core import done, imaging, presets
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
@@ -36,10 +36,12 @@ class ImageNormalize(PresetStep):
     default_stat_labels = {
         "normalized": "normalizadas",
         "up_to_date": "já normalizadas",
+        "already_right": "já estavam no tamanho (não tocadas)",
         "no_profile": "sem perfil (não tocadas)",
     }
     default_skip_hints = {
-        "no_profile": "a pasta delas não está em imaging.normalize.profiles",
+        "no_profile": "só pastas com estes nomes: covers, marquees, screenshots… "
+        "(a lista está em imaging.normalize.profiles)",
     }
 
     def __init__(
@@ -68,6 +70,7 @@ class ImageNormalize(PresetStep):
             self._chains[media] = Recipe(name, chain, key)
         files = self.scan(self._src, extensions=EXTS)
         files = self.unique_outputs(files, self._dest_of)  # mario.jpg e mario.png → mario.png
+        self.remove_leftovers(files)
         self.announce_space(files)
         self.logger.info(f"Normalizar: {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
@@ -86,11 +89,13 @@ class ImageNormalize(PresetStep):
         return None
 
     def _dest_of(self, file_path: Path) -> Path:
-        """Onde o resultado é gravado: PNG se o preset da pasta põe transparência."""
+        """Onde o resultado é gravado."""
         profile = self._profile(file_path)
-        if profile is not None and profile.chain.has("transparent"):
-            return file_path.with_suffix(".png")
-        return file_path
+        return file_path if profile is None else self.dest_of(file_path, profile)
+
+    def is_right(self, file_path: Path, dest: Path, recipe: Recipe) -> bool:
+        """Já cabe na tela (e, num logo, sem margem e com transparência): não regrava."""
+        return dest == file_path and imaging.is_ready(file_path, recipe.chain, parallel=True)
 
     def process_file(self, file_path: Path) -> str:
         recipe = self._profile(file_path)

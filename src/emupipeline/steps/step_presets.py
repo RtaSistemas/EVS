@@ -18,8 +18,6 @@ from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.steps.preset_step import EXTS, PresetStep, Recipe
 
-_SEE_THROUGH = {".png", ".webp", ".gif"}  # formatos que guardam transparência
-
 
 @register
 class ImagePresets(PresetStep):
@@ -71,6 +69,7 @@ class ImagePresets(PresetStep):
         if len(files) < len(found):
             self.update_stat("skipped_other_folder", len(found) - len(files))
         files = self.unique_outputs(files, self._dest_of)  # logo.jpg e logo.png → logo.png
+        self.remove_leftovers(files)
         self.announce_space(files)
         self.logger.info(f"Preset {self._name}: {len(files)} imagem(ns), no lugar")
         self.run_parallel(files)
@@ -81,10 +80,8 @@ class ImagePresets(PresetStep):
         return not self._folders or any(part.lower() in self._folders for part in rel.parent.parts)
 
     def _dest_of(self, file_path: Path) -> Path:
-        """Com transparência, JPEG e BMP viram PNG (neles o fundo voltaria branco)."""
-        if self._recipe.chain.has("transparent") and file_path.suffix.lower() not in _SEE_THROUGH:
-            return file_path.with_suffix(".png")
-        return file_path
+        """Onde o resultado é gravado."""
+        return self.dest_of(file_path, self._recipe)
 
     def process_file(self, file_path: Path) -> str:
         return self.apply_recipe(file_path, self._dest_of(file_path), self._recipe)

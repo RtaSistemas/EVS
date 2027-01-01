@@ -241,3 +241,64 @@ def test_normalize_logo_comes_out_trimmed_with_alpha(tmp_path: Path, config_fact
         [str(result), "-alpha", "extract", "-format", "%[fx:minima.r]", "info:"], text=True
     )
     assert float(corners.stdout.strip()) == 0.0  # o vão branco entre os blocos ficou transparente
+
+
+def _normalize(images: Path, config_factory: Any) -> dict[str, int]:
+    config_factory({"paths": {"images": str(images)}})
+    from emupipeline.steps.step_normalize import ImageNormalize
+
+    step = ImageNormalize()
+    step.run()
+    stats: dict[str, int] = step.get_stats()
+    return stats
+
+
+_ART = ["-seed", "3", "xc:gray", "+noise", "Random", "-blur", "0x2", "-auto-level"]
+_LOGO = ["xc:none", "-fill", "white", "-draw", "roundrectangle 0,0 199,79 20,20", "-fill", "red",
+         "-draw", "rectangle 40,20 80,60"]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("covers/a.jpg", ["-size", "300x400", *_ART, "-quality", "70"]),
+        ("covers/b.webp", ["-size", "1024x1024", *_ART, "-quality", "70"]),
+        ("screenshots/c.png", ["-size", "320x224", *_ART]),
+        ("marquees/d.png", ["-size", "200x80", *_LOGO]),
+        ("marquees/e.webp", ["-size", "200x80", *_LOGO]),
+    ],
+)
+def test_normalize_leaves_a_picture_that_is_already_right(
+    name: str, args: list[str], tmp_path: Path, config_factory: Any
+) -> None:
+    """Regravar um JPEG ou WebP que já cabe só perdia qualidade e gastava disco."""
+    pic = tmp_path / "imgs" / "snes" / name
+    pic.parent.mkdir(parents=True)
+    imaging.run_magick([*args, str(pic)])
+    before = pic.read_bytes()
+    stats = _normalize(tmp_path / "imgs", config_factory)
+    assert stats.get("already_right") == 1 and "normalized" not in stats
+    assert [p for p in pic.parent.rglob("*") if p.is_file()] == [pic]
+    assert pic.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("covers/wide.jpg", ["-size", "1025x100", *_ART]),
+        ("covers/tall.jpg", ["-size", "100x1025", *_ART]),
+        ("covers/cmyk.jpg", ["-size", "300x400", *_ART, "-colorspace", "CMYK"]),
+        ("marquees/margin.png", ["-size", "260x120", *_LOGO]),
+        ("marquees/white.png", ["-size", "200x80", *_LOGO, "-background", "white", "-flatten"]),
+        ("marquees/large.webp", ["-size", "200x80", *_LOGO, "-resize", "900x"]),
+    ],
+)
+def test_normalize_still_does_what_is_needed(
+    name: str, args: list[str], tmp_path: Path, config_factory: Any
+) -> None:
+    pic = tmp_path / "imgs" / "snes" / name
+    pic.parent.mkdir(parents=True)
+    imaging.run_magick([*args, str(pic)])
+    stats = _normalize(tmp_path / "imgs", config_factory)
+    assert stats.get("normalized") == 1
+    assert pic.is_file()  # um WebP guarda transparência: não vira PNG

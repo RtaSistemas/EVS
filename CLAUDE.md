@@ -93,6 +93,7 @@ src/emupipeline/
 ├── steps/
 │   ├── step_*.py           Cada step herda BaseProcessor + usa @register
 │   ├── step_upscale.py     upscayl-bin (único upscaler) + rota pela triagem (D18, D19)
+│   ├── preset_step.py      base comum dos steps 13 e 16 (aplica um preset, no lugar)
 │   ├── step_presets.py     aplica um preset em paths.images, no lugar (D22)
 │   ├── step_triage.py      triagem: só relata (CSV + HTML, D11)
 │   └── step_normalize.py   capas/logos/telas para uma tela de 1920x1080 (D16, D34)

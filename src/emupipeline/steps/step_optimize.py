@@ -27,7 +27,6 @@ from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import remove_stale_partials
 from emupipeline.tools.locate import binary_or_name
 
 if TYPE_CHECKING:
@@ -105,17 +104,7 @@ class VideoOptimizer(BaseProcessor):
         if videos_dir is None:
             return
         files = self.scan(videos_dir, extensions=self._extensions)
-        if self._mode == ExecutionMode.NORMAL:
-            # Só nas pastas em que o step grava (as dos vídeos) e só os do programa.
-            outs = [f.with_suffix(".mp4") for f in files]
-            n = sum(
-                remove_stale_partials(d, legacy_dests=outs)
-                for d in sorted({f.parent for f in files})
-            )
-            if n:
-                self.logger.info(
-                    f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s)."
-                )
+        self.remove_leftovers(files, dests=[f.with_suffix(".mp4") for f in files])
         # intro.avi vira intro.mp4: se já existe outro intro.mp4, um deles fica de fora.
         files = self.unique_outputs(files, lambda p: p.with_suffix(".mp4"))
         self.announce_space(files)

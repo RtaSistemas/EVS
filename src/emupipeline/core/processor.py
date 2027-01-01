@@ -55,11 +55,11 @@ from emupipeline.core.progress import (
     stat_label,
     write_file_report,
 )
-from emupipeline.core.transaction import atomic_write
+from emupipeline.core.transaction import atomic_write, remove_stale_partials
 from emupipeline.core.trash import RUN_PARENTS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from emupipeline.core.dat_manager import DatMaster
     from emupipeline.core.run_context import RunContext
@@ -323,6 +323,20 @@ class BaseProcessor(ABC):
                 self.aborted_no_space = reason
         if self._tracker is not None:
             self._tracker.stop(reason)
+
+    def remove_leftovers(self, files: list[Path], *, dests: Iterable[Path] = ()) -> None:
+        """
+        Apaga, nas pastas de `files`, os restos ocultos de uma execução morta (kill, queda).
+
+        Só na execução real, só nomes deste programa e com mais de 1 h. `dests`: as saídas
+        do step, para achar também os restos com o nome da versão anterior.
+        """
+        if self._mode != ExecutionMode.NORMAL:
+            return
+        outs = list(dests)
+        folders = sorted({f.parent for f in files})
+        if n := sum(remove_stale_partials(d, legacy_dests=outs) for d in folders):
+            self.logger.info(f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s).")
 
     def announce_space(self, files: list[Path]) -> None:
         """

@@ -188,7 +188,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
   - Pastas ocultas: `ShowHiddenFiles` vem **ligado** por padrão (`mBoolMap["ShowHiddenFiles"] = {true, true};` em [`es-core/src/Settings.cpp`](https://gitlab.com/es-de/emulationstation-de/-/blob/master/es-core/src/Settings.cpp)); só com ele desligado `populateFolder()` pula nomes com ponto ([`es-app/src/SystemData.cpp`](https://gitlab.com/es-de/emulationstation-de/-/blob/master/es-app/src/SystemData.cpp)).
   - Pastas de mídia por sistema: 3dboxes, backcovers, covers, custom, fanart, manuals, marquees, miximages, physicalmedia, screenshots, titlescreens, videos. Nenhum limite de resolução documentado.
 - **Decisão.**
-  - **Sem saída AVIF**: o frontend não lê. Saída de imagem: WebP (conversão) e PNG quando há transparência (normalizar logo).
+  - **Sem saída AVIF**: o frontend não lê. Saída de imagem: WebP (conversão) e PNG para logo que vem de JPEG, BMP ou GIF. Um logo em WebP fica em WebP, que também guarda transparência. O que já está no tamanho não é regravado (step 16, 2027-01-01).
   - **Sem step de composição (miximage)**: o especialista já existe e é o próprio ES-DE (D13). O EmuPipeline entrega as peças limpas (`image_normalize`) e o ES-DE compõe.
   - **Pasta oculta não esconde nada no ES-DE padrão.** Uma pasta `.emupipeline-*` dentro da pasta de ROMs aparece no frontend se tiver arquivos com extensão de jogo. Por isso a lixeira não deve ficar dentro da árvore de ROMs quando há alternativa (raiz do volume ou `base_dir`); o último recurso da lixeira (pasta do próprio arquivo) e a ideia de `.emupipeline-original` ao lado das ROMs ficam com o dono decidir (pendente da WO-002).
 - **Data.** 2026-12.

@@ -74,6 +74,7 @@ class WebPConverter(BaseProcessor):
         if self._mode == ExecutionMode.NORMAL:
             for left in set(found) - set(files):  # na próxima execução o par já não existe
                 self.mark_done(left, self._left_out(left))
+        self.remove_leftovers(files)
         self.announce_space(files)
         self.run_parallel(files)
 

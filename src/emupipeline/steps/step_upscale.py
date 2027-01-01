@@ -246,6 +246,7 @@ class Upscaler(BaseProcessor):
         )  # fmt: skip
         files = self.scan(src.resolve(), extensions=IMAGE_EXTS)
         files = self.unique_outputs(files, lambda p: p.with_suffix(f".{self._fmt}"))
+        self.remove_leftovers(files)
         self.announce_space(files)
         if not files:
             self.logger.info(f"Nenhuma imagem em {src}.")

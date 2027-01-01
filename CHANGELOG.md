@@ -9,6 +9,13 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 16, normalizar (2027-01-01)
+
+- **Imagem que já está certa não é regravada.** Um JPEG ou WebP que já cabia era comprimido de novo, perdia qualidade e ainda ocupava a pasta de originais. Agora conta como "já estavam no tamanho".
+- Logo em WebP continua WebP. Antes virava um PNG até seis vezes maior. JPEG, BMP e GIF viram PNG (o GIF também no step 13: ele não guarda borda suave).
+- Restos ocultos (`.emupipeline-partial-*`) de um programa encerrado à força são removidos depois de 1 hora também pelos steps de imagem (6, 7, 13 e 16). Antes ficavam para sempre.
+- A dica de imagens sem perfil diz quais nomes de pasta o step procura.
+
 ### 🔬 Revisão com prova real: step 13, presets de imagem (2027-01-01)
 
 - **Logo branco não some mais.** `logo_transparente` (e `normalizar_logo`, do step 16) apagava todo o branco da imagem. Agora só o fundo, a partir da borda; uma imagem que já é transparente não perde nenhuma cor. Um logo estragado pela versão anterior volta com `emupipeline trash restore`. Para tirar também o branco de dentro: `{transparent: {inside: true}}`.

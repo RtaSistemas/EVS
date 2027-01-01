@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from emupipeline.core import presets
 
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+_SEE_THROUGH = {".png", ".webp"}  # guardam transparência com bordas suaves (o GIF, não)
 _FORMAT = {".jpg": "jpeg", ".jpeg": "jpeg"}
 
 
@@ -45,6 +46,16 @@ class PresetStep(BaseProcessor):
         """A saída pode ser PNG: de um JPEG, bem maior."""
         return 2.0
 
+    def is_right(self, file_path: Path, dest: Path, recipe: Recipe) -> bool:
+        """A imagem já está como o preset a deixaria? (No step 13, a pessoa pediu: aplica.)"""
+        return False
+
+    def dest_of(self, file_path: Path, recipe: Recipe) -> Path:
+        """Com fundo transparente, JPEG, BMP e GIF viram PNG (guardam mal ou não guardam)."""
+        if recipe.chain.has("transparent") and file_path.suffix.lower() not in _SEE_THROUGH:
+            return file_path.with_suffix(".png")
+        return file_path
+
     def apply_recipe(self, file_path: Path, dest: Path, recipe: Recipe) -> str:
         """Aplica `recipe` em `file_path`, grava em `dest` e devolve o estado."""
         if self.already_done(file_path, recipe.key):
@@ -55,6 +66,14 @@ class PresetStep(BaseProcessor):
             return "skipped_bad_picture"
         if imaging.is_animated(file_path):  # viraria o primeiro quadro
             return "skipped_animated"
+        if self.is_right(file_path, dest, recipe):
+            if self._mode == ExecutionMode.NORMAL:
+                self.mark_done(file_path, recipe.key)
+            return "already_right"
+        return self._act(file_path, dest, recipe)
+
+    def _act(self, file_path: Path, dest: Path, recipe: Recipe) -> str:
+        """A imagem muda: relata, simula ou grava, conforme o modo."""
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action=self.action, source=str(file_path), dest=str(dest), reason=recipe.name,

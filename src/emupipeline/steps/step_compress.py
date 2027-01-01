@@ -44,7 +44,7 @@ from emupipeline.core.processor import WholeRunStep
 from emupipeline.core.progress import human_duration, size_change
 from emupipeline.core.registry import register
 from emupipeline.core.step_interface import StepMeta
-from emupipeline.core.transaction import partial_path, remove_stale_partials
+from emupipeline.core.transaction import partial_path
 from emupipeline.core.trash import TrashError
 from emupipeline.tools.locate import binary_path, missing_tool
 
@@ -277,15 +277,8 @@ class RomCompressor(WholeRunStep):
         # 2) Processa uma ROM por vez (cada ferramenta já usa vários núcleos)
         if self._metrics is not None:
             self._metrics.files_total = len(work)
-        if self._mode == ExecutionMode.NORMAL:
-            # Parciais de um processo morto (só os deste programa e com mais de 1 h).
-            dests = [d for _, d, _, _ in work]
-            for folder in sorted({d.parent for d in dests}):
-                n = remove_stale_partials(folder, legacy_dests=dests)
-                if n:
-                    self.logger.info(
-                        f"{n} arquivo(s) parcial(is) antigo(s) removido(s) de {folder}"
-                    )
+        dests = [d for _, d, _, _ in work]
+        self.remove_leftovers(dests, dests=dests)
         tracker = self.begin_files(len(work))
         for rom_file, dest, fmt, system_name in work:
             if tracker.tripped is not None or self.cancelled:

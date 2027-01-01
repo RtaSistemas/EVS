@@ -768,12 +768,14 @@ Each media folder of ES-DE has a preset, with the size for a 1920×1080 screen:
 | Folder | Preset | What it does |
 |---|---|---|
 | `covers`, `backcovers`, `3dboxes`, `physicalmedia` | `normalizar_capa` | fit in 1024×1024 |
-| `marquees` | `normalizar_logo` | cut the margin, white → transparent, fit in 800×320 |
+| `marquees` | `normalizar_logo` | cut the margin, white background → transparent (from the border), fit in 800×320 |
 | `screenshots`, `titlescreens` | `normalizar_tela` | fit in 1280×960 |
 
 - The step works in `paths.images`, in place. The previous picture goes to `.emupipeline-original/`. A picture that is already smaller keeps its size.
-- A logo is saved as PNG, because it has transparency.
-- A folder that is not in `imaging.normalize.profiles` is not touched. `miximages` is not in the list: ES-DE makes miximages itself (its offline generator).
+- A picture that is already correct is not saved again, because a JPEG or a WebP loses quality each time. The summary counts it. A logo is correct when it has no margin, has transparency, and fits.
+- A logo in JPEG, BMP, or GIF becomes a PNG, because it needs transparency. A PNG or a WebP keeps its format.
+- A file that is empty, cut, or not a picture is skipped with the reason. An animation is skipped too.
+- The pictures must be in folders with these names (for example `snes/covers`). A folder that is not in `imaging.normalize.profiles` is not touched. `miximages` is not in the list: ES-DE makes miximages itself (its offline generator).
 - A picture that was already normalized with the same preset is skipped.
 
 To change the map, set `imaging.normalize.profiles` (folder name → preset name).

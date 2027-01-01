@@ -150,6 +150,25 @@ class TestNotTwice:
         assert step.get_stats()["normalized"] == 1
 
 
+class TestAlreadyRight:
+    """Uma imagem que já cabe não é regravada: só perderia qualidade."""
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_every_mode_says_so(self, norm_env: Any, mode: ExecutionMode) -> None:
+        norm_env.magick.seen = "1280 320 TopLeft sRGB"
+        before = _visible(norm_env)
+        report = AuditReport()
+        step = norm_env.make(profiles={"covers": "normalizar_tela"})(mode=mode, audit=report)
+        step.run()
+        assert step.get_stats()["already_right"] == 1
+        assert _visible(norm_env) == before and _kept(norm_env) == [] and not report.entries()
+        again = norm_env.make(profiles={"covers": "normalizar_tela"})()
+        again.run()
+        # Só a execução real lembra; simular não grava nada.
+        known = "up_to_date" if mode == ExecutionMode.NORMAL else "already_right"
+        assert again.get_stats()[known] == 1
+
+
 class TestFailure:
     def test_output_that_does_not_decode_changes_nothing(self, norm_env: Any) -> None:
         truncated = (FIXTURES / "truncated.webp").read_bytes()
@@ -175,7 +194,7 @@ class TestModes:
         before = _visible(norm_env)
         report = AuditReport()
         norm_env.make()(mode=mode, audit=report).run()
-        assert norm_env.programs.called("magick") == []
+        assert all(c[1] == "identify" for c in norm_env.programs.called("magick"))  # só lê
         assert _visible(norm_env) == before and _kept(norm_env) == []
         if mode == ExecutionMode.AUDIT:
             assert len(report.entries()) == 3

@@ -202,3 +202,24 @@ receita antiga, 0,007–0,026. Numa capa boa a receita nova mexe menos (RMSE 0,0
 Limites: presets de restauração são para imagem estragada, uma boa pode perder um pouco. O branco
 fechado dentro das letras de um logo fica (`inside: true` tira). Num fundo escuro pode sobrar um
 contorno claro de 1 pixel em volta de um logo que tinha fundo branco.
+
+## Step 16: normalizar (2027-01-01)
+
+Biblioteca no formato do ES-DE feita com a arte do box3d: 246 imagens (capas, caixas 3D, mídia física,
+logos, telas), mais versões em JPEG, WebP, CMYK, cinza, 256 cores, GIF, BMP e 4K.
+
+| O que foi provado | Antes | Agora |
+|---|---|---|
+| Regravadas | 242 | 129; 113 já estavam no tamanho |
+| Erro (RMSE) num WebP que já cabia | 0,0085 a cada regravação | 0 (mesmo arquivo) |
+| Erro num JPEG de qualidade 70 que já cabia | 0,0022 | 0 (mesmo arquivo) |
+| Logo WebP de 18 KB que já era transparente | PNG de 116 KB | o mesmo WebP |
+| Pasta de originais | 76,5 MB | 62,7 MB |
+
+Capa de 1900x2450 reduzida: igual à redução de referência (erro 0). 2ª execução: nada a fazer. Todos os
+originais guardados são idênticos aos de antes (MD5). Programa morto com `kill -9` no meio: nenhum
+conteúdo perdido; a execução seguinte terminou o trabalho e removeu os restos ocultos (com mais de 1 h).
+Tempo: 38 s na primeira execução (4 por vez), 0,5 s na segunda.
+
+Limites: uma foto na pasta `marquees` é reduzida ao tamanho de logo (800x320). Fundo preto de logo não
+sai. Dados do arquivo (EXIF) ficam numa imagem que não foi regravada.

@@ -1143,6 +1143,69 @@ class TestNothingLeft:
         assert ("webp:lossless=true" in programs.calls[-1]) is lossless
 
 
+class TestIsReady:
+    SIZE = ["identify", "-ping", "-format", "%w %h %[orientation] %[colorspace]\n"]
+
+    def _ready(  # noqa: PLR0913 — as três respostas do magick simulado
+        self, programs: Any, tmp_path: Path, spec: list[Any], *,
+        seen: str = "800 320 TopLeft sRGB", opaque: str = "False", box: str = "800x320+0+0",
+    ) -> bool:  # fmt: skip
+        from emupipeline.core import presets
+
+        def answer(cmd: list[str]) -> tuple[int, str, str]:
+            told = seen if "-ping" in cmd else box if cmd[-1] == "info:" else opaque
+            return (0, f"{told}\n", "")
+
+        programs.on("magick", answer)
+        return imaging.is_ready(_file(tmp_path), presets.parse(spec), parallel=True)
+
+    LOGO = [{"trim": {"fuzz": 7}}, "transparent", {"resize": {"width": 800, "height": 320}},
+            "srgb", "strip"]  # fmt: skip
+
+    def test_the_questions(self, programs: Any, magick: Path, tmp_path: Path) -> None:
+        assert self._ready(programs, tmp_path, self.LOGO) is True
+        arg = f"{_file(tmp_path)}[0]"
+        assert [c[1:] for c in programs.calls] == [
+            [*self.SIZE, arg],
+            ["identify", "-format", "%[opaque]\n", arg],
+            [arg, "-fuzz", "7%", "-format", "%@\n", "info:"],
+        ]
+        assert [e.get("MAGICK_THREAD_LIMIT") for e in programs.envs] == ["1", "1", "1"]
+
+    @pytest.mark.parametrize(
+        ("answers", "ready"),
+        [
+            ({"seen": "800 320 Undefined Gray"}, True),
+            ({"seen": "801 320 TopLeft sRGB", "box": "801x320+0+0"}, False),
+            ({"seen": "800 321 TopLeft sRGB", "box": "800x321+0+0"}, False),
+            ({"seen": "800 320 RightTop sRGB"}, False),
+            ({"seen": "800 320 TopLeft CMYK"}, False),
+            ({"opaque": "True"}, False),
+            ({"box": "790x320+0+0"}, False),
+        ],
+    )
+    def test_answers(
+        self, programs: Any, magick: Path, tmp_path: Path, answers: dict[str, str], ready: bool
+    ) -> None:
+        assert self._ready(programs, tmp_path, self.LOGO, **answers) is ready
+
+    def test_a_cover_asks_only_the_header(
+        self, programs: Any, magick: Path, tmp_path: Path
+    ) -> None:
+        assert self._ready(
+            programs, tmp_path, [{"resize": {"width": 800}}], seen="9 9 TopLeft sRGB"
+        )
+        assert len(programs.calls) == 1
+
+    @pytest.mark.parametrize(
+        "spec", [["strip"], [{"resize": {"fit": "exact"}}], [{"resize": {}}, "unsharp"]]
+    )
+    def test_other_presets_always_apply(
+        self, programs: Any, magick: Path, tmp_path: Path, spec: list[Any]
+    ) -> None:
+        assert self._ready(programs, tmp_path, spec, seen="9 9 TopLeft sRGB") is False
+
+
 class TestOutputArguments:
     @pytest.mark.parametrize(
         ("fmt", "lossless", "args"),

@@ -613,6 +613,38 @@ def apply(
             raise NothingLeftError("o preset apagaria a imagem inteira (ela é de uma cor só)")
 
 
+_FITTING = {"trim", "transparent", "resize", "srgb", "strip"}  # o que is_ready sabe conferir
+
+
+def is_ready(path: Path, chain: Chain, *, parallel: bool) -> bool:
+    """
+    A imagem já é o que este preset de tamanho faria dela (regravar só perderia qualidade)?
+
+    Só para presets que enquadram (`resize` que reduz, com corte de margem, fundo
+    transparente e sRGB): com qualquer outra operação a resposta é não.
+    """
+    values = {name: dict(params) for name, params in chain.steps}
+    if "resize" not in values or not _FITTING.issuperset(values):
+        return False
+    box = values["resize"]
+    with _SafeNames() as names:
+        arg = file_arg(names.src(path)) + "[0]"
+        ask = ["identify", "-ping", "-format", "%w %h %[orientation] %[colorspace]\n", arg]
+        width, height, turn, space = _checked(ask, parallel=parallel).stdout.split()
+        fits = (
+            box["fit"] == "inside" and int(width) <= box["width"] and int(height) <= box["height"]
+        )
+        if not fits or turn not in ("TopLeft", "Undefined") or space not in ("sRGB", "Gray"):
+            return False
+        if "transparent" in values and _ask(arg, "%[opaque]", parallel) != "False":
+            return False
+        if "trim" not in values:
+            return True
+        seen = [arg, "-fuzz", f"{values['trim']['fuzz']:g}%", "-format", "%@\n", "info:"]
+        kept = str(_checked(seen, parallel=parallel).stdout).strip()
+    return kept == f"{width}x{height}+0+0"
+
+
 def _ask(arg: str, what: str, parallel: bool) -> str:
     """Uma propriedade da imagem, lendo os pixels."""
     args = ["identify", "-format", f"{what}\n", arg]
