@@ -42,6 +42,9 @@ const { chromium } = require("playwright");
   await page.click("#btn-confirm-ok");
   await page.waitForSelector("#btn-job-undo");
   out.note = await page.textContent("#job-trash");
+  // O log é desenhado no quadro seguinte: numa máquina lenta, o botão aparece antes.
+  await page.waitForFunction(() => document.querySelector("#log-output").textContent.includes("Execução concluída"), null, { timeout: 5000 })
+    .catch(() => {});
   out.log = await page.textContent("#log-output");
   // A pasta que a execução criou aparece como existente, sem recarregar a página.
   const logs = page.locator("#path-list > *", { hasText: "Logs" }).locator(".dot");
