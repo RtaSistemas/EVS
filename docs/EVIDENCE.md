@@ -180,11 +180,11 @@ pixel art, uma cor só), as 223 artes e 26 arquivos difíceis.
 
 | O que foi provado | Antes | Agora |
 |---|---|---|
-| `logo_transparente` num logo branco transparente | some inteiro | igual |
+| `logo_transparente` num logo branco transparente | some: fica só um fio do contorno | igual |
 | `logo_transparente` num letreiro com branco dentro | buraco no meio | só o fundo sai |
 | `logo_transparente` num JPEG | fundo branco, sem aviso | PNG transparente |
 | Imagem de uma cor só (`logo_transparente`, `scan_antigo`) | 1 pixel vazio | fica como estava, com o motivo |
-| Pixel art em WebP sem perda, `logo_transparente`: cores | 31 viram 6.750 | 31 |
+| Pixel art em WebP sem perda, `logo_transparente`: cores | 31 viram 3.721 | 31 |
 | Arquivos estragados | simulação conta como bons; execução: 3 erros | pulados com o motivo nas duas |
 | 223 artes, `logo_transparente` | — | 87 s; de novo, 0,6 s; originais guardados idênticos (MD5) |
 
