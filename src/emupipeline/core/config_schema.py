@@ -26,7 +26,7 @@ _REGION = re.compile(r"[A-Z]{2,5}")
 
 
 def _refuse_blank(v: Any) -> Any:
-    # Path("") é a pasta atual: um campo "vazio" apontaria para onde o comando rodou.
+    # Path("") is the current folder: an "empty" field would point to the folder of the command.
     if isinstance(v, str) and not v.strip():
         raise ValueError("empty path: delete the key (or use null) for the default value")
     return v
@@ -36,7 +36,7 @@ def _expand_path(v: Any) -> Path:
     return Path(os.path.expandvars(str(v))).expanduser().resolve()
 
 
-# Chaves de caminho de programa que foram para tools.<id>.path (schema 2).
+# Keys with the path of a program that moved to tools.<id>.path (schema 2).
 MOVED_BINARY_KEYS: dict[tuple[str, str], str] = {
     ("compress", "chdman_bin"): "chdman",
     ("compress", "dolphin_bin"): "dolphin-tool",
@@ -46,7 +46,7 @@ MOVED_BINARY_KEYS: dict[tuple[str, str], str] = {
 }
 
 
-# Schema 5 (EVS-WO-005): uma pasta por mídia, trabalho no lugar.
+# Schema 5 (EVS-WO-005): one folder for each type of media, work in place.
 RENAMED_V5: dict[tuple[str, ...], str] = {
     ("paths", "output_imgs"): "paths.images",
     ("paths", "input_imgs"): "paths.images_inbox",
@@ -116,14 +116,14 @@ CrfValue = Annotated[int, Field(ge=0, le=51)]
 FuzzyThresh = Annotated[float, Field(ge=0.0, le=1.0)]
 Quality = Annotated[int, Field(ge=1, le=100)]
 ThreadCount = Annotated[int, Field(ge=1, le=64)]
-Minutes = Annotated[int, Field(ge=0)]  # limite de tempo; 0 = sem limite (core.limits)
+Minutes = Annotated[int, Field(ge=0)]  # time limit; 0 = no limit (core.limits)
 
 
 class Section(BaseModel):
     """Base of the sections: the text below each field is its description on the screen (WO-006)."""
 
-    # extra="forbid": uma chave com erro de digitação é recusada, não ignorada em silêncio.
-    # Os mapas livres (presets, tools, steps, aliases…) são dict, não seção: aceitam qualquer chave.
+    # extra="forbid": a key with a typing error is refused, not ignored without a message. The free
+    # maps (presets, tools, steps, aliases…) are a dict, not a section: they accept any key.
     model_config = ConfigDict(use_attribute_docstrings=True, extra="forbid")
 
 
@@ -225,7 +225,7 @@ class RomsConfig(Section):
     @field_validator("filter_regions")
     @classmethod
     def _regions(cls, v: str) -> str:
-        # A lista vai para o igir: nada que pareça opção ("--output") passa.
+        # The list goes to igir: nothing that looks like an option ("--output") passes.
         codes = [c.strip().upper() for c in v.split(",") if c.strip()]
         if not codes or not all(_REGION.fullmatch(c) for c in codes):
             raise ValueError(
@@ -464,7 +464,7 @@ class BreakerConfig(Section):
     def _known_steps(cls, v: dict[str, BreakerOverride]) -> dict[str, BreakerOverride]:
         if not v:
             return v
-        # Importado aqui: o registro importa os steps, que importam o config.
+        # Imported here: the register imports the steps, which import the config.
         from emupipeline.core.registry import get_all_steps
 
         known = sorted(get_all_steps())
@@ -565,8 +565,8 @@ class NormalizeConfig(Section):
     model_config = {"extra": "forbid"}
     profiles: dict[str, str] = Field(
         default_factory=lambda: {
-            # Pastas de imagem do ES-DE (docs/DECISIONS.md D16). miximages fica de
-            # fora: o próprio ES-DE gera (Offline generator).
+            # Picture folders of ES-DE (docs/DECISIONS.md D16). miximages is not in the list: ES-DE
+            # makes them (Offline generator).
             "covers": "normalize_cover",
             "backcovers": "normalize_cover",
             "3dboxes": "normalize_cover",
@@ -741,7 +741,7 @@ class ConfigError(SystemExit):
 
 _CHOICES = re.compile(r"^\^\(([\w|-]+)\)\$$")
 
-# Tipo de erro do pydantic → mensagem em português (o resto mantém a do pydantic).
+# Type of a pydantic error → message in plain words (the others keep the one of pydantic).
 _PLAIN: dict[str, str] = {
     "missing": "this field is necessary",
     "int_parsing": "must be an integer",

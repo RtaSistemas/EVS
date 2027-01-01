@@ -1,13 +1,13 @@
 """
-Executor de jobs do painel web.
+Executor of the jobs of the web panel.
 
-Roda uma lista de steps em uma thread separada e publica eventos (log, estado
-de cada step, estado do job) em um log de eventos com número de sequência.
-O servidor lê esse log e o envia ao navegador por Server-Sent Events.
+Runs a list of steps in a separate thread and publishes events (log, status of each step, status of
+the job) in an event log with a sequence number. The server reads this log and sends it to the
+browser with Server-Sent Events.
 
-Não depende de FastAPI: pode ser testado e usado sozinho.
+It does not depend on FastAPI: you can test it and use it alone.
 
-Modelo de operação: um operador, um job por vez.
+Model of operation: one operator, one job at a time.
 """
 
 from __future__ import annotations
@@ -23,10 +23,10 @@ from typing import Any
 from emupipeline.core.execution_mode import ExecutionMode
 from emupipeline.core.pipeline import StepRun, sort_steps
 
-# Quantos eventos ficam em memória. Um cliente que reconecta depois disso
-# recebe o estado atual por /api/status, não o histórico completo.
+# How many events stay in memory. A client that connects again after this gets the current state
+# from /api/status, not the full history.
 MAX_EVENTS = 5000
-# O log do painel fala com o usuário: nada de "dry-run" e "failed".
+# The log of the panel speaks to the user: no "dry-run" and "failed".
 _MODE_WORDS = {"dry-run": "Simulation", "audit": "Audit", "normal": "Run"}
 _STATUS_WORDS = {"done": "completed", "failed": "stopped with an error", "cancelled": "cancelled"}
 
@@ -38,25 +38,24 @@ MODES: dict[str, ExecutionMode] = {
 
 
 class JobBusyError(RuntimeError):
-    """Já existe um job em execução."""
+    """A job is in progress already."""
 
 
 class JobRequestError(ValueError):
-    """O pedido de execução não é válido (step desconhecido, falta confirmação…)."""
+    """The request for a run is not correct (unknown step, no confirmation…)."""
 
 
 # ---------------------------------------------------------------------------
-# Log de eventos
+# Event log
 # ---------------------------------------------------------------------------
 
 
 class EventLog:
     """
-    Log de eventos thread-safe com número de sequência crescente.
+    Thread-safe event log with an increasing sequence number.
 
-    `instance` identifica este processo. A sequência recomeça em 1 a cada
-    início do servidor; com `instance` o navegador percebe que o servidor
-    reiniciou e não pula os eventos novos.
+    `instance` identifies this process. The sequence starts at 1 again at each start of the server;
+    with `instance` the browser sees that the server started again and does not skip the new events.
     """
 
     def __init__(self, maxlen: int = MAX_EVENTS) -> None:
@@ -66,7 +65,7 @@ class EventLog:
         self.instance = uuid.uuid4().hex[:8]
 
     def publish(self, event_type: str, **data: Any) -> dict[str, Any]:
-        """Adiciona um evento e devolve-o com `seq`, `type` e `ts` preenchidos."""
+        """Add an event and return it with `seq`, `type`, and `ts`."""
         with self._lock:
             self._seq += 1
             event = {"seq": self._seq, "type": event_type, "ts": time.time(), **data}
@@ -75,10 +74,10 @@ class EventLog:
 
     def since(self, seq: int) -> list[dict[str, Any]]:
         """
-        Eventos com número de sequência maior que `seq`, em ordem.
+        Events with a sequence number larger than `seq`, in sequence.
 
-        Anda de trás para frente e para no primeiro já visto: cada cliente SSE pergunta
-        a cada 250 ms, e quase sempre não há nada novo (custo O(novos), não O(buffer)).
+        It goes from the end to the start and stops at the first one already seen. Each SSE client
+        asks each 250 ms, and usually there is nothing new (cost O(new), not O(buffer)).
         """
         fresh: list[dict[str, Any]] = []
         with self._lock:
@@ -91,15 +90,15 @@ class EventLog:
 
     def resume_point(self, last_event_id: str | None, since: int, instance: str | None) -> int:
         """
-        Sequência a partir da qual um cliente deve receber eventos.
+        Sequence from which a client must get events.
 
-        Um cursor de outra instância (servidor reiniciado) ou maior que o último
-        evento vale 0: o cliente recebe tudo o que esta instância já publicou.
+        A cursor of a different instance (server started again), or larger than the last event, is
+        0: the client gets all that this instance published.
 
         Args:
-            last_event_id: cabeçalho Last-Event-ID (formato ``<instance>:<seq>``).
-            since: parâmetro ``since`` da URL.
-            instance: parâmetro ``instance`` da URL (opcional).
+            last_event_id: header Last-Event-ID (format ``<instance>:<seq>``).
+            since: parameter ``since`` of the URL.
+            instance: parameter ``instance`` of the URL (optional).
         """
         if last_event_id:
             inst, _, seq = last_event_id.partition(":")
@@ -112,13 +111,13 @@ class EventLog:
 
     @property
     def last_seq(self) -> int:
-        """Número do último evento publicado (0 se nenhum)."""
+        """Number of the last published event (0 if none)."""
         with self._lock:
             return self._seq
 
 
 class _EventLogHandler(logging.Handler):
-    """Envia cada registro de log do pipeline para o EventLog."""
+    """Send each log record of the pipeline to the EventLog."""
 
     def __init__(self, events: EventLog, job_id: str) -> None:
         super().__init__(level=logging.INFO)
@@ -134,18 +133,18 @@ class _EventLogHandler(logging.Handler):
                 logger=record.name,
                 msg=record.getMessage(),
             )
-        except Exception:  # noqa: BLE001 — um log nunca pode derrubar o job
+        except Exception:  # noqa: BLE001 — a log must never stop the job
             self.handleError(record)
 
 
 # ---------------------------------------------------------------------------
-# Estado do job
+# State of the job
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class Job:
-    """Um pedido de execução e o seu andamento."""
+    """A request for a run and its progress."""
 
     id: str
     mode: str
@@ -180,12 +179,12 @@ class Job:
 
 
 # ---------------------------------------------------------------------------
-# Gerenciador
+# Manager
 # ---------------------------------------------------------------------------
 
 
 class JobManager:
-    """Inicia jobs, guarda o job atual e publica eventos."""
+    """Start jobs, keep the current job, and publish events."""
 
     def __init__(self, events: EventLog | None = None) -> None:
         self.events = events or EventLog()
@@ -194,15 +193,15 @@ class JobManager:
         self._thread: threading.Thread | None = None
         self._cancel = threading.Event()
 
-    # ── consulta ───────────────────────────────────────────────────────────
+    # ── query ───────────────────────────────────────────────────────────
 
     @property
     def running(self) -> bool:
-        """True enquanto a thread do job atual está viva."""
+        """True while the thread of the current job is alive."""
         return self._thread is not None and self._thread.is_alive()
 
     def snapshot(self) -> dict[str, Any]:
-        """Estado atual para /api/status (e para clientes que reconectam)."""
+        """Current state for /api/status (and for clients that connect again)."""
         with self._lock:
             job = self._job.to_dict() if self._job else None
         return {
@@ -212,9 +211,9 @@ class JobManager:
             "instance": self.events.instance,
         }
 
-    # ── controle ───────────────────────────────────────────────────────────
+    # ── control ───────────────────────────────────────────────────────────
 
-    def start(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
+    def start(  # noqa: PLR0913 — named options; an object of options would not be clearer
         self,
         step_ids: list[str],
         mode: str = "normal",
@@ -226,11 +225,11 @@ class JobManager:
         wait: bool = False,
     ) -> Job:
         """
-        Valida o pedido e inicia o job em uma thread.
+        Validate the request and start the job in a thread.
 
         Raises:
-            JobBusyError: já existe um job em execução.
-            JobRequestError: pedido inválido.
+            JobBusyError: a job is in progress already.
+            JobRequestError: incorrect request.
         """
         from emupipeline.core.registry import get_all_steps
 
@@ -256,7 +255,7 @@ class JobManager:
             threads=threads,
             reverify=reverify,
             steps=[
-                StepRun(c.meta.id, c.meta.label)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+                StepRun(c.meta.id, c.meta.label)  # type: ignore[attr-defined]  # — meta comes from @register (StepProtocol)
                 for c in classes
             ],
         )
@@ -279,7 +278,7 @@ class JobManager:
         return job
 
     def cancel(self) -> bool:
-        """Pede o cancelamento: o step atual não começa arquivos novos; os seguintes não começam."""
+        """Ask for the cancel: the current step starts no new files; the next ones do not start."""
         if not self.running:
             return False
         self._cancel.set()
@@ -295,11 +294,11 @@ class JobManager:
         return True
 
     def wait(self, timeout: float | None = None) -> None:
-        """Espera a thread do job atual terminar (usado em testes)."""
+        """Wait for the end of the thread of the current job (used in tests)."""
         if self._thread is not None:
             self._thread.join(timeout)
 
-    # ── execução ───────────────────────────────────────────────────────────
+    # ── run ───────────────────────────────────────────────────────────────
 
     def _publish_step(self, job: Job, step: StepRun) -> None:
         self.events.publish("step", job=job.id, step=step.to_dict())
@@ -323,7 +322,7 @@ class JobManager:
             stop_on_error=job.stop_on_error,
             threads=job.threads,
             reverify=job.reverify,
-            keep_order=True,  # `classes` já está na ordem certa
+            keep_order=True,  # `classes` is already in the correct sequence
             cancel=self._cancel,
             on_step=lambda step: self._publish_step(job, step),
             on_progress=lambda step: self._publish_progress(job, step),
@@ -339,7 +338,7 @@ class JobManager:
             job.reports = result.reports
             job.run_id = result.run_id
             job.trash = result.trash
-        except Exception as exc:  # noqa: BLE001 — erro de um job nunca derruba o servidor
+        except Exception as exc:  # noqa: BLE001 — an error of a job never stops the server
             job.status = "failed"
             job.error = f"{type(exc).__name__}: {exc}"
             log.error(f"General failure of the run: {job.error}")

@@ -1,9 +1,9 @@
 """
-Zips e 7z de ROMs: o que há dentro e se o conteúdo está inteiro.
+Zips and 7z of ROMs: what they contain, and if the contents are complete.
 
-O igir confia no CRC escrito no índice do zip e copia um arquivo estragado como bom (o DAT
-do FBNeo só tem CRC). Aqui o conteúdo é lido e conferido, uma vez por arquivo: os bons
-ficam registrados no banco de estado e só são lidos de novo se o tamanho ou a data mudar.
+igir trusts the CRC in the index of the zip and copies a damaged file as a good one (the DAT of
+FBNeo has only the CRC). Here the contents are read and checked, one time for each file. The good
+ones are recorded in the state database, and are read again only if the size or the date changes.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ _BAD_ZIP = (zipfile.BadZipFile, zlib.error, EOFError)
 
 
 def entries(path: Path) -> frozenset[tuple[str, str]] | None:
-    """Nome e CRC32 de cada arquivo dentro do zip, pelo índice (None: não é um zip legível)."""
+    """Name and CRC32 of each file in the zip, from the index (None: not a readable zip)."""
     try:
         with zipfile.ZipFile(path) as zf:
             return frozenset((i.filename, f"{i.CRC:08x}") for i in zf.infolist() if not i.is_dir())
@@ -38,13 +38,13 @@ def entries(path: Path) -> frozenset[tuple[str, str]] | None:
 
 
 def crcs(path: Path) -> frozenset[str] | None:
-    """Só os CRC32 (ver `entries`)."""
+    """Only the CRC32 values (see `entries`)."""
     inside = entries(path)
     return None if inside is None else frozenset(crc for _, crc in inside)
 
 
 def problem(path: Path) -> str | None:
-    """Lê o conteúdo inteiro: o que há de errado, ou None se está bom."""
+    """Read the full contents: what is incorrect, or None if it is good."""
     try:
         if path.suffix.lower() == ".7z":
             return _problem_7z(path)
@@ -53,10 +53,14 @@ def problem(path: Path) -> str | None:
                 return "empty"
             broken = zf.testzip()
     except NotImplementedError:
-        return None  # compressão que o Python não lê (ex.: zstd): não dá para dizer que é ruim
+        return None  # compression that Python does not read (example: zstd): it is not possible to tell that it is bad
     except _BAD_ZIP:
         return "damaged: it does not open fully"
-    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:  # RuntimeError: com senha
+    except (
+        OSError,
+        RuntimeError,
+        subprocess.SubprocessError,
+    ) as exc:  # RuntimeError: with a password
         return f"cannot read it: {exc}"
     return f"damaged: {broken} is not correct" if broken else None
 
@@ -67,12 +71,12 @@ def _problem_7z(path: Path) -> str | None:
 
 
 def can_check(path: Path) -> bool:
-    """Dá para ler este arquivo aqui? (7z precisa do 7-Zip)."""
+    """Is this file readable here? (7z needs 7-Zip)."""
     suffix = path.suffix.lower()
     return suffix == ".zip" or (suffix == ".7z" and binary_path("7zz") is not None)
 
 
-def problems(  # noqa: PLR0913 — opções nomeadas
+def problems(  # noqa: PLR0913 — named options
     paths: Iterable[Path],
     base_dir: Path,
     *,
@@ -82,22 +86,22 @@ def problems(  # noqa: PLR0913 — opções nomeadas
     on_file: Callable[[int, int], None] = lambda done, total: None,
 ) -> dict[Path, str]:
     """
-    Os arquivos com problema, com o motivo.
+    The files with a problem, with the reason.
 
-    `remember`: registra os bons, para não ler de novo (desligado ao simular). `on_file`:
-    quantos já foram lidos, de quantos. Cancelado, devolve o que achou até ali.
+    `remember`: record the good ones, to not read them again (off in a simulation). `on_file`: how
+    many were read, of how many. If it is canceled, return what it found until then.
     """
     stamps = {p: _stamp(p) for p in paths}
     known = _known(base_dir)
-    todo = [p for p, stamp in stamps.items() if known.get(os.fsencode(p)) != stamp]
+    waiting = [p for p, stamp in stamps.items() if known.get(os.fsencode(p)) != stamp]
     bad: dict[Path, str] = {}
-    good: list[tuple[bytes, int, int]] = []  # bytes: um nome latin-1 não cabe em texto
+    good: list[tuple[bytes, int, int]] = []  # bytes: a latin-1 name does not fit in text
 
     def check(path: Path) -> tuple[Path, str | None] | None:
         return None if cancelled() else (path, problem(path))
 
     with ThreadPoolExecutor(threads) as pool:
-        for i, result in enumerate(pool.map(check, todo), 1):
+        for i, result in enumerate(pool.map(check, waiting), 1):
             if result is None:
                 break
             path, why = result
@@ -105,7 +109,7 @@ def problems(  # noqa: PLR0913 — opções nomeadas
                 bad[path] = why
             else:
                 good.append((os.fsencode(path), *stamps[path]))
-            on_file(i, len(todo))
+            on_file(i, len(waiting))
     if remember and good:
         with state.connect(base_dir) as conn:
             conn.executemany("INSERT OR REPLACE INTO archives_ok VALUES (?, ?, ?)", good)
@@ -116,16 +120,16 @@ def _stamp(path: Path) -> tuple[int, int]:
     try:
         info = path.stat()
     except OSError:
-        return (-1, -1)  # pragma: no mutate — sumiu: só precisa ser um valor impossível
+        return (-1, -1)  # pragma: no mutate — it went away: any impossible value is correct
     return (info.st_size, info.st_mtime_ns)
 
 
 def _known(base_dir: Path) -> dict[bytes, tuple[int, int]]:
-    """O que já foi lido e estava bom. Não cria o banco."""
+    """What was read and was good. It does not make the database."""
     if not state.state_path(base_dir).exists():
         return {}
     with state.read_only(base_dir) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'archives_ok'").fetchall():
-            return {}  # banco de antes desta tabela
+            return {}  # database from before this table
         rows = conn.execute("SELECT path, size, mtime_ns FROM archives_ok").fetchall()
     return {path: (size, mtime) for path, size, mtime in rows}

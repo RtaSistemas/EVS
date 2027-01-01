@@ -1,9 +1,9 @@
 """
-Quais jogos do DAT vão para a biblioteca (steps dat_split e rom_manager, D30).
+Which games of the DAT go to the library (steps dat_split and rom_manager, D30).
 
-O igir tem `--single` (um jogo por família), mas ele escolhe o jogo principal mesmo
-quando o usuário só tem o clone, e aí não copia nenhum dos dois. A escolha é feita
-aqui, a partir do que o igir reconheceu na pasta de ROMs.
+igir has `--single` (one game for each family), but it selects the parent game also when the user
+has only the clone, and then it copies neither of them. The selection is made here, from what igir
+recognized in the folder of ROMs.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from emupipeline.core.dat_parser import GAME_TAGS, NO_GAMES, DatParseError, why_
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
-# Código da região (como no igir) → como ela aparece nos títulos: "(US 911003)".
+# Code of the region (as in igir) → how it is shown in the titles: "(US 911003)".
 _REGION_WORDS = {
     "ARG": ("argentina",),
     "ASI": ("asia",),
@@ -80,10 +80,10 @@ _ARCHIVES = (".zip", ".7z", ".rar")
 
 @dataclass(frozen=True, eq=False)
 class Game:
-    """Um jogo de um DAT, com o elemento XML de onde veio."""
+    """A game of a DAT, with its XML element."""
 
     element: ET.Element
-    dat: str  # nome do arquivo DAT, sem extensão
+    dat: str  # name of the DAT file, without the extension
 
     @property
     def name(self) -> str:
@@ -95,7 +95,7 @@ class Game:
 
     @property
     def parent(self) -> str:
-        """Nome do jogo principal; vazio se este não é um clone."""
+        """Name of the parent game; empty if this is not a clone."""
         return self.element.get("cloneof") or ""
 
     @property
@@ -104,12 +104,12 @@ class Game:
 
     @property
     def unofficial(self) -> bool:
-        """Hack, bootleg ou homebrew, pelo comentário do DAT ou pelo título."""
+        """Hack, bootleg, or homebrew, from the comment of the DAT or from the title."""
         text = f"{self.element.findtext('comment') or ''} {self.description}"
         return _UNOFFICIAL.search(text) is not None
 
     def driver(self) -> str:
-        """Pasta do jogo: o driver, ou o nome do DAT quando ele não diz o driver."""
+        """Folder of the game: the driver, or the name of the DAT when it does not tell the driver."""
         source = self.element.get("sourcefile")
         folder = resolve_driver(source) if source else self.dat
         return "misc" if folder in (".", "..") else folder
@@ -117,15 +117,15 @@ class Game:
 
 def read_games(path: Path) -> tuple[list[Game], ET.Element | None]:
     """
-    Jogos e cabeçalho de um DAT XML.
+    Games and header of an XML DAT.
 
     Raises:
-        DatParseError: o arquivo não é um DAT em XML, ou não tem nenhum jogo.
+        DatParseError: the file is not an XML DAT, or it has no game.
     """
     stream = DatStream(path)
     games: list[Game] = []
     for game in stream:
-        # Só do MAME, e 9/10 do tamanho dele: nada aqui nem no igir usa.
+        # Only in MAME, and 9/10 of its size: nothing here or in igir uses it.
         for child in [c for c in game.element if c.tag in _UNUSED]:
             game.element.remove(child)
         games.append(game)
@@ -134,13 +134,13 @@ def read_games(path: Path) -> tuple[list[Game], ET.Element | None]:
 
 class DatStream:
     """
-    Os jogos de um DAT XML, um por vez; `header` vale depois do primeiro.
+    The games of an XML DAT, one at a time; `header` is valid after the first one.
 
-    O XML do MAME tem centenas de MB: inteiro na memória, passava de 2 GB. Cada
-    elemento é descartado quando o próximo é pedido.
+    The XML of MAME has hundreds of MB: fully in memory, it used more than 2 GB. Each element is
+    discarded when the next one is requested.
 
-    Raises (ao percorrer):
-        DatParseError: o arquivo não é um DAT em XML, ou não tem nenhum jogo.
+    Raises (during the loop):
+        DatParseError: the file is not an XML DAT, or it has no game.
     """
 
     def __init__(self, path: Path) -> None:
@@ -152,7 +152,7 @@ class DatStream:
         root: ET.Element | None = None
         try:
             with self._path.open("rb") as fh:
-                for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
+                for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — local XML; expat does not resolve external entities (Python >= 3.7.1)
                     if event == "start":
                         root = elem if root is None else root
                         depth += 1
@@ -174,22 +174,23 @@ class DatStream:
 
 class DatWriter:
     """
-    Grava vários DATs ao mesmo tempo, jogo a jogo, com o mesmo texto do `write_dat`.
+    Write more than one DAT at the same time, game by game, with the same text as `write_dat`.
 
-    Não deixa os arquivos abertos: o MAME tem mais drivers do que o sistema deixa abrir.
+    It does not keep the files open: MAME has more drivers than the number of files that the system
+    permits.
     """
 
     _FLUSH = 1 << 18
 
     def __init__(self, place: Callable[[str], Path]) -> None:
-        """`place`: onde gravar o DAT de cada nome."""
+        """`place`: where to write the DAT of each name."""
         self._place = place
         self._paths: dict[str, Path] = {}
         self._pending: dict[str, list[str]] = {}
         self._size: dict[str, int] = {}
 
     def add(self, name: str, element: ET.Element, header: ET.Element | None) -> None:
-        """Acrescenta um jogo ao DAT `name` (`header`: o cabeçalho, no primeiro)."""
+        """Add a game to the DAT `name` (`header`: the header, for the first one)."""
         if name not in self._paths:
             self._paths[name] = self._place(name)
             self._pending[name] = ["<?xml version='1.0' encoding='utf-8'?>\n<datafile>\n"]
@@ -203,7 +204,7 @@ class DatWriter:
             self._flush(name)
 
     def close(self) -> None:
-        """Fecha todos os DATs."""
+        """Close all the DATs."""
         for name in self._paths:
             self._pending[name].append("</datafile>")
             self._flush(name)
@@ -215,14 +216,14 @@ class DatWriter:
 
 
 def _indented(element: ET.Element) -> str:
-    """O elemento como filho da raiz, no recuo do `write_dat`."""
+    """The element as a child of the root, with the indent of `write_dat`."""
     ET.indent(element, space="\t", level=1)
     element.tail = "\n"
     return "\t" + ET.tostring(element, encoding="unicode")
 
 
 def write_dat(path: Path, machines: Iterable[ET.Element], header: ET.Element | None) -> None:
-    """Grava um DAT com estes jogos."""
+    """Write a DAT with these games."""
     root = ET.Element("datafile")
     if header is not None:
         root.append(header)
@@ -234,9 +235,9 @@ def write_dat(path: Path, machines: Iterable[ET.Element], header: ET.Element | N
 
 def blacklisted(game: Game, words: Sequence[str]) -> bool:
     """
-    O título tem uma palavra proibida (`roms.blacklist`)? BIOS nunca é barrada.
+    Does the title have a forbidden word (`roms.blacklist`)? A BIOS is never left out.
 
-    Vale o começo de uma palavra: "hack" barra "(Hack)" e "Hacks", não "Shackled".
+    The start of a word is sufficient: "hack" leaves out "(Hack)" and "Hacks", not "Shackled".
     """
     return not game.is_bios and any(
         re.search(rf"(?<!\w){re.escape(w)}", game.description, re.IGNORECASE) for w in words
@@ -244,7 +245,7 @@ def blacklisted(game: Game, words: Sequence[str]) -> bool:
 
 
 def region_rank(description: str, order: Sequence[str]) -> int:
-    """Posição da região do título na preferência (menor = melhor); fora dela, o fim."""
+    """Position of the region of the title in the preference (lowest = best); if not in it, the end."""
     labels = " ".join(re.findall(r"\(([^)]*)\)", description)).lower()
     for i, code in enumerate(order):
         words = _REGION_WORDS.get(code, (code.lower(),))
@@ -257,16 +258,17 @@ def choose_one_per_family(
     games: Sequence[Game], owned: Collection[Game], regions: Sequence[str]
 ) -> tuple[list[Game], dict[Game, Game]]:
     """
-    Um jogo por família: o principal se o usuário o tem; senão, o melhor clone que ele tem.
+    One game for each family: the parent if the user has it; if not, the best clone that the user
+    has.
 
-    Devolve (os que ficam, clone deixado de fora → jogo que ficou no lugar). Entre
-    clones: os oficiais antes de hack e bootleg, depois a região, depois a ordem do DAT.
+    Return (the ones that stay, clone left out → game that stays in its place). Between clones: the
+    official ones before hacks and bootlegs, then the region, then the sequence of the DAT.
     """
     in_dat = {(g.dat, g.name): g for g in reversed(games)}
     anywhere = {g.name: g for g in reversed(games)}
     families: dict[Game | str, list[Game]] = {}
     for g in games:
-        # O step dat_split divide por driver: o principal pode estar em outro DAT.
+        # The step dat_split divides by driver: the parent can be in a different DAT.
         parent = in_dat.get((g.dat, g.parent)) or anywhere.get(g.parent) if g.parent else g
         families.setdefault(parent or g.parent, []).append(g)
 
@@ -287,7 +289,7 @@ def choose_one_per_family(
 
 
 def bios_of(game: Game, by_name: Mapping[str, Game]) -> Game | None:
-    """A BIOS de que o jogo precisa, seguindo `romof` (clone → principal → BIOS)."""
+    """The BIOS that the game needs, along `romof` (clone → parent → BIOS)."""
     seen: set[str] = set()
     current: Game | None = game
     while current is not None and current.name not in seen:
@@ -299,7 +301,7 @@ def bios_of(game: Game, by_name: Mapping[str, Game]) -> Game | None:
 
 
 def named_crcs(game: Game) -> set[tuple[str, str]]:
-    """Nome e CRC32 (8 dígitos, minúsculas) de cada ROM do jogo no DAT."""
+    """Name and CRC32 (8 digits, lowercase) of each ROM of the game in the DAT."""
     return {
         (r.get("name", ""), r.get("crc", "").lower().zfill(8))
         for r in game.element.findall("rom")
@@ -308,17 +310,18 @@ def named_crcs(game: Game) -> set[tuple[str, str]]:
 
 
 def crcs_of(game: Game) -> set[str]:
-    """Só os CRC32 (ver `named_crcs`)."""
+    """Only the CRC32 values (see `named_crcs`)."""
     return {crc for _, crc in named_crcs(game)}
 
 
 def disks_of(game: Game) -> list[str]:
-    """Discos (CHD) de que o jogo precisa, sem os que ninguém extraiu."""
+    """Disks (CHD) that the game needs, without the ones that nobody dumped."""
     return [d.get("name", "") for d in game.element.findall("disk") if d.get("sha1")]
 
 
 def needed_crcs(game: Game, by_name: Mapping[str, Game], *, split: bool = False) -> set[str]:
-    """O que o zip deste jogo precisa ter: sem a BIOS e, com `split`, sem o que é do principal."""
+    """What the zip of this game must have: without the BIOS and, with `split`, without the parent
+    ROMs."""
     bios = bios_of(game, by_name)
     need = crcs_of(Game(for_igir(game, bios, alone=False), game.dat))
     parent = by_name.get(game.parent or "") if split else None
@@ -327,12 +330,13 @@ def needed_crcs(game: Game, by_name: Mapping[str, Game], *, split: bool = False)
 
 def for_igir(game: Game, bios: Game | None, *, alone: bool) -> ET.Element:
     """
-    O jogo como o igir deve procurá-lo.
+    The game as igir must search for it.
 
-    Sem as ROMs da BIOS, que ficam no zip dela: o DAT do MAME as lista em cada jogo, e o
-    igir recusaria o zip que não as repete. Sem as que ninguém tem (`nodump`, nunca
-    extraídas da placa): por falta delas ele recusaria um zip completo. `alone`: sem a ligação com o principal, para
-    ele exigir o conjunto completo (é o que faz o clone abrir sozinho).
+    Without the ROMs of the BIOS, which are in the zip of the BIOS: the DAT of MAME lists them in
+    each game, and igir would refuse a zip that does not repeat them. Without the ones that nobody
+    has (`nodump`, never read from the board): igir would refuse a complete zip without them.
+    `alone`: without the connection to the parent, thus igir needs the complete set (and the clone
+    starts alone).
     """
     drop = {"cloneof", "romof"} if alone else set()
     out = ET.Element(
@@ -350,7 +354,7 @@ def for_igir(game: Game, bios: Game | None, *, alone: bool) -> ET.Element:
 
 @dataclass(frozen=True)
 class ReportRow:
-    """Uma linha do relatório do igir (`igir report`)."""
+    """A line of the report of igir (`igir report`)."""
 
     dat: str
     game: str
@@ -359,13 +363,14 @@ class ReportRow:
 
     @property
     def complete(self) -> bool:
-        """Achado, e num zip só: o igir copia zips inteiros, não junta pedaços de vários."""
+        """Found, and in one zip only: igir copies full zips, it does not join parts of more than
+        one."""
         archives = sum(f.suffix.lower() in _ARCHIVES for f in self.files)
         return self.status == "FOUND" and bool(self.files) and archives <= 1
 
 
 def read_report(path: Path) -> list[ReportRow]:
-    """Lê o CSV do igir."""
+    """Read the CSV of igir."""
     with path.open(encoding="utf-8", errors="surrogateescape", newline="") as fh:
         return [
             ReportRow(

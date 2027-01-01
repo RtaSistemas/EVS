@@ -1,19 +1,19 @@
 """
-Comando `emupipeline tools`.
+Command `emupipeline tools`.
 
-    emupipeline tools check                      # o que está instalado e onde
-    emupipeline tools install ffmpeg chdman      # instala estas
-    emupipeline tools install --missing          # instala tudo que falta e tem download
-    emupipeline tools update                     # atualiza as instaladas pelo EmuPipeline
+    emupipeline tools check                      # what is installed, and where
+    emupipeline tools install ffmpeg chdman      # installs these
+    emupipeline tools install --missing          # installs all that is missing and has a download
+    emupipeline tools update                     # updates the ones that EmuPipeline installed
     emupipeline tools remove ffmpeg
-    emupipeline tools doctor                     # FUSE, Vulkan, PATH, permissões, espaço
+    emupipeline tools doctor                     # FUSE, Vulkan, PATH, permissions, space
 
-Destino (--prefix):
-    auto    /opt no Bazzite e em outras distros; ~/.local no SteamOS (padrão)
-    system  /opt/emupipeline/tools + links em /usr/local/bin (precisa de root)
-    user    ~/.local/opt/emupipeline/tools + links em ~/.local/bin
+Destination (--prefix):
+    auto    /opt on Bazzite and other distributions; ~/.local on SteamOS (default)
+    system  /opt/emupipeline/tools + links in /usr/local/bin (needs root)
+    user    ~/.local/opt/emupipeline/tools + links in ~/.local/bin
 
---json escreve um evento JSON por linha (usado pelo painel web).
+--json writes one JSON event in each line (the web panel uses it).
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ ORIGIN_LABEL = {
 
 
 def short_path(path: Path | str | None, width: int = 56) -> str:
-    """Caminho com ~ no lugar da home e cortado no meio se for longo."""
+    """Path with ~ in the place of the home, and cut in the middle if it is long."""
     if not path:
         return "—"
     text = str(path)
@@ -62,12 +62,12 @@ def short_path(path: Path | str | None, width: int = 56) -> str:
 
 
 def _size(n: float | None) -> str:
-    """Tamanho legível; '?' quando a fonte não informou."""
+    """Readable size; '?' when the source did not tell it."""
     return human_size(n) if n else "?"
 
 
 class _Out:
-    """Saída humana ou JSON por linha."""
+    """Output for a person, or JSON in each line."""
 
     def __init__(self, as_json: bool) -> None:
         self.as_json = as_json
@@ -144,7 +144,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def _tested(st: Any) -> str:
-    """Versão testada (pin) e se a instalada é outra."""
+    """Tested version (pin), and if the installed one is different."""
     pin = st.tool.pinned
     if pin is None:
         return "—"
@@ -154,7 +154,7 @@ def _tested(st: Any) -> str:
 
 
 def status_dict(st: Any) -> dict[str, Any]:
-    """Situação de uma ferramenta em JSON (usado por check --json e pelo painel)."""
+    """Status of a tool as JSON (check --json and the panel use it)."""
     tool = st.tool
     family = os_info().family
     return {
@@ -189,7 +189,7 @@ def status_dict(st: Any) -> dict[str, Any]:
 
 
 def _refused(question: str, out: _Out) -> int:
-    """Pergunta no terminal: 0 se a pessoa aceitou; senão, o código de saída."""
+    """Question in the terminal: 0 if the person accepted; if not, the exit code."""
     try:
         answer = input(question).strip().lower()
     except EOFError:
@@ -220,7 +220,7 @@ def _targets(args: argparse.Namespace) -> list[str]:
         ]
     ids = list(dict.fromkeys(args.tools or []))
     for tool_id in ids:
-        get_tool(tool_id)  # KeyError com a lista válida
+        get_tool(tool_id)  # KeyError with the valid list
     return ids
 
 
@@ -252,10 +252,10 @@ def _print_plans(out: _Out, plans: list[Plan]) -> None:
         for c in plan.conflicts:
             out.text(f"    ⚠ {c}")
         if r.note:
-            out.text(f"    nota   : {r.note}")
+            out.text(f"    note   : {r.note}")
 
 
-def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
+def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int:  # noqa: C901, PLR0912 — long function that existed; a split needs tests for each branch (pending)
     out = _Out(args.json)
     prefix = resolve_prefix(args.prefix)
     installer = Installer(
@@ -296,9 +296,9 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
             out.event({"type": "error", "tool": tool_id, "msg": str(exc)})
             failed += 1
     _print_plans(out, plans)
-    todo = [p for p in plans if not p.up_to_date or args.force]
-    if args.dry_run or not todo:
-        if not todo and plans:
+    pending = [p for p in plans if not p.up_to_date or args.force]
+    if args.dry_run or not pending:
+        if not pending and plans:
             out.text("\nAll the tools have the newest version.")
         return 1 if failed else 0
 
@@ -309,11 +309,11 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
             print(f"\n{msg}", file=sys.stderr)
         return 2
     if not (args.yes or args.json):
-        refused = _refused(f"\nInstall {len(todo)} tool(s)? (y/N): ", out)
+        refused = _refused(f"\nInstall {len(pending)} tool(s)? (y/N): ", out)
         if refused:
             return refused
 
-    for plan in todo:
+    for plan in pending:
         try:
             installer.install(plan.tool.id, force=args.force, release=plan.release)
         except InstallError as exc:
@@ -324,7 +324,7 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
             f"\n⚠ {prefix.bin_dir} is not in the PATH. The steps find the tools without it. "
             "To use them in the terminal, add it to the PATH."
         )
-    out.event({"type": "summary", "installed": len(todo) - failed, "failed": failed})
+    out.event({"type": "summary", "installed": len(pending) - failed, "failed": failed})
     return 1 if failed else 0
 
 
@@ -361,7 +361,7 @@ def _fuse_ok() -> bool:
 
 
 def doctor_report() -> list[tuple[str, str, str]]:
-    """(item, estado, detalhe) — usado pelo comando e pelo painel."""
+    """(item, status, detail) — the command and the panel use it."""
     info = os_info()
     rows: list[tuple[str, str, str]] = [
         ("System", "info", f"{info.name} ({info.family}{', immutable' if info.atomic else ''})"),
@@ -448,12 +448,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
-# entrada
+# input
 # ---------------------------------------------------------------------------
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser do comando `emupipeline tools`."""
+    """Parser of the command `emupipeline tools`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline tools", description="Checks and installs the external tools."
     )
@@ -506,7 +506,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline tools …`. Devolve o código de saída."""
+    """Run `emupipeline tools …`. Return the exit code."""
     args = build_parser().parse_args(argv)
     if args.command == "install" and not args.tools and not args.missing:
         print("Give the tools to install, or use --missing.", file=sys.stderr)
@@ -522,10 +522,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def tool_ids() -> list[str]:
-    """IDs de ferramentas com download (para o painel)."""
+    """IDs of the tools with a download (for the panel)."""
     return [t.id for t in TOOLS if t.installable]
 
 
 def single_status(tool_id: str) -> dict[str, Any]:
-    """Situação de uma ferramenta em JSON."""
+    """Status of a tool as JSON."""
     return status_dict(tool_status(tool_id))

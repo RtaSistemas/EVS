@@ -1,11 +1,12 @@
 """
-Step image_normalize — Normalizar imagens para o frontend (EVS-WO-003 T12; no lugar pela EVS-WO-005).
+Step image_normalize — normalize pictures for the frontend (EVS-WO-003 T12; in place by EVS-WO-005).
 
-Cada pasta de mídia (covers, marquees, screenshots…) tem um preset, no tamanho
-de uma tela de 1920x1080. Trabalha em `paths.images`, no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
-(`imaging.normalize.profiles`) não é tocada, nem uma imagem que já está certa. Um logo em
-JPEG, BMP ou GIF vira PNG (sf2.jpg → sf2.png), para guardar a transparência. O registro `core.done` evita normalizar de novo, também
-depois de o convert fazer WebP desse PNG (o WebP herda o registro).
+Each media folder (covers, marquees, screenshots…) has a preset, in the size of a screen of
+1920x1080. It works in `paths.images`, in place: the previous picture goes to
+`.emupipeline-original/`. A folder that is not in the map (`imaging.normalize.profiles`) is not
+changed, and a picture that is already correct is not changed. A logo in JPEG, BMP, or GIF becomes
+PNG (sf2.jpg → sf2.png), to have transparency. The record `core.done` prevents a second normalize,
+also after convert makes a WebP from this PNG (the WebP inherits the record).
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ class ImageNormalize(PresetStep):
         self._chains: dict[str, Recipe] = {}
 
     def run(self, **kwargs: Any) -> None:
-        if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
+        if not self.require_tools():  # D13: without the tool, stop here (each mode)
             return
         folder = self._resolve_dir(
             self.config.get("paths", "images"), "Folder of pictures (paths.images)"
@@ -74,7 +75,7 @@ class ImageNormalize(PresetStep):
             key = done.settings_key({"preset": presets.done_name(name), "args": chain.args()})
             self._chains[media] = Recipe(name, chain, key)
         files = self.scan(self._src, extensions=EXTS)
-        files = self.unique_outputs(files, self._dest_of)  # mario.jpg e mario.png → mario.png
+        files = self.unique_outputs(files, self._dest_of)  # mario.jpg and mario.png → mario.png
         self.remove_leftovers(files)
         self.announce_space(files)
         self.logger.info(f"Normalize: {len(files)} picture(s), in place")
@@ -82,10 +83,10 @@ class ImageNormalize(PresetStep):
 
     def _profile(self, file_path: Path) -> Recipe | None:
         """
-        O preset da pasta de mídia mais próxima do arquivo.
+        The preset of the media folder that is nearest to the file.
 
-        O caminho não segue link: o step organize_images (`images.mode: symlink`) deixa em
-        `paths.images` links para fora dela, e a pasta de mídia é a do link.
+        The path does not follow links: the step organize_images (`images.mode: symlink`) leaves in
+        `paths.images` links to outside it, and the media folder is the one of the link.
         """
         rel = file_path.absolute().relative_to(self._src)
         for part in reversed(rel.parent.parts):
@@ -94,12 +95,13 @@ class ImageNormalize(PresetStep):
         return None
 
     def _dest_of(self, file_path: Path) -> Path:
-        """Onde o resultado é gravado."""
+        """Where the result is written."""
         profile = self._profile(file_path)
         return file_path if profile is None else self.dest_of(file_path, profile)
 
     def is_right(self, file_path: Path, dest: Path, recipe: Recipe) -> bool:
-        """Já cabe na tela (e, num logo, sem margem e com transparência): não regrava."""
+        """It already fits on the screen (and a logo has no margin and is transparent): do not write
+        it again."""
         return dest == file_path and imaging.is_ready(file_path, recipe.chain, parallel=True)
 
     def process_file(self, file_path: Path) -> str:

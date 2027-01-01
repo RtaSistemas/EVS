@@ -1,5 +1,5 @@
 """
-Testes para as opções de interface do emupipeline.cli (--web e o aviso de --tui).
+Tests for the interface options of emupipeline.cli (--web and the message of --tui).
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ class TestWebOption:
     def test_web_accepts_host_port_and_no_browser(self, config_factory):
         config_factory()
         with patch.object(cli, "_launch_web") as launch:
-            _main("--web", "--host", "0.0.0.0", "--port", "9000", "--no-browser")  # noqa: S104 — valor de teste; nada é aberto
-        launch.assert_called_once_with("0.0.0.0", 9000, open_browser=False)  # noqa: S104 — valor de teste; nada é aberto
+            _main("--web", "--host", "0.0.0.0", "--port", "9000", "--no-browser")  # noqa: S104 — test value; nothing is opened
+        launch.assert_called_once_with("0.0.0.0", 9000, open_browser=False)  # noqa: S104 — test value; nothing is opened
 
     def test_launcher_explains_missing_extra(self, capsys):
         with (
@@ -43,7 +43,7 @@ class TestWebOption:
         pytest.importorskip("fastapi")
         with patch("emupipeline.web.server.serve") as serve:
             cli._launch_web("127.0.0.1", 8765, open_browser=False)
-        # O cli.py imprime o endereço (sem print fora de cli.py — WO-001 T7).
+        # cli.py prints the address (no print outside cli.py — WO-001 T7).
         serve.assert_called_once_with(
             host="127.0.0.1", port=8765, open_browser=False, announce=print
         )
@@ -124,7 +124,7 @@ class TestModesAndOptions:
     def test_nothing_configured_says_where_to_configure(
         self, tmp_path, monkeypatch, capsys
     ) -> None:
-        """Sem configuração: instrução curta, sem traceback (EVS-WO-006)."""
+        """Without a configuration: a short instruction, no traceback (EVS-WO-006)."""
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         with pytest.raises(SystemExit) as exc:
             _main("--pipeline")
@@ -144,7 +144,7 @@ class TestModesAndOptions:
 
     def test_check_env_with_invalid_config_exits_2(self, tmp_path, monkeypatch, capsys) -> None:
         bad = tmp_path / "config.yaml"
-        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        bad.write_text("videos: {crf: much}\n", encoding="utf-8")
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
         with pytest.raises(SystemExit) as exc:
@@ -212,7 +212,8 @@ class TestModesAndOptions:
     def test_pipeline_leaves_out_what_was_never_configured(
         self, config_factory, tmp_project, sample_dat, capsys
     ) -> None:
-        """Sem vídeos, o step optimize_videos falhava e o pipeline parava antes do gamelist."""
+        """Without videos, the step optimize_videos failed and the pipeline stopped before the
+        gamelist."""
         from emupipeline import cli
         from emupipeline.core.execution_mode import ExecutionMode
 
@@ -230,11 +231,11 @@ class TestModesAndOptions:
     def test_a_configured_folder_that_is_gone_still_fails(
         self, config_factory, tmp_project, sample_dat
     ) -> None:
-        """Disco desligado não pode virar "nada a fazer"."""
+        """A disk that is not connected must not become "nothing to do"."""
         from emupipeline import cli
         from emupipeline.core.execution_mode import ExecutionMode
 
-        config_factory({"paths": {"videos": str(tmp_project / "disco" / "videos")}})
+        config_factory({"paths": {"videos": str(tmp_project / "disk" / "videos")}})
         result = cli._run_pipeline(mode=ExecutionMode.DRY_RUN, stop_on_error=False)
         states = {s.id: s.state for s in result.steps}
         assert states["optimize_videos"] == "error"
@@ -272,7 +273,7 @@ class TestModesAndOptions:
         assert "dat_split" not in ids and ids
 
     def test_keyboard_interrupt_exits_quietly_with_130(self, config_factory, capsys) -> None:
-        """Ctrl+C: sem traceback e com o código de interrupção (130), não 0 (sucesso)."""
+        """Ctrl+C: no traceback, and the code of an interruption (130), not 0 (success)."""
         config_factory()
         with (
             patch.object(cli, "interactive_menu", side_effect=KeyboardInterrupt),
@@ -334,7 +335,7 @@ class TestInteractiveMenu:
             patch.object(cli, "_run_step", side_effect=KeyboardInterrupt) as step,
             patch.object(cli, "run_full_pipeline") as full,
         ):
-            self._menu(["5", "99"])  # depois: EOF encerra
+            self._menu(["5", "99"])  # then: EOF ends it
         step.assert_called_once()
         full.assert_called_once()
         assert "Exit" in capsys.readouterr().out
@@ -398,7 +399,7 @@ class TestFullPipelineAndSummary:
         )
 
     def test_summary_with_a_non_utf8_name_in_the_error(self, strict_stdio) -> None:
-        """Antes: a execução terminava e o resumo levantava UnicodeEncodeError no terminal."""
+        """Before: the run ended and the summary raised UnicodeEncodeError in the terminal."""
         step = MagicMock(state="error", label="Optimize", error="x \udce9.mkv")
         step.to_dict.return_value = {"duration_s": 1.5}
         with strict_stdio() as read:
@@ -419,7 +420,7 @@ def _result(
 
 
 class TestArgumentValidation:
-    """Argumento errado: mensagem clara do argparse e código 2, nunca traceback nem silêncio."""
+    """Incorrect argument: a clear argparse message and code 2, never a traceback or silence."""
 
     def _error(self, capsys, *argv: str) -> str:
         with pytest.raises(SystemExit) as exc:
@@ -469,7 +470,8 @@ class TestArgumentValidation:
 
     @pytest.mark.parametrize("args", [("--step", "7"), ("--pipeline", "--skip", "7")])
     def test_an_old_number_is_refused_with_the_name(self, config_factory, capsys, args) -> None:
-        """Um script antigo com `--step 7` não pode rodar outro step, nem falhar sem explicar."""
+        """An old script with `--step 7` must not run a different step, or fail without an
+        explanation."""
         config_factory()
         with patch.object(cli, "_run_step") as run:
             err = self._error(capsys, *args)
@@ -477,7 +479,8 @@ class TestArgumentValidation:
         assert "upscale_images" in err
 
     def test_the_menu_counts_without_gaps(self, config_factory, monkeypatch) -> None:
-        """Os números do menu são só a linha da tela: 1 a 14, na ordem recomendada."""
+        """The numbers of the menu are only the line on the screen: 1 to 14, in the recommended
+        sequence."""
         import re
 
         from emupipeline.core.execution_mode import ExecutionMode
@@ -490,7 +493,7 @@ class TestArgumentValidation:
         monkeypatch.setattr("builtins.input", lambda _="": next(answers))
         with patch.object(cli, "_run_step") as run:
             cli.interactive_menu(ExecutionMode.DRY_RUN)
-        (call,) = run.call_args_list  # o 15 não existe: só avisa
+        (call,) = run.call_args_list  # 15 does not exist: only a message
         label = call.args[0].meta.label
         assert re.search(rf"(?m)^║ +14\. {re.escape(label)}", menu)
 
@@ -512,7 +515,7 @@ class TestArgumentValidation:
         [("dat_split,", {"dat_split"}), ("dat_split,,rom_manager", {"dat_split", "rom_manager"})],
     )
     def test_skip_with_empty_parts_ignores_them(self, config_factory, text, expected) -> None:
-        """`--skip dat_split,` (vírgula sobrando): antes saía com 2."""
+        """`--skip dat_split,` (one more comma): before, it ended with 2."""
         config_factory()
         fake = type("R", (), {"status": "done"})()
         with (
@@ -531,7 +534,7 @@ class TestArgumentValidation:
         assert "--skip" in err
 
     def test_dry_run_and_audit_together(self, config_factory, capsys) -> None:
-        """Antes: rodava só a auditoria, sem avisar."""
+        """Before: it ran only the audit, without a message."""
         config_factory()
         with patch.object(cli, "_run_pipeline") as run:
             err = self._error(capsys, "--dry-run", "--audit", "--pipeline")

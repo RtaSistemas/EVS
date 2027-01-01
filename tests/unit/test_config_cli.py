@@ -1,4 +1,4 @@
-"""`emupipeline config …`: ver, mudar, importar e exportar a configuração (EVS-WO-006)."""
+"""`emupipeline config …`: see, change, import, and export the configuration (EVS-WO-006)."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class TestShowAndGet:
         assert _run(capsys, "get", "videos.crf")[:2] == (0, "23\n")
 
     def test_get_default_value_not_written(self, config_factory: Any, capsys: Any) -> None:
-        """Chave que ninguém gravou mostra o valor que vale (o padrão do schema)."""
+        """A key that nobody saved shows the valid value (the default of the schema)."""
         config_factory()
         code, out, _ = _run(capsys, "get", "scan.recursive")
         assert (code, out) == (0, "true\n")
@@ -92,7 +92,7 @@ class TestSet:
         before = settings.current()
         code, _, err = _run(capsys, "set", "videos.crf=99")
         assert code == 2 and "videos.crf" in err
-        assert settings.current() == before  # nada gravado
+        assert settings.current() == before  # nothing saved
 
     def test_typo_in_the_key_is_refused_with_a_suggestion(
         self, config_factory: Any, capsys: Any
@@ -106,7 +106,8 @@ class TestSet:
     def test_the_first_set_starts_the_configuration(
         self, tmp_path: Any, monkeypatch: Any, capsys: Any
     ) -> None:
-        """Máquina nova, só o terminal: antes, "nada configurado" e não havia por onde começar."""
+        """New computer, only the terminal: before, "nothing configured", and there was no way to
+        start."""
         from emupipeline.core import settings
 
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "new" / "settings.db"))
@@ -161,12 +162,12 @@ class TestImportExport:
         import os
 
         config_factory()
-        dump = tmp_path / os.fsdecode(b"c\xf3pia.json")
+        dump = tmp_path / os.fsdecode(b"c\xf3py.json")
         with strict_stdio() as read:
             assert main(["export", str(dump)]) == 0
             assert main(["export", str(dump)]) == 2
         out, err = read()
-        assert "c\\xf3pia.json" in out and "c\\xf3pia.json" in err
+        assert "c\\xf3py.json" in out and "c\\xf3py.json" in err
         assert dump.exists()
 
     def test_export_does_not_overwrite(

@@ -1,8 +1,8 @@
 """
-O que os steps de imagem não podem estragar, com o ImageMagick de verdade (D33).
+What the image steps must not damage, with the real ImageMagick (D33).
 
-Animação, foto com marca de rotação (EXIF), perfil de cor, CMYK e a qualidade da
-compressão; e a imagem ampliada tem de ser a mesma imagem (GPU com defeito grava preto).
+Animation, photo with a rotation mark (EXIF), color profile, CMYK, and the quality of the
+compression. The enlarged picture must also be the same picture (a defective GPU writes black).
 """
 
 from __future__ import annotations
@@ -31,7 +31,8 @@ def images(tmp_project: Path, config_factory: Any) -> Path:
 
 
 def _make(path: Path, *args: str) -> Path:
-    # Direto, sem a política do programa: ela recusa (bem) o plasma: e o perfil solto.
+    # Direct, without the policy of the program: it refuses (correctly) plasma: and the loose
+    # profile.
     magick = imaging._binary()
     subprocess.run([magick, *args, str(path)], check=True, capture_output=True)
     return path
@@ -56,7 +57,7 @@ def _animated(folder: Path, kind: str) -> Path:
 
 
 def _sideways(folder: Path) -> Path:
-    """JPEG de 200x100 com a marca "gire 90 graus" (orientação 6), como o de um celular."""
+    """JPEG of 200x100 with the mark "rotate 90 degrees" (orientation 6), such as from a phone."""
     path = _make(folder / "photo.jpg", "-size", "200x100", "gradient:#a00-#00a")
     data = path.read_bytes()
     tiff = b"MM\0*\0\0\0\x08\0\x01" + struct.pack(">HHIHH", 0x112, 3, 1, 6, 0) + b"\0" * 4
@@ -149,8 +150,8 @@ class TestQuality:
 
 
 class TestSamePicture:
-    """A imagem ampliada tem de ser a original: GPU com defeito grava preto ou lixo, e isso
-    decodifica sem erro."""
+    """The enlarged picture must be the original: a defective GPU writes black or noise, and this
+    decodes without an error."""
 
     @pytest.fixture
     def src(self, images: Path) -> Path:
@@ -182,7 +183,7 @@ class TestSamePicture:
 
 
 def _icc() -> bytes:
-    """Um perfil ICC mínimo de RGB (só o cabeçalho e uma etiqueta), para seguir na imagem."""
+    """A minimum RGB ICC profile (only the header and one tag), to go with the picture."""
     text = b"desc\0\0\0\0\0\0\0\x05Teste"[:20].ljust(20, b"\0")
     tags = struct.pack(">I", 1) + b"desc" + struct.pack(">II", 144, len(text))
     size = 128 + len(tags) + len(text)

@@ -1,4 +1,4 @@
-"""`emupipeline archive …`: empacotar e conferir o backup do que foi baixado (EVS-WO-008)."""
+"""`emupipeline archive …`: pack and check the backup of what was downloaded (EVS-WO-008)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str, str]
 
 @pytest.fixture
 def downloaded(config_factory: Any, tmp_project: Path) -> Path:
-    """Um DAT baixado e um pacote de ferramenta no cache."""
+    """A downloaded DAT and a package of a tool in the cache."""
     config_factory()
     dats = tmp_project / "dats"
     (dats / "fbneo").mkdir(parents=True)
@@ -39,7 +39,7 @@ class TestPack:
         code, out, _ = _run(capsys, "pack", "--dry-run")
         assert code == 0
         assert "tool" in out and "dat" in out and "2 file(s)" in out
-        assert "no record" in out  # a ferramenta não tem tools.lock.json no teste
+        assert "no record" in out  # the tool has no tools.lock.json in the test
         assert not (downloaded / "archive").exists()
 
     def test_an_unreadable_registry_is_reported(self, downloaded: Path, capsys: Any) -> None:

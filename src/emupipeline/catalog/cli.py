@@ -1,16 +1,15 @@
 """
-Comando `emupipeline catalog`.
+Command `emupipeline catalog`.
 
     emupipeline catalog init
-    emupipeline catalog import-dat ARQUIVO.dat [...] [--system SIS]
-    emupipeline catalog scan PASTA --device NOME [--system SIS] [--full] [--dry-run]
+    emupipeline catalog import-dat FILE.dat [...] [--system SYS]
+    emupipeline catalog scan FOLDER --device NAME [--system SYS] [--full] [--dry-run]
     emupipeline catalog devices
-    emupipeline catalog status [--device NOME]
-    emupipeline catalog diff DISPOSITIVO OUTRO [--system SIS] [--csv ARQUIVO]
+    emupipeline catalog status [--device NAME]
+    emupipeline catalog diff DEVICE OTHER [--system SYS] [--csv FILE]
 
-O catálogo fica em `paths.catalog_db` da configuração, ou em
-`<base_dir>/output/catalog.db`. Use `--db` para outro arquivo.
-Sem configuração, `--db` é obrigatório.
+The catalog is in `paths.catalog_db` of the configuration, or in `<base_dir>/output/catalog.db`.
+Use `--db` for a different file. Without a configuration, `--db` is mandatory.
 """
 
 from __future__ import annotations
@@ -45,11 +44,11 @@ class _Settings:
 
 def _settings(db_arg: str | None) -> _Settings:
     """
-    Lê a configuração, se houver. Sem ela, usa os padrões.
+    Read the configuration, if there is one. Without it, use the defaults.
 
     Raises:
-        CatalogError: a configuração existe mas é inválida (ou EMUPIPELINE_CONFIG
-            aponta para um arquivo que não existe); não vale ignorar em silêncio.
+        CatalogError: the configuration exists but is incorrect (or EMUPIPELINE_CONFIG points to a
+            file that does not exist); it is not ignored without a message.
     """
     from emupipeline.catalog.db import CatalogError
     from emupipeline.core.config import NotConfigured, get_config
@@ -80,7 +79,7 @@ def _settings(db_arg: str | None) -> _Settings:
 
 
 def _with_exceptions(defaults: frozenset[str], extra: list[str]) -> frozenset[str]:
-    """A lista padrão com as entradas do usuário; `!nome` tira um nome da lista."""
+    """The default list with the entries of the user; `!name` removes a name from the list."""
     names = [e.lower() for e in extra]
     kept = {n[1:] for n in names if n.startswith("!")}
     return (defaults | {n for n in names if not n.startswith("!")}) - kept
@@ -88,7 +87,7 @@ def _with_exceptions(defaults: frozenset[str], extra: list[str]) -> frozenset[st
 
 def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = None) -> str:
     right = right or set()
-    # Nome que não é UTF-8 sai escapado (\\xe9) antes de medir: a coluna fica alinhada.
+    # A name that is not UTF-8 is escaped (\\xe9) before the measure: the column stays aligned.
     cells = [[printable(str(c)) for c in row] for row in rows]
     widths = [
         max(len(h), *(len(r[i]) for r in cells)) if cells else len(h) for i, h in enumerate(headers)
@@ -106,7 +105,7 @@ def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = N
 
 
 # ---------------------------------------------------------------------------
-# Subcomandos
+# Subcommands
 # ---------------------------------------------------------------------------
 
 
@@ -114,7 +113,8 @@ def _open(settings: _Settings, *, create: bool = True) -> Any:
     from emupipeline.catalog.db import CatalogError, connect
 
     if settings.db is None:
-        # CatalogError: main() mostra a mensagem e sai com 2 (como os outros "nada configurado").
+        # CatalogError: main() shows the message and ends with 2 (as the others that are "not
+        # configured").
         raise CatalogError("Nothing is configured. Give the catalog file with --db.")
     return connect(settings.db, create=create)
 
@@ -156,7 +156,7 @@ _LINKS_SHOWN = 10
 
 
 def _counts(counter: Counter[str]) -> str:
-    """'.png 12, .txt 3', do mais comum para o menos."""
+    """'.png 12, .txt 3', from the most frequent to the least."""
     return ", ".join(f"{name} {n}" for name, n in counter.most_common())
 
 
@@ -191,7 +191,7 @@ def _print_scan(report: ScanReport, elapsed: float) -> None:
 
 
 def _print_left_out(report: ScanReport) -> None:
-    """O que a varredura não leu, e por quê."""
+    """What the scan did not read, and why."""
     if report.skipped_dirs:
         print(f"\n  Skipped folders: {_counts(report.skipped_dirs)}")
         name = next((d for d in report.skipped_dirs if not d.startswith(".")), None)
@@ -381,7 +381,7 @@ def cmd_diff(args: argparse.Namespace, settings: _Settings) -> int:
     return 0
 
 
-_SHOWN = 20  # itens por lista na tela; o --csv tem todos
+_SHOWN = 20  # items for each list on the screen; --csv has all of them
 
 
 def _print_list(title: str, lines: list[str]) -> None:
@@ -410,7 +410,7 @@ def _print_pairs(title: str, sign: str, pairs: list[tuple[Game, Game]]) -> None:
 
 
 def _write_diff_csv(target: Path, diff: DeviceDiff) -> int:
-    """A lista inteira em CSV; nunca escreve por cima de um arquivo que existe."""
+    """The full list as CSV; it never writes over a file that exists."""
     rows: list[tuple[str, str, str, str, int]] = []
     rows += [(f"missing on {diff.right}", g.system, g.relpath, "", g.bytes) for g in diff.only_left]
     rows += [(f"missing on {diff.left}", g.system, "", g.relpath, g.bytes) for g in diff.only_right]
@@ -436,12 +436,12 @@ def _write_diff_csv(target: Path, diff: DeviceDiff) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Entrada
+# Input
 # ---------------------------------------------------------------------------
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser do comando `emupipeline catalog`."""
+    """Parser of the command `emupipeline catalog`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline catalog",
         description="Catalog of the ROMs on all your devices (PC, handhelds, disks).",
@@ -504,7 +504,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline catalog …`. Devolve o código de saída."""
+    """Run `emupipeline catalog …`. Return the exit code."""
     from emupipeline.catalog.db import CatalogError
 
     args = build_parser().parse_args(argv)

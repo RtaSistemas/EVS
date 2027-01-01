@@ -1,20 +1,18 @@
 """
-O que cada step já produziu (EVS-WO-005 T2).
+What each step already made (EVS-WO-005 T2).
 
-Com o trabalho feito no lugar (uma pasta por mídia), a próxima execução acha o
-resultado da anterior e o processaria de novo (uma ampliação 2× viraria 4×).
-Aqui fica, por step, o SHA-256 de cada arquivo produzido e a chave das
-configurações usadas. Arquivo com o mesmo conteúdo e as mesmas configurações é
-pulado; arquivo mudado (pelo usuário) ou configuração nova roda de novo.
+With the work in place (one folder for each type of media), the next run finds the previous result
+and would process it again (a 2× enlargement would become 4×). This module keeps, for each step, the
+SHA-256 of each output file and the key of the settings. A file with the same contents and the same
+settings is skipped. A file that the user changed, or a new configuration, runs again.
 
-A chave é o conteúdo, não o caminho: mover ou renomear não faz reprocessar.
-Perguntar nunca cria o banco (simular e auditar não gravam nada).
+The key is the contents, not the path: a move or a new name does not process the file again. A
+question never makes the database (simulate and audit write nothing).
 
-Linhagem: quando outro step grava o arquivo no lugar (preset depois do upscale,
-WebP depois do normalize), o conteúdo novo herda os registros do anterior
-(`inherit`, chamado por `BaseProcessor.replace_in_place`). Sem isso, o upscale via
-uma imagem "nova" e a ampliava outra vez. Sem chave, `is_done` pergunta se o
-arquivo descende de um resultado do step com qualquer configuração.
+Inheritance: when a different step writes the file in place (preset after upscale, WebP after
+normalize), the new contents inherit the records of the previous ones (`inherit`, called by
+`BaseProcessor.replace_in_place`). Without it, the upscale saw a "new" picture and enlarged it
+again. Without a key, `is_done` asks if the file comes from a result of the step with any settings.
 """
 
 from __future__ import annotations
@@ -31,19 +29,20 @@ if TYPE_CHECKING:
 
 
 def settings_key(settings: Mapping[str, Any]) -> str:
-    """Chave curta das configurações que mudam o resultado (ordem não importa; Path vira texto)."""
+    """Short key of the settings that change the result (the sequence has no effect; a Path becomes
+    text)."""
     return text_sha256(json.dumps(settings, sort_keys=True, default=str))[:16]
 
 
 def is_done(base_dir: Path, step: str, path: Path, key: str | None) -> bool:
     """
-    `path` é um resultado de `step` com estas configurações? Não cria o banco.
+    Is `path` a result of `step` with these settings? It does not make the database.
 
-    `key=None`: com qualquer configuração (o upscale nunca amplia o que já ampliou).
+    `key=None`: with any settings (the upscale never enlarges what it enlarged before).
     """
     if not path.is_file() or not state.state_path(base_dir).exists():
         return False
-    digest = file_sha256(path)  # fora da conexão: hashear é o lento
+    digest = file_sha256(path)  # outside the connection: the hash is the slow part
     with state.peek(base_dir) as conn:
         if conn is None:
             return False
@@ -60,10 +59,10 @@ def is_done(base_dir: Path, step: str, path: Path, key: str | None) -> bool:
 
 
 def mark_done(base_dir: Path, step: str, path: Path, key: str) -> None:
-    """Registra `path` como resultado de `step` com estas configurações."""
+    """Record `path` as a result of `step` with these settings."""
     if not step.strip():
         raise ValueError("empty step: give the step that made the file")
-    digest = file_sha256(path)  # fora da trava: as outras threads seguem enquanto hasheia
+    digest = file_sha256(path)  # outside the lock: the other threads continue during the hash
     with state.connect(base_dir) as conn:
         conn.execute(
             "INSERT OR IGNORE INTO produced (step, sha256, settings) VALUES (?, ?, ?)",
@@ -72,11 +71,11 @@ def mark_done(base_dir: Path, step: str, path: Path, key: str) -> None:
 
 
 def tracked_sha256(base_dir: Path, path: Path) -> str | None:
-    """SHA-256 de `path` se pode haver registros dele; senão None, sem ler.
+    """SHA-256 of `path` if there can be records of it; if not, None, without a read.
 
-    Sem banco, ou com um banco sem registro nenhum (a lixeira o cria no primeiro
-    descarte; o optimize nunca registra), não há o que herdar: um vídeo de GBs não é
-    lido só para não achar nada. A consulta é um `SELECT 1 … LIMIT 1`.
+    Without a database, or with a database without a record (the folder of kept files makes it at
+    the first discard; optimize never records), there is nothing to inherit: a video of some GB is
+    not read to find nothing. The query is a `SELECT 1 … LIMIT 1`.
     """
     if not state.state_path(base_dir).exists():
         return None
@@ -87,7 +86,8 @@ def tracked_sha256(base_dir: Path, path: Path) -> str | None:
 
 
 def has_records(base_dir: Path, sha256: str) -> bool:
-    """O conteúdo `sha256` tem registro de algum step? Não lê arquivo nem cria o banco."""
+    """Do the contents `sha256` have a record of a step? It reads no file and does not make the
+    database."""
     if not state.state_path(base_dir).exists():
         return False
     with state.peek(base_dir) as conn:
@@ -99,14 +99,14 @@ def has_records(base_dir: Path, sha256: str) -> bool:
 
 def inherit(base_dir: Path, parent_sha256: str, child: Path) -> None:
     """
-    `child` (o conteúdo novo de um arquivo gravado no lugar) herda os registros do anterior.
+    `child` (the new contents of a file written in place) inherits the records of the previous one.
 
-    Todos os steps e configurações do conteúdo `parent_sha256` passam a valer para
-    `child`. Sem banco, não há o que herdar e nada é criado.
+    All the steps and settings of the contents `parent_sha256` become valid for `child`. Without a
+    database, there is nothing to inherit and nothing is made.
     """
     if not state.state_path(base_dir).exists():
         return
-    digest = file_sha256(child)  # fora da trava
+    digest = file_sha256(child)  # outside the lock
     with state.connect(base_dir) as conn:
         conn.execute(
             "INSERT OR IGNORE INTO produced (step, sha256, settings) "

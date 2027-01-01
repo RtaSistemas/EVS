@@ -1,7 +1,7 @@
 """
-O que falta para um step rodar (StepMeta.needs): a pasta ou o arquivo de entrada.
+What is missing for a step to run (StepMeta.needs): the input folder or file.
 
-Usado pelo painel (a etiqueta "falta: …") e pelo pipeline do terminal.
+The panel (the tag "missing: …") and the pipeline of the terminal use it.
 """
 
 from __future__ import annotations
@@ -19,15 +19,15 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Missing:
-    """Uma entrada que não existe."""
+    """An input that does not exist."""
 
     key: str  # "paths.videos"
-    label: str  # "Vídeos"
-    unused: bool  # a pessoa nunca a configurou (vazia, ou no padrão): não usa esta parte
+    label: str  # "Videos"
+    unused: bool  # the person never configured it (empty, or the default): this part is not used
 
 
 def missing_inputs(needs: tuple[str, ...], cfg: AppConfig) -> list[Missing]:
-    """Entradas sem valor ou que não existem no disco."""
+    """Inputs without a value or that do not exist on the disk."""
     missing = []
     for key in needs:
         section, _, field = key.partition(".")

@@ -1,4 +1,5 @@
-"""Testes de core/favorites.py e de `emupipeline favorites` (steps, ordem e opções com nome)."""
+"""Tests of core/favorites.py and of `emupipeline favorites` (steps, sequence, and options with a
+name)."""
 
 from __future__ import annotations
 
@@ -39,7 +40,7 @@ class TestStore:
             reverify=True,
         )
         saved = favorites.save(fav)
-        assert saved.name == "Night"  # sem os espaços das pontas
+        assert saved.name == "Night"  # without the spaces at the ends
         assert saved.steps == ("convert_webp", "organize_images")
         assert favorites.get("night") == saved
         assert favorites.names() == ["Night"]
@@ -68,7 +69,7 @@ class TestStore:
         assert not _db.exists()
 
     def test_same_name_needs_replace(self) -> None:
-        """Maiúsculas e acento composto não fazem outro favorito."""
+        """Uppercase and a composed accent do not make a different favorite."""
         favorites.save(_fav("Éclair"))
         other = _fav("E\u0301CLAIR", "convert_webp")
         with pytest.raises(FavoriteExists, match="Éclair"):
@@ -92,7 +93,7 @@ class TestStore:
             favorites.delete("a")
 
     def test_the_settings_are_not_touched(self, config_factory, _db: Path) -> None:
-        """Mesmo arquivo, outra tabela: nem versão nova, nem versão do banco."""
+        """Same file, different table: no new version, and no change of the version of the database."""
         favorites.save(_fav())
         assert settings.current() is None
         config_factory()
@@ -122,7 +123,8 @@ class TestStore:
         assert favorites.all_favorites() == []
 
     def test_a_step_that_no_longer_exists_is_kept_and_told(self, _db: Path) -> None:
-        """Favorito de uma versão que tinha outro step: aparece na lista; rodar diz qual falta."""
+        """Favorite of a version that had a different step: it is in the list; the run tells what is
+        missing."""
         favorites.save(_fav("a"))
         with sqlite3.connect(_db) as conn:
             conn.execute('UPDATE favorite SET steps = \'["old", "convert_webp"]\'')
@@ -159,7 +161,7 @@ class TestFavoritesCommand:
         assert _cli(*args, "--continue-on-error", "--reverify") == 0
         out = capsys.readouterr().out
         assert 'emupipeline --favorite "Night"' in out
-        assert "must be before" in out  # ordem ruim: avisa, e grava
+        assert "must be before" in out  # bad sequence: a warning, and it is saved
         fav = favorites.get("Night")
         assert fav == Favorite(
             "Night", ("convert_webp", "organize_images"), "normal", 2, False, True

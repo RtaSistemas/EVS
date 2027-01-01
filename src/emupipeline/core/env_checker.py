@@ -1,15 +1,13 @@
 """
-Verificação de dependências externas com fail-fast.
+Check of the external dependencies before the work starts.
 
-Problema resolvido: na v4 o pipeline podia rodar 40 minutos
-e só então descobrir que igir não estava no PATH.
+Problem that it solves: in v4 the pipeline could run for 40 minutes and only then find that igir was
+not in the PATH. Now there is a full check before any work, with a readable report and the
+installation instruction of each tool.
 
-Agora: verificação completa antes de qualquer processamento,
-com relatório legível e instrução de instalação por ferramenta.
-
-A lista de ferramentas vem do manifesto (`emupipeline.tools.manifest`), e a
-busca usa o mesmo localizador dos steps (`emupipeline.tools.locate`): config,
-instalação gerenciada, instalações manuais em /opt e PATH.
+The list of tools comes from the manifest (`emupipeline.tools.manifest`). The search uses the same
+locator as the steps (`emupipeline.tools.locate`): config, managed installation, manual
+installations in /opt, and PATH.
 """
 
 from __future__ import annotations
@@ -26,7 +24,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class DepStatus:
-    """Situação de uma ferramenta para o relatório."""
+    """Status of a tool for the report."""
 
     name: str
     required: bool
@@ -40,9 +38,9 @@ class DepStatus:
     origin: str | None = None  # config | managed | legacy | path
     installable: bool = False
     used_by: tuple[str, ...] = ()
-    # Steps que não rodam sem ela (ToolSpec.needed_by, a mesma fonte do painel).
+    # Steps that do not run without it (ToolSpec.needed_by, the same source as the panel).
     needed_by: tuple[str, ...] = ()
-    needed_for: str = ""  # os mesmos, pelo nome da tela
+    needed_for: str = ""  # the same, with the name on the screen
 
 
 def _pipeline_step_ids() -> set[str]:
@@ -50,17 +48,18 @@ def _pipeline_step_ids() -> set[str]:
         from emupipeline.core.registry import get_pipeline_steps
 
         return {cls.meta.id for cls in get_pipeline_steps()}
-    except Exception:  # noqa: BLE001 — sem registry, nada é obrigatório
+    except Exception:  # noqa: BLE001 — without the register, nothing is mandatory
         return set()
 
 
 def _step_labels(step_ids: tuple[str, ...]) -> str:
-    """("upscale_images",) → "Ampliar imagens (upscale)"; id sem step registrado fica o id."""
+    """("upscale_images",) → "Enlarge pictures (upscale)"; an id without a registered step stays the
+    id."""
     try:
         from emupipeline.core.registry import get_all_steps
 
         steps = get_all_steps()
-    except Exception:  # noqa: BLE001 — sem registry, mostra os ids
+    except Exception:  # noqa: BLE001 — without the register, show the ids
         steps = {}
     return ", ".join(steps[i].meta.label if i in steps else i for i in step_ids)
 
@@ -74,14 +73,14 @@ def _hint(tool: ToolSpec) -> str:
 
 
 class EnvironmentChecker:
-    """Verifica as ferramentas externas usadas pelos steps."""
+    """Checks the external tools that the steps use."""
 
     def __init__(self, cfg: object) -> None:
         self._cfg = cfg
         self._results: list[DepStatus] = []
 
     def _igir_enabled(self) -> bool:
-        # Aceita o ConfigLoader (cfg.get) ou o schema (cfg.schema.roms).
+        # Accepts the ConfigLoader (cfg.get) or the schema (cfg.schema.roms).
         getter = getattr(self._cfg, "get", None)
         if callable(getter):
             return bool(getter("roms", "enable_igir", True))
@@ -90,11 +89,10 @@ class EnvironmentChecker:
 
     def check_all(self, steps_to_run: list[str] | None = None) -> list[DepStatus]:
         """
-        Verifica as ferramentas relevantes.
+        Check the relevant tools.
 
-        steps_to_run=None → verifica todas; obrigatórias são as que algum step do
-        pipeline automático não dispensa. Com uma lista de IDs de step, verifica
-        só as ferramentas desses steps.
+        steps_to_run=None → checks all; the mandatory ones are those that a step of the automatic
+        pipeline needs. With a list of step IDs, it checks only the tools of these steps.
         """
         selected = set(steps_to_run) if steps_to_run is not None else None
         needed_steps = selected if selected is not None else _pipeline_step_ids()
@@ -104,7 +102,7 @@ class EnvironmentChecker:
                 continue
             needed_by = tool.needed_by
             if tool.id == "igir" and not self._igir_enabled():
-                needed_by = ()  # roms.enable_igir = false: o step rom_manager roda sem ele
+                needed_by = ()  # roms.enable_igir = false: the step rom_manager runs without it
             required = bool(needed_steps.intersection(needed_by))
             status = tool_status(tool.id)
             self._results.append(
@@ -132,7 +130,7 @@ class EnvironmentChecker:
         return version_ge(v, minimum)
 
     def report(self) -> str:
-        """Relatório em texto para o terminal."""
+        """Report as text for the terminal."""
         lines = ["\n🔍 CHECK OF THE ENVIRONMENT\n"]
         for s in self._results:
             if not s.found:
@@ -157,14 +155,14 @@ class EnvironmentChecker:
         return "\n".join(lines)
 
     def has_critical_failures(self) -> bool:
-        """True se falta (ou está velha) alguma ferramenta obrigatória."""
+        """True if a mandatory tool is missing (or old)."""
         return any(s.required and (not s.found or not s.version_ok) for s in self._results)
 
     def fail_fast(self, steps_to_run: list[str] | None = None) -> str:
         """
-        Verifica; com falhas críticas, aborta com o relatório na mensagem.
+        Check; if there are critical failures, stop with the report in the message.
 
-        Devolve o relatório quando está tudo certo (quem imprime é o cli.py).
+        Return the report when all is correct (cli.py prints it).
         """
         self.check_all(steps_to_run)
         report = self.report()

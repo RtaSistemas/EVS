@@ -1,4 +1,4 @@
-"""web/originals_api.py: o que o painel mostra e responde sobre os originais (mutação, WO-007)."""
+"""web/originals_api.py: what the panel shows and answers about the kept files (mutation, WO-007)."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ class TestListing:
         assert (body["total_files"], body["total_bytes"]) == (2, 350)
 
     def test_run_with_only_permanent_entries_is_listed(self, tmp_path: Path) -> None:
-        """Uma versão antiga podia apagar de vez: a execução ainda aparece."""
+        """An old version could delete permanently: the run is still shown."""
         _keep(tmp_path)
         run_dir = tmp_path / "media" / ".emupipeline-original" / RUN
         (held,) = (run_dir / "files").iterdir()
@@ -78,7 +78,7 @@ class TestListing:
     def test_run_with_a_disconnected_disk_is_listed(self, tmp_path: Path) -> None:
         _keep(tmp_path)
         folder = tmp_path / "media" / ".emupipeline-original"
-        shutil.rmtree(folder)  # o disco "sumiu"
+        shutil.rmtree(folder)  # the disk "went away"
         (run,) = originals_api.listing(tmp_path)["runs"]
         assert run["files"] == 0 and run["folders"] == []
         assert run["missing"] == [str(folder / RUN)]
@@ -152,7 +152,7 @@ class TestRestore:
     def test_a_file_that_fails_is_in_the_body_and_the_rest_comes_back(self, tmp_path: Path) -> None:
         bad = _keep(tmp_path, "a.png", b"a" * 10)
         good = _keep(tmp_path, "b.png", b"b" * 10)
-        bad.mkdir()  # uma pasta no lugar: não dá para guardá-la e trocar
+        bad.mkdir()  # a folder in its place: it cannot be kept and replaced
         status, body = originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=True)
         assert status == 200
         assert body["restored"] == [str(good)]
@@ -185,7 +185,7 @@ class TestPurge:
             {"detail": "To delete all of them, confirm (everything)."},
         )
         assert originals_api.purge(tmp_path, -1, dry_run=False, everything=False)[0] == 422
-        assert originals_api.listing(tmp_path)["runs"]  # nada apagado
+        assert originals_api.listing(tmp_path)["runs"]  # nothing deleted
 
     def test_positive_days_do_not_need_it(self, tmp_path: Path) -> None:
         status, body = originals_api.purge(tmp_path, 0.5, dry_run=True, everything=False)

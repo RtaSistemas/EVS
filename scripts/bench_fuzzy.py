@@ -1,17 +1,16 @@
 """
-Benchmark do casamento aproximado de títulos (EVS-WO-003 T14): difflib × rapidfuzz.
+Benchmark of the close match of titles (EVS-WO-003 T14): difflib × rapidfuzz.
 
-Uso (rapidfuzz só para medir; não é dependência do projeto):
+Use (rapidfuzz only for the measurement; the project does not depend on it):
 
     uv run --with rapidfuzz python scripts/bench_fuzzy.py mame0283.xml [--n 2000]
 
-Calibração: títulos sorteados do próprio DAT (semente fixa), cada um estragado de
-um jeito realista (erro de digitação, "II"→"2", sem subtítulo, sem "the",
-palavra a mais). O rótulo é o título original. Os dois avaliadores usam o mesmo
-pré-filtro por bigramas do DatMaster; só muda a nota.
+Calibration: random titles of the DAT (fixed seed), each one with a realistic error (typing error,
+"II"→"2", no subtitle, no "the", one more word). The label is the original title. The two evaluators
+use the same bigram pre-filter of DatMaster; only the score is different.
 
-Mede: acerto (melhor candidato == rótulo), sem resposta, tempo por busca e em
-quantos casos os dois escolhem títulos diferentes.
+Measures: correct answers (best candidate == label), no answer, time for each search, and in how
+many cases the two select different titles.
 """
 
 from __future__ import annotations
@@ -43,7 +42,7 @@ def _typo(words: list[str], rng: random.Random) -> list[str]:
 
 
 def mutate(title: str, rng: random.Random) -> tuple[str, str]:
-    """Uma variação realista de nome de arquivo, e o nome da variação."""
+    """A realistic variation of a file name, and the name of the variation."""
     words = title.split()
     options: list[tuple[str, Callable[[], list[str]]]] = [("typo", lambda: _typo(words, rng))]
     if any(w in ROMAN for w in words):
@@ -62,7 +61,7 @@ def ratio_difflib(a: str, b: str) -> float:
 
 
 def ratio_rapidfuzz() -> Callable[[str, str], float]:
-    from rapidfuzz import fuzz  # só no benchmark
+    from rapidfuzz import fuzz  # only in the benchmark
 
     return lambda a, b: fuzz.ratio(a, b) / 100.0
 
@@ -70,7 +69,7 @@ def ratio_rapidfuzz() -> Callable[[str, str], float]:
 def best(
     dm: DatMaster, stem: str, ratio: Callable[[str, str], float], threshold: float
 ) -> str | None:
-    """O mesmo algoritmo do DatMaster.search_scored (passo 3), com a nota trocável."""
+    """The same algorithm as DatMaster.search_scored (step 3), with a score that can be replaced."""
     stem_bgs = set(dm._bigrams_of(stem))
     counts: dict[str, int] = {}
     for bg in stem_bgs:
@@ -91,16 +90,16 @@ def main() -> None:
 
     t0 = time.perf_counter()
     dm = DatMaster(args.dat)
-    print(f"DAT: {len(dm.title_map)} títulos, carregado em {time.perf_counter() - t0:.1f}s")
+    print(f"DAT: {len(dm.title_map)} titles, loaded in {time.perf_counter() - t0:.1f}s")
 
-    rng = random.Random(20261204)  # noqa: S311 — sorteio reproduzível, não segredo
+    rng = random.Random(20261204)  # noqa: S311 — reproducible random selection, not a secret
     titles = sorted(t for t in dm.title_map if len(t) >= 6 and re.search("[a-z]", t))
     cases = []
     for title in rng.sample(titles, args.n):
         query, kind = mutate(title, rng)
         if query != title and query not in dm.title_map:
             cases.append((query, title, kind))
-    print(f"Calibração: {len(cases)} casos")
+    print(f"Calibration: {len(cases)} cases")
 
     results = {}
     for name, ratio in (("difflib", ratio_difflib), ("rapidfuzz", ratio_rapidfuzz())):
@@ -117,10 +116,10 @@ def main() -> None:
             by_kind.setdefault(kind, []).append(p == label)
         kinds = ", ".join(f"{k} {sum(v)}/{len(v)}" for k, v in sorted(by_kind.items()))
         print(
-            f"{name:9s} acerto {hit}/{len(cases)} ({hit / len(cases):.1%}), sem resposta {none}, "
-            f"mediana {statistics.median(times) * 1e3:.2f} ms, total {sum(times):.2f}s | {kinds}"
+            f"{name:9s} correct {hit}/{len(cases)} ({hit / len(cases):.1%}), no answer {none}, "
+            f"median {statistics.median(times) * 1e3:.2f} ms, total {sum(times):.2f}s | {kinds}"
         )
-    # O especialista como ele é feito para ser usado: sem o pré-filtro em Python.
+    # The specialist as it is made to be used: without the pre-filter in Python.
     from rapidfuzz import fuzz, process
 
     choices = list(dm.title_map)
@@ -134,12 +133,12 @@ def main() -> None:
     results["extractOne"] = picks
     hit = sum(p == c[1] for p, c in zip(picks, cases, strict=True))
     print(
-        f"extractOne acerto {hit}/{len(cases)} ({hit / len(cases):.1%}), "
-        f"sem resposta {sum(p is None for p in picks)}, "
-        f"mediana {statistics.median(times) * 1e3:.2f} ms, total {sum(times):.2f}s"
+        f"extractOne correct {hit}/{len(cases)} ({hit / len(cases):.1%}), "
+        f"no answer {sum(p is None for p in picks)}, "
+        f"median {statistics.median(times) * 1e3:.2f} ms, total {sum(times):.2f}s"
     )
     other = sum(a != b for a, b in zip(results["difflib"], picks, strict=True))
-    print(f"extractOne × difflib: {other} escolhas diferentes")
+    print(f"extractOne × difflib: {other} different answers")
     lost = [
         (c[0], c[1], d, e)
         for c, d, e in zip(cases, results["difflib"], picks, strict=True)
@@ -149,18 +148,18 @@ def main() -> None:
         d != c[1] and e == c[1] for c, d, e in zip(cases, results["difflib"], picks, strict=True)
     )
     print(
-        f"  extractOne acerta onde difflib errava: {won}; erra onde difflib acertava: {len(lost)}"
+        f"  extractOne correct, difflib incorrect: {won}; the opposite: {len(lost)}"
     )
     for q, label, _, e in lost[:15]:
-        print(f"    perdeu {q!r}: certo={label!r} extractOne={e!r}")
+        print(f"    lost {q!r}: correct={label!r} extractOne={e!r}")
     diff = [
         (c[0], c[1], a, b)
         for c, a, b in zip(cases, results["difflib"], results["rapidfuzz"], strict=True)
         if a != b
     ]
-    print(f"Escolhas diferentes: {len(diff)}")
+    print(f"Different answers: {len(diff)}")
     for q, label, a, b in diff[:15]:
-        print(f"  {q!r}: certo={label!r} difflib={a!r} rapidfuzz={b!r}")
+        print(f"  {q!r}: correct={label!r} difflib={a!r} rapidfuzz={b!r}")
 
 
 if __name__ == "__main__":

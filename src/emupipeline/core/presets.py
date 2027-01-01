@@ -1,14 +1,14 @@
 """
-Presets de pós-processamento de imagem (EVS-WO-003 T9, decisão D8).
+Presets of image processing (EVS-WO-003 T9, decision D8).
 
-Um preset é uma lista de operações de um registro FECHADO. Cada operação tem
-parâmetros tipados com faixa (ou lista de valores) e é ela que monta os
-argumentos do ImageMagick. Nenhum texto do usuário chega ao `magick`: o que vem
-do config é validado aqui e convertido; o resto é recusado com o nome do campo.
+A preset is a list of operations of a CLOSED register. Each operation has typed parameters with a
+range (or a list of values), and it makes the arguments of ImageMagick. No text of the user gets to
+`magick`: what comes from the config is validated here and converted. All other values are refused
+with the name of the field.
 
     imaging:
       presets:
-        minha_capa:
+        my_cover:
           - auto_level
           - unsharp: {sigma: 0.8, amount: 0.8}
           - strip
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Param:
-    """Parâmetro de uma operação: número numa faixa, ou um valor de uma lista."""
+    """Parameter of an operation: a number in a range, or a value of a list."""
 
     name: str
     kind: type
@@ -36,7 +36,7 @@ class Param:
     odd: bool = False
 
     def check(self, value: Any, op: str) -> Any:
-        """O valor convertido, ou ValueError com o nome do campo."""
+        """The converted value, or ValueError with the name of the field."""
         where = f"{op}.{self.name}"
         if self.choices:
             if value not in self.choices:
@@ -63,7 +63,7 @@ class Param:
 
 @dataclass(frozen=True)
 class Operation:
-    """Uma operação do registro: nome, parâmetros e montagem dos argumentos."""
+    """An operation of the register: name, parameters, and how to make the arguments."""
 
     name: str
     build: Callable[[dict[str, Any]], list[str]]
@@ -80,10 +80,11 @@ def _per_channel(args: list[str], on: bool) -> list[str]:
 
 def _transparent(v: dict[str, Any]) -> list[str]:
     """
-    Fundo `color` → transparente, só o que encosta na borda da imagem.
+    Background `color` → transparent, only what touches the edge of the picture.
 
-    O branco de dentro (letras, olhos de um desenho) é do logo e fica; `inside` tira a
-    cor da imagem inteira. Um contorno de 1 pixel liga os cantos: um ponto de partida basta.
+    The white inside (letters, eyes of a drawing) is a part of the logo and stays; `inside` removes
+    the color from the full picture. An edge of 1 pixel connects the corners: one start point is
+    sufficient.
     """
     fuzz = ["-fuzz", f"{_g(v['fuzz'])}%"]
     if v["inside"]:
@@ -121,7 +122,7 @@ OPERATIONS: dict[str, Operation] = {
         Operation("white_balance", lambda v: ["-white-balance"]),
         Operation("despeckle", lambda v: ["-despeckle"]),
         Operation(
-            # Mediana: tira ruído e blocos de JPEG sem borrar bordas como o wavelet.
+            # Median: removes noise and JPEG blocks and does not blur the edges as the wavelet does.
             "median",
             lambda v: ["-statistic", "median", f"{v['size']}x{v['size']}"],
             (Param("size", int, 3, 3, 9, odd=True),),
@@ -130,7 +131,8 @@ OPERATIONS: dict[str, Operation] = {
         Operation("strip", lambda v: ["-strip"]),
         Operation(
             "contrast_stretch",
-            # Por canal tira a dominante de cor (capa amarelada); o ajuste conjunto não tira.
+            # For each channel it removes the dominant color (yellow cover); the joint adjustment
+            # does not.
             lambda v: _per_channel(
                 ["-contrast-stretch", f"{_g(v['black'])}%x{_g(v['white'])}%"], v["per_channel"]
             ),
@@ -212,16 +214,16 @@ OPERATIONS: dict[str, Operation] = {
 
 @dataclass(frozen=True)
 class Chain:
-    """Operações já validadas, prontas para o ImageMagick (core.imaging.apply)."""
+    """Validated operations, ready for ImageMagick (core.imaging.apply)."""
 
     steps: tuple[tuple[str, tuple[tuple[str, Any], ...]], ...] = field(default=())
 
     def has(self, *names: str) -> bool:
-        """A cadeia tem alguma destas operações?"""
+        """Does the chain have one of these operations?"""
         return any(name in names for name, _ in self.steps)
 
     def args(self, *, without: str | None = None) -> list[str]:
-        """Argumentos do `magick`, na ordem das operações (menos a operação `without`)."""
+        """Arguments of `magick`, in the sequence of the operations (not the operation `without`)."""
         out: list[str] = []
         for name, values in self.steps:
             if name != without:
@@ -231,10 +233,10 @@ class Chain:
 
 def parse(spec: Sequence[str | Mapping[str, Mapping[str, Any]]]) -> Chain:
     """
-    Valida uma lista do config e devolve a cadeia.
+    Validate a list of the config and return the chain.
 
     Raises:
-        ValueError: operação desconhecida, parâmetro desconhecido ou valor fora da faixa.
+        ValueError: unknown operation, unknown parameter, or value out of the range.
     """
     if not spec:
         raise ValueError("empty preset: give one operation or more")
@@ -263,19 +265,19 @@ def parse(spec: Sequence[str | Mapping[str, Mapping[str, Any]]]) -> Chain:
     return Chain(tuple(steps))
 
 
-# Presets prontos (o config pode criar outros com nomes novos).
+# Presets of the program (the config can add others with new names).
 BUILTIN: dict[str, list[Any]] = {
     "sharpen_light": [{"unsharp": {"sigma": 0.8, "amount": 0.8, "threshold": 0.01}}],
     "sharpen_strong": [{"unsharp": {"sigma": 1.2, "amount": 1.5, "threshold": 0.01}}],
     "sharpen_upscaled": [{"unsharp": {"sigma": 1.0, "amount": 1.0, "threshold": 0.02}}],
     "pixel_art": [{"nearest_scale": {"factor": 2}}],
     "transparent_logo": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}}, "strip"],
-    # Restauração: escolhidas pelo erro contra a imagem limpa, em arte real estragada de
-    # propósito (docs/EVIDENCE.md, step image_presets) e em desenhos (test_presets_real.py).
-    # Contraste POR CANAL tira a dominante amarela; white-balance e wavelet pioravam.
-    # despeckle, não mediana: ela apagava o detalhe e piorava um JPEG comum.
-    # deskew fica de fora do old_scan: numa imagem reta ele gira ~0,2° e aumenta a tela
-    # (medido: piora). Quem tem scan torto acrescenta `deskew` num preset próprio.
+    # Restoration: selected by the error against the clean picture, on real art with intentional
+    # damage (docs/EVIDENCE.md, step image_presets) and on drawings (test_presets_real.py). Contrast
+    # FOR EACH CHANNEL removes the yellow tone; white balance and wavelet made it worse. despeckle,
+    # not median: the median removed detail and made a usual JPEG worse. deskew is not in old_scan:
+    # it turns a straight picture by ~0.2° and makes the canvas larger (measured: worse). For a scan
+    # that is not straight, add `deskew` to your own preset.
     "old_scan": [
         {"trim": {"fuzz": 5}}, "despeckle",
         {"contrast_stretch": {"black": 0.1, "white": 0.1, "per_channel": True}}, "srgb", "strip",
@@ -284,8 +286,8 @@ BUILTIN: dict[str, list[Any]] = {
         {"contrast_stretch": {"black": 0.1, "white": 0.1, "per_channel": True}}, "srgb", "strip",
     ],
     "bad_jpeg": ["despeckle", "strip"],
-    # Normalizar para o frontend (step image_normalize), para uma tela de 1920x1080.
-    # Logo: corta a margem e deixa o fundo branco transparente (sai em PNG).
+    # Normalize for the frontend (step image_normalize), for a screen of 1920x1080.
+    # Logo: cuts the margin and makes the white background transparent (written as PNG).
     "normalize_cover": [{"resize": {"width": 1024, "height": 1024}}, "srgb", "strip"],
     "normalize_logo": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}},
                         {"resize": {"width": 800, "height": 320}}, "strip"],
@@ -315,7 +317,7 @@ def done_name(name: str) -> str:
 
 
 def resolve(name: str) -> Chain:
-    """O preset `name`: do config da execução (imaging.presets) ou embutido."""
+    """The preset `name`: of the config of the run (imaging.presets) or of the program."""
     from emupipeline.core.run_context import run_config
 
     user = run_config().schema.imaging.presets

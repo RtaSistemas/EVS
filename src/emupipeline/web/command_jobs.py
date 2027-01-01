@@ -1,10 +1,10 @@
 """
-Benchmark de upscale e varredura do catálogo a partir do painel (EVS-WO-007 T2/T4).
+Upscale benchmark and catalog scan from the panel (EVS-WO-007 T2/T4).
 
-Como a instalação de ferramentas (`tools_jobs.py`), o painel não faz o trabalho no
-próprio processo: roda o mesmo comando do terminal como subprocesso e repassa cada
-linha da saída ao navegador (evento `cmd`). Só cinco comandos, com parâmetros
-validados aqui; nenhum texto do navegador vira argumento sem passar pelas regras.
+As for the installation of tools (`tools_jobs.py`), the panel does not do the work in its own
+process. It runs the same command as the terminal as a subprocess, and gives each line of the output
+to the browser (event `cmd`). Only five commands, with parameters that are validated here. No text
+of the browser becomes an argument without these rules.
 """
 
 from __future__ import annotations
@@ -33,17 +33,17 @@ _MAX_NAMES = 10
 
 
 class CommandError(ValueError):
-    """Pedido inválido (parâmetro fora das regras)."""
+    """Incorrect request (a parameter that does not obey the rules)."""
 
 
 def self_command(*args: str) -> list[str]:
     """
-    `emupipeline <args>` como subprocesso, com o mesmo programa que roda o painel.
+    `emupipeline <args>` as a subprocess, with the same program that runs the panel.
 
-    No binário do PyInstaller (`sys.frozen`) o próprio binário é o comando; instalado
-    como pacote, é o interpretador com `-m emupipeline`.
+    In the binary of PyInstaller (`sys.frozen`) the binary itself is the command; installed as a
+    package, it is the interpreter with `-m emupipeline`.
     """
-    if getattr(sys, "frozen", False):  # pragma: no mutate — None e False são falsos
+    if getattr(sys, "frozen", False):  # pragma: no mutate — None and False are false
         return [sys.executable, *args]
     return [sys.executable, "-m", "emupipeline", *args]
 
@@ -55,7 +55,7 @@ def _int(value: Any, name: str, low: int, high: int) -> int:
 
 
 def _existing(value: Any, name: str, *, folder: bool) -> str:
-    path = Path(str(value or ""))  # pragma: no mutate — qualquer texto não absoluto recusa igual  # fmt: skip
+    path = Path(str(value or ""))  # pragma: no mutate — any text that is not absolute is refused in the same way  # fmt: skip
     if not path.is_absolute():
         raise CommandError(f"{name}: use an absolute path.")
     if not (path.is_dir() if folder else path.is_file()):
@@ -110,9 +110,9 @@ def _scan_args(params: dict[str, Any]) -> list[str]:
 
 def _dat_args(params: dict[str, Any]) -> list[str]:
     files = params.get("files")
-    if not isinstance(files, list) or not 1 <= len(files) <= 10:  # noqa: PLR2004 — limite do painel
+    if not isinstance(files, list) or not 1 <= len(files) <= 10:  # noqa: PLR2004 — limit of the panel
         raise CommandError("files: from 1 to 10 DAT files.")
-    return [_existing(f, "files", folder=False) for f in files]  # pragma: no mutate — None também é falso  # fmt: skip
+    return [_existing(f, "files", folder=False) for f in files]  # pragma: no mutate — None is also false  # fmt: skip
 
 
 def _dats_args(params: dict[str, Any]) -> list[str]:
@@ -138,29 +138,29 @@ def _dats_args(params: dict[str, Any]) -> list[str]:
 
 
 class CommandJobs:
-    """Um comando por vez, com eventos no EventLog do painel."""
+    """One command at a time, with events in the EventLog of the panel."""
 
     def __init__(self, events: EventLog) -> None:
         self.events = events
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
-        self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
-        # Entre o start() e o Popen: um Cancelar aqui é cumprido logo que o processo existir.
-        self._launching = False  # pragma: no mutate — None e False dão no mesmo (falso)
-        self._cancelled = False  # pragma: no mutate — None e False dão no mesmo (falso)
+        self._proc: Any = None  # subprocess.Popen of the current command (to cancel it)
+        # Between start() and the Popen: a Cancel here is done when the process exists.
+        self._launching = False  # pragma: no mutate — None and False give the same (false)
+        self._cancelled = False  # pragma: no mutate — None and False give the same (false)
         self.last: dict[str, Any] | None = None
 
     @property
     def running(self) -> bool:
-        """True enquanto o subprocesso roda."""
+        """True while the subprocess runs."""
         return self._thread is not None and self._thread.is_alive()
 
     def build_command(self, kind: str, params: dict[str, Any]) -> list[str]:
         """
-        O comando do terminal para este pedido.
+        The command of the terminal for this request.
 
         Raises:
-            CommandError: comando desconhecido ou parâmetro inválido.
+            CommandError: unknown command or incorrect parameter.
         """
         if kind == "upscale-bench":
             return self_command("upscale-bench", *_bench_args(params))
@@ -178,11 +178,11 @@ class CommandJobs:
 
     def start(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
         """
-        Inicia o comando em segundo plano.
+        Start the command in the background.
 
         Raises:
-            CommandError: pedido inválido.
-            RuntimeError: já existe um comando em andamento.
+            CommandError: incorrect request.
+            RuntimeError: a command is in progress already.
         """
         cmd = self.build_command(kind, params)
         with self._lock:
@@ -197,7 +197,7 @@ class CommandJobs:
                 "returncode": None,
             }
             self.last = job
-            started = dict(job)  # antes da thread: ela pode terminar e mudar o job
+            started = dict(job)  # before the thread: it can end and change the job
             self.events.publish("cmdjob", job=started)
             self._launching = True
             self._thread = threading.Thread(
@@ -208,15 +208,15 @@ class CommandJobs:
 
     def cancel(self) -> bool:
         """
-        Encerra o comando em andamento (senha esquecida, download parado).
+        Stop the command in progress (forgotten password, stopped download).
 
         Returns:
-            True se havia um processo e ele foi avisado para terminar (ou, se ele ainda
-            está nascendo, se vai ser parado assim que existir).
+            True if there was a process and it got the request to end (or, if it is still at its
+            start, if it will be stopped when it exists).
         """
         with self._lock:
             if self._launching:
-                self._cancelled = True  # o processo ainda não existe: _run para ele ao nascer
+                self._cancelled = True  # the process does not exist yet: _run stops it at its start
                 return True
             proc = self._proc
             if proc is None or proc.poll() is not None:
@@ -227,33 +227,33 @@ class CommandJobs:
     def _stop(self, proc: Any) -> bool:
         if stop_gently(proc):
             return True
-        # Não deu para mandar o sinal (instalação em /opt já roda como root).
+        # The signal could not be sent (an installation in /opt already runs as root).
         with self._lock:
-            self._cancelled = False  # pragma: no mutate — None e False dão no mesmo (falso)
+            self._cancelled = False  # pragma: no mutate — None and False give the same (false)
         return False
 
     def wait(self, timeout: float | None = None) -> None:
-        """Espera o comando atual terminar (usado em testes)."""
+        """Wait for the end of the current command (used in tests)."""
         if self._thread is not None:
-            self._thread.join(timeout)  # pragma: no mutate — join(None) só muda se o comando travar
+            self._thread.join(timeout)  # pragma: no mutate — None: only if the command hangs
 
     def _run(self, job: dict[str, Any], cmd: list[str]) -> None:
         code = -1
         try:
-            # Sem buffer: num pipe o print do Python só sai no fim, e o guarda de silêncio
-            # acharia travado um benchmark longo que está trabalhando.
+            # No buffer: in a pipe the print of Python comes out only at the end, and the guard of
+            # silence would think that a long benchmark that works is stopped.
             with (
                 output_lines(cmd, env={"PYTHONUNBUFFERED": "1"}) as proc,
                 IdleGuard(proc, limit_s=idle.COMMAND_IDLE_S) as guard,
             ):
                 with self._lock:
                     self._proc = proc
-                    self._launching = False  # pragma: no mutate — só lido como booleano
+                    self._launching = False  # pragma: no mutate — only read as a boolean
                     stop_now = self._cancelled
                 if stop_now:
                     self._stop(proc)
-                if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo
-                    raise RuntimeError("invalid internal state: proc.stdout is None")  # pragma: no mutate — inalcançável  # fmt: skip
+                if proc.stdout is None:  # pragma: no cover — stdout=PIPE: it only narrows the type
+                    raise RuntimeError("invalid internal state: proc.stdout is None")  # pragma: no mutate — unreachable  # fmt: skip
                 for line in proc.stdout:
                     guard.touch()
                     text = line.rstrip()
@@ -266,7 +266,7 @@ class CommandJobs:
             self.events.publish("cmd", job=job["id"], line=f"Cannot start: {exc}")
         with self._lock:
             self._proc = None
-            self._launching = False  # pragma: no mutate — só lido como booleano
+            self._launching = False  # pragma: no mutate — only read as a boolean
             cancelled, self._cancelled = self._cancelled, False
         job["returncode"] = code
         job["status"] = "cancelled" if cancelled else "done" if code == 0 else "failed"

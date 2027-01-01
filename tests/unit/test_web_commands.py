@@ -1,4 +1,4 @@
-"""Benchmark de upscale e catálogo no painel (EVS-WO-007 T2/T4): web/command_jobs.py."""
+"""Upscale benchmark and catalog in the panel (EVS-WO-007 T2/T4): web/command_jobs.py."""
 
 from __future__ import annotations
 
@@ -13,11 +13,14 @@ import pytest
 pytest.importorskip("fastapi", reason="the extra [web] is not installed")
 pytest.importorskip("httpx", reason="httpx is not installed")
 
-from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
+from fastapi.testclient import TestClient  # noqa: E402 — importorskip before the import
 
-from emupipeline.web import command_jobs as cj  # noqa: E402 — importorskip antes do import
-from emupipeline.web.runner import EventLog, JobManager  # noqa: E402 — importorskip antes do import
-from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
+from emupipeline.web import command_jobs as cj  # noqa: E402 — importorskip before the import
+from emupipeline.web.runner import (  # noqa: E402 — importorskip before the import
+    EventLog,
+    JobManager,
+)
+from emupipeline.web.server import create_app  # noqa: E402 — importorskip before the import
 
 
 def _proc(lines: list[str], code: int = 0) -> MagicMock:
@@ -29,7 +32,7 @@ def _proc(lines: list[str], code: int = 0) -> MagicMock:
 
 
 class _BlockingProc:
-    """Processo que só termina quando recebe terminate() (cancelar)."""
+    """Process that ends only when it gets terminate() (cancel)."""
 
     def __init__(self) -> None:
         import threading
@@ -56,7 +59,7 @@ class _BlockingProc:
         self.stopped.set()
 
     def send_signal(self, sig: int) -> None:
-        """SIGINT: o comando Python sai pelo KeyboardInterrupt."""
+        """SIGINT: the Python command ends with KeyboardInterrupt."""
         self.signals.append(sig)
         self.terminate()
 
@@ -71,7 +74,7 @@ class _BlockingProc:
 
 
 class SlowLaunch:
-    """Popen que demora a voltar: o Cancelar chega antes de existir o processo."""
+    """Popen that returns late: the Cancel arrives before the process exists."""
 
     def __init__(self) -> None:
         import threading
@@ -94,7 +97,7 @@ class _Stream:
         return self._it
 
     def close(self) -> None:
-        """Nada a fechar."""
+        """Nothing to close."""
 
 
 @pytest.fixture
@@ -102,8 +105,8 @@ def client(config_factory: Any) -> Any:
     config_factory()
     manager = JobManager()
     with TestClient(create_app(manager)) as c:
-        c.manager = manager  # type: ignore[attr-defined]  # — atributo extra no TestClient do teste
-        c.command_jobs = c.app.state.command_jobs  # type: ignore[attr-defined]  # — idem
+        c.manager = manager  # type: ignore[attr-defined]  # — extra attribute on the TestClient of the test
+        c.command_jobs = c.app.state.command_jobs  # type: ignore[attr-defined]  # — the same
         yield c
     c.command_jobs.wait(5)
 
@@ -120,14 +123,14 @@ class TestBuildCommand:
         ]  # fmt: skip
 
     def test_frozen_binary_runs_itself_without_dash_m(self) -> None:
-        """No binário do PyInstaller, `<binário> -m emupipeline …` falhava."""
+        """In the PyInstaller binary, `<binary> -m emupipeline …` failed."""
         with patch.object(cj.sys, "frozen", True, create=True):
             cmd = cj.CommandJobs(EventLog()).build_command("upscale-bench", {})
             assert cj.self_command("tools", "check") == [sys.executable, "tools", "check"]
         assert cmd == [sys.executable, "upscale-bench"]
 
     def test_installed_package_runs_with_dash_m(self) -> None:
-        assert not hasattr(sys, "frozen")  # pacote instalado: o atributo nem existe
+        assert not hasattr(sys, "frozen")  # installed package: the attribute does not exist
         assert cj.self_command("x") == [sys.executable, "-m", "emupipeline", "x"]
         with patch.object(cj.sys, "frozen", False, create=True):
             assert cj.self_command("x") == [sys.executable, "-m", "emupipeline", "x"]
@@ -234,7 +237,8 @@ class TestRun:
             jobs.wait(5)
 
     def test_cancel_terminates_the_process(self) -> None:
-        """Comando travado (pkexec esperando senha, download parado) pode ser cancelado."""
+        """A command that hangs (pkexec that waits for a password, stopped download) can be
+        canceled."""
         events = EventLog()
         jobs = cj.CommandJobs(events)
         proc = _BlockingProc()
@@ -253,7 +257,7 @@ class TestRun:
         assert not jobs.running
 
     def test_a_silent_command_is_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Travado sem escrever nada (download parado): o painel não fica preso para sempre."""
+        """Hangs without an output (stopped download): the panel does not stay blocked forever."""
         from emupipeline.web import idle
 
         monkeypatch.setattr(idle, "COMMAND_IDLE_S", 0.05)
@@ -266,10 +270,10 @@ class TestRun:
         assert proc.terminated and jobs.last is not None and jobs.last["status"] == "failed"
         last = [e for e in events.since(0) if e["type"] == "cmd"][-1]
         assert last["line"].startswith("Stopped: 0 min with no output")
-        assert last["job"] == job["id"]  # o painel mostra a linha no comando certo
+        assert last["job"] == job["id"]  # the panel shows the line in the correct command
 
     def test_cancel_asks_with_sigint_first(self) -> None:
-        """SIGINT: o comando Python roda os `finally` (temporários do benchmark somem)."""
+        """SIGINT: the Python command runs its `finally` (temporary files of the benchmark go away)."""
         import signal
 
         jobs = cj.CommandJobs(EventLog())
@@ -282,7 +286,8 @@ class TestRun:
         assert proc.signals[0] == signal.SIGINT
 
     def test_a_process_that_cannot_be_signalled_is_not_reported_cancelled(self) -> None:
-        """Processo de root (pkexec): o Cancelar diz que não conseguiu; o fim é o real."""
+        """Process of root (pkexec): the Cancel tells that it was not possible; the end is the real
+        one."""
         events = EventLog()
         jobs = cj.CommandJobs(events)
         proc = _BlockingProc()
@@ -290,7 +295,7 @@ class TestRun:
         def refuse(sig: int) -> None:
             raise PermissionError("process of root")
 
-        proc.send_signal = refuse  # type: ignore[method-assign]  # — simula processo de outro usuário
+        proc.send_signal = refuse  # type: ignore[method-assign]  # — simulates a process of a different user
         with patch("emupipeline.core.exec.subprocess.Popen", return_value=proc):
             jobs.start("upscale-bench", {})
             for _ in range(200):
@@ -298,13 +303,16 @@ class TestRun:
                     break
                 jobs.wait(0.01)
             assert jobs.cancel() is False
-            proc.stopped.set()  # o processo termina sozinho, com sucesso
+            proc.stopped.set()  # the process ends by itself, with success
             jobs.wait(5)
         assert jobs.last is not None and jobs.last["status"] == "done"
 
     def test_commands_run_without_output_buffering(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Num pipe o print do Python só sai no fim: o guarda acharia o benchmark travado."""
-        monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)  # vem do comando, não do ambiente
+        """In a pipe the print of Python comes only at the end: the guard would think that the
+        benchmark hangs."""
+        monkeypatch.delenv(
+            "PYTHONUNBUFFERED", raising=False
+        )  # it comes from the command, not from the environment
         jobs = cj.CommandJobs(EventLog())
         with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc([])) as popen:
             jobs.start("upscale-bench", {})
@@ -315,7 +323,7 @@ class TestRun:
         assert cj.CommandJobs(EventLog()).cancel() is False
 
     def test_cancel_before_the_process_exists_stops_it_once_it_starts(self) -> None:
-        """Cancelar logo depois de iniciar (antes do Popen) não fazia nada."""
+        """A Cancel immediately after the start (before the Popen) did nothing."""
         import signal
 
         jobs = cj.CommandJobs(EventLog())
@@ -335,10 +343,10 @@ class TestRun:
         launch = SlowLaunch()
 
         def refuse(sig: int) -> None:
-            launch.proc.stopped.set()  # termina sozinho, com sucesso
+            launch.proc.stopped.set()  # ends by itself, with success
             raise PermissionError("process of root")
 
-        launch.proc.send_signal = refuse  # type: ignore[method-assign]  # — processo de root
+        launch.proc.send_signal = refuse  # type: ignore[method-assign]  # — process of root
         with patch("emupipeline.core.exec.subprocess.Popen", side_effect=launch):
             jobs.start("upscale-bench", {})
             launch.called.wait(5)
@@ -370,7 +378,7 @@ class TestRun:
             jobs.start("upscale-bench", {})
             jobs.wait(5)
         assert jobs.last["status"] == "done"
-        assert jobs.cancel() is False  # terminou: não há o que cancelar
+        assert jobs.cancel() is False  # it ended: there is nothing to cancel
 
 
 class TestRoutes:
@@ -394,7 +402,7 @@ class TestRoutes:
         assert r.status_code == 409
 
     def test_tools_refused_while_a_command_runs(self, client: Any) -> None:
-        """Remover o upscayl no meio do benchmark quebraria o comando."""
+        """A removal of upscayl in the middle of the benchmark would break the command."""
         with patch.object(type(client.command_jobs), "running", True):
             r = client.post("/api/tools/run", json={"action": "install", "tools": ["igir"]})
         assert r.status_code == 409
@@ -447,7 +455,7 @@ CSV_HEADER = "file,classes,duplicate_group,width,height,colors,deviation,sharpne
 
 
 class TestTriageView:
-    """EVS-WO-007 T3: a triagem com miniaturas, servidas pelo painel (a CSP bloqueia file://)."""
+    """EVS-WO-007 T3: the triage with thumbnails that the panel serves (the CSP blocks file://)."""
 
     @pytest.fixture
     def report(self, client: Any, tmp_project: Path) -> dict[str, Any]:
@@ -467,7 +475,7 @@ class TestTriageView:
             rows.append(f"{images / name},{classes},{group},100,80,5,0.01,0.01,\n")
         outside = tmp_project / "outside.png"
         outside.write_bytes(png)
-        rows.append(f"{outside},blank,,10,10,1,0,0,\n")  # fora de paths.images: não aparece
+        rows.append(f"{outside},blank,,10,10,1,0,0,\n")  # outside paths.images: not shown
         (reports / "triage-20200101-000000.csv").write_text(
             CSV_HEADER + "".join(rows), encoding="utf-8"
         )
@@ -494,7 +502,7 @@ class TestTriageView:
         r = client.get("/api/triage/thumb", params={"path": "snes/a.png"})
         assert r.status_code == 200 and len(r.content) > 0
         again = client.get("/api/triage/thumb", params={"path": "snes/a.png"})
-        assert again.content == r.content  # do cache
+        assert again.content == r.content  # from the cache
 
     @pytest.mark.parametrize("bad", ["../outside.png", "/etc/passwd", "snes/no.png", "snes", ""])
     def test_thumbnail_refuses(self, client: Any, report: dict[str, Any], bad: str) -> None:
@@ -508,7 +516,7 @@ class TestTriageView:
         self, client: Any, report: dict[str, Any], fake_magick: Any, programs: Any
     ) -> None:
         def half_written(cmd: list[str]) -> Any:
-            Path(cmd[-1].split(":", 1)[1]).write_bytes(b"metade")
+            Path(cmd[-1].split(":", 1)[1]).write_bytes(b"a half")
             return (1, "", "magick stopped")
 
         programs.on("magick", half_written)
@@ -516,7 +524,7 @@ class TestTriageView:
         assert client.get("/api/triage/thumb", params={"path": rel}).status_code == 500
         programs.on("magick", fake_magick)
         r = client.get("/api/triage/thumb", params={"path": rel})
-        assert r.status_code == 200 and r.content != b"metade"
+        assert r.status_code == 200 and r.content != b"a half"
 
     def test_thumbnail_failure(
         self, client: Any, report: dict[str, Any], fake_magick: Any, programs: Any
@@ -526,7 +534,7 @@ class TestTriageView:
 
 
 class TestExactRules:
-    """Limites e mensagens exatas (mutação, WO-007 T2/T4)."""
+    """Exact limits and messages (mutation, WO-007 T2/T4)."""
 
     def _build(self, kind: str, params: dict[str, Any]) -> list[str]:
         return cj.CommandJobs(EventLog()).build_command(kind, params)
@@ -584,7 +592,7 @@ class TestExactRules:
         a_file = tmp_path / "f.txt"
         a_file.write_text("x", encoding="utf-8")
         assert self._refused("catalog-scan", {"path": str(a_file), "device": "pc"}) == (
-            f"path: cannot find the folder: {a_file}"  # arquivo não vale como pasta
+            f"path: cannot find the folder: {a_file}"  # a file is not valid as a folder
         )
         msg = "device: use letters, numbers, periods, hyphens, or underscores (up to 40)."
         for bad in ("", "-x", "a b", "x" * 41, None):
@@ -626,7 +634,7 @@ class TestExactRules:
         for bad in ([], files, "a.dat", None):
             assert self._refused("catalog-import-dat", {"files": bad}) == msg
         assert self._refused("catalog-import-dat", {"files": [str(tmp_path)]}) == (
-            f"files: cannot find the file: {tmp_path}"  # pasta não vale como arquivo
+            f"files: cannot find the file: {tmp_path}"  # a folder is not valid as a file
         )
         assert self._refused("catalog-import-dat", {"files": ["rel.dat"]}) == (
             "files: use an absolute path."

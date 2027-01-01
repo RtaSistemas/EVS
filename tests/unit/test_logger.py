@@ -1,8 +1,8 @@
 """
-Testes para emupipeline.core.logger.
+Tests for emupipeline.core.logger.
 
-Cobertura: JsonFormatter.format() (linhas 24-36), OSError no file handler (89-90),
-setup_logger com structured_logging=True.
+Coverage: JsonFormatter.format() (lines 24-36), OSError in the file handler (89-90), setup_logger
+with structured_logging=True.
 """
 
 from __future__ import annotations
@@ -94,9 +94,9 @@ class TestJsonFormatter:
         record = self._make_record()
         result = fmt.format(record)
         data = json.loads(result)
-        # run_id é gerado automaticamente ao primeiro log estruturado — deve existir
+        # run_id is made automatically at the first structured log line — it must exist
         assert "run_id" in data
-        # campos opcionais que dependem de atributos no record não devem estar presentes
+        # optional fields that depend on attributes of the record must not be there
         for field in ("step", "file", "duration_s", "stats"):
             assert field not in data
 
@@ -108,10 +108,10 @@ class TestJsonFormatter:
 
 class TestSetupLogger:
     def _unique_name(self, suffix: str) -> str:
-        """Gera nome único para evitar colisão com loggers já configurados."""
+        """Make a unique name to prevent a collision with loggers that are already configured."""
         import random
 
-        return f"_test_{suffix}_{random.randint(100000, 999999)}"  # noqa: S311 — nome aleatório de teste, sem uso criptográfico
+        return f"_test_{suffix}_{random.randint(100000, 999999)}"  # noqa: S311 — random test name, no cryptographic use
 
     def test_returns_logger_instance(self, config_factory):
         config_factory()
@@ -147,7 +147,7 @@ class TestSetupLogger:
         assert any(isinstance(h, RotatingFileHandler) for h in logger.handlers)
 
     def test_oserror_on_file_handler_does_not_crash(self, config_factory):
-        """OSError ao criar RotatingFileHandler é silenciada — logger ainda é retornado."""
+        """An OSError from RotatingFileHandler is caught — the logger is still returned."""
         config_factory()
         from emupipeline.core.logger import _configured, setup_logger
 
@@ -158,11 +158,11 @@ class TestSetupLogger:
             logger = setup_logger(name)
 
         assert isinstance(logger, logging.Logger)
-        # Apenas o console handler deve estar presente
+        # Only the console handler must be there
         assert all(not isinstance(h, RotatingFileHandler) for h in logger.handlers)
 
     def test_unwritable_log_is_told_once(self, config_factory, capsys):
-        """Antes: o programa seguia sem arquivo de log, sem dizer."""
+        """Before: the program continued without a log file and did not tell it."""
         from emupipeline.core.logger import setup_logger
 
         config_factory()
@@ -174,7 +174,7 @@ class TestSetupLogger:
         assert "pipeline.log" in out and "full" in out and "paths.output_logs" in out
 
     def test_structured_logging_uses_json_formatter(self, config_factory):
-        """structured_logging=True deve usar JsonFormatter no handler de arquivo."""
+        """structured_logging=True must use JsonFormatter in the file handler."""
         config_factory({"global": {"structured_logging": True}})
         from emupipeline.core.logger import JsonFormatter, _configured, setup_logger
 
@@ -192,7 +192,7 @@ class TestSetupLogger:
 
 
 class TestNonUtf8Names:
-    """Nome latin-1 (surrogate) dava "--- Logging error ---" e a linha se perdia."""
+    """A latin-1 name (surrogate) gave "--- Logging error ---" and the line was lost."""
 
     NAME = b"caf\xe9.png".decode("utf-8", "surrogateescape")
 
@@ -207,7 +207,7 @@ class TestNonUtf8Names:
         err = io.StringIO()
         monkeypatch.setattr(sys, "stdout", out)
         monkeypatch.setattr(sys, "stderr", err)
-        name = f"_test_latin1_{random.randint(100000, 999999)}"  # noqa: S311 — nome de teste
+        name = f"_test_latin1_{random.randint(100000, 999999)}"  # noqa: S311 — test name
         logger = setup_logger(name)
         return logger, out, err
 
@@ -221,7 +221,7 @@ class TestNonUtf8Names:
         logger, out, err = self._logger(monkeypatch, config_factory)
         logger.info("Processing " + self.NAME)
         out.flush()
-        assert err.getvalue() == ""  # sem "--- Logging error ---"
+        assert err.getvalue() == ""  # no "--- Logging error ---"
         assert out.buffer.getvalue().decode("utf-8").endswith("Processing caf\\xe9.png\n")
         fh = self._file(logger)
         assert fh.errors == "backslashreplace"
@@ -250,7 +250,7 @@ class TestNonUtf8Names:
 
 
 # ---------------------------------------------------------------------------
-# Handlers globais (usados pelo painel web)
+# Global handlers (the web panel uses them)
 # ---------------------------------------------------------------------------
 
 
@@ -258,7 +258,7 @@ class TestGlobalHandlers:
     def _unique_name(self, suffix: str) -> str:
         import random
 
-        return f"_test_global_{suffix}_{random.randint(100000, 999999)}"  # noqa: S311 — nome aleatório de teste, sem uso criptográfico
+        return f"_test_global_{suffix}_{random.randint(100000, 999999)}"  # noqa: S311 — random test name, no cryptographic use
 
     def test_handler_reaches_existing_and_new_loggers(self, config_factory):
         config_factory()
@@ -289,12 +289,12 @@ class TestGlobalHandlers:
         logger_mod.add_global_handler(handler)
         assert logger_mod._global_handlers.count(handler) == 1
         logger_mod.remove_global_handler(handler)
-        logger_mod.remove_global_handler(handler)  # não levanta
+        logger_mod.remove_global_handler(handler)  # it does not raise
         assert handler not in logger_mod._global_handlers
 
 
 class TestResetLoggers:
-    """reset_loggers fecha os arquivos de log e o próximo setup relê o config (WO-001 T6)."""
+    """reset_loggers closes the log files, and the next setup reads the config again (WO-001 T6)."""
 
     def test_log_follows_new_config_after_reset(self, config_factory, tmp_project):
         from emupipeline.core.logger import reset_loggers, setup_logger

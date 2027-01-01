@@ -1,7 +1,7 @@
 """
-Testes para emupipeline.web.runner (executor de jobs do painel web).
+Tests for emupipeline.web.runner (executor of the jobs of the web panel).
 
-Não depende de FastAPI.
+It does not depend on FastAPI.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from emupipeline.web.runner import (
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
-# WebP de verdade (o Clean decodifica antes de descartar o original — WO-001 T3).
+# A real WebP (Clean decodes it before it discards the original — WO-001 T3).
 _VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
 
 
@@ -70,7 +70,7 @@ class TestEventLog:
         assert log.resume_point(None, 2, None) == 2
         assert log.resume_point(None, 2, inst) == 2
         assert log.resume_point(None, 2, "other") == 0
-        # cursor maior que o último evento: veio de outro processo
+        # cursor larger than the last event: it came from a different process
         assert log.resume_point(None, 50, None) == 0
         assert log.resume_point(f"{inst}:50", 0, None) == 0
 
@@ -79,7 +79,7 @@ class TestEventLog:
 
 
 # ---------------------------------------------------------------------------
-# Validação do pedido
+# Validation of the request
 # ---------------------------------------------------------------------------
 
 
@@ -106,7 +106,7 @@ class TestStartValidation:
 
 
 # ---------------------------------------------------------------------------
-# Execução
+# Run
 # ---------------------------------------------------------------------------
 
 
@@ -143,11 +143,11 @@ class TestRun:
         assert (reports / "audit_report.html").exists()
 
     def test_step_needing_dat_is_skipped_when_dat_missing(self, config_factory) -> None:
-        config_factory()  # paths.dat_file aponta para um arquivo que não existe
+        config_factory()  # paths.dat_file points to a file that does not exist
         job = JobManager().start(["generate_metadata"], "dry-run", wait=True)
         assert job.steps[0].state == "skipped"
         assert "DAT" in (job.steps[0].error or "")
-        assert job.status == "failed"  # nada rodou: antes terminava com "Concluído" verde
+        assert job.status == "failed"  # nothing ran: before, it ended with a green "Completed"
 
     def test_a_skipped_step_does_not_fail_the_others(self, config_factory, tmp_project) -> None:
         for side in "ab":
@@ -204,7 +204,7 @@ class TestRun:
 
         with patch.object(cls, "run", spy):
             JobManager().start(["compare_folders"], "dry-run", threads=7, wait=True)
-        assert seen == [(7, 2)]  # o step vê 7; o config global continua 2
+        assert seen == [(7, 2)]  # the step sees 7; the global config is still 2
 
 
 def _step_class(step_id: str) -> Any:
@@ -214,7 +214,7 @@ def _step_class(step_id: str) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Erros, cancelamento e concorrência
+# Errors, cancel, and concurrency
 # ---------------------------------------------------------------------------
 
 
@@ -350,7 +350,7 @@ class TestProgressEvents:
 
 
 class TestReverify:
-    """EVS-WO-007 T1: a opção --reverify também vale no painel."""
+    """EVS-WO-007 T1: the option --reverify is also valid in the panel."""
 
     @pytest.mark.parametrize("asked", [True, False])
     def test_flag_reaches_the_steps(self, config_factory: Any, asked: bool) -> None:

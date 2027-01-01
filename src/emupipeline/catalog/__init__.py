@@ -1,7 +1,6 @@
 """
-Catálogo de ROMs entre dispositivos.
+Catalog of ROMs between devices.
 
-Guarda num SQLite o que existe em cada dispositivo (PC, Steam Deck, portáteis,
-HDs externos), identificado pelo conteúdo (CRC32/SHA1), não pelo nome.
-Use pelo comando `emupipeline catalog`.
+Keeps in a SQLite database what each device has (PC, portable devices, external disks), identified
+by the contents (CRC32/SHA1), not by the name. Use it with the command `emupipeline catalog`.
 """

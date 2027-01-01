@@ -1,14 +1,14 @@
 """
-Testes para EnvironmentChecker.
+Tests for EnvironmentChecker.
 
-Cobertura alvo: 85%
-Foco em:
-  - detecção de ferramenta presente vs ausente
-  - comparação de versão (ge, lt)
-  - relatório legível
-  - fail_fast aborta com SystemExit
-  - ferramentas opcionais não bloqueiam fail_fast
-  - verificação de binários por path
+Target coverage: 85%
+Focus on:
+  - detection of a tool that is present or missing
+  - comparison of versions (ge, lt)
+  - readable report
+  - fail_fast stops with SystemExit
+  - optional tools do not stop fail_fast
+  - check of programs by their path
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def checker(config_factory):
 
 
 # ---------------------------------------------------------------------------
-# Comparação de versão
+# Comparison of versions
 # ---------------------------------------------------------------------------
 
 
@@ -50,17 +50,17 @@ class TestVersionComparison:
         assert checker._version_ge("4.0.3", "4.0.2") is True
 
     def test_malformed_version_passes(self, checker):
-        """Versão que não pode ser parseada assume OK (não bloqueia)."""
+        """A version that is not readable is assumed OK (it does not stop)."""
         assert checker._version_ge("unknown", "4.0") is True
 
 
 # ---------------------------------------------------------------------------
-# Detecção de ferramentas
+# Detection of tools
 # ---------------------------------------------------------------------------
 
 
 class TestToolDetection:
-    """A detecção usa o localizador de ferramentas (config → gerenciada → /opt → PATH)."""
+    """The detection uses the locator of tools (config → managed → /opt → PATH)."""
 
     def _fake_locate(self, found: set[str]):
         from pathlib import Path
@@ -107,9 +107,9 @@ class TestToolDetection:
         assert [r.name for r in results] == [t.id for t in TOOLS]
         required = {r.name for r in results if r.required}
         assert "ffmpeg" in required
-        assert "igir" not in required  # roms.enable_igir = false no config de teste
-        assert "waifu2x" not in required  # upscale é step manual
-        assert "imagemagick" in required  # convert_webp é do pipeline (D13)
+        assert "igir" not in required  # roms.enable_igir = false in the config of the test
+        assert "waifu2x" not in required  # upscale is a manual step
+        assert "imagemagick" in required  # convert_webp is in the pipeline (D13)
 
     def test_igir_required_when_enabled(self, config_factory):
         config_factory({"roms": {"enable_igir": True}})
@@ -124,7 +124,7 @@ class TestToolDetection:
 
 
 class TestNeededByComesFromTheManifest:
-    """A mesma fonte do painel (ToolSpec.needed_by): quem não roda sem a ferramenta."""
+    """The same source as the panel (ToolSpec.needed_by): what does not run without the tool."""
 
     def _missing_everything(self, checker):
         from emupipeline.core.env_checker import EnvironmentChecker
@@ -141,7 +141,7 @@ class TestNeededByComesFromTheManifest:
         results = self._missing_everything(checker)
         spec = next(t for t in TOOLS if t.id == "upscayl")
         assert results["upscayl"].needed_by == spec.needed_by == ("upscale_images",)
-        assert results["upscayl"].required is False  # o pipeline automático não precisa
+        assert results["upscayl"].required is False  # the automatic pipeline does not need it
 
     def test_report_says_which_step_needs_it_not_optional(self, checker):
         self._missing_everything(checker)
@@ -160,7 +160,7 @@ class TestNeededByComesFromTheManifest:
             assert label in line
         assert (
             "not in the automatic pipeline" not in line
-        )  # o step convert_webp é do pipeline: obrigatório
+        )  # the step convert_webp is in the pipeline: mandatory
 
     def test_unregistered_step_id_is_shown_as_is(self) -> None:
         from emupipeline.core.env_checker import _step_labels
@@ -215,7 +215,7 @@ class TestCriticalFailures:
 
 
 # ---------------------------------------------------------------------------
-# Report legível
+# Readable report
 # ---------------------------------------------------------------------------
 
 
@@ -260,17 +260,17 @@ class TestFailFast:
             checker._results = [
                 DepStatus(name="ffmpeg", required=True, found=True, version_ok=True)
             ]
-            # Não deve levantar exceção
+            # It must not raise an exception
             checker.fail_fast()
 
 
 # ---------------------------------------------------------------------------
-# Quem precisa de cada ferramenta (manifesto: needed_by)
+# What needs each tool (manifest: needed_by)
 # ---------------------------------------------------------------------------
 
 
 class TestNeededBy:
-    """D13: step que não funciona sem a ferramenta a declara em needed_by."""
+    """D13: a step that does not operate without the tool declares it in needed_by."""
 
     IMAGE_STEPS = {
         "convert_webp", "upscale_images", "image_presets", "image_triage", "image_normalize",

@@ -1,11 +1,11 @@
 """
-`emupipeline dats …` — baixar e conferir DATs (EVS-WO-008, D25).
+`emupipeline dats …` — download and check DATs (EVS-WO-008, D25).
 
-    emupipeline dats list [fonte]                   fontes, ou os nomes que uma fonte oferece
-    emupipeline dats fetch <fonte> [nome …]         baixa (sem nome: o padrão da fonte)
-    emupipeline dats fetch <fonte> --match TEXTO    baixa todos os nomes que contêm TEXTO (até 25)
-    emupipeline dats status                         o que foi baixado e se o arquivo continua igual
-    emupipeline dats check [fonte]                  as fontes respondem e trazem o esperado?
+    emupipeline dats list [source]                  sources, or the names that a source offers
+    emupipeline dats fetch <source> [name …]        downloads (without a name: the default)
+    emupipeline dats fetch <source> --match TEXT    downloads all the names that contain TEXT (up to 25)
+    emupipeline dats status                         what was downloaded, and if the file is the same
+    emupipeline dats check [source]                 do the sources answer with what is expected?
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ MAX_MATCH = 25
 
 
 class _Refused(Exception):
-    """Pedido que não dá para atender (sai com código 2)."""
+    """Request that cannot be done (exit with code 2)."""
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser de `emupipeline dats`."""
+    """Parser of `emupipeline dats`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline dats",
         description=(
@@ -117,7 +117,7 @@ def _cmd_fetch(args: argparse.Namespace, dats: store.DatStore, base: Path) -> in
                 print(f"✗ {name or source.id}: {exc}", file=sys.stderr)
                 failed = True
                 continue
-            except OSError as exc:  # sem espaço: o próximo também falharia
+            except OSError as exc:  # no space: the next one would also fail
                 print(f"✗ {name or source.id}: {exc}", file=sys.stderr)
                 return 2
             _print_result(last)
@@ -157,7 +157,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
 def _run(args: argparse.Namespace) -> int:
     from emupipeline.core.config import get_config
 
-    if args.command == "list":  # só pergunta à fonte: não precisa de configuração
+    if args.command == "list":  # it only asks the source: it needs no configuration
         return _cmd_list(args)
     if args.command == "check":
         return _cmd_check(args)
@@ -169,7 +169,7 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline dats …`. Devolve o código de saída."""
+    """Run `emupipeline dats …`. Return the exit code."""
     from emupipeline.core.config import NotConfigured
 
     args = build_parser().parse_args(argv)

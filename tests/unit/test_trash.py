@@ -1,4 +1,4 @@
-"""Testes da lixeira (core/trash.py, core/state.py, emupipeline trash) — WO-001 T2."""
+"""Tests of the trash (core/trash.py, core/state.py, emupipeline trash) — WO-001 T2."""
 
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ from emupipeline.core.verify import Verified
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
-# WebP de verdade (o Clean decodifica antes de descartar o original — WO-001 T3).
+# A real WebP (Clean decodes it before it discards the original — WO-001 T3).
 _VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
 
 
-def _file(path: Path, data: bytes = b"conteudo original") -> Path:
+def _file(path: Path, data: bytes = b"original contents") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return path
@@ -50,7 +50,7 @@ class TestDiscard:
         assert entry["source"] == str(src)
         assert entry["sha256"] == digest
         assert entry["step"] == "Clean"
-        assert entry["size"] == len(b"conteudo original")
+        assert entry["size"] == len(b"original contents")
         assert t.summary.files == 1
         assert t.summary.bytes == entry["size"]
 
@@ -60,7 +60,7 @@ class TestDiscard:
         exdev = OSError(errno.EXDEV, "Invalid cross-device link")
         with patch.object(Path, "replace", side_effect=exdev), pytest.raises(TrashError):
             Trash(base, "r1").discard(src, step="s", reason="x")
-        assert src.read_bytes() == b"conteudo original"
+        assert src.read_bytes() == b"original contents"
 
     def test_same_file_twice_gets_suffix(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -73,7 +73,7 @@ class TestDiscard:
 
 
 def _gone(base: Path, run_id: str, src: Path, **kw: Any) -> None:
-    """Como uma versão antiga deixava (`permanent`): apagado, com a linha sem `trash_path`."""
+    """As an old version left it (`permanent`): deleted, with a line without `trash_path`."""
     held = Trash(base, run_id).discard(src, step="s", reason="x", **kw)
     held.unlink()
     manifest = held.parents[1] / "manifest.jsonl"
@@ -94,25 +94,26 @@ class TestRestore:
 
         assert sorted(res.restored) == sorted(str(p) for p in srcs)
         assert [file_sha256(p) for p in srcs] == digests
-        assert restore(base, "r1").already == res.restored  # segunda vez: nada a fazer
+        assert restore(base, "r1").already == res.restored  # second time: nothing to do
 
     @pytest.mark.parametrize("replace", [False, True])
     def test_a_file_put_aside_twice_comes_back_as_the_first_version(
         self, tmp_path: Path, replace: bool
     ) -> None:
-        """Preset e depois upscale na mesma execução: volta o original, não o meio do caminho."""
+        """Preset and then upscale in the same run: the original comes back, not the intermediate
+        one."""
         base = tmp_path / "base"
         src = _file(base / "sf2.webp", b"original")
         t = Trash(base, "r1")
         t.discard(src, step="presets", reason="x")
-        _file(src, b"depois do preset")
+        _file(src, b"after the preset")
         t.discard(src, step="upscale", reason="x")
-        _file(src, b"depois do upscale")
+        _file(src, b"after the upscale")
 
         res = restore(base, "r1", replace_existing=True)
         assert src.read_bytes() == b"original"
         assert res.restored == [str(src)] and res.superseded == [str(src)]
-        # O intermediário continua guardado; uma segunda restauração não o traz de volta.
+        # The intermediate one is still kept; a second restore does not bring it back.
         again = restore(base, "r1", replace_existing=replace)
         assert src.read_bytes() == b"original"
         assert again.superseded == [str(src)] and again.restored == []
@@ -124,7 +125,7 @@ class TestRestore:
         a = _file(base / "a.webp", b"a original")
         t = Trash(base, "r1")
         t.discard(a, step="presets", reason="x")
-        _file(a, b"a meio")
+        _file(a, b"a half")
         t.discard(a, step="upscale", reason="x")
         b = _file(base / "b.webp", b"b original")
         t.discard(b, step="upscale", reason="x")
@@ -159,14 +160,14 @@ class TestRestore:
         assert src.read_bytes() == b"old"
         swap = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
         assert len(swap) == 1
-        assert swap[0].files == 1  # o "novo" está guardado, também restaurável
+        assert swap[0].files == 1  # the "new" one is kept, and can also be restored
 
     def test_changed_trash_file_is_not_restored(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         src = _file(base / "a.png")
         held = Trash(base, "r1").discard(src, step="s", reason="x")
         assert held is not None
-        held.write_bytes(b"adulterado")
+        held.write_bytes(b"tampered")
         res = restore(base, "r1")
         assert res.corrupt == [str(src)]
         assert not src.exists()
@@ -203,7 +204,7 @@ class TestListAndPurge:
 
     @pytest.mark.parametrize("days", [float("nan"), -1.0, float("-inf")])
     def test_nonsense_ages_are_refused(self, tmp_path: Path, days: float) -> None:
-        """`--older-than nan` apagava todas as execuções (created >= nan é sempre falso)."""
+        """`--older-than nan` deleted all the runs (created >= nan is always false)."""
         base = tmp_path / "base"
         Trash(base, "r1").discard(_file(base / "a.png"), step="s", reason="x")
         for dry in (True, False):
@@ -243,7 +244,7 @@ class TestListAndPurge:
 
 
 class TestStateReadOnly:
-    """`state.read_only`: lê um banco antigo sem migrar nem ligar o WAL."""
+    """`state.read_only`: reads an old database without a migration and without WAL."""
 
     @staticmethod
     def _old_db(base: Path) -> Path:
@@ -252,7 +253,7 @@ class TestStateReadOnly:
         from emupipeline.core import state
 
         held = base / "img" / ".emupipeline-original" / "r1"
-        _file(held / "a.png", b"guardado")
+        _file(held / "a.png", b"kept")
         (held / "manifest.jsonl").write_text(
             json.dumps({"source": str(base / "img" / "a.png"),
                         "trash_path": str(held / "a.png"), "size": 8}) + "\n",
@@ -316,7 +317,7 @@ class TestStateReadOnly:
 
 
 # ---------------------------------------------------------------------------
-# Steps destrutivos: NORMAL → lixeira → restore → originais idênticos
+# Destructive steps: NORMAL → trash → restore → identical originals
 # ---------------------------------------------------------------------------
 
 
@@ -328,7 +329,7 @@ class TestStepsUseTrash:
         return res.restored
 
     def test_convert(self, config_factory, tmp_project: Path, fake_magick) -> None:
-        """O PNG convertido fica em .emupipeline-original e volta com restore (WO-005)."""
+        """The converted PNG stays in .emupipeline-original and comes back with restore (WO-005)."""
         config_factory()
         from emupipeline.steps.step_convert import WebPConverter
 
@@ -339,7 +340,7 @@ class TestStepsUseTrash:
         assert not png.exists() and (out / "sf2.webp").is_file()
         assert self._restore_all(tmp_project) == [str(png)]
         assert file_sha256(png) == digest
-        assert not (out / "sf2.webp").exists()  # a saída não fica ao lado do original
+        assert not (out / "sf2.webp").exists()  # the output does not stay next to the original
 
     def test_compress_cue_and_bin(self, config_factory, tmp_project: Path) -> None:
         config_factory({"compress": {"delete_original": True}})
@@ -381,7 +382,7 @@ class TestStepsUseTrash:
         opt = VideoOptimizer()
         programs = FakePrograms()
         programs.on("ffprobe", out=probed("h264"))
-        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"NOVO" * 50) and None)
+        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"NEWS" * 50) and None)
 
         with (
             patch("emupipeline.core.exec.subprocess.run", programs),
@@ -396,19 +397,19 @@ class TestStepsUseTrash:
     ) -> None:
         src, digest = self._optimize(config_factory, tmp_project, "intro.mkv")
         assert not src.exists()
-        assert src.with_suffix(".mp4").read_bytes() == b"NOVO" * 50
+        assert src.with_suffix(".mp4").read_bytes() == b"NEWS" * 50
         self._restore_all(tmp_project)
         assert file_sha256(src) == digest
-        # Antes: intro.mkv voltava e intro.mp4 ficava ao lado (o optimize pulava os dois).
+        # Before: intro.mkv came back and intro.mp4 stayed next to it (optimize skipped the two).
         assert not src.with_suffix(".mp4").exists()
 
     def test_optimize_mp4_in_place_keeps_original_in_trash(
         self, config_factory, tmp_project: Path, fake_ffmpeg: None
     ) -> None:
         src, digest = self._optimize(config_factory, tmp_project, "intro.mp4")
-        assert src.read_bytes() == b"NOVO" * 50  # substituído no lugar
+        assert src.read_bytes() == b"NEWS" * 50  # replaced in place
         (info,) = list_runs(tmp_project)
-        # A saída intocada da própria execução sai (guardada) e o original volta.
+        # The unchanged output of the run itself goes out (kept) and the original comes back.
         res = restore(tmp_project, info.run_id, dry_run=True)
         assert res.conflicts == [] and res.restored == [str(src)]
         res = restore(tmp_project, info.run_id)
@@ -423,18 +424,18 @@ class TestStepsUseTrash:
         org = ImageOrganizer()
         org._dat = DatMaster(sample_dat)
         out = tmp_project / "output" / "images"
-        old = _file(out / "sf2.png", b"IMAGEM-ANTIGA")
+        old = _file(out / "sf2.png", b"OLD-PICTURE")
         digest = file_sha256(old)
-        src = _file(tmp_project / "source" / "images" / "sf2.png", b"BM-IMAGEM-NOVA")
+        src = _file(tmp_project / "source" / "images" / "sf2.png", b"BM-NEW-PICTURE")
         assert org._match_and_place(src, out) == "copied"
-        assert old.read_bytes() == b"BM-IMAGEM-NOVA"
+        assert old.read_bytes() == b"BM-NEW-PICTURE"
         (info,) = list_runs(tmp_project)
         restore(tmp_project, info.run_id, replace_existing=True)
         assert file_sha256(old) == digest
 
 
 # ---------------------------------------------------------------------------
-# Resumo da execução e comando `emupipeline trash`
+# Summary of the run and the command `emupipeline trash`
 # ---------------------------------------------------------------------------
 
 
@@ -500,7 +501,8 @@ class TestSummaryAndCli:
     def test_purge_with_the_disk_unplugged_does_not_say_deleted(
         self, config_factory, tmp_project: Path, capsys, dry: bool
     ) -> None:
-        """Antes: "Apagado … 0 B liberados", e os arquivos continuavam no disco desligado."""
+        """Before: "Deleted … 0 B free", and the files were still on the disk that was not
+        connected."""
         from emupipeline.core import state
         from emupipeline.trash.cli import main
 
@@ -518,12 +520,12 @@ class TestSummaryAndCli:
 
 
 class TestCliNonUtf8Names:
-    """Nome latin-1 (surrogate) num terminal UTF-8: o comando não quebra no meio."""
+    """A latin-1 name (surrogate) in a UTF-8 terminal: the command does not stop in the middle."""
 
     def test_restore_prints_the_name_escaped(
         self, config_factory, tmp_project: Path, strict_stdio
     ) -> None:
-        """Antes: os arquivos voltavam e o print levantava UnicodeEncodeError (traceback)."""
+        """Before: the files came back and the print raised UnicodeEncodeError (traceback)."""
         import os
 
         from emupipeline.trash.cli import main
@@ -559,7 +561,7 @@ class TestCliNonUtf8Names:
 
 
 class TestCliWithoutConfig:
-    """Sem configuração (ou com uma inválida): mensagem e código 2, sem traceback."""
+    """Without a configuration (or with an incorrect one): message and code 2, no traceback."""
 
     @pytest.mark.parametrize("argv", [["list"], ["restore", "r1"], ["purge", "--older-than", "1"]])
     def test_nothing_configured(self, tmp_path: Path, monkeypatch, capsys, argv) -> None:
@@ -573,7 +575,7 @@ class TestCliWithoutConfig:
         from emupipeline.trash.cli import main
 
         bad = tmp_path / "config.yaml"
-        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        bad.write_text("videos: {crf: much}\n", encoding="utf-8")
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
         assert main(["list"]) == 2
@@ -581,7 +583,7 @@ class TestCliWithoutConfig:
 
 
 class TestRemainingBranches:
-    """Ramos de erro e casos raros: a meta de trash.py é 100% (WO-001 T14)."""
+    """Branches of errors and rare cases: the target of trash.py is 100% (WO-001 T14)."""
 
     def test_discard_refuses_directory(self, tmp_path: Path) -> None:
         (tmp_path / "folder").mkdir()
@@ -639,7 +641,7 @@ class TestRemainingBranches:
             pytest.raises(TrashError, match="Cannot move"),
         ):
             Trash(base, "r1").discard(src, step="s", reason="x")
-        assert src.read_bytes() == b"conteudo original"
+        assert src.read_bytes() == b"original contents"
 
     def test_replace_existing_uses_one_swap_run(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -655,7 +657,7 @@ class TestRemainingBranches:
 
 
 class TestMutationGaps:
-    """Lacunas achadas pelo teste de mutação (EVS-WO-003 T15): cada teste mata mutantes."""
+    """Gaps that the mutation test found (EVS-WO-003 T15): each test kills mutants."""
 
     def test_summary_dict_and_counters(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -698,7 +700,7 @@ class TestMutationGaps:
         (entry,) = _manifest(run_dir)
         assert entry["reason"] == "by hand, déjà"
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", entry["time"])
-        # Legível por gente: acento escrito como acento, não \u00e0.
+        # Readable for people: an accent is written as an accent, not as \u00e0.
         assert "by hand, déjà" in (run_dir / "manifest.jsonl").read_text(encoding="utf-8")
 
     def test_free_name_counts_up_and_reserves(self, tmp_path: Path) -> None:
@@ -707,12 +709,12 @@ class TestMutationGaps:
         names = [t._free_name(wanted).name for _ in range(3)]
         assert names == ["a.png", "a.png.1", "a.png.2"]
         other = tmp_path / "files" / "b.png"
-        _file(other)  # já existe no disco, sem reserva
+        _file(other)  # it exists on the disk already, without a reservation
         assert Trash(tmp_path, "r2")._free_name(other).name == "b.png.1"
 
 
 class TestMutationGapsListRestorePurge:
-    """Lista, restauração e limpeza (EVS-WO-003 T15)."""
+    """List, restore, and delete (EVS-WO-003 T15)."""
 
     def test_list_is_newest_first_and_survives_a_missing_dir(self, tmp_path: Path) -> None:
         import shutil
@@ -720,7 +722,7 @@ class TestMutationGapsListRestorePurge:
         base = tmp_path / "base"
         Trash(base, "r1").discard(_file(base / "a", b"123"), step="s", reason="x")
         Trash(base, "r2").discard(_file(base / "b"), step="s", reason="x")
-        shutil.rmtree(base / ".emupipeline-original" / "r2")  # o mais novo sumiu
+        shutil.rmtree(base / ".emupipeline-original" / "r2")  # the newest one went away
         runs = list_runs(base)
         assert [r.run_id for r in runs] == ["r2", "r1"]
         assert (runs[1].files, runs[1].bytes) == (1, 3)
@@ -751,7 +753,7 @@ class TestMutationGapsListRestorePurge:
             _file(a, b"new")
         if first == "corrupt":
             assert held is not None
-            held.write_bytes(b"adulterado")
+            held.write_bytes(b"tampered")
         Trash(base, "r1").discard(b, step="s", reason="x")
         assert restore(base, "r1").restored == [str(b)]
 
@@ -776,7 +778,7 @@ class TestMutationGapsListRestorePurge:
         Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
         created = self._created(base, "r1")
         with patch.object(trash_mod.time, "time", lambda: created + 86400):
-            assert purge(base, older_than_days=1, dry_run=True) == []  # exatamente 1 dia
+            assert purge(base, older_than_days=1, dry_run=True) == []  # exactly 1 day
         with patch.object(trash_mod.time, "time", lambda: created + 86400.5):
             assert [r.run_id for r in purge(base, older_than_days=1, dry_run=True)] == ["r1"]
 
@@ -792,7 +794,7 @@ class TestMutationGapsListRestorePurge:
 
         base = tmp_path / "base"
         Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
-        odd = tmp_path / "my-files" / "r1"  # nome certo, lugar errado
+        odd = tmp_path / "my-files" / "r1"  # correct name, incorrect place
         odd.mkdir(parents=True)
         with state.connect(base) as conn:
             conn.execute(
@@ -805,7 +807,7 @@ class TestMutationGapsListRestorePurge:
 
 
 class TestOriginalsFolder:
-    """EVS-WO-004 T1: o descartado fica em .emupipeline-original, ao lado do arquivo."""
+    """EVS-WO-004 T1: what is discarded stays in .emupipeline-original, next to the file."""
 
     def test_goes_next_to_the_file(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -813,12 +815,12 @@ class TestOriginalsFolder:
         held = Trash(base, "r1").discard(src, step="s", reason="x")
         folder = base / "images" / "arcade" / ".emupipeline-original"
         assert held == folder / "r1" / "files" / "sf2.png"
-        assert held.read_bytes() == b"conteudo original"
+        assert held.read_bytes() == b"original contents"
         (entry,) = _manifest(folder / "r1")
         assert entry["source"] == str(src)
 
     def test_es_de_skips_the_folder(self, tmp_path: Path) -> None:
-        """ES-DE ≥ 3.1.0 não carrega subpasta com noload.txt (D16, WO-004 F2)."""
+        """ES-DE ≥ 3.1.0 does not load a subfolder with noload.txt (D16, WO-004 F2)."""
         base = tmp_path / "base"
         t = Trash(base, "r1")
         t.discard(_file(base / "a.zip"), step="s", reason="x")
@@ -827,7 +829,7 @@ class TestOriginalsFolder:
         assert marker.is_file() and marker.read_bytes() == b""
 
     def test_file_anywhere_stays_in_its_own_folder(self, tmp_path: Path) -> None:
-        """Na home, num HD externo, fora do base_dir: sempre ao lado (mesmo disco)."""
+        """In the home, on an external disk, outside the base_dir: always next to it (same disk)."""
         base = tmp_path / "base"
         base.mkdir()
         for src in (_file(Path.home() / "Emulation" / "v.mp4"), _file(tmp_path / "hd" / "g.iso")):
@@ -849,14 +851,14 @@ class TestOriginalsFolder:
     def test_purge_works_when_the_marker_was_deleted(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
-        (base / ".emupipeline-original" / "noload.txt").unlink()  # o usuário apagou
+        (base / ".emupipeline-original" / "noload.txt").unlink()  # the user deleted it
         TestListAndPurge()._age(base, "r1", "2020-01-01T00:00:00")
         assert [r.run_id for r in purge(base, older_than_days=1)] == ["r1"]
         assert not (base / ".emupipeline-original").exists()
 
     @pytest.mark.parametrize("old", [".emupipeline-trash", "trash"])
     def test_old_trash_folders_still_work(self, tmp_path: Path, old: str) -> None:
-        """Execuções da lixeira antiga continuam listáveis, restauráveis e apagáveis."""
+        """Runs of the old trash can still be listed, restored, and deleted."""
         base = tmp_path / "base"
         src = _file(base / "a.png")
         run_dir, held = _legacy_run(base, src, tmp_path / old / "r0")
@@ -869,7 +871,7 @@ class TestOriginalsFolder:
         assert not run_dir.exists()
 
     def test_old_run_restores_into_a_deleted_folder(self, tmp_path: Path) -> None:
-        """Lixeira antiga ficava fora da pasta: a pasta de origem pode ter sumido."""
+        """The old trash was outside the folder: the source folder can be missing now."""
         import shutil
 
         base = tmp_path / "base"
@@ -877,7 +879,7 @@ class TestOriginalsFolder:
         _legacy_run(base, src, base / ".emupipeline-trash" / "r0")
         shutil.rmtree(base / "x")
         assert restore(base, "r0").restored == [str(src)]
-        assert src.read_bytes() == b"conteudo original"
+        assert src.read_bytes() == b"original contents"
 
     def test_restore_reports_a_disconnected_old_trash(self, tmp_path: Path) -> None:
         import shutil
@@ -887,14 +889,14 @@ class TestOriginalsFolder:
         hd_run, _ = _legacy_run(
             base, _file(tmp_path / "hd" / "b"), tmp_path / "hd" / "trash" / "r0"
         )
-        shutil.rmtree(tmp_path / "hd")  # HD desligado
+        shutil.rmtree(tmp_path / "hd")  # disk not connected
         res = restore(base, "r0")
         assert res.missing_dirs == [str(hd_run)]
         assert res.restored == [str(base / "a")]
 
 
 def _legacy_run(base: Path, src: Path, run_dir: Path) -> tuple[Path, Path]:
-    """Uma execução no formato da lixeira antiga (fora da pasta do arquivo)."""
+    """A run in the format of the old trash (outside the folder of the file)."""
     from emupipeline.core import state
 
     held = run_dir / "files" / src.name
@@ -913,7 +915,7 @@ def _legacy_run(base: Path, src: Path, run_dir: Path) -> tuple[Path, Path]:
 
 
 class TestRunLock:
-    """Relatório de falhas, item 4: restaurar e apagar também esperam a outra execução."""
+    """Failure report, item 4: restore and delete also wait for the other run."""
 
     def _kept(self, tmp_path: Path) -> Path:
         src = _file(tmp_path / "a.png", b"x" * 10)
@@ -929,7 +931,7 @@ class TestRunLock:
                 restore(tmp_path, "20200101-000000-abcdef")
             with pytest.raises(runlock.RunInProgress):
                 purge(tmp_path, older_than_days=0)
-        assert not src.exists()  # nada mudou
+        assert not src.exists()  # nothing changed
 
     def test_dry_run_does_not_need_the_lock(self, tmp_path: Path) -> None:
         from emupipeline.core import runlock
@@ -960,7 +962,7 @@ class TestRunLock:
 
 
 class TestLockDetails:
-    """Quem segura o lock e o dry_run repassado (mutação)."""
+    """Who holds the lock, and the dry_run that is passed (mutation)."""
 
     def test_the_lock_says_what_is_being_done(self, tmp_path: Path) -> None:
         from emupipeline.core import runlock
@@ -992,7 +994,7 @@ class TestLockDetails:
 
 
 class TestRecordedOrNotMoved:
-    """Auditoria: um original movido sem linha no manifesto some de list/restore/purge."""
+    """Audit: an original moved without a line in the manifest is not seen by list/restore/purge."""
 
     def test_non_utf8_name_is_recorded_and_restored(self, tmp_path: Path) -> None:
         import os
@@ -1017,8 +1019,8 @@ class TestRecordedOrNotMoved:
             .read_text(encoding="utf-8")
             .splitlines()
         )
-        assert "\\udce9" in bad and "\\u00e0" in bad  # tudo em ASCII: volta igual no json
-        assert "by hand, déjà" in good  # o resto continua legível
+        assert "\\udce9" in bad and "\\u00e0" in bad  # all in ASCII: it comes back the same in json
+        assert "by hand, déjà" in good  # the rest is still readable
 
     def test_manifest_failure_puts_the_file_back(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -1028,7 +1030,7 @@ class TestRecordedOrNotMoved:
             pytest.raises(TrashError, match="cannot record it"),
         ):
             Trash(base, "r1").discard(src, step="s", reason="x")
-        assert src.read_bytes() == b"conteudo original"
+        assert src.read_bytes() == b"original contents"
         held = base / ".emupipeline-original" / "r1" / "files"
         assert not held.exists() or not any(held.iterdir())
 
@@ -1040,7 +1042,7 @@ class TestRecordedOrNotMoved:
         boom = sqlite3.OperationalError("database is locked")
         with patch.object(Trash, "_register", side_effect=boom), pytest.raises(sqlite3.Error):
             Trash(base, "r1").discard(src, step="s", reason="x")
-        assert src.read_bytes() == b"conteudo original"
+        assert src.read_bytes() == b"original contents"
 
     def test_in_place_write_of_a_non_utf8_name_keeps_both(self, tmp_path: Path) -> None:
         import os
@@ -1064,7 +1066,7 @@ class TestRecordedOrNotMoved:
         t.discard(_file(base / "a.png", b"a"), step="s", reason="x")
         manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
         with manifest.open("a", encoding="utf-8") as fh:
-            fh.write('{"source": "/x/y.png", "trash_pa')  # queda no meio da escrita
+            fh.write('{"source": "/x/y.png", "trash_pa')  # stop in the middle of the write
         b = t.discard(_file(base / "b.png", b"b"), step="s", reason="x")
         assert b is not None
         (info,) = list_runs(base)
@@ -1072,7 +1074,7 @@ class TestRecordedOrNotMoved:
 
 
 class TestDamagedManifest:
-    """Uma linha estragada não derruba list/restore/purge de todas as execuções."""
+    """One damaged line does not stop list/restore/purge of all the runs."""
 
     def _two_runs(self, tmp_path: Path) -> tuple[Path, Path]:
         base = tmp_path / "base"
@@ -1102,7 +1104,7 @@ class TestDamagedManifest:
             '{"trash_path": "/x"}',
             '{"source": 3, "trash_path": "/x"}',
             '{"source": "/x", "trash_path": 7}',
-            '{"source": "/x", "trash_path": "/y", "size": "grande"}',
+            '{"source": "/x", "trash_path": "/y", "size": "large"}',
             '{"source": "/x", "trash_path": "/y", "sha256": 5}',
             "\xff\xfe",
         ],
@@ -1165,7 +1167,7 @@ class TestDamagedManifest:
 
 
 class TestRestoreFailures:
-    """Uma falha no meio não joga fora o que já voltou."""
+    """A failure in the middle does not lose what already came back."""
 
     def test_os_error_on_one_file_is_reported_and_the_rest_comes_back(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -1188,7 +1190,7 @@ class TestRestoreFailures:
             {"source": str(bad), "reason": f"[Errno 13] Permission denied: '{bad}'"}
         ]
         assert good.read_bytes() == b"b"
-        assert restore(base, "r1").restored == [str(bad)]  # o guardado continua lá
+        assert restore(base, "r1").restored == [str(bad)]  # the kept one is still there
 
     def test_trash_error_on_one_file_is_reported(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -1197,7 +1199,7 @@ class TestRestoreFailures:
         good = _file(base / "b.png", b"b")
         t.discard(bad, step="s", reason="x")
         t.discard(good, step="s", reason="x")
-        bad.mkdir()  # no lugar do arquivo agora há uma pasta: não dá para guardá-la
+        bad.mkdir()  # in the place of the file there is now a folder: it cannot be kept
         res = restore(base, "r1", replace_existing=True)
         assert res.restored == [str(good)]
         assert res.failed == [{"source": str(bad), "reason": f"Not a file: {bad}"}]
@@ -1218,10 +1220,11 @@ class TestRestoreFailures:
 
 
 class TestLineBeforeMove:
-    """A linha do manifesto vem antes do move: um kill entre os dois não perde o original."""
+    """The line of the manifest comes before the move: a kill between them does not lose the
+    original."""
 
     def test_kill_after_the_line_leaves_the_original_findable(self, tmp_path: Path) -> None:
-        """Antes: a linha vinha depois do move; um kill no meio deixava o original perdido."""
+        """Before: the line came after the move; a kill between them left the original lost."""
         base = tmp_path / "base"
         src = _file(base / "a.png")
         t = Trash(base, "r1")
@@ -1233,7 +1236,7 @@ class TestLineBeforeMove:
             t.discard(src, step="s", reason="x")
         (entry,) = _manifest(base / ".emupipeline-original" / "r1")
         assert entry["source"] == str(src) and entry["trash_path"]
-        # O arquivo ficou no lugar: restaurar diz que já está lá; nada quebra.
+        # The file stayed in its place: restore tells that it is already there; nothing breaks.
         assert restore(base, "r1").already == [str(src)]
 
     def test_line_is_written_before_the_move(self, tmp_path: Path) -> None:
@@ -1328,7 +1331,7 @@ class TestLineBeforeMove:
 
 
 class TestManifestBytes:
-    """O que _write_manifest grava e _read_manifest lê, byte a byte (mutantes sobreviviam)."""
+    """What _write_manifest writes and _read_manifest reads, byte by byte (mutants survived)."""
 
     def _raw(self, base: Path) -> bytes:
         return (base / ".emupipeline-original" / "r1" / "manifest.jsonl").read_bytes()
@@ -1354,10 +1357,10 @@ class TestManifestBytes:
         t.discard(_file(base / "a.png", b"a"), step="s", reason="x")
         manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
         first = manifest.read_bytes()
-        manifest.write_bytes(first + b"{cortada")
+        manifest.write_bytes(first + b"{cut")
         t.discard(_file(base / "b.png", b"b"), step="s", reason="x")
         raw = manifest.read_bytes()
-        assert raw.startswith(first + b"{cortada\n{")
+        assert raw.startswith(first + b"{cut\n{")
         assert raw.count(b"\n") == 3 and raw.endswith(b"}\n")
 
     def test_whole_lines_get_no_blank_line_between(self, tmp_path: Path) -> None:
@@ -1382,19 +1385,19 @@ class TestManifestBytes:
         data = b'\n{"source": "/a", "trash_path": "/b"}\n'
         assert self._read(tmp_path, data) == ([{"source": "/a", "trash_path": "/b"}], 0)
 
-    @pytest.mark.parametrize("bad", [b"{quebrada", b"\xff\xfe", b'["list"]', b'""'])
+    @pytest.mark.parametrize("bad", [b"{broken", b"\xff\xfe", b'["list"]', b'""'])
     def test_reading_goes_on_after_a_damaged_line(self, tmp_path: Path, bad: bytes) -> None:
         data = bad + b'\n{"source": "/a", "trash_path": "/b"}\n' + bad + b"\n"
         assert self._read(tmp_path, data) == ([{"source": "/a", "trash_path": "/b"}], 2)
 
 
 class TestReplacedByOtherName:
-    """kof97.avi virou kof97.mp4: restaurar tira o .mp4 que a execução gravou (WO-001 T2)."""
+    """kof97.avi became kof97.mp4: restore removes the .mp4 that the run wrote (WO-001 T2)."""
 
     def _run(self, tmp_path: Path) -> tuple[Path, Path, Path]:
         base = tmp_path / "base"
         avi = _file(base / "videos" / "kof97.avi", b"avi original")
-        mp4 = _file(base / "videos" / "kof97.mp4", b"mp4 novo")
+        mp4 = _file(base / "videos" / "kof97.mp4", b"mp4 new!")
         Trash(base, "r1").discard(avi, step="optimize", reason="x", replaced_by=mp4)
         return base, avi, mp4
 
@@ -1416,7 +1419,7 @@ class TestReplacedByOtherName:
         assert "replaced_by" not in entry
 
     def test_output_is_put_aside_and_the_original_comes_back(self, tmp_path: Path) -> None:
-        """Antes: kof97.avi voltava e kof97.mp4 ficava ao lado (o optimize pulava os dois)."""
+        """Before: kof97.avi came back and kof97.mp4 stayed next to it (optimize skipped the two)."""
         base, avi, mp4 = self._run(tmp_path)
         res = restore(base, "r1")
         assert avi.read_bytes() == b"avi original"
@@ -1424,18 +1427,18 @@ class TestReplacedByOtherName:
         assert res.restored == [str(avi)]
         assert res.removed_outputs == [str(mp4)]
         assert res.changed_outputs == []
-        # A saída foi para os originais de uma execução restore-…: também restaurável.
+        # The output went to the kept files of a run restore-…: it can also be restored.
         (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
         assert swap.files == 1
         assert restore(base, swap.run_id).restored == [str(mp4)]
-        assert mp4.read_bytes() == b"mp4 novo"
+        assert mp4.read_bytes() == b"mp4 new!"
 
     def test_dry_run_shows_it_and_touches_nothing(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
         res = restore(base, "r1", dry_run=True)
         assert res.restored == [str(avi)]
         assert res.removed_outputs == [str(mp4)]
-        assert not avi.exists() and mp4.read_bytes() == b"mp4 novo"
+        assert not avi.exists() and mp4.read_bytes() == b"mp4 new!"
         assert [r.run_id for r in list_runs(base)] == ["r1"]
 
     @pytest.mark.parametrize("change", ["content", "size_same_mtime", "same_size_mtime"])
@@ -1444,24 +1447,24 @@ class TestReplacedByOtherName:
 
         base, avi, mp4 = self._run(tmp_path)
         if change == "content":
-            mp4.write_bytes(b"editado pelo usuario")
-        elif change == "size_same_mtime":  # other size, a mesma data
+            mp4.write_bytes(b"edited by the user")
+        elif change == "size_same_mtime":  # different size, same date
             st = mp4.stat()
-            mp4.write_bytes(b"editado pelo usuario")
+            mp4.write_bytes(b"edited by the user")
             os.utime(mp4, ns=(st.st_atime_ns, st.st_mtime_ns))
-        else:  # mesmo tamanho, outra data: outro arquivo
+        else:  # same size, different date: a different file
             st = mp4.stat()
             os.utime(mp4, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
         before = mp4.read_bytes()
         res = restore(base, "r1")
         assert res.changed_outputs == [{"source": str(avi), "output": str(mp4)}]
         assert res.restored == [] and res.removed_outputs == []
-        assert not avi.exists() and mp4.read_bytes() == before  # nada apagado
+        assert not avi.exists() and mp4.read_bytes() == before  # nothing deleted
         assert [r.run_id for r in list_runs(base)] == ["r1"]
 
     def test_changed_output_with_replace_existing_is_put_aside(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
-        mp4.write_bytes(b"editado pelo usuario")
+        mp4.write_bytes(b"edited by the user")
         res = restore(base, "r1", replace_existing=True)
         assert res.removed_outputs == [str(mp4)] and res.restored == [str(avi)]
         assert not mp4.exists()
@@ -1480,7 +1483,7 @@ class TestReplacedByOtherName:
         _file(avi, b"the user put a different avi")
         res = restore(base, "r1")
         assert res.conflicts == [str(avi)] and res.removed_outputs == []
-        assert mp4.read_bytes() == b"mp4 novo"
+        assert mp4.read_bytes() == b"mp4 new!"
 
     def test_occupied_original_with_replace_existing_puts_both_aside(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
@@ -1492,7 +1495,8 @@ class TestReplacedByOtherName:
         assert swap.files == 2
 
     def test_output_with_the_same_path_is_the_runs_own_output(self, tmp_path: Path) -> None:
-        """replaced_by igual ao próprio arquivo, ainda o gravado: sai e o original volta."""
+        """replaced_by equal to the file itself, still the written one: it goes out, the original
+        comes back."""
         base = tmp_path / "base"
         src = _file(base / "a.png", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x", replaced_by=src)
@@ -1509,10 +1513,10 @@ class TestReplacedByOtherName:
     def test_output_is_kept_when_the_original_is_corrupt(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
         held = base / "videos" / ".emupipeline-original" / "r1" / "files" / "kof97.avi"
-        held.write_bytes(b"adulterado")
+        held.write_bytes(b"tampered")
         res = restore(base, "r1")
         assert res.corrupt == [str(avi)] and res.removed_outputs == []
-        assert mp4.read_bytes() == b"mp4 novo"
+        assert mp4.read_bytes() == b"mp4 new!"
 
     def test_output_is_kept_when_the_original_was_deleted_for_good(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -1524,13 +1528,14 @@ class TestReplacedByOtherName:
         assert mp4.exists()
 
     def test_previous_output_with_the_same_name_comes_back_too(self, tmp_path: Path) -> None:
-        """Já havia um kof97.mp4: ele foi guardado antes; os dois originais voltam, sem conflito."""
+        """There was a kof97.mp4: it was kept before; the two originals come back, without a
+        conflict."""
         base = tmp_path / "base"
         avi = _file(base / "kof97.avi", b"avi")
         mp4 = _file(base / "kof97.mp4", b"old mp4")
         t = Trash(base, "r1")
         t.discard(mp4, step="optimize", reason="x")
-        _file(mp4, b"mp4 novo")
+        _file(mp4, b"mp4 new!")
         t.discard(avi, step="optimize", reason="x", replaced_by=mp4)
         planned = restore(base, "r1", dry_run=True)
         assert sorted(planned.restored) == sorted([str(avi), str(mp4)])
@@ -1540,12 +1545,13 @@ class TestReplacedByOtherName:
         assert avi.read_bytes() == b"avi" and mp4.read_bytes() == b"old mp4"
 
     def test_output_of_an_intermediate_version_is_removed(self, tmp_path: Path) -> None:
-        """Preset no lugar (sf2.png) e depois WebP na mesma execução: volta só o PNG original."""
+        """Preset in place (sf2.png) and then WebP in the same run: only the original PNG comes
+        back."""
         base = tmp_path / "base"
         png = _file(base / "sf2.png", b"original")
         t = Trash(base, "r1")
         t.discard(png, step="presets", reason="x")
-        _file(png, b"depois do preset")
+        _file(png, b"after the preset")
         webp = _file(base / "sf2.webp", b"webp")
         t.discard(png, step="convert", reason="x", replaced_by=webp)
         res = restore(base, "r1")
@@ -1553,7 +1559,7 @@ class TestReplacedByOtherName:
         assert res.superseded == [str(png)] and res.removed_outputs == [str(webp)]
 
     def test_same_name_replacement_is_unchanged(self, tmp_path: Path) -> None:
-        """png → png no lugar: sem replaced_by; conflito até --replace-existing, como antes."""
+        """png → png in place: without replaced_by; a conflict until --replace-existing, as before."""
         base = tmp_path / "base"
         src = _file(base / "a.png", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x")
@@ -1613,12 +1619,13 @@ class TestReplacedByOtherName:
         assert f"Output of the run moved to the kept files: {mp4}" in capsys.readouterr().out
 
     def test_unreadable_original_is_reported_once_and_not_retried(self, tmp_path: Path) -> None:
-        """Erro ao conferir o original: vai para `failed`; a intermediária não volta no lugar."""
+        """Error at the check of the original: it goes to `failed`; the intermediate one does not
+        replace it."""
         base = tmp_path / "base"
         src = _file(base / "a.png", b"original")
         t = Trash(base, "r1")
         t.discard(src, step="s", reason="x")
-        _file(src, b"meio")
+        _file(src, b"half")
         t.discard(src, step="s", reason="x")
         with patch.object(trash_mod, "file_sha256", side_effect=OSError("unreadable")):
             res = restore(base, "r1")
@@ -1627,8 +1634,8 @@ class TestReplacedByOtherName:
 
 
 def _rewrite(trash: Trash, path: Path, data: bytes, *, record: bool = True) -> None:
-    """Grava `path` de novo no lugar como `replace_in_place`: o anterior vai para os
-    originais (com a identidade da saída nova, se `record`) e o novo toma o lugar."""
+    """Writes `path` again in place as `replace_in_place`: the previous one goes to the kept files
+    (with the identity of the new output, if `record`) and the new one takes its place."""
     tmp = _file(path.with_name(f".tmp-{path.name}"), data)
     extra = {"written": tmp} if record else {}
     trash.discard(path, step="s", reason="x", **extra)
@@ -1636,12 +1643,13 @@ def _rewrite(trash: Trash, path: Path, data: bytes, *, record: bool = True) -> N
 
 
 class TestSameNameRewrite:
-    """mslug.mp4 regravado no lugar: restaurar tira a saída da execução e devolve o original."""
+    """mslug.mp4 written again in place: restore removes the output of the run and returns the
+    original."""
 
     def _run(self, tmp_path: Path) -> tuple[Path, Path]:
         base = tmp_path / "base"
         mp4 = _file(base / "videos" / "mslug.mp4", b"mp4 original")
-        _rewrite(Trash(base, "r1"), mp4, b"mp4 recodificado")
+        _rewrite(Trash(base, "r1"), mp4, b"mp4 encoded again")
         return base, mp4
 
     def test_manifest_records_the_new_output_under_the_same_path(self, tmp_path: Path) -> None:
@@ -1666,7 +1674,7 @@ class TestSameNameRewrite:
     def test_untouched_output_is_put_aside_and_the_original_comes_back(
         self, tmp_path: Path
     ) -> None:
-        """Antes: "Já existe, não sobrescrevi" mesmo sendo a saída da própria execução."""
+        """Before: "It exists already, not overwritten", also for the output of the run itself."""
         base, mp4 = self._run(tmp_path)
         res = restore(base, "r1")
         assert res.conflicts == [] and res.restored == [str(mp4)]
@@ -1680,29 +1688,29 @@ class TestSameNameRewrite:
         res = restore(base, "r1", dry_run=True)
         assert res.conflicts == [] and res.restored == [str(mp4)]
         assert res.removed_outputs == [str(mp4)]
-        assert mp4.read_bytes() == b"mp4 recodificado"
+        assert mp4.read_bytes() == b"mp4 encoded again"
         assert [r.run_id for r in list_runs(base)] == ["r1"]
 
     def test_output_edited_by_the_user_is_a_conflict(self, tmp_path: Path) -> None:
         base, mp4 = self._run(tmp_path)
-        mp4.write_bytes(b"editado pelo usuario")
+        mp4.write_bytes(b"edited by the user")
         res = restore(base, "r1")
         assert res.changed_outputs == [{"source": str(mp4), "output": str(mp4)}]
         assert res.restored == [] and res.removed_outputs == []
-        assert mp4.read_bytes() == b"editado pelo usuario"
+        assert mp4.read_bytes() == b"edited by the user"
         res = restore(base, "r1", replace_existing=True)
         assert mp4.read_bytes() == b"mp4 original" and res.restored == [str(mp4)]
 
     def test_output_is_kept_when_the_original_is_corrupt(self, tmp_path: Path) -> None:
         base, mp4 = self._run(tmp_path)
         held = base / "videos" / ".emupipeline-original" / "r1" / "files" / "mslug.mp4"
-        held.write_bytes(b"adulterado")
+        held.write_bytes(b"tampered")
         res = restore(base, "r1")
         assert res.corrupt == [str(mp4)] and res.removed_outputs == []
-        assert mp4.read_bytes() == b"mp4 recodificado"
+        assert mp4.read_bytes() == b"mp4 encoded again"
 
     def test_two_rewrites_compare_with_the_last(self, tmp_path: Path) -> None:
-        """Preset e depois upscale no mesmo PNG: confere com a última gravação."""
+        """Preset and then upscale on the same PNG: it compares with the last write."""
         base = tmp_path / "base"
         png = _file(base / "a.png", b"original")
         t = Trash(base, "r1")
@@ -1714,7 +1722,7 @@ class TestSameNameRewrite:
 
 
 class TestChainInOneRun:
-    """a.png → a.webp (convert) e a.webp regravado no lugar (upscale) na mesma execução."""
+    """a.png → a.webp (convert) and a.webp written again in place (upscale) in the same run."""
 
     def _run(self, tmp_path: Path, *, record: bool) -> tuple[Path, Path, Path]:
         base = tmp_path / "base"
@@ -1722,7 +1730,7 @@ class TestChainInOneRun:
         webp = _file(base / "img" / "a.webp", b"webp v1")
         t = Trash(base, "r1")
         t.discard(png, step="convert", reason="x", replaced_by=webp)
-        _rewrite(t, webp, b"webp v2 ampliado", record=record)
+        _rewrite(t, webp, b"webp v2 enlarged", record=record)
         return base, png, webp
 
     def _only_the_png(self, base: Path, png: Path) -> None:
@@ -1735,7 +1743,8 @@ class TestChainInOneRun:
     def test_restore_leaves_only_the_original(
         self, tmp_path: Path, record: bool, replace: bool
     ) -> None:
-        """Antes: sem --replace-existing nada voltava; com ele voltavam a.png e a.webp v1."""
+        """Before: without --replace-existing nothing came back; with it, a.png and a.webp v1 came
+        back."""
         base, png, webp = self._run(tmp_path, record=record)
         res = restore(base, "r1", replace_existing=replace)
         self._only_the_png(base, png)
@@ -1743,26 +1752,27 @@ class TestChainInOneRun:
         assert res.superseded == [str(webp)] and res.conflicts == []
         assert res.changed_outputs == []
         (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
-        assert swap.files == 1  # o a.webp v2 guardado, não apagado
+        assert swap.files == 1  # the a.webp v2 is kept, not deleted
 
     @pytest.mark.parametrize("record", [True, False])
     def test_dry_run_matches(self, tmp_path: Path, record: bool) -> None:
         base, png, webp = self._run(tmp_path, record=record)
         planned = restore(base, "r1", dry_run=True)
-        assert not png.exists() and webp.read_bytes() == b"webp v2 ampliado"
+        assert not png.exists() and webp.read_bytes() == b"webp v2 enlarged"
         res = restore(base, "r1")
         assert planned == res
 
     def test_user_edit_after_the_run_blocks(self, tmp_path: Path) -> None:
         base, png, webp = self._run(tmp_path, record=True)
-        webp.write_bytes(b"editado pelo usuario")
+        webp.write_bytes(b"edited by the user")
         res = restore(base, "r1")
         assert res.changed_outputs == [{"source": str(png), "output": str(webp)}]
         assert res.restored == [] and res.removed_outputs == []
-        assert not png.exists() and webp.read_bytes() == b"editado pelo usuario"
+        assert not png.exists() and webp.read_bytes() == b"edited by the user"
 
     def test_intermediate_renamed_again_follows_the_chain(self, tmp_path: Path) -> None:
-        """a.png → a.webp → a.avif: sai o a.avif; nem o a.webp intermediário volta."""
+        """a.png → a.webp → a.avif: the a.avif goes out; the intermediate a.webp also does not come
+        back."""
         base, png, webp = self._run(tmp_path, record=True)
         avif = _file(png.with_suffix(".avif"), b"avif")
         Trash(base, "r1").discard(webp, step="s", reason="x", replaced_by=avif)
@@ -1771,23 +1781,23 @@ class TestChainInOneRun:
         assert res.removed_outputs == [str(avif)]
 
     def test_user_file_replaced_by_the_output_still_comes_back(self, tmp_path: Path) -> None:
-        """Já havia um a.webp do usuário, guardado antes do convert: ele volta também."""
+        """There was an a.webp of the user, kept before the convert: it comes back too."""
         base = tmp_path / "base"
         png = _file(base / "a.png", b"png")
-        webp = _file(base / "a.webp", b"webp do usuario")
+        webp = _file(base / "a.webp", b"webp of the user")
         t = Trash(base, "r1")
-        _rewrite(t, webp, b"webp convertido")
+        _rewrite(t, webp, b"webp converted")
         t.discard(png, step="convert", reason="x", replaced_by=webp)
         res = restore(base, "r1")
         assert res.conflicts == [] and sorted(res.restored) == sorted([str(png), str(webp)])
-        assert png.read_bytes() == b"png" and webp.read_bytes() == b"webp do usuario"
+        assert png.read_bytes() == b"png" and webp.read_bytes() == b"webp of the user"
 
 
 class TestIntermediateRenamedAway:
-    """r1: a.png → a.webp (convert) e a.webp → a.png (upscale com saída PNG).
+    """r1: a.png → a.webp (convert) and a.webp → a.png (upscale with PNG output).
 
-    O a.webp deixou de ser saída de r1 quando o upscale o trocou pelo a.png: o que
-    estiver no nome a.webp depois é de outro (r2 ou o usuário) e não sai do lugar.
+    The a.webp was not an output of r1 after the upscale replaced it with a.png: what has the name
+    a.webp later is of something else (r2 or the user) and does not go out of its place.
     """
 
     def _r1(self, tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -1796,35 +1806,35 @@ class TestIntermediateRenamedAway:
         webp = _file(base / "img" / "a.webp", b"webp do convert")
         t = Trash(base, "r1")
         t.discard(png, step="convert", reason="x", replaced_by=webp)
-        _file(png, b"png ampliado")
+        _file(png, b"png enlarged")
         t.discard(webp, step="upscale", reason="x", replaced_by=png)
         return base, png, webp
 
     def test_later_run_output_with_the_intermediate_name_stays(self, tmp_path: Path) -> None:
-        """Antes: o a.webp de r2 ia para os originais `restore-…` sem --replace-existing."""
+        """Before: the a.webp of r2 went to the kept files `restore-…` without --replace-existing."""
         base, png, webp = self._r1(tmp_path)
-        _file(webp, b"webp de r2")
+        _file(webp, b"webp of r2")
         Trash(base, "r2").discard(png, step="convert", reason="x", replaced_by=webp)
         res = restore(base, "r1")
-        assert webp.read_bytes() == b"webp de r2"
+        assert webp.read_bytes() == b"webp of r2"
         assert res.removed_outputs == [] and res.changed_outputs == []
         assert res.restored == [str(png)] and png.read_bytes() == b"png original"
         assert res.superseded == [str(webp)]
         assert [r.run_id for r in list_runs(base) if r.run_id.startswith("restore-")] == []
 
     def test_user_file_with_the_intermediate_name_stays(self, tmp_path: Path) -> None:
-        """O usuário apagou o a.png ampliado e pôs um a.webp dele."""
+        """The user deleted the enlarged a.png and put an a.webp of their own."""
         base, png, webp = self._r1(tmp_path)
         png.unlink()
-        _file(webp, b"do usuario")
+        _file(webp, b"of the user")
         res = restore(base, "r1")
-        assert webp.read_bytes() == b"do usuario"
+        assert webp.read_bytes() == b"of the user"
         assert res.removed_outputs == [] and res.changed_outputs == []
         assert res.restored == [str(png)] and png.read_bytes() == b"png original"
 
 
 class TestOutputsAsideKeepsGoing:
-    """Uma saída que fica não impede as seguintes da mesma execução de saírem."""
+    """An output that stays does not prevent the removal of the next ones of the same run."""
 
     def _run(self, tmp_path: Path) -> tuple[Path, list[tuple[Path, Path]]]:
         base = tmp_path / "base"
@@ -1847,7 +1857,7 @@ class TestOutputsAsideKeepsGoing:
         base, pairs = self._run(tmp_path)
         _file(pairs[0][0], b"different avi in its place")
         self._second_comes_back(base, pairs)
-        assert pairs[0][1].exists()  # a saída do primeiro fica
+        assert pairs[0][1].exists()  # the output of the first one stays
 
     def test_first_output_already_gone(self, tmp_path: Path) -> None:
         base, pairs = self._run(tmp_path)
@@ -1856,7 +1866,7 @@ class TestOutputsAsideKeepsGoing:
 
     def test_first_output_changed(self, tmp_path: Path) -> None:
         base, pairs = self._run(tmp_path)
-        pairs[0][1].write_bytes(b"editado pelo usuario")
+        pairs[0][1].write_bytes(b"edited by the user")
         self._second_comes_back(base, pairs)
 
     def test_first_output_fails_to_move(
@@ -1884,7 +1894,8 @@ class TestOutputsAsideKeepsGoing:
 
 class TestOutputsAsideAfterABadOriginal:
     def test_a_damaged_first_original_does_not_stop_the_second(self, tmp_path: Path) -> None:
-        """O original do primeiro foi alterado na pasta de originais: ele fica; o segundo volta."""
+        """The original of the first one was changed in the folder of kept files: it stays; the
+        second comes back."""
         base = tmp_path / "base"
         trash = Trash(base, "r1")
         pairs = []

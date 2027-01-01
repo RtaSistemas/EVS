@@ -1,15 +1,15 @@
 """
-Manifesto das ferramentas externas do EmuPipeline.
+Manifest of the external tools of EmuPipeline.
 
-Cada ferramenta diz:
-  - quais executáveis fornece e com que nomes pode estar no PATH;
-  - como ler a versão;
-  - quais steps a usam (e se o step não roda sem ela);
-  - de onde baixar a versão mais nova (se houver binário portátil);
-  - o nome do pacote em cada família de distro, para quem prefere o sistema;
-  - pastas de instalações manuais conhecidas (ex.: scripts que instalam em /opt/<ferramenta>).
+Each tool tells:
+  - which executables it gives, and their possible names in the PATH;
+  - how to read the version;
+  - which steps use it (and if the step does not run without it);
+  - where to download the newest version (if there is a portable program);
+  - the name of the package in each family of distributions, for a person who prefers the system;
+  - folders of known manual installations (example: scripts that install in /opt/<tool>).
 
-Só HTTPS e fontes declaradas aqui. Nada vem de entrada do usuário.
+Only HTTPS and the sources declared here. Nothing comes from an input of the user.
 """
 
 from __future__ import annotations
@@ -20,40 +20,40 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True, slots=True)
 class Binary:
-    """Um executável fornecido por uma ferramenta."""
+    """An executable that a tool gives."""
 
-    name: str  # nome do link em bin/ e nome procurado no PATH
-    aliases: tuple[str, ...] = ()  # outros nomes aceitos no PATH (ex.: DolphinTool)
+    name: str  # name of the link in bin/ and name to search in the PATH
+    aliases: tuple[str, ...] = ()  # other accepted names in the PATH (example: DolphinTool)
 
 
 @dataclass(frozen=True, slots=True)
 class Source:
     """
-    De onde baixar a ferramenta.
+    Where to download the tool.
 
     kind:
-      github     — releases de um repositório; `asset` é regex do nome do arquivo
-      npm        — pacote do registro npm (binário pronto dentro do .tgz)
+      github     — releases of a repository; `asset` is a regex of the name of the file
+      npm        — package of the npm registry (ready program in the .tgz)
     format:
       tar | zip | appimage | npm
     """
 
     kind: str
-    location: str  # "dono/repo", nome do pacote npm, ou URL da página
-    asset: str = ""  # regex; o grupo nomeado "version" (se houver) dá a versão
+    location: str  # "owner/repo", name of the npm package, or URL of the page
+    asset: str = ""  # regex; the named group "version" (if there is one) gives the version
     format: str = "tar"
-    checksums_asset: str | None = None  # arquivo "sha256  nome" publicado na release
-    fallback_url: str | None = None  # URL fixa usada se a API não responder
+    checksums_asset: str | None = None  # file "sha256  name" published in the release
+    fallback_url: str | None = None  # fixed URL, used if the API does not answer
     fallback_version: str = "latest"
 
 
 @dataclass(frozen=True, slots=True)
 class Pin:
     """
-    Versão testada de uma ferramenta, com o SHA-256 do arquivo (WO-001 T9, D4).
+    Tested version of a tool, with the SHA-256 of the file (WO-001 T9, D4).
 
-    `emupipeline tools install` usa esta versão por padrão; `--latest` busca a
-    mais nova. Os hashes foram calculados dos arquivos baixados (ver PINNED_AT).
+    `emupipeline tools install` uses this version by default; `--latest` gets the newest one. The
+    hashes were calculated from the downloaded files (see PINNED_AT).
     """
 
     version: str
@@ -65,63 +65,63 @@ class Pin:
 @dataclass(frozen=True)
 class DataPack:
     """
-    Dados que a ferramenta precisa (ex.: modelos do upscaler), sempre fixados.
+    Data that the tool needs (example: models of the upscaler), always pinned.
 
-    Baixado com SHA-256 conferido; do arquivo, só a pasta `member` (em qualquer
-    profundidade) vai para `<versão>/<dest>`. Sem checksum não existe pacote.
+    Downloaded with a checked SHA-256. From the archive, only the folder `member` (at any depth)
+    goes to `<version>/<dest>`. There is no package without a checksum.
     """
 
     url: str
     filename: str
     sha256: str
-    member: str  # nome da pasta dentro do arquivo
-    dest: str  # pasta dentro da versão instalada
+    member: str  # name of the folder in the archive
+    dest: str  # folder in the installed version
 
 
-# Quando os hashes abaixo foram conferidos (download + sha256sum).
+# When the hashes below were checked (download + sha256sum).
 PINNED_AT = "2026-12-04"
 
 
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
-    """Uma ferramenta externa."""
+    """An external tool."""
 
     id: str
     label: str
     description: str
     binaries: tuple[Binary, ...]
-    used_by: tuple[str, ...] = ()  # IDs de steps (ou "catalog")
-    needed_by: tuple[str, ...] = ()  # steps que não funcionam sem ela
+    used_by: tuple[str, ...] = ()  # IDs of steps (or "catalog")
+    needed_by: tuple[str, ...] = ()  # steps that do not operate without it
     version_args: tuple[str, ...] = ("--version",)
     version_regex: str = r"(\d+(?:\.\d+)+)"
     min_version: str | None = None
     source: Source | None = None
-    packages: dict[str, str] = field(default_factory=dict)  # família → comando
-    legacy_paths: tuple[str, ...] = ()  # instalações manuais conhecidas
-    slim: bool = False  # instala só os executáveis (e a licença), não o pacote inteiro
-    pinned: Pin | None = None  # versão testada (só x86_64; em outra arquitetura: None)
-    data: tuple[DataPack, ...] = ()  # dados fixados instalados junto (ex.: modelos)
+    packages: dict[str, str] = field(default_factory=dict)  # family → command
+    legacy_paths: tuple[str, ...] = ()  # known manual installations
+    slim: bool = False  # installs only the executables (and the license), not the full package
+    pinned: Pin | None = None  # tested version (only x86_64; for a different architecture: None)
+    data: tuple[DataPack, ...] = ()  # pinned data installed with it (example: models)
     notes: str = ""
 
     @property
     def installable(self) -> bool:
-        """True se o EmuPipeline sabe baixar esta ferramenta."""
+        """True if EmuPipeline can download this tool."""
         return self.source is not None
 
     @property
     def primary(self) -> Binary:
-        """Executável principal (usado para ler a versão)."""
+        """Main executable (used to read the version)."""
         return self.binaries[0]
 
 
 def machine_arch() -> str:
-    """'x86_64' ou 'aarch64' (outros valores voltam como o sistema informa)."""
+    """'x86_64' or 'aarch64' (other values come back as the system tells them)."""
     m = platform.machine().lower()
     return {"amd64": "x86_64", "arm64": "aarch64"}.get(m, m)
 
 
 def _arch_words() -> tuple[str, str, str]:
-    """(btbn, npm, 7zip) — como cada projeto chama a arquitetura."""
+    """(btbn, npm, 7zip) — how each project names the architecture."""
     if machine_arch() == "aarch64":
         return "linuxarm64", "arm64", "arm64"
     return "linux64", "x64", "x64"
@@ -130,11 +130,11 @@ def _arch_words() -> tuple[str, str, str]:
 _NPM = "https://registry.npmjs.org/@emmercm"
 _GH = "https://github.com"
 
-# Versões testadas para x86_64, com o SHA-256 do arquivo baixado. Sem pin aqui:
-# ffmpeg (BtbN só publica builds diários "latest") e igir (nome do arquivo da
-# release não conferido). ImageMagick: AppImage com versão nos releases do GitHub
-# (a libwebp embutida é a do Ubuntu com a correção do CVE-2023-4863: mesmo .text). Para esses
-# vale a versão mais nova, e só se a fonte publicar checksum (D4).
+# Tested versions for x86_64, with the SHA-256 of the downloaded file. Without a pin here: ffmpeg
+# (BtbN publishes only daily "latest" builds) and igir (name of the file of the release not
+# checked). ImageMagick: AppImage with a version in the releases of GitHub (its libwebp is the one
+# of Ubuntu with the correction of CVE-2023-4863: same .text). For the ones without a pin, the
+# newest version is used, and only if the source publishes a checksum (D4).
 PINS_X64: dict[str, Pin] = {
     "chdman": Pin(
         "0.289.0",
@@ -142,7 +142,7 @@ PINS_X64: dict[str, Pin] = {
         "chdman-linux-x64-0.289.0.tgz",
         "aafad6be5d6fe078de3bcba38d9923273c37e193b83bd5c222974d7900ea41ff",
     ),
-    # 0.2603.4 a 0.2606.2 caem (SIGSEGV) ao converter para RVZ. Antes de subir a versão:
+    # 0.2603.4 to 0.2606.2 crash (SIGSEGV) in a conversion to RVZ. Before you change the version:
     # tests/integration/test_compress_real.py::test_dolphin_tool_does_not_crash.
     "dolphin-tool": Pin(
         "0.2512.1",
@@ -179,9 +179,9 @@ PINS_X64: dict[str, Pin] = {
 }
 
 
-# Modelos do upscaler: a pasta models/ do Real-ESRGAN-ncnn-vulkan 20220424
-# (realesrgan-x4plus, realesrgan-x4plus-anime, realesr-animevideov3-x2/x3/x4).
-# O binário que vem junto não é usado: o upscaler é o upscayl-bin (D13).
+# Models of the upscaler: the folder models/ of Real-ESRGAN-ncnn-vulkan 20220424 (realesrgan-x4plus,
+# realesrgan-x4plus-anime, realesr-animevideov3-x2/x3/x4). The program that comes with it is not
+# used: the upscaler is upscayl-bin (D13).
 UPSCALE_MODELS = DataPack(
     url=f"{_GH}/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
     "realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
@@ -193,7 +193,7 @@ UPSCALE_MODELS = DataPack(
 
 
 def _tools() -> tuple[ToolSpec, ...]:
-    """Ferramentas com o pin da arquitetura atual (só x86_64 tem pins)."""
+    """Tools with the pin of the current architecture (only x86_64 has pins)."""
     from dataclasses import replace
 
     tools = _base_tools()
@@ -235,7 +235,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 "arch": "sudo pacman -S ffmpeg",
             },
             legacy_paths=("/opt/ffmpeg/ffmpeg", "/opt/ffmpeg/ffprobe"),
-            slim=True,  # o pacote traz ffplay, docs e manpages (~500 MB); só usamos 2 programas
+            slim=True,  # the package has ffplay, docs, and manpages (~500 MB); we use only 2 programs
         ),
         ToolSpec(
             id="igir",
@@ -248,7 +248,8 @@ def _base_tools() -> tuple[ToolSpec, ...]:
             source=Source(
                 kind="github",
                 location="emmercm/igir",
-                # Nomes de arquivo mudam entre versões; aceita qualquer asset Linux da arquitetura.
+                # The names of the files change between versions; any Linux asset of the
+                # architecture is accepted.
                 asset=r"(?i)linux.*("
                 + ("arm64|aarch64" if npm_arch == "arm64" else "x64|amd64|x86_64")
                 + r").*\.(tar\.gz|zip)$",
@@ -398,7 +399,7 @@ _BY_ID: dict[str, ToolSpec] = {t.id: t for t in TOOLS}
 
 
 def get_tool(tool_id: str) -> ToolSpec:
-    """Ferramenta pelo ID. Levanta KeyError com a lista de IDs válidos."""
+    """Tool by its ID. Raises KeyError with the list of valid IDs."""
     try:
         return _BY_ID[tool_id]
     except KeyError:
@@ -406,7 +407,7 @@ def get_tool(tool_id: str) -> ToolSpec:
 
 
 def tool_for_binary(binary: str) -> ToolSpec | None:
-    """Ferramenta que fornece um executável (pelo nome ou apelido)."""
+    """Tool that gives an executable (by its name or other name)."""
     for tool in TOOLS:
         for b in tool.binaries:
             if binary == b.name or binary in b.aliases:

@@ -1,6 +1,6 @@
 """
-Triagem de imagens (EVS-WO-003 T8, D10–D12): classes e duplicatas a partir das
-medidas do ImageMagick (core.imaging). Só lê e relata; nunca muda imagem.
+Triage of pictures (EVS-WO-003 T8, D10–D12): classes and duplicates from the measures of ImageMagick
+(core.imaging). It only reads and reports; it never changes a picture.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Thresholds:
-    """Limites das classes (config: imaging.triage)."""
+    """Limits of the classes (config: imaging.triage)."""
 
     min_long_side: int = 640
     blank_stddev: float = 0.02
@@ -31,18 +31,18 @@ class Thresholds:
 
     @classmethod
     def from_config(cls, cfg: Any) -> Thresholds:
-        """Os limites de `imaging.triage` do config."""
+        """The limits of `imaging.triage` of the config."""
         return cls(**{f.name: getattr(cfg, f.name) for f in fields(cls)})
 
 
-# Um ícone pequeno num fundo transparente varia pouco no total, mas não é uma imagem vazia.
+# A small icon on a transparent background changes little in total, but it is not a blank picture.
 _BLANK_CONTRAST = 0.2
 
 
 def classify(s: ImageStats, t: Thresholds) -> list[str]:
-    """Classes da imagem, em ordem alfabética ([] = nada a apontar)."""
+    """Classes of the picture, in alphabetical order ([] = nothing to report)."""
     if s.stddev < t.blank_stddev and s.contrast < _BLANK_CONTRAST:
-        return ["blank"]  # vazia: "borrada" ou "pequena" seria ruído
+        return ["blank"]  # blank: "blurry" or "small" would be noise
     classes = []
     if max(s.width, s.height) < t.min_long_side:
         classes.append("small")
@@ -55,8 +55,8 @@ def classify(s: ImageStats, t: Thresholds) -> list[str]:
 
 def dhash(look: bytes) -> int:
     """
-    Hash perceptual de 64 bits (dHash) da imagem 16x16 (`ImageStats.look`): cada bit diz se
-    um ponto é mais claro que o segundo à direita. Imagens parecidas têm hashes próximos.
+    Perceptual hash of 64 bits (dHash) of the 16x16 picture (`ImageStats.look`): each bit tells if a
+    point is lighter than the second one to its right. Similar pictures have hashes that are near.
     """
     light = [r + g + b for r, g, b in zip(look[:256], look[256:512], look[512:], strict=True)]
     bits = 0
@@ -66,18 +66,18 @@ def dhash(look: bytes) -> int:
     return bits
 
 
-_SAME_LOOK = 0.1  # diferença ÷ variação da própria imagem: cópias medem até 0,06
-_SAME_SHAPE = 1.05  # largura ÷ altura: até 5% de diferença
+_SAME_LOOK = 0.1  # difference ÷ variation of the picture itself: copies measure up to 0.06
+_SAME_SHAPE = 1.05  # width ÷ height: up to 5% of difference
 
 
 @dataclass(frozen=True)
 class _Look:
-    """O que se compara de uma imagem, calculado uma vez."""
+    """What is compared of a picture, calculated one time."""
 
     shape: float
     hash: int
     pixels: tuple[int, ...]
-    spread: float  # distância da imagem à sua própria cor média
+    spread: float  # distance from the picture to its own average color
 
     @classmethod
     def of(cls, s: ImageStats) -> _Look:
@@ -87,21 +87,23 @@ class _Look:
         return cls(s.width / s.height, dhash(s.look), tuple(s.look), math.dist(s.look, average))
 
     def same(self, other: _Look) -> bool:
-        """A mesma imagem, talvez em outro tamanho ou formato?"""
+        """The same picture, possibly in a different size or format?"""
         if max(self.shape, other.shape) > _SAME_SHAPE * min(self.shape, other.shape):
             return False
         limit = _SAME_LOOK * min(self.spread, other.spread)
-        if abs(self.spread - other.spread) > limit:  # a distância dos pixels nunca é menor que isto
+        if (
+            abs(self.spread - other.spread) > limit
+        ):  # the distance of the pixels is never smaller than this
             return False
         return math.dist(self.pixels, other.pixels) <= limit
 
 
 def _candidates(hashes: list[int], max_distance: int) -> Iterator[tuple[int, int]]:
     """
-    Pares com até `max_distance` bits diferentes (um par pode vir mais de uma vez).
+    Pairs with up to `max_distance` different bits (a pair can come more than one time).
 
-    Com o hash cortado em `max_distance + 1` pedaços, um par desses tem um pedaço igual:
-    só quem divide um pedaço é comparado.
+    With the hash cut in `max_distance + 1` parts, such a pair has one equal part: only the ones
+    with an equal part are compared.
     """
     cuts = [64 * n // (max_distance + 1) for n in range(max_distance + 2)]
     for low, high in itertools.pairwise(cuts):
@@ -116,10 +118,10 @@ def _candidates(hashes: list[int], max_distance: int) -> Iterator[tuple[int, int
 
 def duplicate_groups(stats: dict[str, ImageStats], max_distance: int) -> list[list[str]]:
     """
-    Grupos da mesma imagem (em outro tamanho, formato ou qualidade), ordenados.
+    Groups of the same picture (in a different size, format, or quality), sorted.
 
-    O hash só escolhe as candidatas: nele, desenhos diferentes sobre um fundo liso são
-    iguais. Quem decide é a comparação dos pixels.
+    The hash only selects the candidates: different drawings on a smooth background have the same
+    hash. The comparison of the pixels decides.
     """
     keys = sorted(stats)
     looks = [_Look.of(stats[k]) for k in keys]
@@ -148,20 +150,21 @@ _CACHE_QUERY = (
 
 
 def cache_get(base_dir: Path, sha256: str, magick: str) -> ImageStats | None:
-    """Medidas guardadas para este conteúdo e esta versão do ImageMagick."""
+    """Measures kept for these contents and this version of ImageMagick."""
     with state.connect(base_dir) as conn:
         row = conn.execute(_CACHE_QUERY, (sha256, magick)).fetchone()
     return _from_row(row)
 
 
 def _cache_peek(base_dir: Path, sha256: str, magick: str) -> ImageStats | None:
-    """Como `cache_get`, sem criar nem migrar o banco (simular e auditar não gravam nada)."""
+    """As `cache_get`, and it does not make or migrate the database (simulate and audit write
+    nothing)."""
     if not state.state_path(base_dir).exists():
         return None
     try:
         with state.read_only(base_dir) as conn:
             row = conn.execute(_CACHE_QUERY, (sha256, magick)).fetchone()
-    except sqlite3.OperationalError:  # banco de uma versão sem a tabela
+    except sqlite3.OperationalError:  # database of a version without the table
         return None
     return _from_row(row)
 
@@ -176,7 +179,7 @@ def _from_row(row: tuple[Any, ...] | None) -> ImageStats | None:
 
 
 def cache_put(base_dir: Path, sha256: str, magick: str, s: ImageStats) -> None:
-    """Guarda as medidas (substitui se já houver)."""
+    """Keep the measures (replace them if they exist)."""
     with state.connect(base_dir) as conn:
         conn.execute(
             "INSERT OR REPLACE INTO image_measures VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -200,10 +203,10 @@ def facts(
     path: Path, base_dir: Path, *, parallel: bool = False, store: bool = True
 ) -> tuple[ImageStats, bool]:
     """
-    Medidas de `path`, do cache quando o conteúdo já foi medido.
+    Measures of `path`, from the cache when the contents were measured before.
 
-    Devolve (medidas, veio_do_cache). Usado pela triagem e pela rota do upscale.
-    `store=False` (simular, auditar): lê o cache se existir e não grava nada.
+    Return (measures, from_the_cache). The triage and the route of the upscale use it. `store=False`
+    (simulate, audit): reads the cache if it exists and writes nothing.
     """
     from emupipeline.core import imaging
     from emupipeline.core.hashing import file_sha256

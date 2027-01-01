@@ -1,8 +1,8 @@
 """
-Contrato de interface para todos os steps do pipeline.
+Interface contract for all the steps of the pipeline.
 
-Usa Protocol (tipagem estrutural) ao invés de ABC nominal —
-steps externos podem satisfazer a interface sem herdar de BaseProcessor.
+It uses a Protocol (structural types), not a nominal ABC: external steps can satisfy the interface
+and do not have to inherit from BaseProcessor.
 """
 
 from __future__ import annotations
@@ -13,43 +13,45 @@ from typing import Any, Protocol, runtime_checkable
 
 @dataclass(frozen=True)
 class After:
-    """Este step rende mais depois de outro (a ordem ao contrário gera aviso, não recusa)."""
+    """This step is better after a different one (the opposite sequence causes a warning, not a
+    refusal)."""
 
-    step: str  # id do step que deve vir antes
-    why: str  # o que acontece na ordem errada
+    step: str  # id of the step that must come first
+    why: str  # what occurs in the incorrect sequence
 
 
 @dataclass(frozen=True)
 class StepMeta:
-    """Metadados declarativos de um step — sem instanciação da classe."""
+    """Declared metadata of a step, without an instance of the class."""
 
-    id: str  # nome único, também no terminal (--step): "dat_split"
-    label: str  # rótulo no menu: "Split DAT por driver"
-    group: str  # grupo no menu: "ROMs & DATs"
-    description: str  # exibido em --help
-    requires_dat: bool = False  # se True, DatMaster é passado via run(dat=...)
-    pipeline_order: int = 999  # ordem no pipeline completo; 999 = excluído
-    # True se o step escreve, move ou apaga arquivos do usuário. Exige testes nos
-    # 3 modos e guarda de modo antes de I/O (tests/conventions/test_rules.py).
+    id: str  # unique name, also in the terminal (--step): "dat_split"
+    label: str  # label in the menu: "Divide the DAT by driver"
+    group: str  # group in the menu: "ROMs & DATs"
+    description: str  # shown in --help
+    requires_dat: bool = False  # if True, DatMaster is given with run(dat=...)
+    pipeline_order: int = 999  # position in the full pipeline; 999 = excluded
+    # True if the step writes, moves, or deletes files of the user. It needs tests in the 3 modes,
+    # and a guard of the mode before the I/O (tests/conventions/test_rules.py).
     destructive: bool = False
-    # Campos do config com a pasta ou o arquivo de entrada ("paths.images"): sem ele o
-    # step não tem o que fazer, e o painel avisa antes de rodar.
+    # Fields of the config with the input folder or file ("paths.images"): without it the step has
+    # nothing to do, and the panel tells this before the run.
     needs: tuple[str, ...] = ()
-    # Lugar na sequência recomendada, também dos manuais (None: o mesmo de pipeline_order).
+    # Place in the recommended sequence, also for the manual ones (None: the same as
+    # pipeline_order).
     position: int | None = None
     after: tuple[After, ...] = ()
 
     @property
     def place(self) -> int:
-        """Lugar na sequência recomendada."""
+        """Place in the recommended sequence."""
         return self.pipeline_order if self.position is None else self.position
 
 
 @runtime_checkable
 class StepProtocol(Protocol):
-    """Contrato mínimo que todo step deve satisfazer."""
+    """Minimum contract that each step must satisfy."""
 
-    meta: StepMeta  # atributo de CLASSE (não instância)
+    meta: StepMeta  # attribute of the CLASS (not of the instance)
 
     def run(self, **kwargs: Any) -> None: ...
     def get_stats(self) -> dict[str, int]: ...

@@ -1,20 +1,20 @@
 """
-Configuração: `load_config()` lê e valida (EVS-WO-001 T13b; banco pela EVS-WO-006).
+Configuration: `load_config()` reads and validates (EVS-WO-001 T13b; database from EVS-WO-006).
 
-A configuração mora num banco SQLite com histórico (`core.settings`, D23); o
-painel e `emupipeline config` gravam nele. O config.yaml antigo só é importado.
+The configuration is in a SQLite database with a history (`core.settings`, D23). The panel and
+`emupipeline config` write to it. The old config.yaml is only imported.
 
-- `parse(raw, origin)`: migra versões antigas, resolve caminhos e valida. Recusa
-  com `ConfigError`, um campo por erro.
-- `load_config()`: a versão atual do banco (`load_config(path)`: um arquivo).
-- `get_config()`: o config do processo, carregado na primeira chamada (nunca na
-  importação). Quem carrega são os pontos de entrada (cli, painel, catálogo,
-  ferramentas); o `Pipeline` congela o config de cada execução no `RunContext`.
-- `reload_config()`: carrega de novo para as próximas execuções. Uma execução em
-  andamento continua com o config com que começou.
-- `cfg`: nome antigo, mantido por uma versão. Emite DeprecationWarning.
+- `parse(raw, origin)`: migrates old versions, resolves paths, and validates. It refuses with
+  `ConfigError`, one field for each error.
+- `load_config()`: the current version of the database (`load_config(path)`: a file).
+- `get_config()`: the config of the process, loaded at the first call (never at the import). The
+  entry points load it (cli, panel, catalog, tools); the `Pipeline` keeps the config of each run in
+  the `RunContext`.
+- `reload_config()`: loads again for the next runs. A run in progress continues with the config of
+  its start.
+- `cfg`: old name, which stays for one version. It gives a DeprecationWarning.
 
-Caminhos relativos em `paths` são resolvidos contra `global.base_dir`.
+Relative paths in `paths` are resolved against `global.base_dir`.
 """
 
 from __future__ import annotations
@@ -37,12 +37,12 @@ from emupipeline.core.config_schema import (
     load_and_validate,
 )
 
-# Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
+# Version of the format of the configuration. A configuration newer than the code is refused.
 SCHEMA_VERSION = 10
 
 
 class _Refused(Exception):
-    """Uma migração não consegue decidir sozinha (vira ConfigError)."""
+    """A migration cannot decide alone (it becomes a ConfigError)."""
 
     def __init__(self, field: str, value: Any, message: str) -> None:
         super().__init__(message)
@@ -54,7 +54,7 @@ def _migrate_0_to_1(raw: dict[str, Any]) -> str:
     return "config without schema_version: used as version 0 and read as version 1"
 
 
-# Valor padrão antigo de cada chave: igual a ele, não há nada a mover.
+# Old default value of each key: if it is equal, there is nothing to move.
 _OLD_BINARY_DEFAULTS = {
     "chdman_bin": "chdman",
     "dolphin_bin": "DolphinTool",
@@ -63,7 +63,7 @@ _OLD_BINARY_DEFAULTS = {
 
 
 def _migrate_1_to_2(raw: dict[str, Any]) -> str:
-    """Caminhos de programa espalhados → tools.<id>.path (EVS-WO-003 T3)."""
+    """Separate paths of programs → tools.<id>.path (EVS-WO-003 T3)."""
     from emupipeline.core.config_schema import MOVED_BINARY_KEYS
 
     raw["schema_version"] = 2
@@ -99,7 +99,7 @@ def _engine_to_model(up: dict[str, Any]) -> list[str]:
         up["model"] = "realesrgan-x4plus-anime"
         return ["upscale.engine waifu2x → upscale.model realesrgan-x4plus-anime"]
     if engine == "realesrgan":
-        # O realesrgan-ncnn-vulkan sem -n usava o realesr-animevideov3 da escala pedida.
+        # realesrgan-ncnn-vulkan without -n used the realesr-animevideov3 of the requested scale.
         up["model"] = f"realesr-animevideov3-x{scale}"
         return [
             f"upscale.engine realesrgan → upscale.model realesr-animevideov3-x{scale} (the "
@@ -109,7 +109,7 @@ def _engine_to_model(up: dict[str, Any]) -> list[str]:
 
 
 def _migrate_2_to_3(raw: dict[str, Any]) -> str:
-    """Um upscaler só (upscayl-bin): engine → model (EVS-WO-003 T6)."""
+    """One upscaler only (upscayl-bin): engine → model (EVS-WO-003 T6)."""
     raw["schema_version"] = 3
     up = raw.get("upscale")
     up = up if isinstance(up, dict) else {}
@@ -135,7 +135,7 @@ def _migrate_2_to_3(raw: dict[str, Any]) -> str:
 
 
 def _migrate_3_to_4(raw: dict[str, Any]) -> str:
-    """Nitidez do upscale vira preset: upscale.post_preset (EVS-WO-003 T10)."""
+    """The sharpening of the upscale becomes a preset: upscale.post_preset (EVS-WO-003 T10)."""
     raw["schema_version"] = 4
     up = raw.get("upscale")
     if not isinstance(up, dict) or not ({"post_process", "unsharp"} & set(up)):
@@ -159,7 +159,7 @@ def _migrate_3_to_4(raw: dict[str, Any]) -> str:
 
 
 def _migrate_4_to_5(raw: dict[str, Any]) -> str:
-    """Uma pasta por mídia; trabalho no lugar (EVS-WO-005 T1)."""
+    """One folder for each type of media; work in place (EVS-WO-005 T1)."""
     raw["schema_version"] = 5
     notes = []
     paths = raw.get("paths")
@@ -190,7 +190,7 @@ def _migrate_4_to_5(raw: dict[str, Any]) -> str:
 
 
 def _migrate_5_to_6(raw: dict[str, Any]) -> str:
-    """`roms.organize_subfolders` passou a funcionar (D30): ligada antes, não fazia nada."""
+    """`roms.organize_subfolders` started to operate (D30): before, it did nothing when it was on."""
     raw["schema_version"] = 6
     roms = raw.get("roms")
     if isinstance(roms, dict) and roms.pop("organize_subfolders", False):
@@ -198,17 +198,17 @@ def _migrate_5_to_6(raw: dict[str, Any]) -> str:
             "roms.organize_subfolders is now off: before, it did nothing; now it would make "
             "one folder for each driver (set it to on again if you want this)"
         )
-    return ""  # nada a dizer
+    return ""  # nothing to tell
 
 
 def _without_device(name: Any, user: dict[str, Any]) -> Any:
-    """normalizar_capa_deck/_tv → normalizar_capa (um preset seu com o nome antigo fica)."""
+    """normalizar_capa_deck/_tv → normalizar_capa (your own preset with the old name stays)."""
     old = isinstance(name, str) and name.startswith("normalizar_") and name not in user
     return name.removesuffix("_deck").removesuffix("_tv") if old else name
 
 
 def _dict_at(raw: dict[str, Any], *keys: str) -> dict[str, Any]:
-    """O dicionário em `keys`; um vazio (solto) se não houver."""
+    """The dictionary in `keys`; an empty (loose) one if it does not exist."""
     data: Any = raw
     for key in keys:
         data = data.get(key) if isinstance(data, dict) else None
@@ -216,7 +216,8 @@ def _dict_at(raw: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 
 def _migrate_6_to_7(raw: dict[str, Any]) -> str:
-    """Saíram: apagar de vez, a cópia do step compare_folders, o step de KPI e o tamanho `deck` (D34)."""
+    """Removed: permanent deletion, the copy of the step compare_folders, the KPI step, the size
+    `deck` (D34)."""
     raw["schema_version"] = 7
     notes = []
     if _dict_at(raw, "safety").pop("delete_mode", None) == "permanent":
@@ -247,11 +248,11 @@ def _migrate_6_to_7(raw: dict[str, Any]) -> str:
     return "; ".join(notes)
 
 
-# versão de origem → migração para a seguinte (em memória; o arquivo não muda)
+# source version → migration to the next one (in memory; the file does not change)
 def _migrate_7_to_8(raw: dict[str, Any]) -> str:
-    """O padrão passou a ser a divisão do ES-DE; quem já tinha config fica como estava (D36)."""
+    """The default is now the structure of ES-DE; an existing config stays as it was (D36)."""
     raw["schema_version"] = 8
-    _dict_at(raw, "ports").pop("rename_plus_folders", None)  # nenhum step a lia
+    _dict_at(raw, "ports").pop("rename_plus_folders", None)  # no step read it
     if raw.get("images") is None:
         raw["images"] = {}
     if not isinstance(raw["images"], dict) or "organization_mode" in raw["images"]:
@@ -261,7 +262,7 @@ def _migrate_7_to_8(raw: dict[str, Any]) -> str:
 
 
 def _migrate_8_to_9(raw: dict[str, Any]) -> str:
-    """A nitidez da triagem passou a ser medida de outro jeito: os limites antigos não servem."""
+    """The sharpness of the triage is now measured in a different way: the old limits are not valid."""
     raw["schema_version"] = 9
     limits = _dict_at(_dict_at(raw, "imaging"), "triage")
     old = {"blur_sharpness": 0.005, "pixel_art_min_sharpness": 0.05}
@@ -310,7 +311,7 @@ _MIGRATIONS = {
 
 
 class AppConfig:
-    """Config carregado. Imutável: para mudar, grave outra versão e carregue de novo."""
+    """Loaded config. Immutable: to change it, save a different version and load it again."""
 
     __slots__ = ("_notes", "_origin", "_revision", "_schema")
 
@@ -328,37 +329,37 @@ class AppConfig:
 
     @property
     def schema(self) -> ConfigSchema:
-        """O schema validado (pydantic)."""
+        """The validated schema (pydantic)."""
         return self._schema
 
     @property
     def origin(self) -> str:
-        """De onde veio: o banco (com a versão) ou o arquivo lido."""
+        """Its origin: the database (with the version) or the file."""
         return self._origin
 
     @property
     def revision(self) -> int | None:
-        """Versão no banco de configurações (None: lido de um arquivo)."""
+        """Version in the settings database (None: read from a file)."""
         return self._revision
 
     @property
     def notes(self) -> tuple[str, ...]:
-        """O que a migração em memória mudou (vazio se nada)."""
+        """What the migration in memory changed (empty if nothing)."""
         return self._notes
 
     @property
     def base_dir(self) -> Path:
-        """global.base_dir resolvido."""
+        """The resolved global.base_dir."""
         base: Path = self._schema.global_.base_dir
         return base
 
     def get(self, section: str, key: str | None = None, default: Any = None) -> Any:
         """
-        Acesso compatível com a v4.
+        Access that is compatible with v4.
 
         config.get("global", "threads")  → int
         config.get("paths", "dat_file")  → Path
-        config.get("images")             → sub-objeto com atributos
+        config.get("images")             → sub-object with attributes
         """
         obj = getattr(self._schema, "global_" if section == "global" else section, None)
         if obj is None:
@@ -368,7 +369,7 @@ class AppConfig:
         return getattr(obj, key, default)
 
     def __getstate__(self) -> dict[str, Any]:
-        """AppConfig atravessa processos (ExecutorType.PROCESS)."""
+        """AppConfig goes between processes (ExecutorType.PROCESS)."""
         return {
             "schema": self._schema,
             "origin": self._origin,
@@ -383,21 +384,21 @@ class AppConfig:
         self._revision = state["revision"]
 
 
-# Começo das notas sobre um config.yaml antigo: o log mostra como aviso.
+# Start of the notes about an old config.yaml: the log shows them as a warning.
 LEGACY_NOTE = "old config.yaml:"
 
 
 class NotConfigured(FileNotFoundError):
-    """Ainda não há configuração: nem no banco, nem um config.yaml antigo para importar."""
+    """There is no configuration yet: not in the database, and no old config.yaml to import."""
 
 
 def legacy_config_path() -> Path | None:
     """
-    O config.yaml antigo que EMUPIPELINE_CONFIG aponta, se houver.
+    The old config.yaml that EMUPIPELINE_CONFIG points to, if it exists.
 
-    O ./config.yaml da pasta atual não é importado sozinho: a pasta atual pode ser
-    um pacote baixado, e o arquivo poderia apontar tools.<id>.path para um programa
-    qualquer. Para usá-lo: `emupipeline config import config.yaml`.
+    The ./config.yaml of the current folder is not imported automatically. The current folder can be
+    a downloaded package, and the file could point tools.<id>.path to any program. To use it:
+    `emupipeline config import config.yaml`.
     """
     env = os.environ.get("EMUPIPELINE_CONFIG")
     if env:
@@ -409,7 +410,7 @@ def legacy_config_path() -> Path | None:
 
 
 def read_file(path: Path) -> dict[str, Any]:
-    """Lê um config em arquivo: JSON (exportado) ou YAML (o formato antigo)."""
+    """Read a config from a file: JSON (exported) or YAML (the old format)."""
     text = Path(path).read_text(encoding="utf-8")
     raw = json.loads(text) if Path(path).suffix.lower() == ".json" else yaml.safe_load(text)
     if raw is None:
@@ -421,31 +422,32 @@ def read_file(path: Path) -> dict[str, Any]:
 
 def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any], list[str]]:
     """
-    Migra, resolve e valida, sem mexer em `raw`.
+    Migrate, resolve, and validate, without a change to `raw`.
 
-    Devolve o schema, os dados migrados (o que se guarda, com `schema_version`) e
-    as notas da migração. Recusa com `ConfigError` (campo por campo).
+    Return the schema, the migrated data (what is kept, with `schema_version`), and the notes of the
+    migration. Refuse with `ConfigError` (field by field).
     """
     migrated = copy.deepcopy(raw)
     notes = _migrate(migrated, origin)
     work = copy.deepcopy(migrated)
 
-    # Resolve caminhos relativos em `paths` contra base_dir
+    # Resolve the relative paths of `paths` from base_dir
     for section in ("global", "paths"):
         if work.get(section) is not None and not isinstance(work[section], dict):
             raise ConfigError(origin, [FieldError(section, work[section], "must be a dictionary")])
     base_dir_raw = (work.get("global") or {}).get("base_dir", "~/emupipeline")
-    # $VAR como no schema (config_schema._expand_path) e em core.paths.resolve_user_path.
+    # $VAR as in the schema (config_schema._expand_path) and in core.paths.resolve_user_path.
     base = Path(os.path.expandvars(str(base_dir_raw))).expanduser().resolve()
     paths_raw = work["paths"] = work.get("paths") or {}
     for key, field in PathsConfig.model_fields.items():
-        if field.default is not None:  # a pasta padrão também parte do base_dir
+        if field.default is not None:  # the default folder also starts from the base_dir
             paths_raw.setdefault(key, str(field.default))
     for key, val in paths_raw.items():
-        # Vazio fica como está: o schema recusa (base / "" seria o próprio base_dir).
+        # An empty value stays as it is: the schema refuses it (base / "" would be the base_dir
+        # itself).
         if not (isinstance(val, str) and val.strip()):
             continue
-        # $VAR primeiro (como core.paths.resolve_user_path): "$ROMS/x.dat" é absoluto.
+        # $VAR first (as core.paths.resolve_user_path): "$ROMS/x.dat" is absolute.
         expanded = os.path.expandvars(val)
         paths_raw[key] = expanded if expanded.startswith(("/", "~")) else str(base / expanded)
 
@@ -457,14 +459,14 @@ def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any
 
 def load_config(path: Path | None = None) -> AppConfig:
     """
-    O config: de um arquivo (`path`) ou, sem `path`, do banco de configurações.
+    The config: from a file (`path`) or, without `path`, from the settings database.
 
-    Sem nada no banco, um config.yaml antigo é importado uma vez (o arquivo fica
-    como está). Depois disso o banco vale e o arquivo é ignorado, com aviso.
+    If the database is empty, an old config.yaml is imported one time (the file does not change).
+    After that, the database is used and the file is ignored, with a warning.
 
     Raises:
-        NotConfigured: nada no banco e nenhum config.yaml para importar.
-        ConfigError (SystemExit): valor inválido, caminho perigoso ou versão mais nova.
+        NotConfigured: nothing in the database and no config.yaml to import.
+        ConfigError (SystemExit): incorrect value, dangerous path, or newer version.
     """
     if path is not None:
         schema, _data, migration = parse(read_file(Path(path)), Path(path).name)
@@ -495,7 +497,7 @@ def load_config(path: Path | None = None) -> AppConfig:
         notes = ()
         try:
             legacy = legacy_config_path()
-        except FileNotFoundError:  # variável velha: o banco vale, não há o que avisar
+        except FileNotFoundError:  # old variable: the database is used, there is nothing to tell
             legacy = None
         if legacy is not None:
             notes = (
@@ -536,7 +538,8 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
     except _Refused as exc:
         raise ConfigError(origin, [exc.error]) from None
     except (ValueError, TypeError, AttributeError) as exc:
-        # Valor antigo com o tipo errado (ex.: upscale.unsharp "abc"): recusa, sem traceback.
+        # Old value with the incorrect type (example: upscale.unsharp "abc"): refuse, without a
+        # traceback.
         raise ConfigError(
             origin,
             [
@@ -550,7 +553,7 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Config do processo (pontos de entrada)
+# Config of the process (entry points)
 # ---------------------------------------------------------------------------
 
 _current: AppConfig | None = None
@@ -558,7 +561,7 @@ _lock = threading.Lock()
 
 
 def get_config() -> AppConfig:
-    """O config do processo; carrega na primeira chamada."""
+    """The config of the process; loaded at the first call."""
     global _current
     with _lock:
         if _current is not None:
@@ -568,9 +571,9 @@ def get_config() -> AppConfig:
     if loaded.notes:
         from emupipeline.core.logger import setup_logger
 
-        # DEBUG: a saída --json das ferramentas não pode ganhar linhas extras, e
-        # ler uma versão antiga não pede ação do usuário. Um config.yaml que
-        # ficou para trás (ignorado ou acabado de importar) pede: WARNING.
+        # DEBUG: the --json output of the tools cannot get more lines, and an old version does not
+        # need an action of the user. An old config.yaml (ignored, or imported now) needs one:
+        # WARNING.
         log = setup_logger("Config")
         for note in loaded.notes:
             (log.warning if note.startswith(LEGACY_NOTE) else log.debug)(note)
@@ -578,26 +581,26 @@ def get_config() -> AppConfig:
 
 
 def set_config(config: AppConfig | None) -> None:
-    """Troca o config do processo (None: carrega de novo no próximo get_config)."""
+    """Replace the config of the process (None: load again at the next get_config)."""
     global _current
     with _lock:
         _current = config
 
 
 def reload_config() -> AppConfig:
-    """Lê a configuração de novo para as próximas execuções."""
+    """Read the configuration again for the next runs."""
     config = load_config()
     set_config(config)
     return config
 
 
 def reset_config() -> None:
-    """Esquece o config carregado (testes)."""
+    """Forget the loaded config (tests)."""
     set_config(None)
 
 
 def __getattr__(name: str) -> Any:
-    """`cfg` ainda funciona por uma versão, com aviso (use get_config)."""
+    """`cfg` still operates for one version, with a warning (use get_config)."""
     if name == "cfg":
         warnings.warn(
             "emupipeline.core.config.cfg is obsolete; use get_config()",
@@ -610,10 +613,10 @@ def __getattr__(name: str) -> Any:
 
 def _check_safe_paths(schema: Any, origin: str) -> None:
     """
-    Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
+    Refuse dangerous paths at the load (EVS-WO-001, T1).
 
-    - Toda pasta pode ficar fora do base_dir, mas nunca ser `/` ou a home inteira.
-    - O DAT mestre não fica na pasta que o step dat_split regrava.
+    - Each folder can be outside the base_dir, but never `/` or the full home folder.
+    - The master DAT is not in the folder that the step dat_split writes again.
     """
     from emupipeline.core.paths import (
         UnsafePathError,
@@ -634,7 +637,7 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
 
 
 def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:
-    """O DAT mestre dentro de paths.output_dats sairia da pasta na divisão do step dat_split."""
+    """A master DAT in paths.output_dats would be removed from the folder by the step dat_split."""
     from emupipeline.core.paths import resolve_user_path
 
     dat = getattr(schema.paths, "dat_file", None)
@@ -654,7 +657,7 @@ def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:
 
 
 def _iter_dirs(schema: Any) -> list[tuple[str, Any]]:
-    """Caminhos do config que o programa lê ou escreve (exceto os que ele apaga)."""
+    """Paths of the config that the program reads or writes (not the ones that it deletes)."""
     items: list[tuple[str, Any]] = []
     for name, value in vars(schema.paths).items():
         if value is not None and not name.startswith("bin_"):

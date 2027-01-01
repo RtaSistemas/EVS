@@ -1,8 +1,8 @@
 """
-Testes unitários para load_config/get_config e config_schema.
+Unit tests for load_config/get_config and config_schema.
 
-Prioridade P0.
-Meta de cobertura: 85%
+Priority P0.
+Coverage target: 85%
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import yaml
 
 
 def _as_file(cfg: object) -> Path:
-    """A versão atual do banco num config.yaml (para os testes de migração)."""
+    """The current version of the database in a config.yaml (for the migration tests)."""
     from emupipeline.core import settings
 
     path = cfg.base_dir / "config.yaml"  # type: ignore[attr-defined]  # — AppConfig
@@ -47,7 +47,7 @@ class TestConfigLoader:
         assert Path(str(dat)).is_absolute()
 
     def test_env_variables_in_paths_are_expanded_first(self, config_factory, tmp_path, monkeypatch):
-        """`$ROMS/x.dat` com ROMS=/mnt/roms é /mnt/roms/x.dat, não <base>/mnt/roms/x.dat."""
+        """`$ROMS/x.dat` with ROMS=/mnt/roms is /mnt/roms/x.dat, not <base>/mnt/roms/x.dat."""
         roms = tmp_path / "card" / "roms"
         monkeypatch.setenv("EMU_TEST_ROMS", str(roms))
         cfg = config_factory({"paths": {"dat_file": "$EMU_TEST_ROMS/x.dat", "input_roms": "rel"}})
@@ -89,7 +89,7 @@ class TestConfigLoader:
         import emupipeline.core.config as m
 
         m.reset_config()
-        cfg2 = m.get_config()  # relê do banco
+        cfg2 = m.get_config()  # read the database again
         assert cfg2 is not cfg1
         assert cfg2.get("global", "threads") == 2
 
@@ -104,20 +104,20 @@ class TestConfigLoader:
         settings.save(data, source="panel")
         cfg2 = m.reload_config()
         assert cfg2.get("global", "threads") == 5
-        assert cfg1.get("global", "threads") == 3  # quem já tinha o antigo não muda
+        assert cfg1.get("global", "threads") == 3  # a user who had the old one sees no change
         assert m.get_config() is cfg2
 
     def test_app_config_pickles(self, config_factory):
-        import pickle  # noqa: S403 — só confere que atravessa processos
+        import pickle  # noqa: S403 — it only checks the transfer between processes
 
         cfg = config_factory()
-        clone = pickle.loads(pickle.dumps(cfg))  # noqa: S301 — dado gerado aqui mesmo
+        clone = pickle.loads(pickle.dumps(cfg))  # noqa: S301 — data made here
         assert clone.get("global", "threads") == 2
         assert (clone.origin, clone.revision) == (cfg.origin, cfg.revision)
 
 
 class TestLegacyFile:
-    """O config.yaml antigo é importado uma vez e depois ignorado (EVS-WO-006)."""
+    """The old config.yaml is imported one time and then ignored (EVS-WO-006)."""
 
     @staticmethod
     def _empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -134,9 +134,9 @@ class TestLegacyFile:
 
     def test_cwd_config_is_not_imported_by_itself(self, config_factory, tmp_path, monkeypatch):
         """
-        Um config.yaml na pasta atual (um pacote de ROMs baixado, por exemplo) não vira a
-        configuração sem ninguém pedir: ele poderia apontar tools.<id>.path para um
-        programa qualquer. Só `emupipeline config import` (ou EMUPIPELINE_CONFIG) importa.
+        A config.yaml in the current folder (example: a downloaded pack of ROMs) does not become the
+        configuration without a request: it could point tools.<id>.path to any program. Only
+        `emupipeline config import` (or EMUPIPELINE_CONFIG) imports.
         """
         import emupipeline.core.config as m
         from emupipeline.core import settings
@@ -168,7 +168,8 @@ class TestLegacyFile:
     def test_stale_variable_does_not_block_a_configured_database(
         self, config_factory, tmp_path, monkeypatch
     ):
-        """EMUPIPELINE_CONFIG velho, para um arquivo que sumiu: o banco vale, sem erro."""
+        """Old EMUPIPELINE_CONFIG, for a file that went away: the database is used, without an
+        error."""
         import emupipeline.core.config as m
 
         config_factory({"global": {"threads": 3}})
@@ -218,7 +219,7 @@ class TestSchemaVersion:
         before = path.read_text(encoding="utf-8")
         loaded = m.load_config(path)
         assert loaded.notes and "version 0" in loaded.notes[0]
-        assert path.read_text(encoding="utf-8") == before  # o arquivo não muda
+        assert path.read_text(encoding="utf-8") == before  # the file does not change
 
     def test_current_version_has_no_notes(self, config_factory):
         import emupipeline.core.config as m
@@ -252,7 +253,7 @@ class TestSchemaVersion:
 
 class TestConfigSchemaValidation:
     def test_invalid_crf_type_raises(self, config_factory, tmp_project, monkeypatch):
-        """crf deve ser inteiro — string deve falhar na inicialização."""
+        """crf must be an integer — a string must fail at the start."""
         import emupipeline.core.config as m
 
         config = {
@@ -268,7 +269,7 @@ class TestConfigSchemaValidation:
                 "output_reports": str(tmp_project / "output" / "reports"),
                 "output_logs": str(tmp_project / "output" / "logs"),
             },
-            "videos": {"crf": "twenty_eight"},  # INVÁLIDO
+            "videos": {"crf": "twenty_eight"},  # INCORRECT
         }
         cfg_path = tmp_project / "bad_config.yaml"
         cfg_path.write_text(yaml.dump(config), encoding="utf-8")
@@ -292,7 +293,7 @@ class TestConfigSchemaValidation:
                 "output_reports": str(tmp_project / "output" / "reports"),
                 "output_logs": str(tmp_project / "output" / "logs"),
             },
-            "images": {"fuzzy_threshold": 1.5},  # INVÁLIDO: > 1.0
+            "images": {"fuzzy_threshold": 1.5},  # INCORRECT: > 1.0
         }
         cfg_path = tmp_project / "bad_config2.yaml"
         cfg_path.write_text(yaml.dump(config), encoding="utf-8")
@@ -302,7 +303,7 @@ class TestConfigSchemaValidation:
 
 
 class TestToolsSection:
-    """Caminho de programa num lugar só: tools.<id>.path (EVS-WO-003 T3)."""
+    """Path of a program in one place only: tools.<id>.path (EVS-WO-003 T3)."""
 
     def _v1(self, config_factory, **sections) -> Path:
         path = _as_file(config_factory())
@@ -325,10 +326,10 @@ class TestToolsSection:
         loaded = m.load_config(path)
         tools = loaded.schema.tools
         assert tools["chdman"].path == "/opt/mame/chdman"
-        # 1→2 move para tools.waifu2x; 2→3 remove (o upscaler agora é o upscayl).
+        # 1→2 moves to tools.waifu2x; 2→3 removes it (the upscaler is now upscayl).
         assert "waifu2x" not in tools
         assert any("tools.waifu2x removed" in n for n in loaded.notes)
-        assert "dolphin-tool" not in tools  # valor padrão: nada a mover
+        assert "dolphin-tool" not in tools  # default value: nothing to move
         assert any("compress.chdman_bin → tools.chdman.path" in n for n in loaded.notes)
         assert not hasattr(loaded.schema.compress, "chdman_bin")
 
@@ -358,7 +359,7 @@ class TestToolsSection:
 
 
 class TestUpscaleSchema3:
-    """Um upscaler só: `upscale.model` no lugar de `upscale.engine` (EVS-WO-003 T6)."""
+    """One upscaler only: `upscale.model` in the place of `upscale.engine` (EVS-WO-003 T6)."""
 
     def _v2(self, config_factory, upscale: dict, tools: dict | None = None) -> Path:
         path = _as_file(config_factory())
@@ -374,7 +375,7 @@ class TestUpscaleSchema3:
         ("engine", "scale", "model"),
         [
             ("waifu2x", 2, "realesrgan-x4plus-anime"),
-            ("realesrgan", 2, "realesr-animevideov3-x2"),  # o modelo que ele usava
+            ("realesrgan", 2, "realesr-animevideov3-x2"),  # the model that it used
             ("realesrgan", 4, "realesr-animevideov3-x4"),
             (None, 2, "realesrgan-x4plus"),
         ],
@@ -415,7 +416,7 @@ class TestUpscaleSchema3:
 
 
 class TestUpscaleSchema4:
-    """Nitidez do upscale só por preset: upscale.post_preset (EVS-WO-003 T10)."""
+    """Sharpness of the upscale only with a preset: upscale.post_preset (EVS-WO-003 T10)."""
 
     def _v3(self, config_factory, upscale: dict) -> Path:
         path = _as_file(config_factory())
@@ -454,7 +455,7 @@ class TestUpscaleSchema4:
 
 
 class TestOneFolderPerMedia:
-    """Schema 5: uma pasta por mídia (EVS-WO-005 T1)."""
+    """Schema 5: one folder for each type of media (EVS-WO-005 T1)."""
 
     def _v4(self, config_factory, tmp_path: Path, **sections) -> Path:
         path = _as_file(config_factory())
@@ -544,10 +545,10 @@ class TestOneFolderPerMedia:
 
 
 class TestDescriptions:
-    """A tela de Configurações explica cada campo pelo próprio schema (EVS-WO-006 T4)."""
+    """The Settings screen explains each field from the schema itself (EVS-WO-006 T4)."""
 
     def test_no_internal_reference_reaches_the_screen(self) -> None:
-        """ "(EVS-WO-005)" e "(D12)" são nossos; para quem usa o programa não dizem nada."""
+        """ "(EVS-WO-005)" and "(D12)" are ours; they tell nothing to a user of the program."""
         import json
         import re
 
@@ -557,7 +558,7 @@ class TestDescriptions:
         assert re.findall(r"EVS-WO-\d+|\(D\d+\)", text) == []
 
     def test_every_field_has_a_readable_name(self) -> None:
-        """`crf`, `smart_skip`: a tela mostra um nome; a chave fica ao lado."""
+        """`crf`, `smart_skip`: the screen shows a name; the key is next to it."""
         from emupipeline.core.config_labels import LABELS, labelled_schema
 
         def fields(spec: dict[str, Any], prefix: str = "") -> dict[str, str | None]:
@@ -573,10 +574,10 @@ class TestDescriptions:
         schema = labelled_schema()
         shown = fields(schema)
         assert [k for k, label in shown.items() if not label] == []
-        assert sorted(LABELS) == sorted(shown)  # nem falta, nem sobra
+        assert sorted(LABELS) == sorted(shown)  # none is missing, and none is left over
 
     def test_every_setting_does_something(self) -> None:
-        """`ports.rename_plus_folders` aparecia na tela e nenhum step a lia."""
+        """`ports.rename_plus_folders` was on the screen and no step read it."""
         import re
 
         import emupipeline
@@ -616,7 +617,7 @@ class TestDescriptions:
 
 
 class TestRefusalInPlainWords:
-    """A recusa aparece na tela e no terminal em português (EVS-WO-006 T4)."""
+    """The refusal is shown on the screen and in the terminal in plain words (EVS-WO-006 T4)."""
 
     @pytest.mark.parametrize(
         ("section", "values", "field", "message"),
@@ -641,7 +642,8 @@ class TestRefusalInPlainWords:
 
     @pytest.mark.parametrize("paths", [None, {}, {"images": "/srv/photos"}])
     def test_only_what_the_user_needs_has_to_be_filled(self, tmp_path, paths) -> None:
-        """Quem só quer ampliar capas não preenche DAT, ROMs e pastas de saída."""
+        """A user who only wants to enlarge covers does not fill in the DAT, ROMs, and output
+        folders."""
         import emupipeline.core.config as m
 
         raw = {"schema_version": m.SCHEMA_VERSION, "global": {"base_dir": str(tmp_path)}}
@@ -653,12 +655,12 @@ class TestRefusalInPlainWords:
         assert schema.paths.dat_file == tmp_path / "dats" / "arcade.dat"
         assert schema.paths.output_xml == tmp_path / "output" / "gamelist.xml"
         assert schema.paths.output_logs == tmp_path / "output" / "logs"
-        assert schema.paths.videos is None  # opcional continua desligado
-        assert saved.get("paths") == paths  # o que se guarda é só o que a pessoa escreveu
+        assert schema.paths.videos is None  # an optional one is still off
+        assert saved.get("paths") == paths  # only what the person wrote is kept
 
 
 class TestBreakerStepOverrides:
-    """safety.breaker.steps: só ids de step conhecidos, só as chaves do disjuntor, nos limites."""
+    """safety.breaker.steps: only known step ids, only the keys of the breaker, in the limits."""
 
     @pytest.mark.parametrize(
         ("steps", "field", "message"),
@@ -721,7 +723,7 @@ class TestBreakerStepOverrides:
     def test_ids_come_from_the_registry(self, config_factory, monkeypatch) -> None:
         from emupipeline.core import registry
 
-        monkeypatch.setitem(registry._REGISTRY, "plugin_step", object)  # type: ignore[arg-type]  # — um plugin
+        monkeypatch.setitem(registry._REGISTRY, "plugin_step", object)  # type: ignore[arg-type]  # — a plugin
         cfg = config_factory({"safety": {"breaker": {"steps": {"plugin_step": {"min_errors": 4}}}}})
         assert cfg.schema.safety.breaker.steps["plugin_step"].min_errors == 4
 
@@ -736,7 +738,7 @@ class TestBreakerStepOverrides:
 
 @pytest.fixture
 def client_with_dead_key(config_factory):
-    """/api/settings de um banco cuja última versão tem uma chave que o schema não conhece."""
+    """/api/settings of a database with a last version that has a key that the schema does not know."""
     import json
     import sqlite3
 
@@ -759,7 +761,7 @@ def client_with_dead_key(config_factory):
 
 
 class TestUnknownKeys:
-    """Chave com erro de digitação é recusada em toda seção (relatório de falhas, item 1)."""
+    """A key with a typing error is refused in each section (failure report, item 1)."""
 
     @pytest.mark.parametrize(
         ("section", "key", "hint"),
@@ -823,11 +825,11 @@ class TestUnknownKeys:
     def test_old_saved_version_with_a_dead_key_is_reported_not_lost(self, client_with_dead_key):
         data = client_with_dead_key
         assert data["error"] and data["error"][0]["field"] == "videos.crff"
-        assert data["values"]["videos"]["crff"] == 23  # o que está gravado continua visível
+        assert data["values"]["videos"]["crff"] == 23  # what is saved is still visible
 
 
 class TestPickerKinds:
-    """A tela escolhe arquivo ou pasta conforme o schema (seletor de pasta, WO-006 T4)."""
+    """The screen selects a file or a folder as the schema tells (folder selector, WO-006 T4)."""
 
     def _fields(self) -> dict[str, dict]:
         from emupipeline.core.config_schema import ConfigSchema
@@ -871,7 +873,7 @@ class TestPickerKinds:
 
 
 class TestParseRobustness:
-    """Entrada malformada vira ConfigError campo a campo, nunca um traceback."""
+    """An input with an incorrect format becomes a ConfigError field by field, never a traceback."""
 
     @pytest.mark.parametrize(
         "raw",
@@ -917,15 +919,15 @@ class TestParseRobustness:
 
 
 class TestFilterRegions:
-    """roms.filter_regions virava argumentos do igir: "USA,--output,/" passava."""
+    """roms.filter_regions became arguments of igir: "USA,--output,/" passed."""
 
     @pytest.mark.parametrize(
         "bad",
         [
             "USA,--threads,1,clean,--output,/",
             "USA,-x",
-            "U",  # 1 letra
-            "WORLDS",  # 6 letras
+            "U",  # 1 letter
+            "WORLDS",  # 6 letters
             "US1",
             "USA EUR",
             "",
@@ -967,7 +969,7 @@ class TestFilterRegions:
 
 
 class TestSubfoldersMigration:
-    """v5 → v6: roms.organize_subfolders ligada não fazia nada; agora criaria pastas."""
+    """v5 → v6: roms.organize_subfolders on did nothing; now it would make folders."""
 
     @pytest.mark.parametrize(("old", "told"), [(True, True), (False, False), (None, False)])
     def test_it_starts_off(self, old, told):
@@ -988,7 +990,7 @@ class TestSubfoldersMigration:
 
 
 class TestSchema8:
-    """v7 → v8 (D36): quem já tinha a biblioteca organizada continua com a mesma divisão."""
+    """v7 → v8 (D36): a user with an organized library keeps the same division."""
 
     @pytest.mark.parametrize(
         ("images", "mode"),
@@ -1029,7 +1031,7 @@ class TestSchema8:
 
 
 class TestTriageLimitsInSchema9:
-    """v8 → v9: a nitidez é medida de outro jeito; um limite antigo não serve mais."""
+    """v8 → v9: the sharpness is measured in a different way; an old limit is not valid now."""
 
     @pytest.mark.parametrize(
         ("limits", "told"),
@@ -1112,7 +1114,8 @@ class TestEnglishPresetNamesInSchema10:
 
 
 class TestRemovedInSchema7:
-    """v6 → v7 (D34): o que saiu do programa sai do config, e a nota diz o que muda."""
+    """v6 → v7 (D34): what went out of the program goes out of the config, and the note tells the
+    change."""
 
     @staticmethod
     def _migrate(raw):

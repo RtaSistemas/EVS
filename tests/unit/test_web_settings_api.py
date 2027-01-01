@@ -1,4 +1,4 @@
-"""web/settings_api.py: o que a tela Configurações lê e recebe (mutação, WO-006/007)."""
+"""web/settings_api.py: what the Settings screen reads and gets (mutation, WO-006/007)."""
 
 from __future__ import annotations
 
@@ -43,9 +43,9 @@ class TestRead:
     def test_effective_is_json_with_aliases(self, config_factory: Any) -> None:
         config_factory()
         effective = settings_api.read()["effective"]
-        assert "global" in effective and "global_" not in effective  # alias do schema
-        assert isinstance(effective["paths"]["images"], str)  # Path vira texto
-        assert effective["scan"]["recursive"] is True  # padrão que ninguém gravou
+        assert "global" in effective and "global_" not in effective  # alias of the schema
+        assert isinstance(effective["paths"]["images"], str)  # a Path becomes text
+        assert effective["scan"]["recursive"] is True  # default that nobody saved
 
     def test_notes_of_a_migrated_version(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -114,7 +114,7 @@ class TestHistoryAndRevision:
             "saved_at": rev.saved_at,
             "source": "test",
             "notes": [],
-        }  # a mais nova primeiro
+        }  # the newest first
         assert [r["source"] for r in listed] == ["test", "test computer"]
         status, body = settings_api.revision(rev.id)
         assert status == 200
@@ -168,7 +168,7 @@ class TestListDirs:
         assert settings_api.list_dirs("roms") == (400, {"detail": "use an absolute path"})
 
     def test_a_path_too_long_is_a_400_not_a_crash(self, tmp_path: Path) -> None:
-        """ENAMETOOLONG do is_dir() virava 500 (pasta e arquivo usam o mesmo seletor)."""
+        """ENAMETOOLONG of is_dir() became a 500 (folder and file use the same selector)."""
         long = f"{tmp_path}/{'a' * 5000}"
         for status, body in (
             settings_api.list_dirs(long),
@@ -178,7 +178,7 @@ class TestListDirs:
             assert status == 400 and body["detail"].startswith("the path is not valid: ")
 
     def test_an_unknown_user_is_a_400_not_a_crash(self) -> None:
-        """`~ninguem` levanta RuntimeError no expanduser()."""
+        """`~nobody-here` raises RuntimeError in expanduser()."""
         status, body = settings_api.list_dirs("~user-that-really-does-not-exist/x")
         assert status == 400 and body["detail"].startswith("the path is not valid: ")
         assert settings_api.make_dir("~user-that-really-does-not-exist", "x")[0] == 400
@@ -206,7 +206,7 @@ class TestListDirs:
 
 
 class TestPickerFiles:
-    """Escolher arquivo (DAT, catver.ini, gamelist.xml, catalog.db), não só pasta."""
+    """Select a file (DAT, catver.ini, gamelist.xml, catalog.db), not only a folder."""
 
     def _tree(self, root: Path) -> None:
         for name in ("folder", ".hidden"):
@@ -220,7 +220,7 @@ class TestPickerFiles:
         assert "files" not in plain and plain["dirs"] == ["folder"]
         status, body = settings_api.list_dirs(str(tmp_path), files=True)
         assert status == 200 and body["dirs"] == ["folder"]
-        assert body["files"] == ["a.dat", "B.dat"]  # sem ocultos, ordem sem maiúsculas
+        assert body["files"] == ["a.dat", "B.dat"]  # no hidden ones, sequence without uppercase
 
     def test_hidden_entries_on_request(self, tmp_path: Path) -> None:
         self._tree(tmp_path)

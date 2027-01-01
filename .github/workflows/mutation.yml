@@ -1,10 +1,10 @@
 name: Mutation tests
 
-# Teste de mutação dos módulos de segurança (EVS-WO-003 T15, D15).
-# Semanal, manual, e quando os módulos ou os testes de unidade mudam.
+# Mutation test of the safety modules (EVS-WO-003 T15, D15).
+# Weekly, manual, and when the modules or the unit tests change.
 on:
   schedule:
-    - cron: "41 5 * * 3"   # quarta, 05:41 UTC
+    - cron: "41 5 * * 3"   # Wednesday, 05:41 UTC
   workflow_dispatch:
   push:
     paths:
@@ -34,8 +34,8 @@ on:
 
 jobs:
   mutmut:
-    name: mutmut (módulos de segurança)
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    name: mutmut (safety modules)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

@@ -1,4 +1,4 @@
-"""Step optimize_videos com o ffmpeg de verdade: os vídeos difíceis que se acham numa biblioteca antiga."""
+"""Step optimize_videos with the real ffmpeg: the difficult videos of an old library."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(not (FFMPEG and FFPROBE), reason="ffmpeg is not 
 _PICTURE = ["-f", "lavfi", "-i", "testsrc2=size=160x120:rate=15:duration=2"]
 _SOUND = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=22050:duration=2"]
 _ALL = [".mp4", ".avi", ".mkv", ".mov", ".webm"]
-_OLD = ["-c:v", "mpeg4", "-q:v", "2"]  # bem maior que o H.265
+_OLD = ["-c:v", "mpeg4", "-q:v", "2"]  # much larger than the H.265
 
 
 def _ffmpeg(*args: str | Path) -> None:
@@ -57,7 +57,7 @@ def _run(videos: Path, config_factory: Any, **options: Any) -> dict[str, int]:
 
 
 def test_an_odd_size_video(videos: Path, config_factory: Any) -> None:
-    """Captura de 161x121: o encoder só aceita tamanho par."""
+    """Capture of 161x121: the encoder accepts only an even size."""
     _ffmpeg(*_PICTURE, "-vf", "scale=161:121", *_OLD, videos / "a.avi")
     assert _run(videos, config_factory).get("optimized") == 1
     (video,) = _streams(videos / "a.mp4")
@@ -87,14 +87,14 @@ def test_the_sound_fits_in_the_mp4(
 
 
 def test_bad_files_do_not_stop_the_good_ones(videos: Path, config_factory: Any) -> None:
-    """Três estragados paravam o lote, e rodar de novo parava no mesmo lugar."""
+    """Three damaged files stopped the batch, and a new run stopped at the same place."""
     good = videos / "z.avi"
     _ffmpeg(*_PICTURE, *_OLD, good)
     (videos / "a.mp4").write_bytes(b"")
     (videos / "b.mp4").write_text("<html>404</html>")
     _ffmpeg(*_SOUND, "-c:a", "aac", videos / "c.mp4")
     (videos / "d.avi").write_bytes(b"junk" * 99)
-    for name in ("e.mkv", "f.mkv"):  # cortado no meio: o cabeçalho diz 20 s
+    for name in ("e.mkv", "f.mkv"):  # cut in the middle: the header tells 20 s
         _ffmpeg("-stream_loop", "9", "-i", good, *_OLD, videos / name)
         whole = (videos / name).read_bytes()
         (videos / name).write_bytes(whole[: len(whole) // 2] + name.encode())
@@ -109,7 +109,7 @@ def test_bad_files_do_not_stop_the_good_ones(videos: Path, config_factory: Any) 
 def test_without_smart_skip_a_result_is_not_encoded_again(
     videos: Path, config_factory: Any
 ) -> None:
-    """Com smart_skip=false, cada execução recomprimia o próprio resultado: perda sem fim."""
+    """With smart_skip=false, each run compressed its own result again: a loss without end."""
     _ffmpeg(*_PICTURE, *_OLD, videos / "a.avi")
     assert _run(videos, config_factory, smart_skip=False).get("optimized") == 1
     made = (videos / "a.mp4").read_bytes()

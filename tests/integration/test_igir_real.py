@@ -1,8 +1,8 @@
 """
-Organizar ROMs (step rom_manager) com o igir de verdade (D30).
+Organize ROMs (step rom_manager) with the real igir (D30).
 
-Os testes de unidade simulam o igir; aqui as mesmas regras passam pelo programa real.
-Sem o igir instalado, é pulado (o CI instala).
+The unit tests simulate igir; here the same rules go through the real program. Without igir, it is
+skipped (the CI installs it).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("igir") is None, reason="igir is not installed"),
 ]
 
-# nome: (título, atributos, ROMs do DAT, ROMs no zip do usuário ou None)
+# name: (title, attributes, ROMs of the DAT, ROMs in the zip of the user or None)
 BIOS, SHARED = ("sp1.rom", b"BIOS" * 9), ("s.bin", b"shared" * 9)
 GAMES: dict[str, Any] = {
     "neogeo": ("Neo Geo", 'isbios="yes"', [BIOS], [BIOS]),
@@ -43,7 +43,7 @@ GAMES: dict[str, Any] = {
 
 @pytest.fixture
 def roms(tmp_project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Uma pasta de ROMs como as de verdade, com o DAT que as reconhece."""
+    """A folder of ROMs like a real one, with the DAT that recognizes them."""
     folder = tmp_project / "source" / "roms"
     xml = "<datafile><header><name>T</name></header>"
     for name, (title, attrs, listed, held) in GAMES.items():
@@ -53,13 +53,13 @@ def roms(tmp_project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         for rom, data in listed:
             merge = f' merge="{rom}"' if (rom, data) in (BIOS, SHARED) and "of=" in attrs else ""
             xml += f'<rom name="{rom}" size="{len(data)}" crc="{zlib.crc32(data):08x}"{merge}/>'
-        # Nunca extraído da placa: ninguém tem, e o igir recusava o jogo por isso.
+        # Never dumped from the board: nobody has it, and igir refused the game because of this.
         xml += '<rom name="pal.jed" size="4096" status="nodump"/>'
         xml += "</game>"
         if held is not None:
             _zip(folder / f"downloaded {name}.zip", held)
     _zip(folder / "homebrew.zip", [("h", b"hb")])
-    # Um original que outro step guardou: não é da biblioteca.
+    # A file that a different step kept: it is not a part of the library.
     kept = folder / ".emupipeline-original" / "r1"
     kept.mkdir(parents=True)
     _zip(kept / "ffight.zip", GAMES["ffight"][2])
@@ -93,7 +93,7 @@ def test_one_game_per_family_and_always_the_bios(
     config_factory: Any, roms: Path, tmp_project: Path
 ) -> None:
     stats, names = _run(config_factory, roms, filter_regions="WORLD,USA")
-    # sf2 (principal) vence o clone; sem ffight, fica o clone da região preferida.
+    # sf2 (parent) wins over the clone; without ffight, the clone of the preferred region stays.
     assert names == ["ffightu.zip", "kof97.zip", "neogeo.zip", "samsho.zip", "sf2.zip"]
     assert stats == {"in_library": 5, "skipped_clone": 2, "skipped_not_in_dat": 1}
     assert not (tmp_project / "igir.cache").exists()
@@ -128,22 +128,22 @@ def _crcs(path: Path) -> set[int]:
 
 
 def _damage(path: Path) -> None:
-    """Estraga o conteúdo; o índice do zip (com os CRCs) continua certo."""
+    """Damage the contents; the index of the zip (with the CRCs) is still correct."""
     raw = bytearray(path.read_bytes())
     raw[36:39] = b"\0\0\0"
     path.write_bytes(raw)
 
 
 def test_a_damaged_zip_is_not_copied(config_factory: Any, roms: Path, tmp_project: Path) -> None:
-    """O igir confia no CRC escrito no zip: copiava o arquivo estragado como bom."""
+    """igir trusts the CRC in the zip: it copied the damaged file as a good one."""
     _damage(tmp_project / "source" / "roms" / "downloaded ffightu.zip")
     _damage(tmp_project / "source" / "roms" / "downloaded neogeo.zip")
     (tmp_project / "source" / "roms" / "empty.zip").write_bytes(b"")
     for mode in (ExecutionMode.DRY_RUN, ExecutionMode.NORMAL, ExecutionMode.NORMAL):
         stats, names = _run(config_factory, roms, mode)
         assert stats["skipped_corrupt"] == 3
-    # O clone que está bom entra no lugar do estragado.
-    # A BIOS vem do samsho, que também a tem.
+    # The good clone goes in the place of the damaged one.
+    # The BIOS comes from samsho, which also has it.
     assert names == ["ffightj.zip", "kof97.zip", "neogeo.zip", "samsho.zip", "sf2.zip"]
 
 
@@ -151,12 +151,12 @@ def test_a_damaged_zip_is_not_copied(config_factory: Any, roms: Path, tmp_projec
 def test_a_wrong_file_in_the_output_is_replaced(
     config_factory: Any, roms: Path, tmp_project: Path, content: str
 ) -> None:
-    """Uma ROM de outra versão (ou meio copiada) ficava na saída, contada como boa."""
+    """A ROM of a different version (or half copied) stayed in the output and counted as good."""
     _run(config_factory, roms)
     out = tmp_project / "output" / "roms"
     good, target = _crcs(out / "sf2.zip"), out / "sf2.zip"
     if content == "old":
-        _zip(target, [("p.bin", b"VERSAO ANTIGA")])
+        _zip(target, [("p.bin", b"OLD VERSION")])
     elif content == "junk":
         target.write_text("my file")
     else:
@@ -166,7 +166,7 @@ def test_a_wrong_file_in_the_output_is_replaced(
     assert target.read_bytes() == wrong
     stats, _ = _run(config_factory, roms)
     assert _crcs(target) == good
-    # O igir lê também a saída: o que está lá (e nos originais) não "ficou de fora".
+    # igir also reads the output: what is there (and in the kept files) was not "left out".
     assert stats == {"in_library": 5, "replaced": 1, "skipped_clone": 2, "skipped_not_in_dat": 1}
     (kept,) = (out / ".emupipeline-original").rglob("sf2.zip")
     assert kept.read_bytes() == wrong
@@ -180,7 +180,8 @@ def test_a_good_output_is_never_replaced(config_factory: Any, roms: Path, merge:
 
 
 def test_a_game_without_its_disk(config_factory: Any, roms: Path, tmp_project: Path) -> None:
-    """O zip está certo, falta o CHD: dizer "conteúdo diferente" mandava baixar o zip de novo."""
+    """The zip is correct, the CHD is missing: "different contents" told the user to get the zip
+    again."""
     _zip(tmp_project / "source" / "roms" / "kinst.zip", [("ki.u98", b"KI")])
     crc = f"{zlib.crc32(b'KI'):08x}"
     game = (
@@ -205,7 +206,7 @@ def test_what_stays_out_has_the_right_reason(
 
 
 def test_a_latin1_name_is_told(config_factory: Any, roms: Path, tmp_project: Path) -> None:
-    """O igir não abre esse nome: a ROM sumia sem uma palavra, com ✓."""
+    """igir does not open this name: the ROM went away without a message, with ✓."""
     folder = tmp_project / "source" / "roms"
     (folder / "downloaded sf2.zip").rename(folder / "A\udce7\udce3o.zip")
     stats, names = _run(config_factory, roms)

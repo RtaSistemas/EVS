@@ -1,18 +1,16 @@
 """
-Isolamento transacional para operações de escrita.
+Transactions for write operations.
 
-Dois mecanismos:
+Two mechanisms:
 
-  StagingTransaction  → múltiplos arquivos escritos em staging,
-                        commit atômico move todos para destino.
-                        Falha = rollback automático, destino intocado.
+  StagingTransaction  → more than one file written in a staging folder, then an atomic commit moves
+                        all of them to the destination. Failure = automatic rollback, and the
+                        destination does not change.
 
-  atomic_write()      → context manager para arquivo único,
-                        mais simples quando só um arquivo é gerado.
+  atomic_write()      → context manager for one file, simpler when only one file is made.
 
-Limitação: rename atômico só funciona no mesmo filesystem.
-Cross-device (ex: staging em /tmp, destino em /mnt/externo) usa
-cópia + verificação + deleção como fallback.
+Limit: an atomic rename operates only on the same file system. Between devices (example: staging in
+/tmp, destination in /mnt/external) it uses a copy, a check, and a delete.
 """
 
 from __future__ import annotations
@@ -33,27 +31,27 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
 
 
-# Começo do nome de todo arquivo parcial do programa (atomic_write, escrita em duas fases).
+# Start of the name of each partial file of the program (atomic_write, write in two phases).
 PARTIAL_PREFIX = ".emupipeline-partial-"
-# Maior nome de arquivo (bytes) no Linux (ext4, btrfs, xfs…).
+# Longest file name (bytes) on Linux (ext4, btrfs, xfs…).
 NAME_MAX = 255
 _MAX_SUFFIX = 32
 
 
-# Pasta de preparo (mkdtemp: 8 caracteres). ".txn_": o nome até a 5.0.
+# Staging folder (mkdtemp: 8 characters). ".txn_": the name until 5.0.
 _STAGING_NAME = re.compile(r"\.(?:emupipeline-txn-|txn_)[a-z0-9_]{8}")
 
 
 class StagingTransaction:
     """
-    Gerencia staging para um conjunto de arquivos.
+    Manage the staging of a set of files.
 
-    Uso:
+    Use:
         with StagingTransaction(dest_dir) as txn:
             tmp = txn.stage_path("video.mp4")
-            # escreve em tmp
+            # write to tmp
             txn.commit()
-        # Se não chamar commit() ou ocorrer exceção → rollback automático
+        # Without commit(), or with an exception → automatic rollback
     """
 
     def __init__(
@@ -63,7 +61,7 @@ class StagingTransaction:
         *,
         discard_existing: Callable[[Path], object] | None = None,
     ) -> None:
-        """`discard_existing`: guarda o arquivo diferente que já está no destino."""
+        """`discard_existing`: keeps the different file that is already at the destination."""
         self._dest_dir = dest_dir
         self._discard = discard_existing
         self._verify = verify_nonempty
@@ -73,7 +71,7 @@ class StagingTransaction:
 
     def __enter__(self) -> StagingTransaction:
         self._dest_dir.mkdir(parents=True, exist_ok=True)
-        # O que uma execução morta (kill, queda de energia) deixou: só há uma por vez (runlock).
+        # What a stopped run left (kill, power failure): there is only one at a time (runlock).
         for old in self._dest_dir.iterdir():
             if _STAGING_NAME.fullmatch(old.name) and old.is_dir() and not old.is_symlink():
                 shutil.rmtree(old, ignore_errors=True)
@@ -83,10 +81,10 @@ class StagingTransaction:
     def __exit__(self, exc_type: type | None, *_: object) -> None:
         if not self._committed:
             self.rollback()
-        # Retorna None: não suprime exceções.
+        # Return None: it does not hide exceptions.
 
     def stage_path(self, filename: str) -> Path:
-        """Retorna caminho dentro do staging para escrita."""
+        """Return a path in the staging folder for the write."""
         if self._staging is None:
             raise RuntimeError("invalid internal state: self._staging is None")
         staged = self._staging / filename
@@ -95,7 +93,7 @@ class StagingTransaction:
         return staged
 
     def commit(self) -> None:
-        """Move todos arquivos staged para destino final."""
+        """Move all the staged files to their destination."""
         if self._staging is None:
             raise RuntimeError("invalid internal state: self._staging is None")
 
@@ -109,7 +107,7 @@ class StagingTransaction:
                     continue
                 self._discard(final)
             try:
-                staged.replace(final)  # atômico no mesmo fs
+                staged.replace(final)  # atomic on the same file system
             except OSError:
                 shutil.copy2(staged, final)  # cross-device fallback
                 staged.unlink()
@@ -128,16 +126,16 @@ class StagingTransaction:
 
 def partial_path(dest: Path, tag: str = "") -> Path:
     """
-    Arquivo parcial deste programa para `dest`, na mesma pasta.
+    Partial file of this program for `dest`, in the same folder.
 
-    Oculto e com um prefixo que só o programa usa (`PARTIAL_PREFIX`): só esses nomes
-    são apagados por remove_stale_partials. A extensão final fica no fim (as
-    ferramentas escolhem o formato por ela); `tag` entra antes dela.
+    Hidden, and with a prefix that only the program uses (`PARTIAL_PREFIX`): only these names are
+    deleted by remove_stale_partials. The final extension stays at the end (the tools select the
+    format from it); `tag` comes before it.
 
-    O nome cabe em NAME_MAX bytes: se preciso, o começo do nome original é cortado
-    (em bytes, sem partir um caractere). Extensão com mais de `_MAX_SUFFIX` bytes
-    não é extensão: vira parte do nome. `%` vira `_` (o ImageMagick expande `%d`
-    num nome: o parcial de `50%d off.png` iria para `500 off.png`).
+    The name fits in NAME_MAX bytes: if necessary, the original name is cut (in bytes, without a cut
+    character). An extension of more than `_MAX_SUFFIX` bytes is not an extension: it becomes a part
+    of the name. `%` becomes `_` (ImageMagick expands `%d` in a name: the partial file of `50%d
+    off.png` would go to `500 off.png`).
     """
     stem, suffix = dest.stem, dest.suffix
     if len(os.fsencode(suffix)) > _MAX_SUFFIX:
@@ -150,12 +148,13 @@ def partial_path(dest: Path, tag: str = "") -> Path:
 
 
 def _create_temp(dest_path: Path) -> Path:
-    """Cria o temporário ao lado de `dest_path` com o modo do umask (mkstemp daria 0600)."""
+    """Make the temporary file next to `dest_path` with the mode of the umask (mkstemp would give
+    0600)."""
     while True:
         tmp = partial_path(dest_path, f"-{secrets.token_hex(4)}")
         try:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-        except FileExistsError:  # pragma: no cover — 2^32 nomes: só por colisão
+        except FileExistsError:  # pragma: no cover — 2^32 names: only with a collision
             continue
         os.close(fd)
         return tmp
@@ -166,31 +165,32 @@ def atomic_write(
     dest_path: Path, *, discard_existing: Callable[[Path], object] | None = None
 ) -> Generator[Path, None, None]:
     """
-    Context manager para escrita atômica de arquivo único.
+    Context manager for the atomic write of one file.
 
-    Uso:
+    Use:
         with atomic_write(output / "result.mp4") as tmp:
             run_ffmpeg(..., output=str(tmp))
-        # dest_path só existe após saída sem exceção
+        # dest_path exists only after an end without an exception
 
-    Substituir um arquivo do usuário é um descarte (WO-001 T2): passe
-    `discard_existing` (ex.: `self.discard` do step) e o arquivo antigo vai
-    para a pasta de originais logo antes da troca. Sem isso, o antigo é sobrescrito.
+    To replace a file of the user is a discard (WO-001 T2): give `discard_existing` (example:
+    `self.discard` of the step), and the old file goes to the folder of kept files immediately
+    before the change. Without it, the old one is overwritten.
     """
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = _create_temp(dest_path)
     try:
         yield tmp
-        # Conteúdo no disco antes da troca: o anterior já saiu (pasta de originais), e
-        # sem isso uma queda de energia deixaria um arquivo de 0 byte no lugar.
+        # The contents on the disk before the change: the previous file is already out (folder of
+        # kept files), and without this a power failure would leave a file of 0 bytes in its place.
         with tmp.open("rb") as fh:
             os.fsync(fh.fileno())
-        # Substituir não muda as permissões do arquivo (o novo nasce com as do umask).
+        # A replacement does not change the permissions of the file (the new one starts with the
+        # umask).
         with suppress(FileNotFoundError):
             tmp.chmod(stat.S_IMODE(dest_path.stat().st_mode))
         if discard_existing is not None and (dest_path.exists() or dest_path.is_symlink()):
             discard_existing(dest_path)
-        tmp.replace(dest_path)  # atômico no mesmo fs
+        tmp.replace(dest_path)  # atomic on the same file system
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -198,13 +198,12 @@ def atomic_write(
 
 def _legacy_partial(name: str, dests: Iterable[Path]) -> bool:
     """
-    `name` é um parcial da versão anterior para um destes destinos?
+    Is `name` a partial file of the previous version for one of these destinations?
 
-    Só por uma versão (5.x; tirar depois): antes do PARTIAL_PREFIX, atomic_write usava
-    `.tmp_<stem>_<8 do mkstemp><ext>` e o step convert_webp (compress) `<stem>.partial<ext>`. Um
-    kill deixava esses arquivos para sempre (e `game.partial.chd` aparecia no ES-DE).
-    Só o nome exato de um destino que o step vai gravar agora: um arquivo do usuário
-    parecido (`Outro.partial.sav`) fica.
+    Only for one version (5.x; remove it later). Before PARTIAL_PREFIX, atomic_write used
+    `.tmp_<stem>_<8 of mkstemp><ext>` and the step convert_webp (compress) `<stem>.partial<ext>`. A
+    kill left these files there (and `game.partial.chd` was in ES-DE). Only the exact name of a
+    destination that the step writes now: a similar file of the user (`Other.partial.sav`) stays.
     """
     for dest in dests:
         if name == f"{dest.stem}.partial{dest.suffix}":
@@ -221,7 +220,7 @@ def _legacy_partial(name: str, dests: Iterable[Path]) -> bool:
     return False
 
 
-# Letras do nome aleatório do tempfile.mkstemp (atomic_write da versão anterior).
+# Letters of the random name of tempfile.mkstemp (atomic_write of the previous version).
 _MKSTEMP_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 
@@ -229,15 +228,15 @@ def remove_stale_partials(
     folder: Path, *, max_age_s: float = 3600.0, legacy_dests: Iterable[Path] = ()
 ) -> int:
     """
-    Apaga arquivos parciais deste programa que sobraram de um processo morto.
+    Delete partial files of this program that a stopped process left.
 
-    Só nomes que começam com `PARTIAL_PREFIX` (atomic_write e escrita em duas
-    fases) e só em `folder`, sem entrar em subpastas: o step passa as pastas em que
-    grava. Um arquivo modificado há menos de `max_age_s` pode ser de outra execução
-    em andamento e fica. Link simbólico e pasta ficam.
+    Only names that start with `PARTIAL_PREFIX` (atomic_write and write in two phases), and only in
+    `folder`, not in its subfolders: the step gives the folders that it writes to. A file that
+    changed less than `max_age_s` ago can be of a different run in progress, and it stays. A
+    symbolic link and a folder stay.
 
-    `legacy_dests`: os arquivos que o step grava em `folder`; os parciais deles com o
-    nome da versão anterior também saem (ver `_legacy_partial`).
+    `legacy_dests`: the files that the step writes to `folder`; their partial files with the name of
+    the previous version are also deleted (see `_legacy_partial`).
     """
     import time
 

@@ -1,8 +1,8 @@
 """
-Nome de cada campo da configuração como a tela de Configurações mostra.
+Name of each field of the configuration, as the Settings screen shows it.
 
-A chave (`videos.crf`) é a que o terminal e o arquivo usam, e continua visível ao lado.
-Campo novo no schema: acrescente o nome aqui
+The key (`videos.crf`) is the one that the terminal and the file use, and it is visible next to it.
+New field in the schema: add its name here
 (tests/unit/test_config.py::TestDescriptions::test_every_field_has_a_readable_name).
 """
 
@@ -119,7 +119,8 @@ LABELS: dict[str, str] = {
 
 
 def labelled_schema() -> dict[str, Any]:
-    """O JSON Schema da configuração, com `label` em cada campo (a tela é gerada dele)."""
+    """The JSON Schema of the configuration, with a `label` in each field (the screen comes from
+    it)."""
     schema: dict[str, Any] = ConfigSchema.model_json_schema(by_alias=True)
 
     def walk(spec: dict[str, Any], prefix: str) -> None:
@@ -131,6 +132,6 @@ def labelled_schema() -> dict[str, Any]:
                 prop["label"] = LABELS.get(dotted, key)
 
     walk(schema, "")
-    # Calculado na máquina (default_factory): o JSON Schema não traz.
+    # Calculated on the computer (default_factory): the JSON Schema does not have it.
     schema["$defs"]["GlobalConfig"]["properties"]["threads"]["default"] = default_threads()
     return schema

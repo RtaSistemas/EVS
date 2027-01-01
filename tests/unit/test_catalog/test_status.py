@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.status."""
+"""Tests for emupipeline.catalog.status."""
 
 from __future__ import annotations
 
@@ -24,11 +24,11 @@ LOG = logging.getLogger("test-catalog")
 
 @pytest.fixture
 def filled(conn: Any, library: Path, tmp_path: Path) -> Any:
-    """Catálogo com o cartão do Deck, um HD com CHD e dois DATs."""
+    """Catalog with the SD card, a disk with a CHD, and two DATs."""
     import_dat(conn, write_dat(tmp_path / "gb.dat", "GB", {"Tetris": [("Tetris.gb", TETRIS)]}))
     import_dat(conn, write_dat(tmp_path / "psx.dat", "PSX", {"Game": [("Game.bin", TRACK)]}))
     conn.execute(
-        "UPDATE dat_rom SET sha1 = NULL WHERE name = 'Game.bin'"  # força casar por CRC+tamanho
+        "UPDATE dat_rom SET sha1 = NULL WHERE name = 'Game.bin'"  # makes it match by CRC+size
     )
     with conn:
         game_id = conn.execute("SELECT id FROM dat_game WHERE name = 'Game'").fetchone()[0]
@@ -48,15 +48,15 @@ class TestSystemSummary:
     def test_counts_and_identification(self, filled: Any) -> None:
         rows = {(s.device, s.system): s for s in system_summary(filled)}
         gb = rows[("deck", "gb")]
-        assert (gb.files, gb.units, gb.identified) == (1, 1, 1)  # membro do zip, por SHA1/CRC
+        assert (gb.files, gb.units, gb.identified) == (1, 1, 1)  # member of the zip, by SHA1/CRC
         psx = rows[("deck", "psx")]
         assert (psx.files, psx.units, psx.identified) == (
             2,
             2,
             1,
-        )  # .bin casa; .cue não está no DAT
+        )  # .bin matches; .cue is not in the DAT
         assert rows[("deck", "snes")].unidentified == 1
-        assert rows[("hd-1", "psx")].identified == 1  # CHD pelo SHA1 do cabeçalho
+        assert rows[("hd-1", "psx")].identified == 1  # CHD by the SHA1 of the header
 
     def test_filter_by_device(self, filled: Any) -> None:
         assert {s.device for s in system_summary(filled, "hd-1")} == {"hd-1"}

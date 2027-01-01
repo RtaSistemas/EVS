@@ -1,24 +1,24 @@
 """
-Proteções do painel web (EVS-WO-001, T15).
+Protection of the web panel (EVS-WO-001, T15).
 
-O painel escuta só em 127.0.0.1 e o TrustedHostMiddleware já barra DNS rebinding.
-Falta uma página qualquer, aberta no mesmo navegador, mandar um POST para o
-painel (ex.: /api/cancel, que não tem corpo e por isso passa sem preflight). E
-faltam cabeçalhos que impedem o painel de carregar código de fora.
+The panel listens only on 127.0.0.1, and the TrustedHostMiddleware already blocks DNS rebinding.
+What is left is any page, open in the same browser, that sends a POST to the panel (example:
+/api/cancel, which has no body and thus passes without a preflight). Headers that prevent the panel
+from loading code from outside are also necessary.
 
-`SecurityMiddleware` (ASGI puro, por fora de tudo):
+`SecurityMiddleware` (pure ASGI, outside all the others):
 
-- recusa com 403 todo pedido que não seja GET/HEAD/OPTIONS cujo `Origin` não
-  seja o próprio painel (mesma origem do `Host`) nem um endereço local na mesma
-  porta. Sem `Origin` (terminal, curl) o pedido passa;
-- põe CSP, nosniff e Referrer-Policy em toda resposta, inclusive erros 500. Os
-  relatórios (/api/reports/<nome>) ganham uma CSP própria, com `sandbox`.
+- refuses with 403 each request that is not GET/HEAD/OPTIONS when its `Origin` is not the panel
+  itself (same origin as the `Host`) or a local address on the same port. Without an `Origin`
+  (terminal, curl) the request passes;
+- puts CSP, nosniff, and Referrer-Policy in each response, also in errors 500. The reports
+  (/api/reports/<name>) get their own CSP, with `sandbox`.
 
-Na rede (`--host` que não é loopback) o painel tem também um token por execução
-(`token=`): o endereço mostrado no terminal traz `?token=…`, trocado por um cookie
-HttpOnly e SameSite=Strict; sem ele, todo pedido a /api responde 401. Assim nem uma
-página que reaponta o DNS (DNS rebinding) nem outra máquina da rede usam a API sem
-ter visto o terminal.
+On the network (`--host` that is not loopback) the panel also has a token for each run (`token=`).
+The address in the terminal has `?token=…`, which is replaced by a cookie with HttpOnly and
+SameSite=Strict. Without it, each request to /api answers 401. Thus a page that changes the DNS (DNS
+rebinding), or a different computer of the network, cannot use the API if it did not see the
+terminal.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     Send = Callable[[Message], Awaitable[None]]
     ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
-# Tudo do próprio painel: sem CDN, sem fontes externas, sem estilos ou scripts inline.
+# All from the panel itself: no CDN, no external fonts, no inline styles or scripts.
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; "
     "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -49,9 +49,9 @@ SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"referrer-policy", b"no-referrer"),
     (b"x-frame-options", b"DENY"),
 ]
-# Relatório servido pelo painel (/api/reports/<nome>): documento à parte, numa origem
-# opaca (sandbox sem allow-same-origin nem allow-scripts). Um HTML na pasta de
-# relatórios não roda script nem fala com a API; o <style> e as miniaturas data: valem.
+# Report that the panel serves (/api/reports/<name>): a separate document, in an opaque origin
+# (sandbox without allow-same-origin and allow-scripts). An HTML in the folder of reports runs no
+# script and does not speak to the API; the <style> and the data: thumbnails are valid.
 REPORT_CSP = (
     "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -76,12 +76,14 @@ def _header(scope: Scope, name: bytes) -> str | None:
 
 
 def origin_allowed(origin: str | None, host: str | None, port: int | None) -> bool:
-    """True se o pedido vem do próprio painel (ou não diz de onde vem)."""
+    """True if the request comes from the panel itself (or does not tell where it comes from)."""
     if origin is None:
-        return True  # terminal, curl, testes: não é um navegador em outra página
+        return True  # terminal, curl, tests: it is not a browser on a different page
     allowed = {f"http://{name}:{port}" for name in LOOPBACK_NAMES} if port else set()
     if host:
-        allowed.add(f"http://{host}")  # mesma origem (ex.: painel aberto pelo IP da rede)
+        allowed.add(
+            f"http://{host}"
+        )  # same origin (example: panel opened with the IP of the network)
     return origin in allowed
 
 
@@ -91,17 +93,17 @@ def _same_token(given: str | None, token: str) -> bool:
 
 def session_cookie(scope: Scope) -> str:
     """
-    Nome do cookie do token: um por porta (`emupipeline_token_<porta>`).
+    Name of the cookie of the token: one for each port (`emupipeline_token_<port>`).
 
-    Cookies não separam portas: dois painéis no mesmo host com o mesmo nome se sobrepunham
-    e o navegador mandava as duas cópias.
+    Cookies do not separate ports: two panels on the same host with the same name replaced each
+    other, and the browser sent the two copies.
     """
     port = (scope.get("server") or (None, None))[1]
     return f"{SESSION_COOKIE}_{port}" if port else SESSION_COOKIE
 
 
 def _cookies(scope: Scope, name: str) -> list[str]:
-    """Todas as cópias do cookie `name` (o navegador pode mandar mais de uma)."""
+    """All the copies of the cookie `name` (the browser can send more than one)."""
     found: list[str] = []
     for part in (_header(scope, b"cookie") or "").split(";"):
         key, sep, value = part.strip().partition("=")
@@ -111,13 +113,13 @@ def _cookies(scope: Scope, name: str) -> list[str]:
 
 
 def _any_same_token(given: list[str], token: str) -> bool:
-    """True se alguma cópia confere; compara todas (tempo constante por cópia)."""
+    """True if a copy agrees; compare all of them (constant time for each copy)."""
     matches = [_same_token(value, token) for value in given]
     return any(matches)
 
 
 class SecurityMiddleware:
-    """Checagem de Origin, token (só na rede) e cabeçalhos de segurança, para HTTP."""
+    """Check of the Origin, token (only on the network), and security headers, for HTTP."""
 
     def __init__(self, app: ASGIApp, token: str | None = None) -> None:
         self.app = app
@@ -129,9 +131,9 @@ class SecurityMiddleware:
             return
 
         method = str(scope.get("method", "GET")).upper()
-        # Leitura da API pedida por outra página (até outra porta do localhost): uma
-        # <img> apontando para /api/triage/thumb rodaria o ImageMagick à vontade. O
-        # navegador diz de onde vem (Sec-Fetch-Site); abrir o painel por um link vale.
+        # A read of the API that a different page asks for (also a different port of localhost): an
+        # <img> that points to /api/triage/thumb would run ImageMagick without a limit. The browser
+        # tells where it comes from (Sec-Fetch-Site); to open the panel from a link is permitted.
         site = _header(scope, b"sec-fetch-site")
         if site in FOREIGN_SITES and str(scope.get("path", "")).startswith("/api/"):
             await _json(send, 403, {"detail": "Request from a different site refused."})
@@ -147,13 +149,15 @@ class SecurityMiddleware:
         await self._with_headers(scope, receive, send)
 
     async def _token_gate(self, scope: Scope, send: Send, token: str) -> bool:
-        """Na rede: troca `?token=` pelo cookie, ou recusa /api sem ele. True se respondeu."""
+        """On the network: replace `?token=` with the cookie, or refuse /api without it. True if it
+        answered."""
         query = parse_qsl(bytes(scope.get("query_string", b"")).decode("latin-1"), True)
         given = [v for k, v in query if k == "token"]
         if given and _same_token(given[-1], token):
-            # O token sai da barra de endereço (e do histórico) e vira cookie.
+            # The token goes out of the address bar (and of the history) and becomes a cookie.
             rest = urlencode([(k, v) for k, v in query if k != "token"])
-            # Só um caminho deste painel: `//outro.site/x` viraria um endereço de outro site.
+            # Only a path of this panel: `//other.site/x` would become an address of a different
+            # site.
             location = quote("/" + str(scope.get("path", "/")).lstrip("/"))
             target = f"{location}?{rest}" if rest else location
             await _token_cookie(send, target, session_cookie(scope), token)
@@ -166,7 +170,7 @@ class SecurityMiddleware:
         return False
 
     async def _with_headers(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Repassa o pedido pondo os cabeçalhos de segurança (e 500 limpo se quebrar)."""
+        """Give the request to the app and put the security headers (and a clean 500 if it breaks)."""
         started = False
         extra = (
             REPORT_HEADERS
@@ -211,7 +215,7 @@ async def _json(send: Send, status: int, body: dict[str, Any]) -> None:
 
 
 async def _token_cookie(send: Send, location: str, name: str, token: str) -> None:
-    """303 para `location` (sem o token na URL), com o cookie `name` do token."""
+    """303 to `location` (without the token in the URL), with the cookie `name` of the token."""
     cookie = f"{name}={token}; HttpOnly; SameSite=Strict; Path=/"
     await send(
         {

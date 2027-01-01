@@ -1,13 +1,13 @@
 """
-Testes para ExecutionMode e AuditReport.
+Tests for ExecutionMode and AuditReport.
 
-Cobertura alvo: 90%
-Foco em:
-  - AuditReport é thread-safe
-  - export_json gera JSON válido
-  - export_html gera HTML válido
-  - contadores (total, destructive_count) corretos
-  - summary_text resume as operações
+Target coverage: 90%
+Focus on:
+  - AuditReport is thread-safe
+  - export_json makes correct JSON
+  - export_html makes correct HTML
+  - correct counters (total, destructive_count)
+  - summary_text gives a summary of the operations
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ class TestExecutionMode:
 
 
 # ---------------------------------------------------------------------------
-# AuditReport — registros
+# AuditReport — records
 # ---------------------------------------------------------------------------
 
 
@@ -61,7 +61,7 @@ class TestAuditReport:
         report.record(step="S", action="copy", source="a")
         entries1 = report.entries()
         entries2 = report.entries()
-        assert entries1 is not entries2  # nova lista a cada chamada
+        assert entries1 is not entries2  # a new list at each call
 
     def test_extra_kwargs_stored(self):
         report = AuditReport()
@@ -78,7 +78,7 @@ class TestAuditReport:
 
 class TestAuditReportThreadSafety:
     def test_concurrent_records_are_all_captured(self):
-        """100 threads registrando ao mesmo tempo → todas as 100 entradas capturadas."""
+        """100 threads that record at the same time → all the 100 entries are there."""
         report = AuditReport()
         n = 100
 
@@ -94,7 +94,7 @@ class TestAuditReportThreadSafety:
         assert report.total == n
 
     def test_concurrent_reads_while_writing(self):
-        """Leituras concorrentes durante escrita não causam crash."""
+        """Reads at the same time as a write do not cause a crash."""
         report = AuditReport()
         errors = []
 
@@ -102,7 +102,7 @@ class TestAuditReportThreadSafety:
             for i in range(50):
                 try:
                     report.record(step="W", action="op", source=f"f{i}")
-                except Exception as e:  # noqa: BLE001 — o teste coleta qualquer erro das threads
+                except Exception as e:  # noqa: BLE001 — the test collects any error of the threads
                     errors.append(e)
 
         def reader() -> None:
@@ -110,7 +110,7 @@ class TestAuditReportThreadSafety:
                 try:
                     _ = report.total
                     _ = report.entries()
-                except Exception as e:  # noqa: BLE001 — o teste coleta qualquer erro das threads
+                except Exception as e:  # noqa: BLE001 — the test collects any error of the threads
                     errors.append(e)
 
         threads = [threading.Thread(target=writer if i < 5 else reader) for i in range(10)]
@@ -123,7 +123,7 @@ class TestAuditReportThreadSafety:
 
 
 # ---------------------------------------------------------------------------
-# Exportação JSON
+# JSON export
 # ---------------------------------------------------------------------------
 
 
@@ -183,7 +183,7 @@ class TestAuditReportExportJson:
 
 
 # ---------------------------------------------------------------------------
-# Exportação HTML
+# HTML export
 # ---------------------------------------------------------------------------
 
 
@@ -223,7 +223,7 @@ class TestAuditReportExportHtml:
 
 
 class TestNonUtf8Names:
-    """Nome latin-1 (surrogate) derrubava a gravação do relatório (UnicodeEncodeError)."""
+    """A latin-1 name (surrogate) stopped the write of the report (UnicodeEncodeError)."""
 
     @staticmethod
     def _report() -> AuditReport:
@@ -264,7 +264,7 @@ class TestNonUtf8Names:
 
 
 # ---------------------------------------------------------------------------
-# summary_text (o cli.py imprime; sem print em core/)
+# summary_text (cli.py prints it; no print in core/)
 # ---------------------------------------------------------------------------
 
 

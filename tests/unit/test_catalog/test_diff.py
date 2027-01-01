@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.diff (o que falta em cada dispositivo)."""
+"""Tests for emupipeline.catalog.diff (what is missing on each device)."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ class TestCompare:
     def test_iso_and_chd_of_the_same_name_are_the_same_game(
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
-        """O PC tem o .iso e o Deck o .chd: outro formato, não "falta"."""
+        """The PC has the .iso and the other device the .chd: a different format, not "missing"."""
         _scan(conn, _put(pc, {"psx/Game.iso": b"iso"}), "pc")
         make_chd(deck / "psx" / "Game.chd")
         _scan(conn, deck, "deck")
@@ -128,7 +128,7 @@ class TestCompare:
         _scan(conn, _put(deck, {"snes/x.sfc": b"x"}), "deck")
         (game,) = compare(conn, "pc", "deck").only_left
         assert game.relpath == "psx/G.cue"
-        assert game.bytes == len(cue) + 12  # o que falta copiar: o CUE e as faixas
+        assert game.bytes == len(cue) + 12  # what must be copied: the CUE and the tracks
 
     def test_a_cue_with_other_text_but_the_same_tracks_is_equal(
         self, conn: Any, pc: Path, deck: Path
@@ -139,7 +139,7 @@ class TestCompare:
         assert compare(conn, "pc", "deck").same == {"psx": 1}
 
     def test_playlists_are_not_games(self, conn: Any, pc: Path, deck: Path) -> None:
-        """A lista .m3u não é um jogo; os discos dela são comparados um a um."""
+        """The .m3u list is not a game; its discs are compared one by one."""
         make_chd(pc / "psx" / "G (Disc 1).chd")
         make_chd(pc / "psx" / "G (Disc 2).chd", digest="a" * 40)
         _put(pc, {"psx/G.m3u": b"G (Disc 1).chd\nG (Disc 2).chd\n"})
@@ -160,7 +160,7 @@ class TestCompare:
         assert len(diff.moved) == 1
 
     def test_empty_files_only_match_by_name(self, conn: Any, pc: Path, deck: Path) -> None:
-        """Dois arquivos vazios têm o mesmo hash, mas não são o mesmo jogo."""
+        """Two empty files have the same hash, but they are not the same game."""
         _scan(conn, _put(pc, {"ports/A.sh": b""}), "pc")
         _scan(conn, _put(deck, {"ports/B.sh": b""}), "deck")
         diff = compare(conn, "pc", "deck")
@@ -182,7 +182,8 @@ class TestCompare:
     def test_two_full_hashes_beat_an_equal_fingerprint(
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
-        """A impressão rápida não vê o meio do arquivo; com os dois hashes, vale o hash."""
+        """The quick fingerprint does not see the middle of the file; with the two hashes, the hash
+        decides."""
         edge = b"e" * QUICK_SPAN
         _scan(conn, _put(pc, {"gc/Z.rvz": edge + b"1" + edge}), "pc", force_full=True)
         _scan(conn, _put(deck, {"gc/Z.rvz": edge + b"2" + edge}), "deck", force_full=True)
@@ -192,14 +193,16 @@ class TestCompare:
     def test_a_full_hash_without_the_fingerprint_is_not_called_another_version(
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
-        """Catálogo antigo: a varredura completa não guardava a impressão rápida."""
+        """Old catalog: the full scan did not keep the quick fingerprint."""
         data = b"z" * (2 * QUICK_SPAN + 9)
         _scan(conn, _put(pc, {"gc/Z.rvz": data, "gc/T.rvz": data + b"+"}), "pc", force_full=True)
         conn.execute("UPDATE file SET fingerprint = NULL")
         _scan(conn, _put(deck, {"gc/Z.rvz": data, "gc/T.rvz": data}), "deck")
         diff = compare(conn, "pc", "deck")
         assert [a.relpath for a, _ in diff.unknown] == ["gc/Z.rvz"]
-        assert [a.relpath for a, _ in diff.versions] == ["gc/T.rvz"]  # o tamanho já difere
+        assert [a.relpath for a, _ in diff.versions] == [
+            "gc/T.rvz"
+        ]  # the size is already different
 
     def test_unread_files_are_not_called_another_version(
         self, conn: Any, pc: Path, deck: Path
@@ -236,7 +239,7 @@ class TestCompare:
             compare(conn, "pc", "pc")
 
     def test_an_unfinished_scan_is_reported(self, conn: Any, pc: Path, deck: Path) -> None:
-        """Varredura interrompida: o que "falta" pode só não ter sido lido."""
+        """Interrupted scan: what is "missing" can be only not read."""
         _scan(conn, _put(pc, {"snes/A.sfc": b"aa"}), "pc")
         _scan(conn, _put(deck, {"snes/A.sfc": b"aa"}), "deck")
         assert compare(conn, "pc", "deck").incomplete == []
@@ -280,7 +283,9 @@ class TestCommand:
         assert catalog_cli.main(["--db", db, "diff", "pc", "deck", "--csv", str(target)]) == 0
         with target.open(encoding="utf-8", errors="surrogateescape", newline="") as fh:
             rows = list(csv.DictReader(fh))
-        assert len(rows) == 25  # 22 + 1 que faltam, 1 com outro nome, 1 com outra versão
+        assert (
+            len(rows) == 25
+        )  # 22 + 1 missing, 1 with a different name, 1 with a different version
         assert {r["status"] for r in rows} == {
             "missing on deck",
             "missing on pc",

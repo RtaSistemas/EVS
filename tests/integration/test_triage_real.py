@@ -1,9 +1,9 @@
 """
-Calibração da triagem com o ImageMagick real (EVS-WO-003 T8, D12).
+Calibration of the triage with the real ImageMagick (EVS-WO-003 T8, D12).
 
-Conjunto sintético gerado na hora (nada de arte de jogo no repositório), cada
-imagem com a classe esperada. Os limites padrão de imaging.triage são os que
-classificam este conjunto corretamente.
+Synthetic set, made at the time of the test (no art of games in the repository), each picture with
+its expected class. The default limits of imaging.triage are the ones that classify this set
+correctly.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ SHAPES = [
     "-draw", "circle 500,300 600,400", "-fill", "red", "-draw", "rectangle 350,50 700,150",
 ]  # fmt: skip
 
-# Foto com grão, contorno suave e "letras" inclinadas: como uma capa de verdade.
+# Photo with grain, soft edges, and slanted "letters": such as a real cover.
 LETTERS = " ".join(
     f"polygon {x},{y} {x + 22},{y + 4} {x + 15},{y + 30} {x - 5},{y + 24}"
     for y in range(40, 560, 52)
@@ -40,7 +40,7 @@ SPRITE = [
 ]  # fmt: skip
 CLEAR = ["-size", "800x600", "xc:none", "-fill", "white", "-draw"]
 
-# nome → (comando para gerar, classes esperadas)
+# name → (command to make it, expected classes)
 LABELS: dict[str, tuple[list[str], str]] = {
     "sharp.png": (["-size", "800x600", "xc:white", *SHAPES], ""),
     "sharp_half.png": (["-size", "800x600", "xc:white", *SHAPES, "-resize", "50%"], "small"),
@@ -49,12 +49,13 @@ LABELS: dict[str, tuple[list[str], str]] = {
     "blank.png": (["-size", "800x600", "xc:gray50"], "blank"),
     "sprite.png": (SPRITE, "pixel_art small"),
     "sprite_20x.png": ([*SPRITE, "-scale", "2000%"], "pixel_art"),
-    # Casos reais que saíam errados (step image_triage com as artes do box3d, docs/EVIDENCE.md):
+    # Real cases that had a wrong result (step image_triage with the art of box3d,
+    # docs/EVIDENCE.md):
     "cover.png": (COVER, ""),
-    "cover_blurred.png": ([*COVER, "-blur", "0x6"], "blurry"),  # a nitidez antiga dizia que não
+    "cover_blurred.png": ([*COVER, "-blur", "0x6"], "blurry"),  # the old sharpness told no
     "cover_enlarged.png": ([*COVER, "-resize", "12%", "-resize", "800x600!"], "blurry"),
-    "cover_gray.png": ([*COVER, "-colorspace", "gray", "-depth", "8"], ""),  # era pixel art
-    "cover_256.png": ([*COVER, "-colors", "256"], ""),  # era pixel art
+    "cover_gray.png": ([*COVER, "-colorspace", "gray", "-depth", "8"], ""),  # it was pixel art
+    "cover_256.png": ([*COVER, "-colors", "256"], ""),  # it was pixel art
     "logo_white.png": ([*CLEAR, "rectangle 100,200 700,400"], ""),
     "mark_left.png": ([*CLEAR, "rectangle 40,40 160,120"], ""),
     "mark_right.png": ([*CLEAR, "circle 700,500 740,540"], ""),
@@ -82,8 +83,8 @@ def test_calibration_set(tmp_project: Path, config_factory: Any) -> None:
     got = {name: rows[name]["classes"] for name in rows}
     assert got == {**{name: expected for name, (_, expected) in LABELS.items()},
                    "cut.png": "broken"}  # fmt: skip
-    # A mesma imagem em other size, em cinza ou com menos cores é duplicata; formas
-    # diferentes em fundo transparente não são (64 moldes do box3d formavam um grupo só).
+    # The same picture in a different size, in gray, or with fewer colors is a duplicate; different
+    # shapes on a transparent background are not (64 templates of box3d were one group).
     groups: dict[str, set[str]] = {}
     for name, row in rows.items():
         groups.setdefault(row["duplicate_group"], set()).add(name)

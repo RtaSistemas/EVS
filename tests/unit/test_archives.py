@@ -1,4 +1,4 @@
-"""core/archives.py: o que há no zip e se o conteúdo está inteiro."""
+"""core/archives.py: what is in the zip, and if the contents are complete."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _zip(path: Path, **files: bytes) -> Path:
 
 def _damage(path: Path) -> Path:
     raw = bytearray(path.read_bytes())
-    raw[32:34] = b"\0\0"  # dentro do conteúdo; o índice continua certo
+    raw[32:34] = b"\0\0"  # in the contents; the index is still correct
     path.write_bytes(raw)
     return path
 
@@ -40,12 +40,12 @@ class TestContent:
         assert archives.crcs(tmp_path / "gone.zip") is None
 
     def test_good_and_damaged(self, tmp_path: Path) -> None:
-        good = _zip(tmp_path / "a.zip", x=b"conteudo" * 9)
+        good = _zip(tmp_path / "a.zip", x=b"contents" * 9)
         assert archives.problem(good) is None
         assert archives.problem(_damage(good)) == "damaged: x is not correct"
 
     def test_cut_and_empty(self, tmp_path: Path) -> None:
-        cut = _zip(tmp_path / "a.zip", x=b"conteudo" * 9)
+        cut = _zip(tmp_path / "a.zip", x=b"contents" * 9)
         cut.write_bytes(cut.read_bytes()[:50])
         assert archives.problem(cut) == "damaged: it does not open fully"
         assert archives.problem(_zip(tmp_path / "b.zip")) == "empty"
@@ -83,7 +83,7 @@ class TestContent:
         programs.on("7zz", seven_zip)
         assert archives.problem(file) is None
         assert archives.problem(file) == "damaged: it does not open fully"
-        # "-p" vazio: um 7z com senha dá erro em vez de ficar esperando alguém digitar.
+        # empty "-p": a 7z with a password gives an error and does not wait for a person to type it.
         assert calls == [["/usr/bin/7zz", "t", "-p", "-bd", str(file)]] * 2
 
 
@@ -106,7 +106,11 @@ class TestReadOnce:
         for _ in range(2):
             found = archives.problems([good, bad], tmp_path, threads=1, remember=True)
             assert found == {bad: "damaged: x is not correct"}
-        assert reads == ["a.zip", "b.zip", "b.zip"]  # o estragado é lido de novo: pode ter mudado
+        assert reads == [
+            "a.zip",
+            "b.zip",
+            "b.zip",
+        ]  # the damaged one is read again: it can have changed
         os.utime(good, ns=(1, 1))
         archives.problems([good], tmp_path, threads=1, remember=True)
         assert reads[-1] == "a.zip" and len(reads) == 4
@@ -157,7 +161,7 @@ class TestReadOnce:
         assert asked == [3]
 
     def test_a_latin1_name(self, tmp_path: Path, reads: list[str]) -> None:
-        """Zip de coleção antiga (A\xe7\xe3o.zip em latin-1): o SQLite recusava o nome."""
+        """Zip of an old collection (A\xe7\xe3o.zip in latin-1): SQLite refused the name."""
         good = _zip(tmp_path / "a.zip", x=b"x").rename(tmp_path / "A\udce7\udce3o.zip")
         for _ in range(2):
             assert archives.problems([good], tmp_path, threads=1, remember=True) == {}

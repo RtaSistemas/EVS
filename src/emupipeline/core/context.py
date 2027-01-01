@@ -1,15 +1,15 @@
 """
-Contexto de uma execução.
+Context of a run.
 
-Valores que valem só para uma execução (ex.: `--threads 12`) ficam aqui, num
-ContextVar, em vez de alterar o config global. Duas execuções no mesmo processo
-(painel web e terminal, ou testes) não interferem uma na outra.
+Values that are valid for one run only (example: `--threads 12`) are here, in a ContextVar, and do
+not change the global config. Two runs in the same process (web panel and terminal, or tests) have
+no effect on each other.
 
     with run_overrides(threads=12):
-        step.run()          # BaseProcessor.threads devolve 12
+        step.run()          # BaseProcessor.threads returns 12
 
-O valor vale na thread (ou tarefa) que entrou no `with`. Os workers internos de
-`run_parallel()` não leem este valor; quem lê é o step, ao montar o pool.
+The value is for the thread (or task) that went into the `with`. The internal workers of
+`run_parallel()` do not read this value; the step reads it when it makes the pool.
 """
 
 from __future__ import annotations
@@ -26,18 +26,18 @@ _reverify: ContextVar[bool] = ContextVar("emupipeline_reverify", default=False)
 
 
 def threads_override() -> int | None:
-    """Número de threads pedido para a execução atual, ou None (usar o config)."""
+    """Number of threads for the current run, or None (use the config)."""
     return _threads.get()
 
 
 def reverify_requested() -> bool:
-    """True com `--reverify`: destinos existentes são conferidos e refeitos se falharem."""
+    """True with `--reverify`: existing destinations are checked, and made again if they fail."""
     return _reverify.get()
 
 
 @contextmanager
 def run_overrides(*, threads: int | None = None, reverify: bool = False) -> Iterator[None]:
-    """Aplica valores só para esta execução e os desfaz no fim."""
+    """Apply values only for this run and remove them at the end."""
     token = _threads.set(threads)
     token_rv = _reverify.set(reverify)
     try:

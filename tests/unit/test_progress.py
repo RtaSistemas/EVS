@@ -1,4 +1,4 @@
-"""Testes de core/progress.py: nomes legíveis, formatação, andamento e relatório."""
+"""Tests of core/progress.py: readable names, format, progress, and report."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ class TestFormatting:
 
 
 class TestFreedSize:
-    """O "antes" da economia: bytes que saem do disco quando o arquivo é trocado."""
+    """The "before" of the savings: bytes that go out of the disk when the file is replaced."""
 
     def test_real_file_is_its_size(self, tmp_path) -> None:
         from emupipeline.core.progress import freed_size
@@ -89,8 +89,8 @@ class TestTracker:
     def test_close_publishes_the_last_counts_even_inside_the_interval(self) -> None:
         snaps: list[dict] = []
         t = ProgressTracker("S", 5, sink=snaps.append, sink_interval=3600)
-        t.finish("/a/x.mp4", "ok")  # o primeiro sai na hora
-        t.finish("/a/y.mp4", "ok")  # dentro do intervalo: não sai
+        t.finish("/a/x.mp4", "ok")  # the first one goes at once
+        t.finish("/a/y.mp4", "ok")  # in the interval: it does not go
         assert snaps[-1]["counts"] == {"ok": 1}
         t.close()
         assert snaps[-1]["counts"] == {"ok": 2} and len(snaps) == 2
@@ -113,7 +113,7 @@ class TestTracker:
         t = ProgressTracker("S", 50, sink=got.append, sink_interval=3600)
         for i in range(50):
             t.finish(f"f{i}", "ok")
-        # o primeiro aviso passa (nenhum antes), os do meio são cortados, o último é forçado
+        # the first message passes (none before), the middle ones are cut, the last one is forced
         assert len(got) == 2
         assert got[-1]["done"] == 50
         assert got[-1]["eta_s"] is None
@@ -141,7 +141,7 @@ class TestTracker:
             for i in range(10):
                 t.finish(f"f{i}", "ok")
         lines = [r.getMessage() for r in caplog.records]
-        assert len(lines) == 9  # 10%..90%; o fim fica com o resumo do step
+        assert len(lines) == 9  # 10%..90%; the end is in the summary of the step
         assert lines[0].startswith("Progress: 1/10 (10%) · 1 done")
         assert "now: current.mkv" in lines[0]
 
@@ -167,12 +167,12 @@ class TestPrintable:
     )
     def test_shown_in_a_strict_utf8_terminal(self, text: str, shown: str) -> None:
         assert pg.printable(text) == shown
-        shown.encode("utf-8")  # não levanta
+        shown.encode("utf-8")  # it does not raise
 
 
 class TestFileReport:
     def test_non_utf8_name_keeps_its_bytes(self, tmp_path: Path) -> None:
-        """Antes: nome latin-1 (surrogate) derrubava o relatório e o fim do step."""
+        """Before: a latin-1 name (surrogate) stopped the report and the end of the step."""
         import os
 
         dest = tmp_path / "r.csv"

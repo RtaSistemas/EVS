@@ -1,18 +1,17 @@
 """
-Varredura de uma pasta de ROMs para o catálogo.
+Scan of a folder of ROMs for the catalog.
 
-Só lê os arquivos do usuário. Só grava no catalog.db.
+It only reads the files of the user. It only writes to catalog.db.
 
-Varredura incremental: um arquivo com o mesmo tamanho e a mesma data de
-modificação da última vez não é lido de novo. Na segunda varredura de um
-disco grande, quase nada é relido.
+Incremental scan: a file with the same size and the same date of change as the last time is not read
+again. In the second scan of a large disk, almost nothing is read again.
 
-Arquivos que sumiram desde a última varredura completa saem do catálogo.
-Uma varredura interrompida (Ctrl+C) não remove nada, nem uma que não achou
-arquivo nenhum num volume que já tinha (pasta de rede desmontada).
+Files that went away after the last full scan are removed from the catalog. An interrupted scan
+(Ctrl+C) removes nothing. A scan that found no file in a volume that had files (network folder that
+is not mounted) also removes nothing.
 
-Uma varredura por catálogo de cada vez (`flock` em `<catalog.db>.lock`): duas ao
-mesmo tempo, do terminal e do painel, apagavam as linhas uma da outra.
+One scan of a catalog at a time (`flock` on `<catalog.db>.lock`): two at the same time, from the
+terminal and from the panel, deleted the rows of each other.
 """
 
 from __future__ import annotations
@@ -57,8 +56,8 @@ if TYPE_CHECKING:
 MIB = 1024 * 1024
 COMMIT_EVERY = 200
 PROGRESS_EVERY = 500
-# E pelo menos uma linha por minuto: arquivos grandes demoram, e o painel encerra um
-# comando calado por muito tempo (web/idle.py).
+# And one line each minute or more: large files take time, and the panel stops a command that has no
+# output for a long time (web/idle.py).
 PROGRESS_EVERY_S = 60.0
 
 
@@ -70,24 +69,24 @@ def _inside_any(path: Path, trees: list[Path]) -> bool:
 
 
 class ScanError(RuntimeError):
-    """A varredura não pode começar (pasta inexistente, nome de dispositivo vazio…)."""
+    """The scan cannot start (the folder does not exist, empty name of the device…)."""
 
 
 def _db_file(conn: sqlite3.Connection) -> str:
-    """Caminho do arquivo do banco principal ("" para um banco em memória)."""
+    """Path of the file of the main database ("" for a database in memory)."""
     for row in conn.execute("PRAGMA database_list"):
         if row[1] == "main":
             return str(row[2] or "")
-    return ""  # pragma: no mutate — sqlite sempre lista "main"
+    return ""  # pragma: no mutate — sqlite always lists "main"
 
 
 @contextmanager
 def scan_lock(conn: sqlite3.Connection) -> Iterator[None]:
     """
-    Segura `<catalog.db>.lock` durante a varredura (banco em memória: nada a travar).
+    Hold `<catalog.db>.lock` during the scan (database in memory: nothing to lock).
 
     Raises:
-        ScanError: outra varredura deste catálogo está rodando.
+        ScanError: a different scan of this catalog is in progress.
     """
     db = _db_file(conn)
     if not db:
@@ -104,16 +103,16 @@ def scan_lock(conn: sqlite3.Connection) -> Iterator[None]:
             ) from None
         yield
     finally:
-        os.close(fd)  # fechar libera o flock
+        os.close(fd)  # the close releases the flock
 
 
 def name_matcher(patterns: Iterable[str]) -> Callable[[str], bool]:
     """
-    Função que diz se um nome casa com algum padrão (maiúsculas não importam).
+    Function that tells if a name matches one of the patterns (uppercase has no effect).
 
-    Só `*` (qualquer coisa) e `?` (um caractere) são curingas. Colchetes são texto:
-    `*[BIOS]*` é o nome que contém "[BIOS]", não "qualquer B, I, O ou S", que pularia
-    quase tudo. Um nome sem curinga casa só com ele mesmo, como antes.
+    Only `*` (anything) and `?` (one character) are wildcards. Square brackets are text: `*[BIOS]*`
+    is a name that contains "[BIOS]", not "any B, I, O, or S", which would skip almost all. A name
+    without a wildcard matches only itself, as before.
     """
     parts = []
     for pattern in patterns:
@@ -127,26 +126,26 @@ def name_matcher(patterns: Iterable[str]) -> Callable[[str], bool]:
 
 @dataclass
 class ScanOptions:
-    """Parâmetros de uma varredura."""
+    """Parameters of a scan."""
 
     device: str
     root: Path
-    system: str | None = None  # força um sistema para todos os arquivos
-    force_full: bool = False  # hash completo mesmo de arquivos grandes
-    rescan: bool = False  # relê todos os arquivos, mesmo os sem mudança
+    system: str | None = None  # forces one system for all the files
+    force_full: bool = False  # full hash also for large files
+    rescan: bool = False  # reads all the files again, also the ones without a change
     threads: int = 1
-    detect_root: bool = True  # acha Emulation/roms ou roms dentro da pasta dada
+    detect_root: bool = True  # finds Emulation/roms or roms in the given folder
     full_hash_max_mb: int = 1024
     aliases: dict[str, str] = field(default_factory=dict)
     ignore_dirs: frozenset[str] = DEFAULT_IGNORE_DIRS
     ignore_exts: frozenset[str] = DEFAULT_IGNORE_EXTS
-    ignore_files: tuple[str, ...] = ()  # padrões de nome de arquivo (`*(Beta)*`)
+    ignore_files: tuple[str, ...] = ()  # patterns of file names (`*(Beta)*`)
     dry_run: bool = False
 
 
 @dataclass
 class ScanReport:
-    """Resultado de uma varredura."""
+    """Result of a scan."""
 
     device: str
     root: Path
@@ -159,21 +158,21 @@ class ScanReport:
     changed: int = 0
     unchanged: int = 0
     removed: int = 0
-    retried: int = 0  # tinham dado erro na varredura anterior
+    retried: int = 0  # they had an error in the previous scan
     errors: int = 0
     hashed_bytes: int = 0
     total_bytes: int = 0
     by_system: Counter[str] = field(default_factory=Counter)
     by_kind: Counter[str] = field(default_factory=Counter)
     error_samples: list[str] = field(default_factory=list)
-    walk_errors: int = 0  # pastas que não deu para ler
-    ignored_by: Counter[str] = field(default_factory=Counter)  # extensão ou motivo → arquivos
-    skipped_dirs: Counter[str] = field(default_factory=Counter)  # nome da pasta → quantas
-    unfollowed: list[tuple[str, str]] = field(default_factory=list)  # link → motivo
+    walk_errors: int = 0  # folders that were not readable
+    ignored_by: Counter[str] = field(default_factory=Counter)  # extension or reason → files
+    skipped_dirs: Counter[str] = field(default_factory=Counter)  # name of the folder → how many
+    unfollowed: list[tuple[str, str]] = field(default_factory=list)  # link → reason
 
     @property
     def ignored(self) -> int:
-        """Arquivos que a varredura não leu, por qualquer motivo."""
+        """Files that the scan did not read, for any reason."""
         return sum(self.ignored_by.values())
 
 
@@ -187,7 +186,7 @@ class _Entry:
 
 
 class Scanner:
-    """Varre uma pasta e atualiza o catálogo."""
+    """Scan a folder and update the catalog."""
 
     def __init__(
         self,
@@ -203,10 +202,10 @@ class Scanner:
         self.opts = options
         self.log = logger
 
-    # ── percurso ──────────────────────────────────────────────────────────
+    # ── walk ──────────────────────────────────────────────────────────
 
     def _system_for(self, relpath: str) -> str | None:
-        """Sistema da pasta; nome que não é UTF-8 é lido como cp1252/Latin-1 (systems)."""
+        """System of the folder; a name that is not UTF-8 is read as cp1252/latin-1 (systems)."""
         if self.opts.system:
             system = system_for_folder(self.opts.system, self.opts.aliases)
         else:
@@ -218,18 +217,18 @@ class Scanner:
 
     def walk(self, root: Path, report: ScanReport) -> Iterator[_Entry]:
         """
-        Arquivos candidatos dentro de `root`, pulando pastas e extensões ignoradas.
+        Candidate files in `root`, without the ignored folders and extensions.
 
-        O que fica de fora vai para o relatório. Links são seguidos (jogos no SD), menos
-        os que dão numa pasta que esta varredura já lê: laço, ou o mesmo jogo duas vezes.
+        What is left out goes to the report. Links are followed (games on the SD card), but not the
+        ones to a folder that this scan reads already: a loop, or the same game two times.
         """
         trees = [root.resolve()]
         skip_dir = name_matcher(self.opts.ignore_dirs)
         skip_file = name_matcher(self.opts.ignore_files)
 
         def unreadable(exc: OSError) -> None:
-            # Pasta que não deu para ler (SD falhando, permissão): conta como erro e o
-            # fim da varredura não apaga do catálogo o que estava nela.
+            # Folder that was not readable (bad SD card, permission): it counts as an error, and the
+            # end of the scan does not remove its contents from the catalog.
             report.walk_errors += 1
             self._note_error(report, f"{exc.filename}: {exc.strerror or exc}")
 
@@ -251,14 +250,14 @@ class Scanner:
                 st = self._stat(path, trees, root, report)
                 if st is None:
                     continue
-                # Nome em Latin-1 de uma cópia antiga entra também (db.path_to_db).
+                # A name in latin-1 from an old copy also goes in (db.path_to_db).
                 relpath = path.relative_to(root).as_posix()
                 yield _Entry(path, relpath, st.st_size, st.st_mtime_ns, self._system_for(relpath))
 
     def _stat(
         self, path: Path, trees: list[Path], root: Path, report: ScanReport
     ) -> os.stat_result | None:
-        """O stat de um arquivo a ler; None (e o motivo no relatório) se ele fica de fora."""
+        """The stat of a file to read; None (and the reason in the report) if it is left out."""
         try:
             st = path.stat()
         except OSError as exc:
@@ -268,7 +267,7 @@ class Scanner:
                 self._note_error(report, f"{path}: {exc}")
             return None
         if not stat.S_ISREG(st.st_mode):
-            # FIFO, soquete, dispositivo: ler um FIFO travaria para sempre.
+            # FIFO, socket, device: the read of a FIFO would not end.
             report.ignored_by["special"] += 1
             return None
         if path.is_symlink() and _inside_any(path.resolve(), trees):
@@ -277,7 +276,7 @@ class Scanner:
         return st
 
     def _ignored(self, name: str, tracks: set[str], skip_file: Callable[[str], bool]) -> str | None:
-        """Por que o arquivo fica de fora (extensão ou regra); None: é lido."""
+        """Why the file is left out (extension or rule); None: it is read."""
         if name.startswith("."):
             return "hidden"
         if skip_file(name):
@@ -289,18 +288,18 @@ class Scanner:
 
     @staticmethod
     def _cue_tracks(folder: Path, filenames: list[str]) -> set[str]:
-        """Faixas citadas pelos CUE/GDI da pasta: um .ogg ou .wav delas é parte do jogo."""
+        """Tracks named by the CUE/GDI of the folder: their .ogg or .wav is a part of the game."""
         tracks: set[str] = set()
         for name in filenames:
             if PurePath(name).suffix.lower() in INDEX_EXTS and (folder / name).is_file():
-                with suppress(OSError):  # o próprio CUE sai como erro ao ser identificado
+                with suppress(OSError):  # the CUE itself gives an error when it is identified
                     refs = read_index_refs(folder / name)
                     tracks.update(PurePath(r).name.casefold() for r in refs)
         return tracks
 
     @staticmethod
     def _follow(path: Path, trees: list[Path], root: Path, report: ScanReport) -> bool:
-        """Entrar nesta pasta? Num link, só se ele não dá no que já é lido."""
+        """Go into this folder? For a link, only if it does not go to what is already read."""
         if not path.is_symlink():
             return True
         target = path.resolve()
@@ -311,14 +310,14 @@ class Scanner:
         trees.append(target)
         return True
 
-    # ── execução ──────────────────────────────────────────────────────────
+    # ── run ───────────────────────────────────────────────────────────────
 
     def run(self) -> ScanReport:
         """
-        Faz a varredura.
+        Do the scan.
 
         Raises:
-            ScanError: a pasta não existe.
+            ScanError: the folder does not exist.
         """
         root = self.opts.root.expanduser().resolve()
         if not root.is_dir():
@@ -409,7 +408,7 @@ class Scanner:
         return volume_id
 
     def _detect(self, asked: Path) -> Path:
-        """A pasta de ROMs dentro de `asked`, e o aviso de qual foi."""
+        """The folder of ROMs in `asked`, and the message that tells which one it is."""
         root = detect_roms_root(asked)
         if root != asked:
             self.log.info(f"Found the folder of ROMs: {root}")
@@ -423,10 +422,10 @@ class Scanner:
 
     def _forget_parent(self, conn: sqlite3.Connection, asked: Path) -> None:
         """
-        Tira do catálogo uma varredura antiga da pasta de cima.
+        Remove from the catalog an old scan of the folder above.
 
-        Ela tem os mesmos arquivos com o sistema errado ("roms"), e o diff os contaria de
-        novo. Só linhas do catálogo: nenhum arquivo do usuário é tocado.
+        It has the same files with the incorrect system ("roms"), and the diff would count them
+        again. Only rows of the catalog: no file of the user is changed.
         """
         with conn:
             gone = conn.execute(
@@ -444,11 +443,11 @@ class Scanner:
         conn: sqlite3.Connection, device_id: int, info: VolumeInfo, root: Path, key: str
     ) -> None:
         """
-        Volume gravado com a chave antiga (sem FSROOT) passa para a nova, com as linhas.
+        A volume with the old key (without FSROOT) gets the new one, with its rows.
 
-        Só quando a chave antiga é desta pasta: montagem na raiz do sistema de arquivos
-        (o caso comum) ou a mesma pasta da última varredura. A chave antiga de um bind
-        mount ou de outro subvolume pode ser de outra pasta: fica como está.
+        Only when the old key is of this folder: a mount at the root of the file system (the usual
+        case), or the same folder as the last scan. The old key of a bind mount or of a different
+        subvolume can be of a different folder: it stays as it is.
         """
         legacy = info.legacy_key_for(root)
         if legacy is None:
@@ -467,7 +466,7 @@ class Scanner:
             ),
         )
 
-    def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
+    def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912, PLR0915 — long function that existed; a split needs tests for each branch (pending)
         conn = self.conn
         if conn is None:
             raise RuntimeError("invalid internal state: conn is None")
@@ -491,7 +490,7 @@ class Scanner:
             if row is None:
                 work.append((entry, None))
                 continue
-            # Deu erro da outra vez: tenta de novo (o 7-Zip pode ter sido instalado).
+            # It had an error the last time: try again (7-Zip can be installed now).
             failed = bool(row["error"])
             same = row["size"] == entry.size and row["mtime_ns"] == entry.mtime_ns
             upgrade = self.opts.force_full and row["hash_quality"] == "quick"
@@ -510,7 +509,7 @@ class Scanner:
         for i in range(0, len(unchanged), 500):
             chunk = unchanged[i : i + 500]
             conn.execute(
-                f"UPDATE file SET last_seen_scan = ? WHERE id IN ({','.join('?' * len(chunk))})",  # noqa: S608 — só placeholders ? e WHERE fixo; nenhum dado do usuário no SQL
+                f"UPDATE file SET last_seen_scan = ? WHERE id IN ({','.join('?' * len(chunk))})",  # noqa: S608 — only ? placeholders and a fixed WHERE; no data of the user in the SQL
                 (report.scan_id, *chunk),
             )
         conn.commit()
@@ -557,7 +556,8 @@ class Scanner:
         report: ScanReport,
         existing: dict[str, sqlite3.Row],
     ) -> None:
-        """Tira o que sumiu do volume (se toda pasta foi lida) e liga faixas ao CUE/GDI/M3U."""
+        """Remove what is missing from the volume (if all folders were read); connect tracks to
+        CUE/GDI/M3U."""
         offline = [
             link
             for link, why in report.unfollowed
@@ -571,13 +571,13 @@ class Scanner:
                     "now, delete the link. This scan removed nothing from the catalog."
                 )
             elif report.walk_errors:
-                # Uma pasta não pôde ser lida: o que "sumiu" pode estar só nela.
+                # A folder was not readable: what is "missing" can be in it.
                 self.log.warning(
                     f"{report.walk_errors} folder(s) could not be read. This scan removed "
                     "nothing from the catalog."
                 )
             elif report.seen == 0 and existing:
-                # Pasta de rede desmontada ou disco fora: a raiz existe, mas está vazia.
+                # Network folder not mounted, or disk removed: the root exists, but it is empty.
                 self.log.warning(
                     f"The folder {report.root} is empty, but the catalog had files from it. "
                     "Nothing was removed. Make sure that the disk or the network folder is "

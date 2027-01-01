@@ -1,11 +1,11 @@
 """
-emupipeline upscale-bench — mede modelos e tamanhos de tile do upscayl nesta
-máquina (EVS-WO-003 T7).
+emupipeline upscale-bench — measures models and tile sizes of upscayl on this computer (EVS-WO-003
+T7).
 
-Para cada imagem: reduz pela escala, amplia de volta com o modelo e compara com
-a original (RMSE do ImageMagick: 0 = igual). Mostra tempo e erro médios por
-modelo e tile e grava um CSV em paths.output_reports. Os padrões de
-upscale.model e upscale.tile saem dessa tabela.
+For each picture: make it smaller by the scale, enlarge it back with the model, and compare it with
+the original (RMSE of ImageMagick: 0 = equal). It shows the average time and error of each model and
+tile, and writes a CSV to paths.output_reports. The defaults of upscale.model and upscale.tile come
+from this table.
 """
 
 from __future__ import annotations
@@ -52,15 +52,15 @@ class _Bench:
     models_dir: Path
     scale: int
     work: Path
-    timeout: float | None  # segundos por imagem (upscale.timeout_min)
-    device: dict[str, str]  # gpu e jobs de upscale (os mesmos do step)
+    timeout: float | None  # seconds for each picture (upscale.timeout_min)
+    device: dict[str, str]  # gpu and jobs of upscale (the same as in the step)
 
 
 def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]:
-    """(segundos, rmse) de uma imagem: reduz, amplia de volta e compara."""
+    """(seconds, rmse) of a picture: make it smaller, enlarge it back, and compare."""
     binary, models_dir, scale, work = bench.binary, bench.models_dir, bench.scale, bench.work
     info = imaging.identify(img)
-    run_dir = Path(tempfile.mkdtemp(prefix=f"{model}-{tile}-", dir=work))  # nomes únicos
+    run_dir = Path(tempfile.mkdtemp(prefix=f"{model}-{tile}-", dir=work))  # unique names
     small = run_dir / "small.png"
     imaging.resize(img.resolve(), small, f"{100 / scale:.4f}%")
     out = run_dir / "up.png"
@@ -79,7 +79,7 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
     result = run_program(cmd, timeout=bench.timeout)
     seconds = time.monotonic() - started
     if result.returncode != 0 or not out.is_file():
-        # O upscayl-bin escreve o erro no stderr (o stdout é só o andamento).
+        # upscayl-bin writes the error to the stderr (the stdout has only the progress).
         why = (result.stderr or "").strip() or (result.stdout or "").strip()
         raise imaging.ImagingError(f"upscayl-bin failed on {img.name}: {why[-200:]}")
     same = run_dir / "same.png"
@@ -87,8 +87,8 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
     return seconds, imaging.rmse(same, img.resolve())
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do comando, em ordem
-    """Ponto de entrada de `emupipeline upscale-bench`."""
+def main(argv: list[str] | None = None) -> int:  # noqa: C901 — steps of the command, in sequence
+    """Entry point of `emupipeline upscale-bench`."""
     from emupipeline.core.config import get_config
 
     args = _parse(sys.argv[2:] if argv is None else argv)

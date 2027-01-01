@@ -1,4 +1,4 @@
-"""emupipeline upscale-bench: escolhe modelo e tile com números da máquina (WO-003 T7)."""
+"""emupipeline upscale-bench: selects the model and tile with numbers of the computer (WO-003 T7)."""
 
 from __future__ import annotations
 
@@ -35,13 +35,13 @@ def bench_env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick
     )
 
     def upscayl(cmd: list[str]) -> None:
-        # Marca no conteúdo qual modelo ampliou (o `compare` só vê arquivos).
+        # Marks in the contents which model enlarged it (`compare` only sees files).
         Path(cmd[cmd.index("-o") + 1]).write_bytes(cmd[cmd.index("-n") + 1].encode())
 
     def magick(cmd: list[str]) -> Any:
         if cmd[1] == "compare":
-            ampliada = Path(cmd[4]).read_bytes()  # a reduzida e ampliada de volta
-            return (1, "", "10 (0.25)" if ampliada == b"realesrgan-x4plus" else "10 (0.5)")
+            enlarged = Path(cmd[4]).read_bytes()  # the reduced one, enlarged again
+            return (1, "", "10 (0.25)" if enlarged == b"realesrgan-x4plus" else "10 (0.5)")
         return fake_magick(cmd)
 
     programs.on("upscayl-bin", upscayl)
@@ -54,7 +54,7 @@ def test_every_model_and_tile_is_measured(bench_env: Any, tmp_project: Path, cap
 
     assert main(["--images", "2", "--tiles", "0,128"]) == 0
     calls = bench_env.called("upscayl-bin")
-    assert len(calls) == 2 * 2 * 2  # modelos × tiles × imagens
+    assert len(calls) == 2 * 2 * 2  # models × tiles × pictures
     assert {c[c.index("-n") + 1] for c in calls} == {
         "realesrgan-x4plus",
         "realesr-animevideov3-x2",
@@ -89,7 +89,7 @@ def test_dispatched_by_the_main_cli(bench_env: Any, monkeypatch: Any) -> None:
 
 
 def test_image_name_with_percent(bench_env: Any, tmp_project: Path, capsys: Any) -> None:
-    """`50%d.png`: o magick não pode ver o `%` (leria `500.png`)."""
+    """`50%d.png`: magick must not see the `%` (it would read `500.png`)."""
     from emupipeline.upscale_bench import main
 
     imgs = tmp_project / "source" / "images"
@@ -104,7 +104,8 @@ def test_image_name_with_percent(bench_env: Any, tmp_project: Path, capsys: Any)
 def test_gpu_and_threads_come_from_the_config(
     bench_env: Any, config_factory: Any, tmp_project: Path
 ) -> None:
-    """O benchmark ignorava upscale.gpu_id e upscale.threads (media outra configuração)."""
+    """The benchmark ignored upscale.gpu_id and upscale.threads (it measured a different
+    configuration)."""
     from emupipeline.core.config import get_config
     from emupipeline.upscale_bench import main
 
@@ -126,7 +127,7 @@ def test_default_gpu_is_not_passed(bench_env: Any) -> None:
 
 
 def test_failure_shows_stderr(bench_env: Any, capsys: Any) -> None:
-    """O upscayl-bin escreve o erro no stderr; o benchmark mostrava o stdout (vazio)."""
+    """upscayl-bin writes the error to stderr; the benchmark showed the stdout (empty)."""
     from emupipeline.upscale_bench import main
 
     bench_env.on("upscayl-bin", lambda cmd: (255, "progresso 0%", "vkCreateInstance failed -9"))
@@ -144,7 +145,7 @@ def test_failure_without_stderr_shows_stdout(bench_env: Any, capsys: Any) -> Non
 
 
 def test_all_models_failing_is_a_failure(bench_env: Any, tmp_project: Path, capsys: Any) -> None:
-    """Antes: terminava com 0 e o painel mostrava "Concluído" com um relatório vazio."""
+    """Before: it ended with 0 and the panel showed "Completed" with an empty report."""
     from emupipeline.upscale_bench import main
 
     bench_env.on("upscayl-bin", lambda cmd: (255, "", "no Vulkan"))

@@ -1,4 +1,4 @@
-"""core/settings.py: a configuração mora num banco SQLite, com histórico (EVS-WO-006)."""
+"""core/settings.py: the configuration is in a SQLite database, with a history (EVS-WO-006)."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class TestWhere:
 class TestSaveAndRead:
     def test_empty_until_the_first_save(self, db: Path) -> None:
         assert settings.current() is None
-        assert not db.exists()  # perguntar não cria o banco
+        assert not db.exists()  # a question does not make the database
 
     def test_save_validates_and_versions(self, db: Path, tmp_path: Path) -> None:
         first = settings.save(_valid(tmp_path), source="panel")
@@ -73,7 +73,7 @@ class TestSaveAndRead:
         with pytest.raises(settings.InvalidSettings) as info:
             settings.save(data, source="panel")
         assert [e.field for e in info.value.errors] == ["videos.crf"]
-        assert settings.current() is None  # nada gravado
+        assert settings.current() is None  # nothing saved
 
     def test_unsafe_path_is_refused_with_the_field(self, db: Path, tmp_path: Path) -> None:
         with pytest.raises(settings.InvalidSettings) as info:
@@ -81,7 +81,7 @@ class TestSaveAndRead:
         assert [e.field for e in info.value.errors] == ["paths.images"]
 
     def test_someone_else_saved_first(self, db: Path, tmp_path: Path) -> None:
-        """O painel manda a versão que leu; se outra gravação veio antes, recusa."""
+        """The panel sends the version that it read; if a different save came first, it is refused."""
         first = settings.save(_valid(tmp_path), source="panel")
         settings.save(_valid(tmp_path), source="cli")
         with pytest.raises(settings.Conflict):
@@ -125,7 +125,7 @@ class TestImportExport:
         rev = settings.import_file(src)
         assert rev.data["paths"]["images"] == old["paths"]["output_imgs"]
         assert rev.notes and "paths.output_imgs → paths.images" in " ".join(rev.notes)
-        assert src.read_bytes() == before  # o arquivo antigo fica intocado
+        assert src.read_bytes() == before  # the old file does not change
 
 
 class TestDatabase:
@@ -138,7 +138,8 @@ class TestDatabase:
 
 
 class TestWriteFailures:
-    """Falha ao abrir a transação não vira "cannot rollback" e esconde a causa."""
+    """A failure at the start of the transaction does not become "cannot rollback" and hide the
+    cause."""
 
     def test_a_file_that_is_not_a_database_shows_the_real_error(
         self, db: Path, tmp_path: Path
@@ -157,7 +158,7 @@ class TestWriteFailures:
 
 
 class TestDetails:
-    """O que a mutação mostrou que faltava provar (mutation_gate.sh)."""
+    """What the mutation showed that was not proved (mutation_gate.sh)."""
 
     def test_default_without_xdg_is_home_dot_config(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -172,7 +173,7 @@ class TestDetails:
         assert rev.saved_at.endswith("+00:00") and rev.source == "panel"
 
     def test_database_without_versions(self, db: Path) -> None:
-        """Arquivo que existe mas sem tabela (ou com a tabela vazia): nada configurado."""
+        """File that exists without the table (or with an empty table): nothing configured."""
         db.parent.mkdir(parents=True)
         sqlite3.connect(db).close()
         assert (settings.current(), settings.history()) == (None, [])
@@ -192,7 +193,8 @@ class TestDetails:
         assert len(revs) == 50 and revs[0].id == 51
 
     def test_data_without_version_is_the_current_format(self, db: Path, tmp_path: Path) -> None:
-        """Sem schema_version, o painel e o terminal falam do formato atual: nada a migrar."""
+        """Without schema_version, the panel and the terminal use the current format: nothing to
+        migrate."""
         rev = settings.save(_valid(tmp_path), source="panel")
         assert rev.notes == ()
         assert set(rev.data) == {"global", "paths", "schema_version"}
@@ -216,7 +218,7 @@ class TestDetails:
             settings.save(_valid(tmp_path), source="panel", expected=1)
 
     def test_database_is_readable_text(self, db: Path, tmp_path: Path) -> None:
-        """Quem abre o banco com o sqlite3 lê acentos e setas, não \\u00e3."""
+        """A person who opens the database with sqlite3 reads accents and arrows, not \\u00e3."""
         old = _valid(tmp_path, images=str(tmp_path / "média"))
         old["schema_version"] = 4
         old["paths"]["output_imgs"] = old["paths"].pop("images")
@@ -231,7 +233,7 @@ class TestDetails:
 
     def test_path_objects_are_saved_as_text(self, db: Path, tmp_path: Path) -> None:
         data = _valid(tmp_path)
-        data["paths"]["images"] = tmp_path / "media"  # Path, não str
+        data["paths"]["images"] = tmp_path / "media"  # Path, not str
         rev = settings.save(data, source="cli")
         assert rev.data["paths"]["images"] == str(tmp_path / "media")
 

@@ -1,4 +1,4 @@
-"""web/idle.py: processo do painel parado e calado por tempo demais é encerrado."""
+"""web/idle.py: a process of the panel that gives no output for too long is stopped."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class TestIdleGuard:
 
 
 class _GentleProc:
-    """Processo que termina ao receber SIGINT (o Python roda os `finally`) ou não."""
+    """Process that ends when it gets SIGINT (Python runs its `finally`), or does not."""
 
     def __init__(self, obeys_sigint: bool = True, refuse: type[Exception] | None = None) -> None:
         self.signals: list[str] = []
@@ -97,7 +97,7 @@ class _GentleProc:
 
 
 class TestStopGently:
-    """Parar = SIGINT primeiro (limpeza roda), SIGTERM só se ele não sair."""
+    """Stop = SIGINT first (the cleanup runs), SIGTERM only if it does not end."""
 
     def test_sigint_first(self) -> None:
         from emupipeline.web.idle import stop_gently
@@ -119,7 +119,7 @@ class TestStopGently:
         assert proc.signals == ["SIGINT", "SIGTERM"]
 
     def test_a_root_process_cannot_be_stopped(self) -> None:
-        """Instalação em /opt depois da senha: roda como root; o painel não consegue parar."""
+        """Installation in /opt after the password: it runs as root; the panel cannot stop it."""
         from emupipeline.web.idle import stop_gently
 
         assert stop_gently(_GentleProc(refuse=PermissionError), grace_s=1) is False
@@ -129,4 +129,4 @@ class TestStopGently:
         proc = _GentleProc(refuse=PermissionError)
         with IdleGuard(proc, limit_s=0.02) as guard:
             time.sleep(0.1)
-        assert guard.expired is False  # não diz "encerrado" se não conseguiu encerrar
+        assert guard.expired is False  # it does not tell "stopped" if it could not stop it

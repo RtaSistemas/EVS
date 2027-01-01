@@ -1,4 +1,4 @@
-"""Fixtures para os testes do catálogo."""
+"""Fixtures for the tests of the catalog."""
 
 from __future__ import annotations
 
@@ -21,17 +21,17 @@ CHD_SHA1 = "e" * 40
 
 
 def crc(data: bytes) -> str:
-    """CRC32 em hex minúsculo com 8 dígitos."""
+    """CRC32 in lowercase hex with 8 digits."""
     return f"{zlib.crc32(data):08x}"
 
 
 def sha1(data: bytes) -> str:
-    """SHA1 em hex minúsculo."""
+    """SHA1 in lowercase hex."""
     return hashlib.sha1(data, usedforsecurity=False).hexdigest()
 
 
 def make_chd(path: Path, version: int = 5, digest: str = CHD_SHA1) -> Path:
-    """Cria um arquivo com cabeçalho CHD válido para a versão pedida."""
+    """Make a file with a correct CHD header for the requested version."""
     offsets = {3: 80, 4: 48, 5: 84}
     lengths = {3: 120, 4: 108, 5: 124}
     header = bytearray(124)
@@ -45,7 +45,7 @@ def make_chd(path: Path, version: int = 5, digest: str = CHD_SHA1) -> Path:
 
 
 def make_zip(path: Path, members: dict[str, bytes]) -> Path:
-    """Cria um zip com os arquivos dados."""
+    """Make a zip with the given files."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as zf:
         for name, data in members.items():
@@ -54,7 +54,7 @@ def make_zip(path: Path, members: dict[str, bytes]) -> Path:
 
 
 def write_dat(path: Path, name: str, games: dict[str, list[tuple[str, bytes]]]) -> Path:
-    """DAT Logiqx com um <rom> por arquivo, com tamanho, CRC32 e SHA1 reais."""
+    """Logiqx DAT with one <rom> for each file, with the real size, CRC32, and SHA1."""
     body = []
     for game, roms in games.items():
         rom_xml = "".join(
@@ -72,7 +72,7 @@ def write_dat(path: Path, name: str, games: dict[str, list[tuple[str, bytes]]]) 
 
 @pytest.fixture
 def conn(tmp_path: Path) -> Any:
-    """Catálogo novo em tmp_path."""
+    """New catalog in tmp_path."""
     c = connect(tmp_path / "catalog.db")
     yield c
     c.close()
@@ -81,13 +81,13 @@ def conn(tmp_path: Path) -> Any:
 @pytest.fixture
 def library(tmp_path: Path) -> Path:
     """
-    Cartão SD no layout do EmuDeck:
+    SD card with the layout of EmuDeck:
 
         sd/Emulation/roms/gb/Tetris (World).zip
         sd/Emulation/roms/PS1/Game.cue + Game (Track 1).bin
         sd/Emulation/roms/snes/Hack.sfc
-        sd/Emulation/roms/media/cover.png      (ignorado)
-        sd/Emulation/roms/gb/notes.txt         (ignorado)
+        sd/Emulation/roms/media/cover.png      (ignored)
+        sd/Emulation/roms/gb/notes.txt         (ignored)
     """
     roms = tmp_path / "sd" / "Emulation" / "roms"
     make_zip(roms / "gb" / "Tetris (World).zip", {"Tetris (World).gb": TETRIS})

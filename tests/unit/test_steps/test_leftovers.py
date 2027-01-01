@@ -1,4 +1,4 @@
-"""Restos ocultos de um processo morto: todo step que grava no lugar os remove."""
+"""Hidden remains of a stopped process: each step that writes in place removes them."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _step(name: str) -> Any:
 
 @pytest.mark.parametrize("name", ["convert", "upscale", "presets", "normalize"])
 @pytest.mark.parametrize("mode", list(ExecutionMode))
-def test_old_partials_leave_in_a_real_run(  # noqa: PLR0913 — fixtures e parâmetros
+def test_old_partials_leave_in_a_real_run(  # noqa: PLR0913 — fixtures and parameters
     name: str, mode: ExecutionMode, tmp_project: Path, config_factory: Any, fake_magick: Any,
     programs: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
@@ -50,4 +50,4 @@ def test_old_partials_leave_in_a_real_run(  # noqa: PLR0913 — fixtures e parâ
     os.utime(old, (time.time() - 7200,) * 2)
     _step(name)(mode=mode, audit=AuditReport()).run()
     assert old.exists() is (mode != ExecutionMode.NORMAL)
-    assert new.exists()  # recente: pode ser de outra execução em andamento
+    assert new.exists()  # recent: it can be of a different run in progress

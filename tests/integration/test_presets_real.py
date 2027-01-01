@@ -1,4 +1,4 @@
-"""Presets embutidos no ImageMagick real (EVS-WO-003 T9)."""
+"""Presets of the program in the real ImageMagick (EVS-WO-003 T9)."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def test_logo_preset_makes_the_background_transparent(tmp_path: Path, config_fac
     out = tmp_path / "logo_t.png"
     imaging.apply(src, out, presets.resolve("transparent_logo"), fmt="png")
     info = imaging.identify(out)
-    assert (info.width, info.height) == (101, 41)  # margem branca cortada
+    assert (info.width, info.height) == (101, 41)  # white margin cut
 
     def alpha(x: int, y: int) -> float:
         r = imaging.run_magick(
@@ -45,8 +45,8 @@ def test_logo_preset_makes_the_background_transparent(tmp_path: Path, config_fac
         )
         return float(r.stdout)
 
-    assert alpha(50, 20) == 1.0  # o branco de dentro é do logo (letra): fica
-    assert alpha(0, 0) == 1.0  # a borda vermelha continua opaca
+    assert alpha(50, 20) == 1.0  # the white inside is a part of the logo (letter): it stays
+    assert alpha(0, 0) == 1.0  # the red edge is still opaque
 
 
 def _ask(path: Path, what: str) -> str:
@@ -54,7 +54,7 @@ def _ask(path: Path, what: str) -> str:
 
 
 def _red_circle(path: Path, *args: str) -> None:
-    """Um círculo vermelho num fundo branco: os cantos sobram depois do corte da margem."""
+    """A red circle on a white background: the corners are left after the cut of the margin."""
     imaging.run_magick(
         ["-size", "120x120", "xc:white", "-fill", "red", "-draw", "circle 60,60 60,20",
          "-fill", "white", "-draw", "rectangle 50,50 70,70", *args, str(path)]
@@ -74,7 +74,7 @@ def test_only_the_background_becomes_transparent(
 
 
 def test_a_white_logo_without_background_stays_whole(tmp_path: Path, config_factory: Any) -> None:
-    """Visto com a arte do box3d: o logo branco sumia inteiro."""
+    """Seen with the art of box3d: the white logo went away fully."""
     config_factory()
     src, out = tmp_path / "white.png", tmp_path / "o.png"
     imaging.run_magick(
@@ -90,7 +90,7 @@ def test_a_white_logo_without_background_stays_whole(tmp_path: Path, config_fact
 def test_a_plain_picture_is_refused(
     tmp_path: Path, config_factory: Any, preset: str, color: str
 ) -> None:
-    """O corte da margem de uma imagem de uma cor só deixava 1 pixel vazio."""
+    """The margin cut of a picture of one color left only 1 empty pixel."""
     config_factory()
     src = tmp_path / "plain.png"
     imaging.run_magick(["-size", "200x80", f"xc:{color}", f"png:{src}"])
@@ -123,7 +123,7 @@ def test_pixel_art_preset_adds_no_color(tmp_path: Path, config_factory: Any) -> 
 def test_step_saves_the_transparent_logo_where_it_can_be_transparent(
     tmp_path: Path, config_factory: Any, ext: str
 ) -> None:
-    """Em JPEG o fundo voltava branco, sem aviso."""
+    """In JPEG the background became white again, without a warning."""
     from emupipeline.steps.step_presets import ImagePresets
 
     folder = tmp_path / "imgs" / "marquees"
@@ -142,7 +142,7 @@ def test_step_saves_the_transparent_logo_where_it_can_be_transparent(
 
 
 def _damaged(tmp_path: Path) -> dict[str, Path]:
-    """Imagem limpa e versões estragadas de propósito (desbotada, ruidosa, JPEG forte)."""
+    """Clean picture and versions with intentional damage (faded, noisy, strong JPEG)."""
     clean = tmp_path / "clean.png"
     imaging.run_magick(
         ["-size", "300x200", "xc:white", "-fill", "navy", "-draw", "rectangle 30,30 150,170",
@@ -154,8 +154,8 @@ def _damaged(tmp_path: Path) -> dict[str, Path]:
     imaging.run_magick([str(clean), "-seed", "7", "-attenuate", "0.6", "+noise", "Gaussian",
                         f"png:{noisy}"])  # fmt: skip
     imaging.run_magick([str(clean), "-quality", "8", f"jpg:{jpeg}"])
-    # Scan: fundo em degradê (sem borda lisa, o trim não corta), tinta preta, desbotado
-    # e com ruído.
+    # Scan: gradient background (no smooth edge, trim does not cut), black ink, faded and with
+    # noise.
     scan_clean, scan = tmp_path / "scan_clean.png", tmp_path / "scan.png"
     imaging.run_magick(
         ["-size", "300x200", "gradient:white-lightblue", "-fill", "navy",
@@ -173,10 +173,10 @@ def _damaged(tmp_path: Path) -> dict[str, Path]:
 @pytest.mark.parametrize(
     ("preset", "damage", "must_reach"),
     [
-        ("faded_cover", "faded", 0.02),  # erro de 0,088 → abaixo de 0,02
-        ("bad_jpeg", "noisy", 0.03),  # 0,044 → abaixo de 0,03
-        ("bad_jpeg", "jpeg", 0.039),  # 0,040 → abaixo de 0,039
-        ("old_scan", "scan", 0.07),  # 0,11 → abaixo de 0,07
+        ("faded_cover", "faded", 0.02),  # error from 0.088 → below 0.02
+        ("bad_jpeg", "noisy", 0.03),  # 0.044 → below 0.03
+        ("bad_jpeg", "jpeg", 0.039),  # 0.040 → below 0.039
+        ("old_scan", "scan", 0.07),  # 0.11 → below 0.07
     ],
 )
 def test_restoration_gets_closer_to_the_clean_image(
@@ -197,7 +197,7 @@ def test_restoration_gets_closer_to_the_clean_image(
 def test_jpeg_preset_helps_a_picture_with_detail(
     tmp_path: Path, config_factory: Any, quality: str
 ) -> None:
-    """Com a arte do box3d, a mediana apagava o detalhe: o JPEG comum ficava pior."""
+    """With the art of box3d, the median removed detail: a usual JPEG became worse."""
     config_factory()
     clean, bad, out = tmp_path / "c.png", tmp_path / "b.jpg", tmp_path / "o.png"
     imaging.run_magick(
@@ -210,7 +210,7 @@ def test_jpeg_preset_helps_a_picture_with_detail(
 
 
 def test_faded_preset_changes_a_good_cover_little(tmp_path: Path, config_factory: Any) -> None:
-    """Uma capa que já usa a escala inteira quase não muda."""
+    """A cover that already uses the full scale almost does not change."""
     config_factory()
     clean, out = tmp_path / "c.png", tmp_path / "o.png"
     imaging.run_magick(["-size", "300x300", "gradient:", f"png:{clean}"])
@@ -219,7 +219,8 @@ def test_faded_preset_changes_a_good_cover_little(tmp_path: Path, config_factory
 
 
 def test_normalize_logo_comes_out_trimmed_with_alpha(tmp_path: Path, config_factory: Any) -> None:
-    """Logo (dois blocos com vão branco) num fundo branco largo: sai cortado e com alpha."""
+    """Logo (two blocks with a white space) on a wide white background: the output is cut and has
+    alpha."""
     src = tmp_path / "imgs" / "snes" / "marquees"
     src.mkdir(parents=True)
     logo = src / "mario.jpg"
@@ -234,13 +235,15 @@ def test_normalize_logo_comes_out_trimmed_with_alpha(tmp_path: Path, config_fact
     step = ImageNormalize()
     step.run()
     assert step.get_stats()["normalized"] == 1
-    result = src / "mario.png"  # no lugar; o JPEG foi para .emupipeline-original
+    result = src / "mario.png"  # in place; the JPEG went to .emupipeline-original
     info = imaging.identify(result)
-    assert (info.format, info.width, info.height) == ("PNG", 200, 80)  # só o logo sobrou
+    assert (info.format, info.width, info.height) == ("PNG", 200, 80)  # only the logo is left
     corners = imaging.run_magick(
         [str(result), "-alpha", "extract", "-format", "%[fx:minima.r]", "info:"], text=True
     )
-    assert float(corners.stdout.strip()) == 0.0  # o vão branco entre os blocos ficou transparente
+    assert (
+        float(corners.stdout.strip()) == 0.0
+    )  # the white space between the blocks became transparent
 
 
 def _normalize(images: Path, config_factory: Any) -> dict[str, int]:
@@ -271,7 +274,7 @@ _LOGO = ["xc:none", "-fill", "white", "-draw", "roundrectangle 0,0 199,79 20,20"
 def test_normalize_leaves_a_picture_that_is_already_right(
     name: str, args: list[str], tmp_path: Path, config_factory: Any
 ) -> None:
-    """Regravar um JPEG ou WebP que já cabe só perdia qualidade e gastava disco."""
+    """To write again a JPEG or WebP that already fits only lost quality and used disk space."""
     pic = tmp_path / "imgs" / "snes" / name
     pic.parent.mkdir(parents=True)
     imaging.run_magick([*args, str(pic)])
@@ -301,4 +304,4 @@ def test_normalize_still_does_what_is_needed(
     imaging.run_magick([*args, str(pic)])
     stats = _normalize(tmp_path / "imgs", config_factory)
     assert stats.get("normalized") == 1
-    assert pic.is_file()  # um WebP guarda transparência: não vira PNG
+    assert pic.is_file()  # a WebP has transparency: it does not become PNG

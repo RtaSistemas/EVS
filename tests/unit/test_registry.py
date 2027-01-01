@@ -1,9 +1,8 @@
 """
-Testes para emupipeline.core.registry.
+Tests for emupipeline.core.registry.
 
-Cobertura: register() com/sem meta e com ID duplicado, autodiscover()
-idempotência e falha de import, get_step() KeyError, find_step(),
-get_all_steps(), get_pipeline_steps().
+Coverage: register() with/without meta and with a repeated ID, autodiscover() (idempotent, import
+failure), get_step() KeyError, find_step(), get_all_steps(), get_pipeline_steps().
 """
 
 from __future__ import annotations
@@ -21,8 +20,8 @@ from emupipeline.core.step_interface import StepMeta
 @pytest.fixture(autouse=True)
 def _every_step_already_imported() -> None:
     """
-    Os testes trocam o registro por um temporário. Se um deles fosse o primeiro a importar os
-    steps, eles ficariam só no temporário, e sumiriam para os testes dos outros arquivos.
+    The tests replace the register with a temporary one. If one of them was the first to import the
+    steps, they would be only in the temporary one, and missing for the tests of the other files.
     """
     registry_module.autodiscover()
 
@@ -34,7 +33,7 @@ def _every_step_already_imported() -> None:
 
 class TestRegister:
     def test_no_meta_raises_type_error(self):
-        """Classe sem atributo `meta` deve levantar TypeError."""
+        """A class without the attribute `meta` must raise TypeError."""
 
         class NoMeta:
             pass
@@ -43,7 +42,7 @@ class TestRegister:
             registry_module.register(NoMeta)
 
     def test_duplicate_id_different_class_raises_value_error(self, monkeypatch):
-        """Dois steps com mesmo ID mas classes diferentes devem gerar ValueError."""
+        """Two steps with the same ID and different classes must give a ValueError."""
 
         class StepA:
             meta = StepMeta(id="__dup_test__", label="A", group="G", description="A")
@@ -57,7 +56,7 @@ class TestRegister:
             registry_module.register(StepB)
 
     def test_duplicate_same_class_is_idempotent(self, monkeypatch):
-        """Registrar a mesma classe duas vezes não deve levantar exceção."""
+        """To register the same class two times must not raise an exception."""
 
         class StepSame:
             meta = StepMeta(id="__same_test__", label="S", group="G", description="S")
@@ -67,7 +66,7 @@ class TestRegister:
         assert result is StepSame
 
     def test_register_returns_class_unchanged(self, monkeypatch):
-        """@register deve retornar a própria classe (sem modificação)."""
+        """@register must return the class itself (without a change)."""
 
         class StepNew:
             meta = StepMeta(id="__new_test__", label="N", group="G", description="N")
@@ -84,7 +83,7 @@ class TestRegister:
 
 class TestAutodiscover:
     def test_idempotent_when_registry_populated(self, monkeypatch):
-        """autodiscover() retorna imediatamente quando _REGISTRY já está populado."""
+        """autodiscover() returns immediately when _REGISTRY has items."""
         monkeypatch.setitem(registry_module._REGISTRY, "__dummy_step__", object)
         monkeypatch.setattr(registry_module, "_discovered", True)
         with patch.object(pkgutil, "iter_modules") as mock_iter:
@@ -92,7 +91,7 @@ class TestAutodiscover:
         mock_iter.assert_not_called()
 
     def test_partial_registry_still_discovers_all_steps(self, monkeypatch):
-        """Um step importado direto não pode impedir a descoberta dos outros."""
+        """A step that was imported directly must not prevent the discovery of the others."""
         from emupipeline.steps.step_convert import WebPConverter
 
         monkeypatch.setattr(registry_module, "_REGISTRY", {"convert_webp": WebPConverter})
@@ -103,7 +102,7 @@ class TestAutodiscover:
         assert registry_module._discovered is True
 
     def test_failing_import_logs_warning_not_raises(self, monkeypatch, caplog):
-        """Falha de import de um step deve gerar WARNING, não exception."""
+        """An import failure of a step must give a WARNING, not an exception."""
         import logging
 
         monkeypatch.setattr(registry_module, "_REGISTRY", {})
@@ -121,7 +120,7 @@ class TestAutodiscover:
         assert "step_broken" in caplog.text
 
     def test_entry_points_failure_is_silenced(self, monkeypatch):
-        """Falha ao carregar entry_points deve ser silenciada (não levantar)."""
+        """A failure of entry_points must be caught (no exception)."""
         monkeypatch.setattr(registry_module, "_REGISTRY", {})
 
         with (
@@ -131,7 +130,7 @@ class TestAutodiscover:
             registry_module.autodiscover()
 
     def test_plugin_load_failure_logs_warning_not_raises(self, monkeypatch, caplog):
-        """Falha ao carregar plugin via ep.load() gera WARNING, não exception (linhas 73-76)."""
+        """A failure of a plugin in ep.load() gives a WARNING, not an exception (lines 73-76)."""
         import logging
 
         monkeypatch.setattr(registry_module, "_REGISTRY", {})
@@ -174,7 +173,7 @@ class TestGetStep:
             registry_module.get_step("__nonexistent_xyz__")
 
     def test_calls_autodiscover_when_registry_empty(self, monkeypatch):
-        """get_step() chama autodiscover() quando _REGISTRY está vazio (linha 83)."""
+        """get_step() calls autodiscover() when _REGISTRY is empty (line 83)."""
         monkeypatch.setattr(registry_module, "_REGISTRY", {})
 
         with (
@@ -187,7 +186,7 @@ class TestGetStep:
 
 
 # ---------------------------------------------------------------------------
-# find_step() e steps_by_group()
+# find_step() and steps_by_group()
 # ---------------------------------------------------------------------------
 
 
@@ -230,13 +229,13 @@ class TestGetAllSteps:
         assert len(steps) > 0
 
     def test_returns_copy_not_reference(self):
-        """Modificar o resultado não deve alterar o registry interno."""
+        """A change of the result must not change the internal register."""
         steps = registry_module.get_all_steps()
         steps["__injected__"] = None
         assert "__injected__" not in registry_module._REGISTRY
 
     def test_calls_autodiscover_when_registry_empty(self, monkeypatch):
-        """get_all_steps() chama autodiscover() quando _REGISTRY está vazio (linha 103)."""
+        """get_all_steps() calls autodiscover() when _REGISTRY is empty (line 103)."""
         monkeypatch.setattr(registry_module, "_REGISTRY", {})
 
         with patch.object(registry_module, "autodiscover") as mock_auto:

@@ -1,7 +1,7 @@
 """
-Step validate_roms — RomValidator: a pasta de ROMs confrontada com o DAT, pelo conteúdo.
+Step validate_roms — RomValidator: the folder of ROMs compared with the DAT, by the contents.
 
-A versão anterior comparava só os nomes: um zip estragado contava como "Encontrado".
+The previous version compared only the names: a damaged zip counted as "Found".
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from emupipeline.steps.step_validate import RomValidator
 if TYPE_CHECKING:
     from pathlib import Path
 
-# nome: (atributos, ROMs do DAT como "nome:conteúdo", disco)
+# name: (attributes, ROMs of the DAT as "name:contents", disc)
 GAMES: dict[str, tuple[str, list[str], str]] = {
     "neogeo": ('isbios="yes"', ["sp1:bios"], ""),
     "kof97": ('romof="neogeo"', ["sp1:bios", "k:kof", "k2:kof2"], ""),
@@ -90,7 +90,7 @@ class TestByContent:
     def test_damaged_is_not_found(self, env: Env, log: Any) -> None:
         path = env.rom("sf2.zip", "s:sf2", "x:common")
         raw = bytearray(path.read_bytes())
-        raw[31:33] = b"??"  # o conteúdo de "s"; o índice continua certo
+        raw[31:33] = b"??"  # the contents of "s"; the index is still correct
         path.write_bytes(raw)
         assert env.run() == {"rom_corrupt": 1, "missing": 5}
         assert "Damaged: sf2.zip (damaged: s is not correct)" in log.text
@@ -106,7 +106,7 @@ class TestByContent:
         assert "Complete, with a different name: Street Fighter (1).zip (is sf2)" in log.text
 
     def test_the_name_of_another_game(self, env: Env) -> None:
-        """Dois zips com os nomes trocados: os dois jogos existem."""
+        """Two zips with their names exchanged: the two games exist."""
         env.rom("sf2.zip", "k:kof", "k2:kof2", "sp1:bios")
         env.rom("kof97.zip", "s:sf2", "x:common")
         assert env.run()["rom_renamed"] == 2
@@ -147,7 +147,7 @@ class TestByContent:
         assert env.run()["rom_ok"] == 1
         assert "The BIOS neogeo.zip is missing: 1 game(s)" in log.text
         log.clear()
-        env.rom("kof97.zip", "k:kof", "k2:kof2", "sp1:bios")  # traz a própria BIOS
+        env.rom("kof97.zip", "k:kof", "k2:kof2", "sp1:bios")  # it has its own BIOS
         env.run()
         assert "The BIOS" not in log.text
         env.rom("kof97.zip", "k:kof", "k2:kof2")

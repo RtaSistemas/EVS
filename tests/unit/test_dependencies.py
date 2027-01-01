@@ -1,4 +1,4 @@
-"""O que o pacote instala por padrão (EVS-WO-003 D13: sem extras que viram fallback)."""
+"""What the package installs by default (EVS-WO-003 D13: no extras that become a fallback)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from importlib.metadata import requires
 
 
 def _base_requirements() -> set[str]:
-    """Nomes das dependências sem marcador de extra."""
+    """Names of the dependencies without a marker of an extra."""
     names = set()
     for req in requires("emupipeline") or []:
         if re.search(r"extra\s*==", req):
@@ -18,11 +18,12 @@ def _base_requirements() -> set[str]:
 
 class TestBaseDependencies:
     def test_pydantic_is_required(self) -> None:
-        """A validação do config é uma só (pydantic); não há verificação básica de reserva."""
+        """There is only one validation of the config (pydantic); there is no basic check as a
+        reserve."""
         assert "pydantic" in _base_requirements()
 
     def test_validation_extra_is_only_an_alias(self) -> None:
-        """`pip install emupipeline[validation]` continua funcionando, mas não traz nada a mais."""
+        """`pip install emupipeline[validation]` still operates, but it brings nothing more."""
         marker = re.compile(r"extra\s*==\s*['\"]validation['\"]")
         extra = [r for r in requires("emupipeline") or [] if marker.search(r)]
         assert extra == []

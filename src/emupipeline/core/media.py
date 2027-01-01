@@ -1,4 +1,4 @@
-"""O que há num arquivo de vídeo, pelo `ffprobe`: as faixas e a duração (só leitura)."""
+"""What a video file contains, from `ffprobe`: the tracks and the duration (read only)."""
 
 from __future__ import annotations
 
@@ -17,41 +17,41 @@ _TIMEOUT_S = 120
 
 @dataclass(frozen=True)
 class Stream:
-    """Uma faixa do arquivo."""
+    """A track of the file."""
 
     kind: str  # video, audio, subtitle, attachment, data
     codec: str
     tag: str = ""
     width: int = 0
     height: int = 0
-    is_cover: bool = False  # capa embutida: uma imagem, não um vídeo
-    filename: str = ""  # nome de um anexo (fonte de legenda)
+    is_cover: bool = False  # cover in the file: a picture, not a video
+    filename: str = ""  # name of an attachment (font of a subtitle)
 
 
 @dataclass(frozen=True)
 class Media:
-    """As faixas, na ordem do arquivo, e a duração que o cabeçalho diz."""
+    """The tracks, in the sequence of the file, and the duration that the header tells."""
 
     streams: tuple[Stream, ...]
     duration: float | None = None
 
     def of(self, kind: str) -> list[Stream]:
-        """As faixas de um tipo, na ordem do arquivo."""
+        """The tracks of one type, in the sequence of the file."""
         return [s for s in self.streams if s.kind == kind]
 
     @property
     def video(self) -> Stream | None:
-        """A primeira faixa de vídeo que não é a capa."""
+        """The first video track that is not the cover."""
         return next((s for s in self.of("video") if not s.is_cover), None)
 
 
 def probe(path: Path) -> Media | None:
     """
-    Lê o cabeçalho de `path`. None: o ffprobe não reconhece o arquivo (não é mídia, ou
-    está cortado antes do índice).
+    Read the header of `path`. None: ffprobe does not recognize the file (it is not media, or it is
+    cut before the index).
 
     Raises:
-        OSError, subprocess.SubprocessError: o ffprobe não rodou (o arquivo pode ser bom).
+        OSError, subprocess.SubprocessError: ffprobe did not run (the file can be good).
     """
     result = run_program(
         [
@@ -86,7 +86,7 @@ def _stream(raw: dict[str, Any]) -> Stream:
 
 
 def last_frame(path: Path) -> float | None:
-    """O instante (s) do último quadro que o arquivo tem de fato. Lê o arquivo inteiro."""
+    """The time (s) of the last frame that is really in the file. It reads the full file."""
     result = run_program(
         [
             binary_or_name("ffprobe"), "-v", "error", "-select_streams", "v:0",
@@ -100,7 +100,7 @@ def last_frame(path: Path) -> float | None:
 
 
 def _number(text: object) -> float | None:
-    """Um número do ffprobe; "N/A" e vazio são None."""
+    """A number from ffprobe; "N/A" and empty are None."""
     try:
         return float(str(text))
     except ValueError:

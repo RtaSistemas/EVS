@@ -1,4 +1,4 @@
-"""Testes para emupipeline.tools.cli (comando `emupipeline tools`)."""
+"""Tests for emupipeline.tools.cli (command `emupipeline tools`)."""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ class TestInstall:
         install.assert_not_called()
 
     def test_without_a_terminal_it_says_to_use_yes(self, prefix: Prefix, capsys: Any) -> None:
-        """Num script não há quem responda: uma frase, e não um traceback de EOFError."""
+        """In a script nobody can answer: one sentence, and not a traceback of EOFError."""
         with (
             patch.object(tools_cli.Installer, "plan", side_effect=lambda t: _plan(t, prefix)),
             patch("builtins.input", side_effect=EOFError),
@@ -211,7 +211,7 @@ class TestDispatch:
 
 
 class TestPinnedFlags:
-    """--latest / --allow-unverified e a coluna "Testada" (WO-001 T9)."""
+    """--latest / --allow-unverified and the column "Tested" (WO-001 T9)."""
 
     def test_flags_reach_the_installer(self, monkeypatch) -> None:
         from unittest.mock import patch

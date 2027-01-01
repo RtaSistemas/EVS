@@ -1,10 +1,11 @@
 """
-Fixtures globais para todos os testes.
+Global fixtures for all the tests.
 
 Design:
-  - config_factory: grava um config no banco de configurações do teste e aponta o singleton
-  - sample_dat: DAT XML com 3 jogos (sf2 parent, sf2ce clone, kof97)
-  - tmp_project: estrutura de diretórios do projeto
+  - config_factory: saves a config in the settings database of the test and points the singleton to
+    it
+  - sample_dat: XML DAT with 3 games (sf2 parent, sf2ce clone, kof97)
+  - tmp_project: folder structure of the project
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import yaml
 
 @pytest.fixture
 def tmp_project(tmp_path: Path) -> Path:
-    """Cria estrutura mínima de diretórios do projeto."""
+    """Make the minimum folder structure of the project."""
     for d in [
         "dats",
         "source/roms",
@@ -39,7 +40,7 @@ def tmp_project(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def sample_dat(tmp_project: Path) -> Path:
-    """DAT XML mínimo com 3 jogos para testes."""
+    """Minimum XML DAT with 3 games for tests."""
     content = textwrap.dedent("""\
         <?xml version="1.0"?>
         <datafile>
@@ -70,12 +71,12 @@ def sample_dat(tmp_project: Path) -> Path:
 @pytest.fixture
 def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
     """
-    Fábrica de config para testes (grava uma versão no banco do teste).
+    Factory of configs for tests (saves a version in the database of the test).
 
-    Uso:
+    Use:
         def test_foo(config_factory):
-            cfg = config_factory()          # config padrão
-            cfg = config_factory({"videos": {"crf": 20}})  # com override
+            cfg = config_factory()          # default config
+            cfg = config_factory({"videos": {"crf": 20}})  # with different values
     """
 
     def _make(overrides: dict | None = None) -> object:
@@ -94,7 +95,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "catver_ini": str(base / "dats" / "catver.ini"),
                 "input_roms": str(base / "source" / "roms"),
                 "output_roms": str(base / "output" / "roms"),
-                # Uma pasta por mídia (WO-005): biblioteca, caixa de entrada, vídeos.
+                # One folder for each type of media (WO-005): library, inbox, videos.
                 "images": str(base / "output" / "images"),
                 "images_inbox": str(base / "source" / "images"),
                 "output_xml": str(base / "output" / "gamelist.xml"),
@@ -137,7 +138,8 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "output_format": "webp",
                 "post_preset": None,
             },
-            # Duas pastas que existem: compare_folders é o step que os testes do executor rodam.
+            # Two folders that exist: compare_folders is the step that the tests of the executor
+            # run.
             "compare": {
                 "source_a": str(base / "source" / "roms"),
                 "source_b": str(base / "output" / "roms"),
@@ -167,8 +169,8 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 else:
                     config[section] = values
 
-        # Grava no banco de configurações do teste (EVS-WO-006) e torna este o
-        # config do processo (get_config() passa a devolvê-lo).
+        # Save to the settings database of the test (EVS-WO-006), and make this the config of the
+        # process (get_config() then returns it).
         from emupipeline.core import settings
         from emupipeline.core.config import load_config, set_config
 
@@ -197,7 +199,7 @@ paths:
 
 
 def _seed_settings(root: Path) -> None:
-    """Grava o config mínimo no banco de configurações da máquina falsa (WO-006)."""
+    """Save the minimum config to the settings database of the simulated computer (WO-006)."""
     from emupipeline.core import settings
 
     settings.save(
@@ -211,18 +213,18 @@ _SESSION_CWD: list[str] = []
 
 class FakePrograms:
     """
-    Programas externos simulados no único ponto de execução (core.exec).
+    External programs, simulated at the only point that runs them (core.exec).
 
-    `on("ffmpeg", handler)`: handler(cmd) devolve (código, stdout, stderr) ou None
-    (= código 0, saída vazia); pode levantar (ex.: TimeoutExpired). Programa sem
-    handler: código 0, saída vazia. `calls` guarda cada comando.
+    `on("ffmpeg", handler)`: handler(cmd) returns (code, stdout, stderr) or None (= code 0, empty
+    output); it can raise (example: TimeoutExpired). A program without a handler: code 0, empty
+    output. `calls` keeps each command.
     """
 
     def __init__(self) -> None:
         self.handlers: dict[str, Any] = {}
         self.calls: list[list[str]] = []
-        self.envs: list[dict[str, str]] = []  # o `env` extra de cada chamada (core.exec)
-        self.kwargs: list[dict[str, Any]] = []  # timeout, text… de cada chamada
+        self.envs: list[dict[str, str]] = []  # the extra `env` of each call (core.exec)
+        self.kwargs: list[dict[str, Any]] = []  # timeout, text… of each call
 
     def on(self, name: str, handler: Any = None, *, out: str = "", rc: int = 0) -> None:
         self.handlers[name] = handler if handler is not None else (lambda cmd: (rc, out, ""))
@@ -248,7 +250,7 @@ class FakePrograms:
 
 @pytest.fixture
 def programs(monkeypatch: pytest.MonkeyPatch) -> FakePrograms:
-    """Simula os programas externos (ver FakePrograms)."""
+    """Simulate the external programs (see FakePrograms)."""
     fake = FakePrograms()
     monkeypatch.setattr("emupipeline.core.exec.subprocess.run", fake)
     return fake
@@ -257,14 +259,14 @@ def programs(monkeypatch: pytest.MonkeyPatch) -> FakePrograms:
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
-LOOK = bytes(range(256)) * 3  # 16x16: um degradê
+LOOK = bytes(range(256)) * 3  # 16x16: a gradient
 
 
-def measured(  # noqa: PLR0913 — as medidas que o magick simulado responde
+def measured(  # noqa: PLR0913 — the measures that the simulated magick answers
     cmd: list[str], *, size: tuple[int, int] = (10, 10), colors: int = 5000, spread: float = 0.2,
     contrast: float = 0.9, sharpness: float = 0.6, hard: bool = False, look: bytes = LOOK,
 ) -> tuple[int, bytes, bytes] | None:  # fmt: skip
-    """Resposta das duas chamadas de `imaging.measure` (None: `cmd` não é uma delas)."""
+    """Answer of the two calls of `imaging.measure` (None: `cmd` is not one of them)."""
     if cmd[-1] != "gray:-":
         return None
     if "-separate" in cmd:
@@ -277,14 +279,14 @@ def measured(  # noqa: PLR0913 — as medidas que o magick simulado responde
 
 class FakeMagick:
     """
-    ImageMagick simulado (testes de unidade; o real fica em tests/integration).
+    Simulated ImageMagick (unit tests; the real one is in tests/integration).
 
-    - decodificação (`… null:`): falha se o arquivo não existe, se é igual a
-      fixtures/truncated.webp, ou se o nome está em `bad`;
-    - conversão (`… webp:/destino`): grava fixtures/valid.webp no destino;
-    - outras saídas com formato (`png:/destino`): copia a origem;
-    - `identify`: responde "PNG 10 10" (e a saída do upscayl-bin, 2× isso); 1 quadro, sRGB;
-    - comparar duas imagens: iguais (`difference`), numa original de variação 0,2.
+    - decode (`… null:`): fails if the file does not exist, if it is equal to
+      fixtures/truncated.webp, or if the name is in `bad`;
+    - conversion (`… webp:/destination`): writes fixtures/valid.webp to the destination;
+    - other outputs with a format (`png:/destination`): copies the source;
+    - `identify`: answers "PNG 10 10" (and the output of upscayl-bin, 2× this); 1 frame, sRGB;
+    - comparison of two pictures: equal (`difference`), for an original with a variation of 0.2.
     """
 
     def __init__(self) -> None:
@@ -294,7 +296,7 @@ class FakeMagick:
         self.difference = 0.0
         self._truncated = (_FIXTURES / "truncated.webp").read_bytes()
 
-    def __call__(  # noqa: C901, PLR0911 — uma resposta por tipo de comando
+    def __call__(  # noqa: C901, PLR0911 — one answer for each type of command
         self, cmd: list[str]
     ) -> tuple[int, Any, Any] | None:
         files = [Path(a.split("[")[0]) for a in cmd[1:] if a.startswith("/")]
@@ -305,7 +307,7 @@ class FakeMagick:
         if cmd[-1] == "info:" and "-compare" in cmd and "-blur" not in cmd:
             return (0, str(self.difference), "")
         if cmd[1] == "identify" and any("%[orientation]" in c for c in cmd):
-            return (0, f"{self.seen}\n", "")  # grande: o step image_normalize tem o que fazer
+            return (0, f"{self.seen}\n", "")  # large: the step image_normalize has work to do
         if cmd[1] == "identify" and "%[colorspace]\n" in cmd:
             return (0, "sRGB\n", "")
         if cmd[1] == "identify" and any("%[opaque]" in c for c in cmd):
@@ -333,14 +335,14 @@ class FakeMagick:
 
 @pytest.fixture
 def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> FakeMagick:
-    """ImageMagick simulado no core.exec (ver FakeMagick)."""
+    """Simulated ImageMagick in core.exec (see FakeMagick)."""
     monkeypatch.setattr("emupipeline.core.imaging._binary", lambda: "/usr/bin/magick")
     from emupipeline.tools import locate as _locate
 
     real_locate = _locate.locate
 
     def locate(binary: Any, tool: Any) -> Any:
-        # O step confere o magick no início (D13, BaseProcessor.require_tools).
+        # The step checks magick at the start (D13, BaseProcessor.require_tools).
         if binary.name == "magick":
             return _locate.Located("magick", Path("/usr/bin/magick"), "path")
         return real_locate(binary, tool)
@@ -352,15 +354,15 @@ def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> Fake
 
 
 def probed(codec: str, *more: dict[str, Any], duration: str = "10.0") -> str:
-    """A resposta do ffprobe (core.media.probe) para um vídeo em `codec`, com outras faixas."""
+    """The answer of ffprobe (core.media.probe) for a video in `codec`, with other tracks."""
     video = {"codec_type": "video", "codec_name": codec, "width": 320, "height": 240}
     return json.dumps({"streams": [video, *more], "format": {"duration": duration}})
 
 
 @pytest.fixture
 def fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ffmpeg e ffprobe "achados" (o step optimize_videos confere no início, D13); rodar continua
-    simulado pelo fixture `programs`. O CI de unidade não tem ffmpeg."""
+    """ffmpeg and ffprobe "found" (the step optimize_videos checks them at the start, D13); the
+    fixture `programs` still simulates their run. The unit CI has no ffmpeg."""
     from emupipeline.tools import locate as _locate
 
     real_locate = _locate.locate
@@ -374,7 +376,7 @@ def fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _fake_machine(root: Path) -> dict[str, str]:
-    """Cria home, XDG, pasta atual e config mínimo em `root`; devolve o ambiente."""
+    """Make the home, XDG, current folder, and minimum config in `root`; return the environment."""
     for sub in ("home", "cwd", "base", "xdg/config", "xdg/data", "xdg/cache", "xdg/state"):
         (root / sub).mkdir(parents=True, exist_ok=True)
     return {
@@ -383,7 +385,7 @@ def _fake_machine(root: Path) -> dict[str, str]:
         "XDG_DATA_HOME": str(root / "xdg" / "data"),
         "XDG_CACHE_HOME": str(root / "xdg" / "cache"),
         "XDG_STATE_HOME": str(root / "xdg" / "state"),
-        # Banco com o config mínimo (_seed_settings); config_factory grava outra versão.
+        # Database with the minimum config (_seed_settings); config_factory saves one more version.
         "EMUPIPELINE_SETTINGS": str(root / "settings.db"),
         "EMUPIPELINE_TOOLS_ROOTS": str(root / "no-tools"),
     }
@@ -391,11 +393,10 @@ def _fake_machine(root: Path) -> dict[str, str]:
 
 def pytest_configure(config: pytest.Config) -> None:
     """
-    Isola a sessão antes da coleta (WO-001 T6).
+    Isolate the session before the collection (WO-001 T6).
 
-    Módulos que criam logger ao serem importados leem o config durante a coleta,
-    antes de qualquer fixture. Sem isto, o log ia para as pastas da configuração
-    real de quem desenvolve.
+    Modules that make a logger at their import read the config during the collection, before any
+    fixture. Without this, the log went to the folders of the real configuration of the developer.
     """
     import os
     import tempfile
@@ -405,7 +406,7 @@ def pytest_configure(config: pytest.Config) -> None:
     for key, value in _fake_machine(root).items():
         _SESSION_ENV.setdefault(key, os.environ.get(key))
         os.environ[key] = value
-    # Um config.yaml antigo apontado pelo ambiente seria importado (EVS-WO-006).
+    # An old config.yaml that the environment points to would be imported (EVS-WO-006).
     _SESSION_ENV.setdefault("EMUPIPELINE_CONFIG", os.environ.pop("EMUPIPELINE_CONFIG", None))
     _seed_settings(root)
     _SESSION_CWD.append(str(Path.cwd()))
@@ -413,7 +414,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
-    """Devolve o ambiente e a pasta atual da sessão."""
+    """Put back the environment and the current folder of the session."""
     import os
 
     for key, value in _SESSION_ENV.items():
@@ -429,13 +430,13 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 @pytest.fixture(autouse=True)
 def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
     """
-    Nenhum teste enxerga a máquina real (WO-001 T6).
+    No test sees the real computer (WO-001 T6).
 
-    - EMUPIPELINE_SETTINGS aponta para um banco temporário com um config mínimo;
-    - HOME e XDG_* apontam para pastas temporárias;
-    - a pasta atual é temporária (um ./config.yaml antigo seria importado);
-    - o singleton do config e os handlers de log são refeitos antes e depois;
-    - ferramentas gerenciadas da máquina não são encontradas nem alteradas.
+    - EMUPIPELINE_SETTINGS points to a temporary database with a minimum config;
+    - HOME and XDG_* point to temporary folders;
+    - the current folder is temporary (an old ./config.yaml would be imported);
+    - the config singleton and the log handlers are made again before and after;
+    - the managed tools of the computer are not found or changed.
     """
     root = tmp_path_factory.mktemp("machine")
     for key, value in _fake_machine(root).items():
@@ -443,12 +444,12 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
     _seed_settings(root)
     monkeypatch.chdir(root / "cwd")
-    # /opt e /usr/local/bin: como root, um teste escreveria nas ferramentas de verdade.
+    # /opt and /usr/local/bin: as root, a test would write to the real tools.
     for module in ("locate", "prefix"):
         monkeypatch.setattr(f"emupipeline.tools.{module}.SYSTEM_ROOT", root / "opt" / "tools")
         monkeypatch.setattr(f"emupipeline.tools.{module}.SYSTEM_BIN", root / "opt" / "bin")
 
-    # Sem rede nos testes: quem precisa de download simula o urlopen no próprio teste.
+    # No network in the tests: a test that needs a download simulates urlopen itself.
     import urllib.request
 
     def _no_network(*args: object, **kwargs: object) -> None:
@@ -458,31 +459,31 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
         raise AssertionError(f"a test tried to use the network: {args[:1]}")
 
     monkeypatch.setattr(urllib.request, "urlopen", _no_network)
-    # tools.sources abre por um opener próprio (redirecionamento só HTTPS).
+    # tools.sources opens with its own opener (redirect only to HTTPS).
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", _no_network_opener)
 
     from emupipeline.core.config import reset_config
     from emupipeline.core.logger import reset_loggers
 
     reset_loggers(clear_global=True)
-    reset_config()  # cada teste carrega o próprio config (preguiçoso)
+    reset_config()  # each test loads its own config (late)
     yield
     reset_loggers(clear_global=True)
     reset_config()
 
 
-# ── Navegador de verdade (Node + playwright) ─────────────────────────────
+# ── Real browser (Node + playwright) ─────────────────────────────────────
 
 
 def node_playwright() -> bool:
-    """Node com os pacotes "playwright" (e o Chromium) e "axe-core" disponíveis?"""
+    """Is Node available, with the packages "playwright" (and Chromium) and "axe-core"?"""
     import shutil
     import subprocess
 
     node = shutil.which("node")
     if node is None:
         return False
-    probe = subprocess.run(  # noqa: S603 — argumentos fixos, sem shell
+    probe = subprocess.run(  # noqa: S603 — fixed arguments, no shell
         [node, "-e", "require('playwright'); require('axe-core')"],
         capture_output=True,
         timeout=30,
@@ -494,10 +495,10 @@ def node_playwright() -> bool:
 @pytest.fixture
 def browser_ready() -> None:
     """
-    Teste que abre um navegador de verdade.
+    Test that opens a real browser.
 
-    Sem Node + playwright: pulado na máquina de quem desenvolve, mas **falha** quando
-    `EMUPIPELINE_REQUIRE_BROWSER=1` (o CI): um teste de navegador não some em silêncio.
+    Without Node + playwright: skipped on the computer of a developer, but it **fails** when
+    `EMUPIPELINE_REQUIRE_BROWSER=1` (the CI): a browser test does not go away without a message.
     """
     if node_playwright():
         return
@@ -513,9 +514,9 @@ def browser_ready() -> None:
 @pytest.fixture
 def strict_stdio() -> Any:
     """
-    stdout e stderr em UTF-8 estrito (terminal com locale UTF-8): surrogate levanta.
+    stdout and stderr in strict UTF-8 (terminal with a UTF-8 locale): a surrogate raises.
 
-    Uso (o pytest troca sys.stdout entre o preparo e o teste: por isso um `with`):
+    Use (pytest changes sys.stdout between the setup and the test: thus a `with`):
         with strict_stdio() as read:
             main([...])
         out, err = read()

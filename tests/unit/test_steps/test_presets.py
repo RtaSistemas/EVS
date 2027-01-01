@@ -1,4 +1,5 @@
-"""Step image_presets (EVS-WO-003 T9; no lugar pela EVS-WO-005): o anterior vai para os originais."""
+"""Step image_presets (EVS-WO-003 T9; in place by EVS-WO-005): the previous file goes to the kept
+files."""
 
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ def preset_env(tmp_project: Path, config_factory: Any, fake_magick: Any, program
     src = tmp_project / "output" / "images"  # paths.images
     (src / "arcade").mkdir(parents=True, exist_ok=True)
     png = (FIXTURES / "valid.png").read_bytes()
-    (src / "sf2.png").write_bytes(png + b"sf2")  # conteúdos diferentes (core.done)
+    (src / "sf2.png").write_bytes(png + b"sf2")  # different contents (core.done)
     (src / "arcade" / "kof97.png").write_bytes(png + b"kof97")
 
     def make(**apply: Any) -> Any:
@@ -32,7 +33,7 @@ def preset_env(tmp_project: Path, config_factory: Any, fake_magick: Any, program
         pass
 
     e = Env()
-    e.make, e.src, e.programs, e.magick = make, src, programs, fake_magick  # type: ignore[attr-defined]  # — atributos do objeto de teste
+    e.make, e.src, e.programs, e.magick = make, src, programs, fake_magick  # type: ignore[attr-defined]  # — attributes of the test object
     return e
 
 
@@ -81,7 +82,7 @@ class TestWhatIsLeftAlone:
     def test_a_broken_file_is_skipped_in_every_mode(
         self, preset_env: Any, mode: ExecutionMode
     ) -> None:
-        """A simulação prometia as imagens que a execução real recusava."""
+        """The simulation promised the pictures that the real run refused."""
         for n, body in enumerate((b"", b"<html>", b"<html>2")):
             (preset_env.src / f"bad{n}.png").write_bytes(body)
         step = preset_env.make()(mode=mode)
@@ -107,7 +108,7 @@ class TestWhatIsLeftAlone:
         assert step.get_stats()["skipped_other_folder"] == 1
 
     def test_same_destination_is_not_overwritten(self, preset_env: Any) -> None:
-        (preset_env.src / "sf2.jpg").write_bytes(b"\xff\xd8\xff outra \xff\xd9")
+        (preset_env.src / "sf2.jpg").write_bytes(b"\xff\xd8\xff other \xff\xd9")
         step = preset_env.make(preset="transparent_logo")()
         step.run()
         assert step.get_stats()["skipped_collision"] == 1
@@ -115,7 +116,7 @@ class TestWhatIsLeftAlone:
 
 
 class TestNotTwice:
-    """EVS-WO-005 T2: o mesmo preset não é aplicado duas vezes na mesma imagem."""
+    """EVS-WO-005 T2: the same preset is not applied two times to the same picture."""
 
     def test_second_run_does_nothing(self, preset_env: Any) -> None:
         preset_env.make()().run()
@@ -163,7 +164,7 @@ class TestModes:
 
 class TestCrashBetweenWritingAndRecording:
     def test_the_preset_is_not_applied_twice(self, preset_env: Any) -> None:
-        """D33: o registro vem antes da troca; uma queda logo depois não repete a nitidez."""
+        """D33: the record comes before the replacement; a stop after it does not sharpen again."""
         cls = preset_env.make()
         with (
             patch.object(cls, "mark_done", side_effect=KeyboardInterrupt),

@@ -1,4 +1,4 @@
-"""Testes para emupipeline.tools.installer (downloads simulados com arquivos locais)."""
+"""Tests for emupipeline.tools.installer (downloads simulated with local files)."""
 
 from __future__ import annotations
 
@@ -65,12 +65,12 @@ def prefix(tmp_path: Path) -> Prefix:
 
 @pytest.fixture
 def make(tmp_path: Path, prefix: Prefix) -> Any:
-    """Instalador cujo download devolve `payload` e cuja fonte é `release`."""
+    """Installer whose download returns `payload` and whose source is `release`."""
 
     def _make(release: Release, payload: bytes, events: list[Any] | None = None) -> Installer:
-        # Estes testes cobrem a mecânica (baixar, conferir, extrair, ligar). A escolha
-        # de versão (pin x mais nova) e a recusa sem checksum têm testes próprios
-        # em TestPinnedVersions (WO-001 T9).
+        # These tests cover the mechanics (download, check, extract, link). The selection of the
+        # version (pin or newest) and the refusal without a checksum have their own tests in
+        # TestPinnedVersions (WO-001 T9).
         installer = Installer(
             prefix,
             downloads=tmp_path / "cache",
@@ -84,12 +84,12 @@ def make(tmp_path: Path, prefix: Prefix) -> Any:
         patcher_rel = patch.object(inst_mod, "latest_release", return_value=release)
         patcher_open.start()
         patcher_rel.start()
-        _make.patchers += [patcher_open, patcher_rel]  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
+        _make.patchers += [patcher_open, patcher_rel]  # type: ignore[attr-defined]  # — attribute kept on the function of the fixture
         return installer
 
-    _make.patchers = []  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
+    _make.patchers = []  # type: ignore[attr-defined]  # — attribute kept on the function of the fixture
     yield _make
-    for p in reversed(_make.patchers):  # type: ignore[attr-defined]  # — atributo guardado na função de fixture
+    for p in reversed(_make.patchers):  # type: ignore[attr-defined]  # — attribute kept on the function of the fixture
         p.stop()
 
 
@@ -170,7 +170,7 @@ class TestInstall:
         inst.install("7zip")
         exe = prefix.bin_dir / "7zz"
         assert os.access(exe.resolve(), os.X_OK)
-        assert any((prefix.root / "7zip" / "current").rglob("License.txt"))  # o resto fica
+        assert any((prefix.root / "7zip" / "current").rglob("License.txt"))  # the rest stays
 
     def test_appimage_is_extracted(self, make: Any, prefix: Prefix) -> None:
         script = (
@@ -187,12 +187,12 @@ class TestInstall:
     def test_appimage_runs_through_apprun_even_with_usr_bin_inside(
         self, make: Any, prefix: Prefix
     ) -> None:
-        """O AppImage do ImageMagick traz usr/bin/magick, mas só o AppRun prepara
-        bibliotecas e configuração; o link precisa apontar para o AppRun."""
+        """The AppImage of ImageMagick has usr/bin/magick, but only AppRun prepares the libraries
+        and the configuration; the link must point to AppRun."""
         script = (
             b'#!/bin/sh\nif [ "$1" = --appimage-extract ]; then mkdir -p squashfs-root/usr/bin;'
             b" printf '#!/bin/sh\\necho ImageMagick 7.1.2-35\\n' > squashfs-root/AppRun;"
-            b" printf '#!/bin/sh\\necho sem config\\n' > squashfs-root/usr/bin/magick;"
+            b" printf '#!/bin/sh\\necho no config\\n' > squashfs-root/usr/bin/magick;"
             b" chmod +x squashfs-root/AppRun squashfs-root/usr/bin/magick; fi\n"
         )
         inst = make(_rel("imagemagick", "appimage", "IM-7.AppImage", script, algo=None), script)
@@ -327,7 +327,7 @@ class TestFailures:
 
 
 class TestPinnedVersions:
-    """D4: por padrão a versão testada; sem checksum, só com autorização (WO-001 T9)."""
+    """D4: the tested version by default; without a checksum, only with permission (WO-001 T9)."""
 
     def _installer(self, prefix, tmp_path, payload, **kw):
         installer = Installer(prefix, downloads=tmp_path / "cache", **kw)
@@ -415,12 +415,13 @@ class TestPinnedVersions:
 
 
 class TestDataPacks:
-    """Pacote de dados fixado (ex.: modelos do upscaler) na pasta da versão (WO-003 T6)."""
+    """Pinned data package (example: models of the upscaler) in the folder of the version (WO-003
+    T6)."""
 
     MODELS = {
         "realesrgan-ncnn-vulkan/models/realesrgan-x4plus.param": b"7767517\n",
         "realesrgan-ncnn-vulkan/models/realesrgan-x4plus.bin": b"\x00" * 16,
-        "realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan": b"#!/bin/sh\n",  # não é copiado
+        "realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan": b"#!/bin/sh\n",  # it is not copied
     }
 
     def _install(self, tmp_path: Path, prefix: Prefix, *, sha: str | None = None) -> Any:
@@ -470,7 +471,7 @@ class TestDataPacks:
         assert not (prefix.bin_dir / "upscayl-bin").exists()
 
 
-BROKEN = b"\x7fELF-not-really\n"  # começa como ELF, mas não roda
+BROKEN = b"\x7fELF-not-really\n"  # it starts as an ELF, but does not run
 
 
 def _chdman(version: str, exe: bytes = EXE) -> tuple[Release, bytes]:
@@ -481,7 +482,7 @@ def _chdman(version: str, exe: bytes = EXE) -> tuple[Release, bytes]:
 
 
 class TestSmokeTestBeforeSwitch:
-    """O programa novo é testado antes de trocar `current`; falhou, a versão anterior fica."""
+    """The new program is tested before `current` changes; if it fails, the previous version stays."""
 
     def _good_then(self, make: Any, prefix: Prefix, version: str, exe: bytes) -> Installer:
         make(*_chdman("1.0")).install("chdman")
@@ -524,7 +525,7 @@ class TestSmokeTestBeforeSwitch:
 
     @pytest.mark.parametrize(
         "exe",
-        [b"texto qualquer\n", b"\x7fELF", b"\x7fELF\x00rest", b"\x7fELF\x03rest", b""],
+        [b"some text\n", b"\x7fELF", b"\x7fELF\x00rest", b"\x7fELF\x03rest", b""],
     )
     def test_without_version_args_it_must_be_elf_or_a_script(
         self, make: Any, prefix: Prefix, exe: bytes
@@ -584,7 +585,7 @@ class TestSmokeTestBeforeSwitch:
 
 
 class TestRollback:
-    """Falhou ao registrar: tudo volta como estava (current, links, pasta, lock, registro)."""
+    """Failure of the record: all goes back as it was (current, links, folder, lock, record)."""
 
     @staticmethod
     def _lock(prefix: Prefix) -> dict[str, Any]:
@@ -596,7 +597,7 @@ class TestRollback:
         return patch.object(Installer, "_save_installed", side_effect=OSError("the disk is full"))
 
     def test_a_failed_save_restores_the_lock_entry(self, make: Any, prefix: Prefix) -> None:
-        """O lock era gravado antes do registro e ficava apontando para a versão desfeita."""
+        """The lock was written before the record and then pointed to the version that was undone."""
         make(*_chdman("1.0")).install("chdman")
         before = self._lock(prefix)
         inst = make(*_chdman("2.0", EXE + b"# 2.0\n"))
@@ -611,14 +612,15 @@ class TestRollback:
         inst = make(_rel("7zip", "zip", "z.zip", payload), payload)
         with self._failing_save(), pytest.raises(InstallError):
             inst.install("7zip")
-        assert set(self._lock(prefix)) == {"chdman"}  # o do outro programa continua
+        assert set(self._lock(prefix)) == {"chdman"}  # the one of the other program stays
 
     def test_a_failed_same_version_reinstall_keeps_the_old_build(
         self, make: Any, prefix: Prefix
     ) -> None:
-        """A pasta da versão era apagada antes de ativar: "a anterior continua" era falso."""
+        """The folder of the version was deleted before the activation: "the previous one stays" was
+        false."""
         make(*_chdman("1.0")).install("chdman")
-        inst = make(*_chdman("1.0", EXE + b"# reinstalado\n"))
+        inst = make(*_chdman("1.0", EXE + b"# installed again\n"))
         with self._failing_save(), pytest.raises(InstallError, match="version before it stays"):
             inst.install("chdman", force=True)
         tool_dir = prefix.root / "chdman"
@@ -629,18 +631,18 @@ class TestRollback:
         self, make: Any, prefix: Prefix
     ) -> None:
         make(*_chdman("1.0")).install("chdman")
-        make(*_chdman("1.0", EXE + b"# reinstalado\n")).install("chdman", force=True)
+        make(*_chdman("1.0", EXE + b"# installed again\n")).install("chdman", force=True)
         tool_dir = prefix.root / "chdman"
-        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == EXE + b"# reinstalado\n"
+        assert (prefix.bin_dir / "chdman").resolve().read_bytes() == EXE + b"# installed again\n"
         assert sorted(p.name for p in tool_dir.iterdir()) == ["1.0", "current"]
 
     def test_a_failed_install_keeps_a_version_folder_that_was_there(
         self, make: Any, prefix: Prefix
     ) -> None:
-        """Voltar para a 1.0 guardada (current na 2.0) e falhar apagava a pasta 1.0 inteira."""
+        """A return to the kept 1.0 (current at 2.0) that failed deleted the full folder of 1.0."""
         make(*_chdman("1.0")).install("chdman")
         make(*_chdman("2.0", EXE + b"# 2.0\n")).install("chdman")
-        inst = make(*_chdman("1.0", EXE + b"# de novo\n"))
+        inst = make(*_chdman("1.0", EXE + b"# again\n"))
         with self._failing_save(), pytest.raises(InstallError):
             inst.install("chdman", force=True)
         tool_dir = prefix.root / "chdman"
@@ -683,13 +685,13 @@ class TestRollback:
 
 
 class TestUpToDate:
-    """Mesma versão com outro arquivo (ex.: ffmpeg master-latest) não é "atualizado"."""
+    """Same version with a different file (example: ffmpeg master-latest) is not "up to date"."""
 
     def test_same_version_with_another_checksum_is_installed_again(
         self, make: Any, prefix: Prefix
     ) -> None:
         make(*_chdman("1.0")).install("chdman")
-        rebuilt = EXE + b"# recompilado\n"
+        rebuilt = EXE + b"# built again\n"
         inst = make(*_chdman("1.0", rebuilt))
         assert inst.plan("chdman").up_to_date is False
         assert inst.install("chdman").status == "installed"
@@ -729,7 +731,7 @@ class TestUpToDate:
 
 
 class TestNewerThanPin:
-    """`tools update` sem --latest não volta uma versão mais nova para a testada."""
+    """`tools update` without --latest does not change a newer version back to the tested one."""
 
     def _setup(self, prefix: Prefix, tmp_path: Path, installed: str) -> tuple[Any, Any]:
         from dataclasses import replace
@@ -744,7 +746,7 @@ class TestNewerThanPin:
             hashlib.sha256(pin_payload).hexdigest(),
         )
         tool = replace(get_tool("chdman"), pinned=pin)
-        newer = _tar({"package/chdman": EXE + b"# novo\n"})
+        newer = _tar({"package/chdman": EXE + b"# new\n"})
         rel = _rel("chdman", "npm", "n.tgz", newer, version=installed)
         payloads = {rel.url: newer, pin.url: pin_payload}
         patches = (
@@ -803,7 +805,7 @@ class TestNewerThanPin:
 
 
 class TestOneUpscaler:
-    """D13: um upscaler só (upscayl-bin), com o pacote de modelos fixado."""
+    """D13: one upscaler only (upscayl-bin), with its package of models pinned."""
 
     def test_old_upscalers_are_gone(self) -> None:
         from emupipeline.tools.manifest import TOOLS
@@ -830,7 +832,7 @@ class TestOneUpscaler:
 
 
 class TestTarLinks:
-    """Link que aponta para dentro, usado como caminho por outro membro: recusado."""
+    """Link that points to the inside, used as a path by a different member: refused."""
 
     def _tar(self, tmp_path: Path, links: list[tuple[str, str]]) -> Path:
         import io
@@ -868,7 +870,8 @@ class TestTarLinks:
 
 
 class TestTarHardLinks:
-    """Link físico do tar: o alvo é relativo à raiz do arquivo, não à pasta do membro."""
+    """Hard link of a tar: the target is relative to the root of the archive, not to the member
+    folder."""
 
     def _tar(self, tmp_path: Path, members: list[tarfile.TarInfo | tuple[str, bytes]]) -> Path:
         archive = tmp_path / "h.tar"
@@ -889,7 +892,8 @@ class TestTarHardLinks:
         return info
 
     def test_a_hard_link_climbing_from_the_root_is_refused(self, tmp_path: Path) -> None:
-        """O link "a/h" -> "../x": visto da pasta "a" fica dentro; da raiz do arquivo, sai."""
+        """The link "a/h" -> "../x": from the folder "a" it is inside; from the root of the archive,
+        outside."""
         from emupipeline.tools.installer import _safe_untar
 
         archive = self._tar(tmp_path, [self._hard("a/h", "../x")])
@@ -901,7 +905,7 @@ class TestTarHardLinks:
     def test_without_the_data_filter_nothing_outside_is_overwritten(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Python 3.11.0–3.11.3 não tem tarfile.data_filter: a nossa conferência basta."""
+        """Python 3.11.0–3.11.3 has no tarfile.data_filter: our check is sufficient."""
         from emupipeline.tools.installer import _safe_untar
 
         victim = tmp_path / "outside" / "victim.txt"
@@ -966,7 +970,7 @@ class TestTarHardLinks:
 
 
 class TestZipExtraction:
-    """zip: permissões sem escrita para o grupo e os outros; nomes que mudam ao extrair."""
+    """zip: no write permission for the group and the others; names that change at the extraction."""
 
     def _zip(self, tmp_path: Path, name: str, mode: int, data: bytes = b"#!/bin/sh\n") -> Path:
         archive = tmp_path / "z.zip"

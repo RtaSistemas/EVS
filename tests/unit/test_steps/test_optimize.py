@@ -1,14 +1,14 @@
 """
-Testes para step_optimize (VideoOptimizer).
+Tests for step_optimize (VideoOptimizer).
 
-Cobertura alvo: 80%
-Foco em:
-  - smart_skip via ffprobe (não chamar ffmpeg desnecessariamente)
-  - montagem correta do comando ffmpeg
-  - atomic_write — arquivo corrompido não substitui o original
-  - dry-run e audit-mode
-  - controle de oversubscription (python_workers = threads // 2)
-  - timeout do ffmpeg vira erro do arquivo (o processo é morto em core.exec)
+Target coverage: 80%
+Focus on:
+  - smart_skip with ffprobe (no unnecessary call of ffmpeg)
+  - correct ffmpeg command
+  - atomic_write — a damaged file does not replace the original
+  - dry-run and audit mode
+  - control of oversubscription (python_workers = threads // 2)
+  - a timeout of ffmpeg becomes an error of the file (core.exec kills the process)
 """
 
 from __future__ import annotations
@@ -24,14 +24,14 @@ from emupipeline.core.media import Media, Stream
 from emupipeline.core.verify import Failed, Verified
 from tests.conftest import FakePrograms, probed
 
-# A conferência do vídeo (ffprobe) tem testes próprios em test_verify.py.
+# The check of the video (ffprobe) has its own tests in test_verify.py.
 _OK = Verified("simulated")
 
 
 @pytest.fixture(autouse=True)
 def _no_real_programs(programs, fake_ffmpeg):
-    """O ffprobe lê as faixas em todo modo: nenhum teste daqui o roda de verdade.
-    O ffmpeg conta como instalado (D13), a não ser com tools.ffmpeg.path no config."""
+    """ffprobe reads the tracks in each mode: no test here really runs it. ffmpeg counts as
+    installed (D13), unless tools.ffmpeg.path is in the config."""
     programs.on("ffprobe", out=probed("h264"))
     return programs
 
@@ -61,7 +61,7 @@ def optimizer_audit(config_factory):
 class TestSmartSkip:
     @patch("emupipeline.core.exec.subprocess.run")
     def test_skips_file_already_in_target_codec(self, mock_run, optimizer, tmp_path):
-        """Arquivo já em hevc deve ser pulado sem chamar ffmpeg."""
+        """A file that is already in hevc must be skipped without a call of ffmpeg."""
         mock_run.return_value = MagicMock(stdout=probed("hevc"), returncode=0)
 
         video = tmp_path / "game.mp4"
@@ -70,12 +70,12 @@ class TestSmartSkip:
         result = optimizer.process_file(video)
 
         assert result == "skipped_codec"
-        # ffprobe chamado, ffmpeg NÃO chamado
+        # ffprobe called, ffmpeg NOT called
         assert mock_run.call_count == 1
         assert "ffprobe" in str(mock_run.call_args)
 
     def test_does_not_skip_different_codec(self, programs, optimizer, tmp_path):
-        """Arquivo em mpeg4 deve ser processado."""
+        """A file in mpeg4 must be processed."""
         programs.on("ffprobe", out=probed("mpeg4"))
         video = tmp_path / "game.avi"
         video.write_bytes(b"X" * 100)
@@ -85,7 +85,7 @@ class TestSmartSkip:
         assert programs.called("ffmpeg"), "ffmpeg must be called for a file that is not hevc"
 
     def test_smart_skip_disabled_always_processes(self, programs, optimizer, tmp_path):
-        """Com smart_skip=False, processa mesmo se já estiver no codec correto."""
+        """With smart_skip=False, it is processed also if it is already in the correct codec."""
         optimizer.smart_skip = False
         programs.on("ffprobe", out=probed("hevc"))
         video = tmp_path / "game.mp4"
@@ -97,7 +97,7 @@ class TestSmartSkip:
 
 
 # ---------------------------------------------------------------------------
-# Montagem do comando ffmpeg
+# The ffmpeg command
 # ---------------------------------------------------------------------------
 
 
@@ -131,24 +131,26 @@ class TestCommandConstruction:
     def test_every_video_audio_and_subtitle_stream_goes_to_the_mp4(
         self, optimizer, programs, tmp_path
     ):
-        """Antes: sem -map, o ffmpeg levava 1 vídeo e 1 áudio (2ª faixa e legendas sumiam)."""
+        """Before: without -map, ffmpeg took 1 video and 1 audio (the 2nd track and the subtitles
+        were lost)."""
         optimizer._run_ffmpeg(tmp_path / "a.mkv", tmp_path / "a.tmp.mp4", Media(()))
         (cmd,) = programs.called("ffmpeg")
         maps = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-map"]
-        # Anexo (fonte do MKV) e dados ficam de fora: o MP4 não os guarda e o ffmpeg falharia.
+        # Attachment (font of the MKV) and data are left out: MP4 cannot contain them and ffmpeg
+        # would fail.
         assert maps == ["0:v", "0:a?", "0:s?"]
-        assert cmd[cmd.index("-c:s") + 1] == "mov_text"  # a única legenda que o MP4 aceita
+        assert cmd[cmd.index("-c:s") + 1] == "mov_text"  # the only subtitle that MP4 accepts
         assert cmd[cmd.index("-c:a") + 1] == "copy"
         assert cmd.index("-map") > cmd.index("-i") and cmd[-1].endswith("a.tmp.mp4")
 
     def test_oversubscription_control(self, config_factory):
-        """Workers Python deve ser threads // 2 para não disputar CPU com ffmpeg."""
+        """The Python workers must be threads // 2, to not compete with ffmpeg for the CPU."""
         config_factory(
             {"global": {"base_dir": "%(base_dir)s", "threads": 8, "logging_level": "DEBUG"}}
         )
         from emupipeline.steps.step_optimize import VideoOptimizer
 
-        # Não podemos instanciar sem paths, mas validamos a fórmula
+        # An instance without paths is not possible, but we validate the formula
         assert VideoOptimizer._python_workers_formula(8) == 4
 
     def test_oversubscription_minimum_one(self, config_factory):
@@ -159,16 +161,16 @@ class TestCommandConstruction:
 
 
 # ---------------------------------------------------------------------------
-# Atomic write — integridade
+# Atomic write — integrity
 # ---------------------------------------------------------------------------
 
 
 class TestAtomicWrite:
     @pytest.mark.parametrize("name", ["game.avi", "game.mp4"])
     def test_zero_byte_output_not_committed(self, programs, optimizer, tmp_path, name):
-        """ffmpeg sai com 0 mas não escreve nada: o original fica intacto."""
+        """ffmpeg ends with 0 but writes nothing: the original does not change."""
         programs.on("ffprobe", out=probed("mpeg4"))
-        programs.on("ffmpeg")  # código 0, nenhum arquivo escrito
+        programs.on("ffmpeg")  # code 0, no file written
 
         folder = tmp_path / "videos"
         folder.mkdir()
@@ -179,14 +181,14 @@ class TestAtomicWrite:
 
         assert result == "error"
         assert original.read_bytes() == b"original_content"
-        assert [p.name for p in folder.iterdir()] == [name]  # sem .mp4 vazio nem .tmp
+        assert [p.name for p in folder.iterdir()] == [name]  # no empty .mp4 and no .tmp
 
     def test_ffmpeg_nonzero_return_is_error(self, programs, optimizer, tmp_path):
-        """Returncode != 0 do ffmpeg deve resultar em 'error'."""
+        """A return code != 0 of ffmpeg must give 'error'."""
         programs.on("ffprobe", out=probed("mpeg4"))
 
         def broken(cmd):
-            Path(cmd[-1]).write_bytes(b"meio arquivo")  # escreve algo, mas falha
+            Path(cmd[-1]).write_bytes(b"half a file")  # it writes something, but fails
             return (1, "", "ffmpeg error message")
 
         programs.on("ffmpeg", broken)
@@ -205,13 +207,13 @@ class TestAtomicWrite:
 
 
 # ---------------------------------------------------------------------------
-# Dry-run e Audit
+# Dry-run and Audit
 # ---------------------------------------------------------------------------
 
 
 class TestExecutionModes:
     def test_dry_run_skips_io(self, config_factory, tmp_path, programs):
-        """Simular só lê o codec (ffprobe); nunca roda o ffmpeg nem grava."""
+        """Simulate only reads the codec (ffprobe); it never runs ffmpeg and never writes."""
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
@@ -232,7 +234,7 @@ class TestExecutionModes:
     def test_simulation_skips_videos_already_in_the_codec(
         self, config_factory, tmp_path, programs, mode
     ):
-        """Antes: simular/auditar contavam como "reencodaria" o que a execução real pula."""
+        """Before: simulate/audit counted as "would encode" what the real run skips."""
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
@@ -260,7 +262,7 @@ class TestExecutionModes:
         assert entry.step == "VideoOptimizer"
 
     def test_audit_marks_the_original_as_replaced(self, config_factory, tmp_path):
-        """No lugar (WO-005): o original sempre sai da pasta (vai para os originais)."""
+        """In place (WO-005): the original always goes out of the folder (to the kept files)."""
         config_factory(
             {
                 "videos": {
@@ -284,7 +286,7 @@ class TestExecutionModes:
         assert report.destructive_count == 1
 
     def test_audit_without_report_returns_error(self, config_factory, tmp_path):
-        """AUDIT sem AuditReport deve retornar 'error' sem levantar exceção."""
+        """AUDIT without an AuditReport must return 'error' and not raise an exception."""
         config_factory()
         from emupipeline.steps.step_optimize import VideoOptimizer
 
@@ -296,13 +298,14 @@ class TestExecutionModes:
 
 
 # ---------------------------------------------------------------------------
-# run() — early return quando videos_dir ausente
+# run() — early return when videos_dir is missing
 # ---------------------------------------------------------------------------
 
 
 class TestSameDestination:
     def test_avi_and_mp4_with_the_same_name(self, config_factory, tmp_project):
-        """intro.avi vira intro.mp4, que é outro vídeo: um deles é pulado com aviso."""
+        """intro.avi becomes intro.mp4, which is a different video: one of them is skipped with a
+        warning."""
         config_factory()
         videos = tmp_project / "source" / "videos"
         videos.mkdir(parents=True, exist_ok=True)
@@ -320,7 +323,7 @@ class TestSameDestination:
 
 class TestRunEarlyReturn:
     def test_run_missing_videos_dir_returns_early(self, config_factory, tmp_project):
-        """run() não deve processar nada quando o diretório de vídeos não existe."""
+        """run() must process nothing when the folder of videos does not exist."""
         import shutil
 
         config_factory()
@@ -347,7 +350,8 @@ class TestRunEarlyReturn:
 
 
 class TestBadVideos:
-    """O defeito do arquivo é pulado com o motivo, em todo modo; só o do programa é erro."""
+    """A defect of the file is skipped with the reason, in each mode; only one of the program is an
+    error."""
 
     AUDIO = {"codec_type": "audio", "codec_name": "aac"}
     COVER = {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
@@ -363,7 +367,7 @@ class TestBadVideos:
             (b"x", (0, "{}", ""), "has no video"),
         ],
     )
-    def test_is_skipped_with_the_reason(  # noqa: PLR0913 — fixtures e parâmetros
+    def test_is_skipped_with_the_reason(  # noqa: PLR0913 — fixtures and parameters
         self, programs, config_factory, tmp_path, mode, data, answer, why
     ):
         config_factory()
@@ -388,7 +392,7 @@ class TestBadVideos:
         ("packets", "header", "state"),
         [
             ("0.0\nN/A\n4.0\n", "10.0", "skipped_bad_video"),
-            ("0.0\n9.0\n", "10.0", "error"),  # a origem está inteira: o defeito é da saída
+            ("0.0\n9.0\n", "10.0", "error"),  # the source is complete: the defect is of the output
             ("", "10.0", "error"),
             ("0.0\n4.0\n", "N/A", "error"),
         ],
@@ -408,7 +412,7 @@ class TestBadVideos:
             assert optimizer.process_file(video) == state
             tries = len(programs.called("ffmpeg"))
             assert optimizer.process_file(video) == state
-        # Cortado é lembrado: a próxima execução não reencoda de novo para descobrir.
+        # A cut file is remembered: the next run does not encode it again to find this.
         again = 0 if state == "skipped_bad_video" else 1
         assert len(programs.called("ffmpeg")) == tries + again
         if state == "skipped_bad_video":
@@ -418,7 +422,7 @@ class TestBadVideos:
 
 
 class TestPerStream:
-    """O que cada faixa pede no comando do ffmpeg."""
+    """What each track needs in the ffmpeg command."""
 
     def _args(self, *streams):
         from emupipeline.steps.step_optimize import _per_stream
@@ -460,13 +464,14 @@ class TestPerStream:
 
 
 # ---------------------------------------------------------------------------
-# _run_ffmpeg — timeout mata grupo de processos
+# _run_ffmpeg — a timeout kills the group of processes
 # ---------------------------------------------------------------------------
 
 
 class TestRunFfmpegTimeout:
     def test_timeout_is_an_error_and_keeps_the_original(self, programs, config_factory, tmp_path):
-        """O core.exec mata o ffmpeg no timeout; o step conta erro e não toca no original."""
+        """core.exec kills ffmpeg at the timeout; the step counts an error and does not change the
+        original."""
         import subprocess as sp
 
         config_factory()
@@ -490,12 +495,12 @@ class TestRunFfmpegTimeout:
 
 
 # ---------------------------------------------------------------------------
-# Detalhes por arquivo: log, tamanhos, nomes legíveis e relatório
+# Details of each file: log, sizes, readable names, and report
 # ---------------------------------------------------------------------------
 
 
 def _probe_by_name(cmd, **kw):
-    """ffprobe: intro já está em hevc; ffmpeg: sucesso (a escrita é simulada)."""
+    """ffprobe: intro is already in hevc; ffmpeg: success (the write is simulated)."""
     if "ffprobe" in cmd[0]:
         return MagicMock(stdout=probed("hevc" if "intro" in cmd[-1] else "h264"), returncode=0)
     return MagicMock(stdout=b"", stderr=b"", returncode=0)
@@ -541,7 +546,7 @@ class TestFileDetails:
         assert stats["skipped_codec"] == 1
         assert (stats["bytes_before"], stats["bytes_after"]) == (1000, 400)
         assert any(m.startswith("game.mkv: 1000 B → 400 B (−60%) in") for m in infos)
-        assert not any("intro.mkv" in m for m in infos)  # pulados não ganham linha
+        assert not any("intro.mkv" in m for m in infos)  # skipped ones get no line
         assert any("skipped — already in H.265 or AV1" in m for m in infos)
         assert any(m.strip().startswith("Decrease: 600 B") for m in infos)
         assert warnings == []
@@ -563,7 +568,7 @@ class TestFileDetails:
         assert opt.get_stats()["kept_smaller"] == 1
         assert opt.get_stats().get("optimized", 0) == 0
         kept = [p.name for p in tmp_path.rglob("game.*") if p.is_file()]
-        assert kept == ["game.mkv"]  # no lugar, e nada na pasta de originais
+        assert kept == ["game.mkv"]  # in place, and nothing in the folder of kept files
 
     def test_labels_follow_configured_codec(self, config_factory):
         config_factory({"videos": {"codec": "libx264"}})
@@ -573,7 +578,7 @@ class TestFileDetails:
 
 
 class TestVerifyBeforeReplace:
-    """A saída só toma o lugar do original depois de conferida (WO-001 T3b)."""
+    """The output replaces the original only after its check (WO-001 T3b)."""
 
     def _run_one(self, config_factory, tmp_path, name: str, verdict):
         config_factory()
@@ -586,7 +591,7 @@ class TestVerifyBeforeReplace:
         opt = VideoOptimizer()
         programs = FakePrograms()
         programs.on("ffprobe", out=probed("h264"))
-        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"CORTADO") and None)
+        programs.on("ffmpeg", lambda cmd: Path(cmd[-1]).write_bytes(b"CUT") and None)
 
         with (
             patch("emupipeline.core.exec.subprocess.run", programs),
@@ -607,14 +612,14 @@ class TestVerifyBeforeReplace:
     def test_verified_output_replaces(self, config_factory, tmp_path):
         result, src, folder = self._run_one(config_factory, tmp_path, "game.avi", _OK)
         assert result == "optimized"
-        assert (folder / "game.mp4").read_bytes() == b"CORTADO"
+        assert (folder / "game.mp4").read_bytes() == b"CUT"
         assert not src.exists()
         (kept,) = folder.glob(".emupipeline-original/*/files/game.avi")
         assert kept.read_bytes() == b"ORIGINAL" * 100
 
 
 class TestStalePartials:
-    """Só os temporários do próprio programa, só nas pastas em que o step grava."""
+    """Only the temporary files of the program itself, only in the folders that the step writes to."""
 
     @staticmethod
     def _old(path: Path) -> Path:
@@ -635,7 +640,7 @@ class TestStalePartials:
         user = self._old(videos / "sf2" / "Game (Disc 1).partial.iso")
         user_tmp = self._old(videos / "sf2" / ".tmp_notes.mkv")
         ours = self._old(videos / "sf2" / ".emupipeline-partial-intro-1a2b3c4d.mp4")
-        legacy = self._old(videos / "sf2" / ".tmp_intro_k3_9zq0a.mp4")  # versão anterior
+        legacy = self._old(videos / "sf2" / ".tmp_intro_k3_9zq0a.mp4")  # previous version
         elsewhere = self._old(videos / "no-video" / ".emupipeline-partial-x.mp4")
 
         from emupipeline.steps.step_optimize import VideoOptimizer
@@ -661,8 +666,8 @@ class TestStalePartials:
 
 
 class TestRequiresFfmpeg:
-    """D13: sem o ffmpeg, o step para no início do run(), em todo modo (nada de um erro
-    por arquivo até o disjuntor)."""
+    """D13: without ffmpeg, the step stops at the start of run(), in each mode (not one error for
+    each file until the breaker)."""
 
     @pytest.mark.parametrize("mode", list(ExecutionMode))
     def test_missing_ffmpeg_stops_before_any_file(
@@ -687,7 +692,7 @@ class TestRequiresFfmpeg:
     def test_found_ffmpeg_goes_on(self, config_factory, tmp_project, programs, tmp_path):
         exe = tmp_path / "bin" / "ffmpeg"
         exe.parent.mkdir()
-        for path in (exe, exe.with_name("ffprobe")):  # o ffprobe é o que está ao lado
+        for path in (exe, exe.with_name("ffprobe")):  # ffprobe is the one next to it
             path.write_text("#!/bin/sh\n", encoding="utf-8")
             path.chmod(0o755)
         config_factory({"tools": {"ffmpeg": {"path": str(exe)}}})
@@ -700,8 +705,8 @@ class TestRequiresFfmpeg:
 
 
 class TestFfmpegFailureText:
-    """O motivo do ffmpeg: as últimas linhas com texto, inteiras (antes: os últimos 300
-    caracteres, cortados no meio da palavra: "rsing failed")."""
+    """The reason from ffmpeg: the last lines with text, complete (before: the last 300 characters,
+    cut in the middle of a word: "rsing failed")."""
 
     def _fail(self, programs, optimizer, tmp_path, rc, stderr):
         programs.on("ffprobe", out=probed("mpeg4"))
@@ -748,7 +753,7 @@ class TestFfmpegFailureText:
 
 
 class TestInterrupted:
-    """Ctrl+C no meio do ffmpeg: "interrompido", não um erro do arquivo."""
+    """Ctrl+C in the middle of ffmpeg: "interrupted", not an error of the file."""
 
     @pytest.mark.parametrize(
         ("rc", "stderr"),
@@ -776,7 +781,7 @@ class TestInterrupted:
 
 
 class TestWhatTheMp4CannotHold:
-    """Fontes anexadas e faixas de dados não cabem no MP4: o usuário fica sabendo."""
+    """Attached fonts and data tracks do not fit in MP4: the user is told."""
 
     STREAMS = (
         '{"streams": ['

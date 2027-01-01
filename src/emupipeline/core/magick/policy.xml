@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Política do EmuPipeline para o ImageMagick (EVS-WO-003 T4, decisão D8).
-  Passada com MAGICK_CONFIGURE_PATH por core/imaging.py em TODA chamada.
+  Policy of EmuPipeline for ImageMagick (EVS-WO-003 T4, decision D8).
+  core/imaging.py gives it with MAGICK_CONFIGURE_PATH in EACH call.
 
-  Nega tudo e libera só os formatos de imagem que o projeto usa. Os limites
-  de recurso (memória, disco, tempo, largura, altura, área) vão por variável
-  de ambiente, vindos de config.yaml → imaging.limits.
+  It refuses all, and permits only the picture formats that the project uses. The limits
+  of the resources (memory, disk, time, width, height, area) go in environment
+  variables, from the configuration → imaging.limits.
 -->
 <policymap>
-  <!-- Nenhum programa auxiliar (delegate): nada de ghostscript, curl, ffmpeg… -->
+  <!-- No helper program (delegate): no ghostscript, curl, ffmpeg… -->
   <policy domain="delegate" rights="none" pattern="*"/>
 
-  <!-- Formatos: nega todos… -->
+  <!-- Formats: refuse all… -->
   <policy domain="coder" rights="none" pattern="*"/>
-  <!-- …e nomeia os perigosos, para ficar claro (URL, scripts, vetoriais, texto). -->
+  <!-- …and name the dangerous ones, to be clear (URL, scripts, vectors, text). -->
   <policy domain="coder" rights="none" pattern="{URL,HTTP,HTTPS,FTP,MSL,MVG,TEXT,TXT,LABEL,CAPTION,PS,PS2,PS3,EPS,EPI,EPSF,EPSI,PDF,PDFA,XPS,SVG,MSVG,RSVG,EPHEMERAL,SHOW,WIN,X}"/>
-  <!-- …e libera só o que o projeto lê e grava. -->
+  <!-- …and permit only what the project reads and writes. -->
   <policy domain="coder" rights="read|write" pattern="{PNG,PNG8,PNG24,PNG32,PNG48,PNG64,PNG00,JPEG,JPG,GIF,BMP,BMP3,WEBP,HEIC,AVIF}"/>
-  <!-- Saída da verificação (null:, info:-), pixels crus da triagem (gray:-) e imagens geradas nos testes (xc:, gradient:). -->
+  <!-- Output of the check (null:, info:-), raw pixels of the triage (gray:-), and pictures that the tests make (xc:, gradient:). -->
   <policy domain="coder" rights="read|write" pattern="{NULL,INFO,GRAY,XC,GRADIENT}"/>
 
-  <!-- Nada de "@arquivo" (lista de argumentos lida de um arquivo). -->
+  <!-- No "@file" (list of arguments read from a file). -->
   <policy domain="path" rights="none" pattern="@*"/>
 </policymap>

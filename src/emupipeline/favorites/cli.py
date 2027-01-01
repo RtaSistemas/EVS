@@ -1,11 +1,11 @@
 """
-`emupipeline favorites …` — steps, ordem e opções guardados com um nome.
+`emupipeline favorites …` — steps, sequence, and options kept with a name.
 
-    emupipeline favorites list
-    emupipeline favorites save "Só imagens" --steps organize_images,convert_webp [--mode normal] [--replace]
-    emupipeline favorites delete "Só imagens"
+    emupipeline favorites list emupipeline favorites save "Only pictures" --steps
+    organize_images,convert_webp [--mode normal] [--replace] emupipeline favorites delete "Only
+    pictures"
 
-Para rodar: emupipeline --favorite "Só imagens"
+To run one: emupipeline --favorite "Only pictures"
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from emupipeline.core.settings import SettingsError
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser de `emupipeline favorites`."""
+    """Parser of `emupipeline favorites`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline favorites",
         description=(
@@ -61,7 +61,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _step_ids(text: str) -> tuple[str, ...]:
-    """`organize_images,convert_webp` → os steps, na mesma ordem; recusa um que não existe."""
+    """`organize_images,convert_webp` → the steps, in the same sequence; refuses one that does not
+    exist."""
     from emupipeline.core.registry import find_step
 
     try:
@@ -109,7 +110,7 @@ def _save(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """Ponto de entrada; devolve o código de saída."""
+    """Entry point; returns the exit code."""
     args = build_parser().parse_args(argv)
     try:
         if args.command == "list":

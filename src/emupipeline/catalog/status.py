@@ -1,11 +1,11 @@
 """
-Consultas de resumo do catálogo.
+Queries for the summary of the catalog.
 
-"Unidade" é cada pedaço de conteúdo que pode ser identificado: um arquivo
-dentro de um zip/7z, ou um arquivo solto (ROM crua, CHD, RVZ…).
+A "unit" is each piece of contents that can be identified: a file in a zip/7z, or a loose file (raw
+ROM, CHD, RVZ…).
 
-Uma unidade é "identificada" quando o SHA1, ou o CRC32 com o tamanho, bate
-com algum arquivo de algum DAT importado.
+A unit is "identified" when its SHA1, or its CRC32 with the size, agrees with a file of an imported
+DAT.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class VolumeRow:
-    """Um volume de um dispositivo, com dados da última varredura."""
+    """A volume of a device, with the data of its last scan."""
 
     device: str
     root: str
@@ -35,7 +35,7 @@ class VolumeRow:
 
 @dataclass(frozen=True, slots=True)
 class SystemSummary:
-    """Contagens de um sistema num dispositivo."""
+    """Counts of a system on a device."""
 
     device: str
     system: str
@@ -43,18 +43,18 @@ class SystemSummary:
     bytes: int
     units: int
     identified: int
-    quick_only: int  # arquivos só com impressão digital rápida
+    quick_only: int  # files with only the quick fingerprint
     errors: int
 
     @property
     def unidentified(self) -> int:
-        """Unidades que não batem com nenhum DAT."""
+        """Units that agree with no DAT."""
         return self.units - self.identified
 
 
 @dataclass(frozen=True, slots=True)
 class DatRow:
-    """Um DAT importado."""
+    """An imported DAT."""
 
     name: str
     version: str | None
@@ -64,7 +64,7 @@ class DatRow:
 
 
 def volumes(conn: sqlite3.Connection) -> list[VolumeRow]:
-    """Todos os volumes, com o tamanho atual e a última varredura."""
+    """All the volumes, with the current size and the last scan."""
     rows = conn.execute(
         """
         SELECT d.name AS device, v.root, v.label, v.uuid,
@@ -77,12 +77,12 @@ def volumes(conn: sqlite3.Connection) -> list[VolumeRow]:
          ORDER BY d.name, v.root
         """
     ).fetchall()
-    # Pasta com nome que não é UTF-8 está como BLOB (db.path_to_db): volta como nome.
+    # A folder with a name that is not UTF-8 is a BLOB (db.path_to_db): it becomes a name again.
     return [VolumeRow(**{**dict(r), "root": path_from_db(r["root"])}) for r in rows]
 
 
 def system_summary(conn: sqlite3.Connection, device: str | None = None) -> list[SystemSummary]:
-    """Contagem de arquivos e de unidades identificadas, por dispositivo e sistema."""
+    """Count of the files and of the identified units, by device and system."""
     where = "WHERE d.name = :device" if device else ""
     rows = conn.execute(
         f"""
@@ -113,14 +113,14 @@ def system_summary(conn: sqlite3.Connection, device: str | None = None) -> list[
                coalesce(u.identified, 0) AS identified, f.quick_only, f.errors
           FROM files f LEFT JOIN units u ON u.device = f.device AND u.system = f.system
          ORDER BY f.device, f.system
-        """,  # noqa: S608 — só placeholders e WHERE fixo; nenhum dado do usuário no SQL
+        """,  # noqa: S608 — only placeholders and a fixed WHERE; no data of the user in the SQL
         {"device": device},
     ).fetchall()
     return [SystemSummary(**dict(r)) for r in rows]
 
 
 def dats(conn: sqlite3.Connection) -> list[DatRow]:
-    """DATs importados, por nome."""
+    """Imported DATs, by name."""
     rows = conn.execute(
         "SELECT name, version, system, games, roms FROM dat ORDER BY name"
     ).fetchall()

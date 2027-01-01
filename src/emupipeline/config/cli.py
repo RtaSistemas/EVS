@@ -1,17 +1,17 @@
 """
-`emupipeline config …` — a configuração no terminal (EVS-WO-006).
+`emupipeline config …` — the configuration in the terminal (EVS-WO-006).
 
     emupipeline config show [--json]
-    emupipeline config get <chave>              # ex.: videos.crf
-    emupipeline config set <chave>=<valor> …    # uma versão nova; nada inválido é gravado
-    emupipeline config unset <chave> …          # volta ao valor padrão
+    emupipeline config get <key>                # example: videos.crf
+    emupipeline config set <key>=<value> …      # a new version; nothing incorrect is saved
+    emupipeline config unset <key> …            # back to the default value
     emupipeline config history
-    emupipeline config restore <versão>
-    emupipeline config import <arquivo>         # JSON exportado ou o config.yaml antigo
-    emupipeline config export <arquivo.json>
+    emupipeline config restore <version>
+    emupipeline config import <file>            # exported JSON, or the old config.yaml
+    emupipeline config export <file.json>
 
-O valor de `set` é lido como JSON (20, true, null, [".png"]); o que não é JSON
-fica como texto (slow, /home/deck/roms).
+The value of `set` is read as JSON (20, true, null, [".png"]). What is not JSON stays text
+(slow, /home/user/roms).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ _MISSING = object()
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser de `emupipeline config`."""
+    """Parser of `emupipeline config`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline config",
         description=("The configuration is in a database with history. Each save makes a version."),
@@ -54,7 +54,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 class _Refused(Exception):
-    """Pedido que não dá para atender (sai com código 2)."""
+    """Request that cannot be done (exit with code 2)."""
 
 
 def _current() -> Any:
@@ -124,7 +124,7 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _edit(changes: list[tuple[list[str], Any]]) -> int:
     from emupipeline.core import settings
 
-    rev = settings.current()  # máquina nova: o primeiro `set` cria a configuração
+    rev = settings.current()  # new computer: the first `set` makes the configuration
     data = copy.deepcopy(rev.data) if rev else {}
     for parts, value in changes:
         holder = data
@@ -196,7 +196,7 @@ def _dispatch(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline config …`. Devolve o código de saída."""
+    """Run `emupipeline config …`. Return the exit code."""
     from emupipeline.core import settings
     from emupipeline.core.config_schema import ConfigError
 

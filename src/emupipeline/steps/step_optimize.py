@@ -1,14 +1,14 @@
 """
-Step optimize_videos — Otimização de vídeos com FFmpeg H.265/H.264.
+Step optimize_videos — makes videos smaller with FFmpeg H.265/H.264.
 
-Mudanças v5:
-  - atomic_write: arquivo corrompido nunca substitui o original
-  - smart_skip via ffprobe antes de qualquer processamento
-  - Controle de oversubscription: python_workers = global_threads // 2
-    para deixar metade dos cores para os processos ffmpeg
-  - Deleção do original SEPARADA e APÓS commit bem-sucedido
-  - Timeout de processo com kill de grupo (sem zombies)
-  - ExecutionMode: dry_run e audit
+Differences from v4:
+  - atomic_write: a damaged file never replaces the original
+  - smart_skip with ffprobe before any work
+  - Control of CPU oversubscription: python_workers = global_threads // 2, to leave half of the
+    cores for the ffmpeg processes
+  - The original is removed SEPARATELY and AFTER a successful commit
+  - Time limit for the process, with a kill of the group (no zombies)
+  - ExecutionMode: dry_run and audit
 """
 
 from __future__ import annotations
@@ -32,17 +32,18 @@ from emupipeline.tools.locate import binary_or_name
 if TYPE_CHECKING:
     from pathlib import Path
 
-# Codec escolhido → os que o smart-skip deixa como estão (nomes do ffprobe). O AV1 é mais
-# eficiente que o H.265: reencodar só perderia qualidade.
+# Selected codec → the ones that the smart-skip leaves as they are (names of ffprobe). AV1 is more
+# efficient than H.265: to encode it again would only lose quality.
 _CODEC_NAMES: dict[str, set[str]] = {
     "libx265": {"hevc", "h265", "av1"},
     "libx264": {"h264", "avc"},
 }
 
-# Áudio que o MP4 guarda e os players tocam: copiado. O resto (PCM, ADPCM, WMA…) vira AAC.
+# Audio that MP4 can contain and the players play: copied. All other types (PCM, ADPCM, WMA…) become
+# AAC.
 _MP4_AUDIO = {"aac", "mp3", "mp2", "ac3", "eac3", "dts", "opus", "vorbis", "flac", "alac"}
 
-# Nome mostrado ao usuário
+# Name that the user sees
 _CODEC_PRETTY: dict[str, str] = {"libx265": "H.265", "libx264": "H.264"}
 
 
@@ -92,11 +93,11 @@ class VideoOptimizer(BaseProcessor):
 
     @staticmethod
     def _python_workers_formula(global_threads: int) -> int:
-        """Metade dos workers para Python; outra metade fica livre para ffmpeg."""
+        """Half of the workers for Python; the other half is free for ffmpeg."""
         return max(1, global_threads // 2)
 
     def run(self, **kwargs: Any) -> None:
-        if not self.require_tools():  # D13: sem o ffmpeg, para aqui (todo modo)
+        if not self.require_tools():  # D13: without ffmpeg, stop here (each mode)
             return
         videos_dir = self._resolve_dir(
             self.config.get("paths", "videos"), "Folder of videos (paths.videos)"
@@ -105,22 +106,22 @@ class VideoOptimizer(BaseProcessor):
             return
         files = self.scan(videos_dir, extensions=self._extensions)
         self.remove_leftovers(files, dests=[f.with_suffix(".mp4") for f in files])
-        # intro.avi vira intro.mp4: se já existe outro intro.mp4, um deles fica de fora.
+        # intro.avi becomes intro.mp4: if there is a different intro.mp4, one of them is left out.
         files = self.unique_outputs(files, lambda p: p.with_suffix(".mp4"))
         self.announce_space(files)
         self.run_parallel(files, threads=self._python_workers)
 
     def process_file(self, file_path: Path) -> str:
-        """Lê as faixas do vídeo, decide, e só então reencoda (ou relata, ou simula)."""
+        """Read the tracks of the video, decide, and only then encode it (or report, or simulate)."""
         try:
             media = None if file_path.stat().st_size == 0 else probe(file_path)
-        except (OSError, subprocess.SubprocessError) as exc:  # a ferramenta, não o arquivo
+        except (OSError, subprocess.SubprocessError) as exc:  # the tool, not the file
             return self._failed(file_path, f"ffprobe did not run: {exc}")
         if media is None or media.video is None:
             return self._bad(file_path, _why_bad(file_path, media))
         current = media.video.codec
 
-        # Smart-skip em todo modo, para simular e auditar contarem como a execução real.
+        # Smart-skip in each mode, thus simulate and audit count as the real run does.
         if self.smart_skip and current.lower() in self._good_codecs:
             self.note(detail=f"current codec: {current}")
             return "skipped_codec"
@@ -134,13 +135,13 @@ class VideoOptimizer(BaseProcessor):
         return self._act(file_path, media)
 
     def _key(self, result: str) -> str:
-        """Chave do registro (core.done): as opções que mudam o vídeo, e o que deu nele."""
+        """Key of the record (core.done): the options that change the video, and its result."""
         options = {"codec": self.codec, "crf": self.crf, "preset": self.preset}
         return done.settings_key(options if result == "kept" else {**options, "result": result})
 
     def _known(self, file_path: Path) -> str:
-        """O que uma execução anterior com estas opções já descobriu deste vídeo."""
-        if self.already_done(file_path, self._key("kept")):  # não gasta horas de novo
+        """What a previous run with these options already found about this video."""
+        if self.already_done(file_path, self._key("kept")):  # does not use hours again
             self.note(detail="in a run before this one, the new file was larger")
             return "kept_smaller"
         if self.already_done(file_path, self._key("bad")):
@@ -150,7 +151,8 @@ class VideoOptimizer(BaseProcessor):
         return ""
 
     def _bad(self, file_path: Path, why: str) -> str:
-        """O defeito é do arquivo: pula com o motivo e não conta para parar o lote."""
+        """The defect is of the file: skip it with the reason, and do not count it to stop the
+        batch."""
         self.logger.warning(f"{file_path.name}: {why}; not changed.")
         self.note(detail=why)
         return "skipped_bad_video"
@@ -160,7 +162,7 @@ class VideoOptimizer(BaseProcessor):
         self.note(detail=why[:200])
         return "error"
 
-    def _act(self, file_path: Path, media: Media) -> str:  # noqa: PLR0911 — um estado por desfecho
+    def _act(self, file_path: Path, media: Media) -> str:  # noqa: PLR0911 — one status for each result
         final_out = file_path.with_suffix(".mp4")
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
@@ -180,9 +182,9 @@ class VideoOptimizer(BaseProcessor):
             start = time.monotonic()
             reason = f"encoded to {_CODEC_PRETTY.get(self.codec, self.codec)}"
 
-            # No lugar (WO-005): o vídeo anterior (mesmo .mp4, ou o .avi/.mkv) vai para
-            # .emupipeline-original só depois de o novo passar na conferência.
-            # Com o smart-skip, o codec já diz que foi feito: não lê a saída para registrar.
+            # In place (WO-005): the previous video (the same .mp4, or the .avi/.mkv) goes to
+            # .emupipeline-original only after the new one passes the check. With the smart-skip,
+            # the codec already tells that it was done: the output is not read for a record.
             made = None if self.smart_skip else self._key("made")
             self.replace_in_place(
                 file_path, final_out, lambda tmp: self._write_new(file_path, media, tmp),
@@ -201,7 +203,7 @@ class VideoOptimizer(BaseProcessor):
             self.mark_done(file_path, self._key("bad"))
             return self._bad(file_path, str(exc))
         except _Interrupted:
-            # Ctrl+C (ou SIGTERM) chega também ao ffmpeg: não é um defeito do arquivo.
+            # Ctrl+C (or SIGTERM) also gets to ffmpeg: it is not a defect of the file.
             self.logger.warning(f"{file_path.name}: interrupted (Ctrl+C); the original was kept")
             self.note(detail="interrupted")
             return "interrupted"
@@ -215,14 +217,14 @@ class VideoOptimizer(BaseProcessor):
             return "error"
 
     def _write_new(self, file_path: Path, media: Media, tmp: Path) -> None:
-        """Grava o vídeo novo em `tmp` e confere; levanta se ele não pode tomar o lugar."""
+        """Write the new video to `tmp` and check it; raise if it cannot replace the previous one."""
         before = file_path.stat().st_size
         self._run_ffmpeg(file_path, tmp, media)
-        # ffmpeg pode sair com 0 e gerar arquivo vazio. Sem esta checagem,
-        # um .mp4 seria trocado por 0 bytes.
+        # ffmpeg can end with 0 and make an empty file. Without this check, a file of 0 bytes would
+        # replace an .mp4.
         if tmp.stat().st_size == 0:
             raise RuntimeError("ffmpeg stopped without an error, but made an empty file")
-        # D2: confere o vídeo novo antes de ele tomar o lugar de qualquer coisa.
+        # D2: check the new video before it replaces anything.
         checked = verify.video(tmp, file_path)
         if not checked:
             if cut := self._cut_short(file_path, media):
@@ -235,7 +237,7 @@ class VideoOptimizer(BaseProcessor):
     def _report_done(
         self, src: Path, before: int, after: int, media: Media, seconds: float
     ) -> None:
-        """Uma linha no log e os tamanhos para o resumo e o relatório."""
+        """One line in the log, and the sizes for the summary and the report."""
         was = media.video.codec if media.video else "?"
         detail = f"{was} → {_CODEC_PRETTY.get(self.codec, self.codec)}"
         sounds = sorted({a.codec for a in media.of("audio") if a.codec not in _MP4_AUDIO})
@@ -247,7 +249,7 @@ class VideoOptimizer(BaseProcessor):
         )
 
     def _cut_short(self, path: Path, media: Media) -> str:
-        """O vídeo acaba antes do que o cabeçalho diz (download ou cópia pela metade)?"""
+        """Does the video end before the time that the header tells (half of a download or copy)?"""
         end = last_frame(path)
         if end is None or media.duration is None:
             return ""
@@ -261,8 +263,8 @@ class VideoOptimizer(BaseProcessor):
             "-y",
             "-i",
             str(src),
-            # Todas as faixas de vídeo, áudio e legenda (sem -map, o ffmpeg leva uma de
-            # cada e a conferência reprova). Anexos e dados ficam: o MP4 não os guarda.
+            # All the video, audio, and subtitle tracks (without -map, ffmpeg takes one of each and
+            # the check fails). Attachments and data stay out: MP4 cannot contain them.
             "-map",
             "0:v",
             "-map",
@@ -279,8 +281,8 @@ class VideoOptimizer(BaseProcessor):
             self._ffmpeg_threads,
             "-c:a",
             "copy",
-            # A saída é sempre .mp4: legenda de texto vira mov_text. Legenda em imagem
-            # (PGS, VobSub) não cabe no MP4; o ffmpeg falha e o original fica.
+            # The output is always .mp4: a text subtitle becomes mov_text. A picture subtitle (PGS,
+            # VobSub) does not fit in MP4; ffmpeg fails and the original stays.
             "-c:s",
             "mov_text",
             *_per_stream(media),
@@ -288,7 +290,7 @@ class VideoOptimizer(BaseProcessor):
         ]
         self.logger.debug(f"ffmpeg: {' '.join(cmd)}")
 
-        # No timeout o ffmpeg é morto e TimeoutExpired sobe (core.exec).
+        # At the time limit ffmpeg is killed and TimeoutExpired is raised (core.exec).
         result = run_program(cmd, timeout=limits.seconds(self._limit), text=False)
         if result.returncode != 0:
             stderr = (result.stderr or b"").decode(errors="replace")
@@ -298,12 +300,12 @@ class VideoOptimizer(BaseProcessor):
 
 
 def _per_stream(media: Media) -> list[str]:
-    """O que uma faixa pede além do geral (na saída, a n-ésima de cada tipo)."""
+    """What a track needs more than the general options (in the output, the nth one of each type)."""
     args: list[str] = []
     for n, video in enumerate(media.of("video")):
-        if video.is_cover:  # uma imagem: copiada como capa, não vira um vídeo
+        if video.is_cover:  # a picture: copied as a cover, it does not become a video
             args += [f"-c:v:{n}", "copy", f"-disposition:v:{n}", "attached_pic"]
-        elif video.width % 2 or video.height % 2:  # o encoder só aceita tamanho par
+        elif video.width % 2 or video.height % 2:  # the encoder accepts only an even size
             args += [f"-filter:v:{n}", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
     for n, audio in enumerate(media.of("audio")):
         if audio.codec not in _MP4_AUDIO:
@@ -312,7 +314,7 @@ def _per_stream(media: Media) -> list[str]:
 
 
 def _why_bad(path: Path, media: Media | None) -> str:
-    """Por que `path` não é um vídeo que dê para reencodar."""
+    """Why `path` is not a video that can be encoded again."""
     if path.stat().st_size == 0:
         return "empty"
     if media is None:
@@ -321,10 +323,10 @@ def _why_bad(path: Path, media: Media | None) -> str:
 
 
 def _left_out(media: Media) -> str:
-    """O que o arquivo tem e o MP4 não guarda: anexos (fontes) e faixas de dados."""
+    """What the file has and MP4 cannot contain: attachments (fonts) and data tracks."""
     attached = media.of("attachment")
     names = [s.filename for s in attached if s.filename]
-    # Capítulos (bin_data) e código de tempo (tmcd) o ffmpeg recria ou não fazem falta.
+    # Chapters (bin_data) and time code (tmcd): ffmpeg makes them again, or they are not necessary.
     data = [s for s in media.of("data") if s.codec != "bin_data" and s.tag != "tmcd"]
     parts = []
     if attached:
@@ -338,34 +340,34 @@ def _left_out(media: Media) -> str:
 _SIGNAL_LINE = re.compile(r"received signal (\d+)")
 
 
-class _Interrupted(Exception):  # noqa: N818 — é um estado, não um erro do arquivo
-    """O ffmpeg parou por Ctrl+C (SIGINT) ou SIGTERM."""
+class _Interrupted(Exception):  # noqa: N818 — it is a status, not an error of the file
+    """ffmpeg stopped because of Ctrl+C (SIGINT) or SIGTERM."""
 
 
-class _BadVideo(Exception):  # noqa: N818 — é um estado do arquivo, não uma falha
-    """O vídeo de origem está cortado."""
+class _BadVideo(Exception):  # noqa: N818 — it is a status of the file, not a failure
+    """The source video is cut."""
 
 
-class _NotSmaller(Exception):  # noqa: N818 — é um estado, não um erro do arquivo
-    """O vídeo novo não ficou menor: trocar perderia qualidade e espaço."""
+class _NotSmaller(Exception):  # noqa: N818 — it is a status, not an error of the file
+    """The new video is not smaller: to replace it would lose quality and space."""
 
 
 def _interrupted(returncode: int, stderr: str) -> bool:
-    """O ffmpeg saiu por Ctrl+C/SIGTERM? Morto pelo sinal (código negativo) ou saindo
-    com 255 e "received signal 2" (ele trata o sinal e sai sozinho)."""
+    """Did ffmpeg end because of Ctrl+C/SIGTERM? Killed by the signal (negative code), or ended with
+    255 and "received signal 2" (it gets the signal and ends itself)."""
     if was_stopped(returncode):
         return True
     found = _SIGNAL_LINE.search(stderr)
     return returncode == 255 and found is not None and int(found.group(1)) in STOP_SIGNALS
 
 
-_REASON_LINES = 2  # o ffmpeg termina com o motivo; a linha antes dá o contexto
+_REASON_LINES = 2  # ffmpeg ends with the reason; the line before it gives the context
 _REASON_CHARS = 300
 
 
 def _ffmpeg_reason(stderr: str) -> str:
-    """As últimas linhas com texto do stderr do ffmpeg, inteiras e no máximo 300 caracteres
-    (cortado no fim, com "…"); o andamento e a lista de faixas antes delas ficam de fora."""
+    """The last lines with text of the stderr of ffmpeg, complete and with 300 characters at most
+    (cut at the end, with "…"); the progress and the list of tracks before them are left out."""
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
     text = " — ".join(lines[-_REASON_LINES:]) or "(no message)"
     if len(text) > _REASON_CHARS:

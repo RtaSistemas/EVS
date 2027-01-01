@@ -1,15 +1,14 @@
 """
-Comparação de dois dispositivos: o que falta em cada um.
+Comparison of two devices: what is missing on each one.
 
-Um "jogo" aqui é um arquivo do catálogo com o que ele usa: um CUE/GDI vale com as
-faixas dele, um zip vale pelo que tem dentro. Listas .m3u não são jogos (os discos
-são comparados um a um).
+A "game" here is a file of the catalog with what it uses. A CUE/GDI counts with its tracks, and a
+zip counts for its contents. The .m3u lists are not games (the discs are compared one by one).
 
-Dois jogos são iguais quando o conteúdo é igual, seja qual for o nome ou a pasta. O
-mesmo nome no mesmo sistema com conteúdo diferente (ISO num lado e CHD no outro, ou
-outra versão) é mostrado à parte: não está faltando, mas também não é o mesmo arquivo.
-Se um dos dois não foi lido, ou não há uma leitura em comum, a resposta é "não deu para
-comparar", nunca "outra versão".
+Two games are equal when their contents are equal, with any name or folder. The same name in the
+same system with different contents (ISO on one side and CHD on the other, or a different version)
+is shown separately: it is not missing, but it is not the same file. If one of the two was not read,
+or there is no reading in common, the answer is "not possible to compare", never "different
+version".
 """
 
 from __future__ import annotations
@@ -28,29 +27,29 @@ if TYPE_CHECKING:
 
     Content = frozenset[tuple[str, str, int]]
 
-_ROOT = "(root)"  # arquivo solto na raiz do volume, sem pasta de sistema
+_ROOT = "(root)"  # loose file at the root of the volume, without a system folder
 
 
 @dataclass(frozen=True, slots=True)
 class Game:
-    """Um jogo num dispositivo."""
+    """A game on a device."""
 
     system: str
     relpath: str
-    bytes: int  # com as faixas do CUE/GDI: o que é preciso copiar
-    content: Content  # vazio: não deu para ler (só o nome compara)
-    quick: Content = frozenset()  # o mesmo, pela impressão rápida onde ela existe
-    strong: bool = True  # tudo com hash completo (ou do índice)
-    has_quick: bool = True  # todo arquivo grande tem a impressão rápida
-    error: bool = False  # a varredura não conseguiu ler direito
+    bytes: int  # with the tracks of the CUE/GDI: what must be copied
+    content: Content  # empty: it was not readable (only the name is compared)
+    quick: Content = frozenset()  # the same, by the quick fingerprint where it exists
+    strong: bool = True  # all with a full hash (or from the index)
+    has_quick: bool = True  # each large file has the quick fingerprint
+    error: bool = False  # the scan could not read it correctly
 
     @property
     def key(self) -> tuple[str, str]:
-        """Sistema e nome sem extensão nem maiúsculas."""
+        """System and name without the extension and without uppercase."""
         return self.system, PurePosixPath(self.relpath).stem.casefold()
 
     def comparable(self, other: Game) -> bool:
-        """Dá para dizer que o conteúdo dos dois é diferente?"""
+        """Is it possible to tell that the contents of the two are different?"""
         if self.error or other.error or not self.content or not other.content:
             return False
         if (self.strong and other.strong) or (self.has_quick and other.has_quick):
@@ -64,17 +63,17 @@ def _sizes(game: Game) -> list[int]:
 
 @dataclass(slots=True)
 class DeviceDiff:
-    """Resultado da comparação de `left` com `right`."""
+    """Result of the comparison of `left` with `right`."""
 
     left: str
     right: str
-    same: dict[str, int] = field(default_factory=dict)  # sistema → jogos iguais
+    same: dict[str, int] = field(default_factory=dict)  # system → equal games
     only_left: list[Game] = field(default_factory=list)
     only_right: list[Game] = field(default_factory=list)
-    moved: list[tuple[Game, Game]] = field(default_factory=list)  # igual, outro nome ou pasta
-    versions: list[tuple[Game, Game]] = field(default_factory=list)  # mesmo nome, outro conteúdo
-    unknown: list[tuple[Game, Game]] = field(default_factory=list)  # não deu para comparar
-    incomplete: list[str] = field(default_factory=list)  # a última varredura não terminou
+    moved: list[tuple[Game, Game]] = field(default_factory=list)  # equal, different name or folder
+    versions: list[tuple[Game, Game]] = field(default_factory=list)  # same name, different contents
+    unknown: list[tuple[Game, Game]] = field(default_factory=list)  # not possible to compare
+    incomplete: list[str] = field(default_factory=list)  # the last scan did not end
 
 
 def compare(
@@ -85,17 +84,17 @@ def compare(
     aliases: dict[str, str] | None = None,
 ) -> DeviceDiff:
     """
-    Compara dois dispositivos já varridos.
+    Compare two scanned devices.
 
     Args:
-        conn: catálogo aberto.
-        left: nome do primeiro dispositivo.
-        right: nome do segundo.
-        system: só este sistema (aceita os nomes de pasta conhecidos: "sfc" → snes).
-        aliases: apelidos de pasta da configuração (`catalog.system_aliases`).
+        conn: open catalog.
+        left: name of the first device.
+        right: name of the second one.
+        system: only this system (accepts the known folder names: "sfc" → snes).
+        aliases: folder aliases of the configuration (`catalog.system_aliases`).
 
     Raises:
-        CatalogError: os dois são o mesmo, ou um deles nunca foi varrido.
+        CatalogError: the two are the same, or one of them was never scanned.
     """
     if left == right:
         raise CatalogError("Give two different devices.")
@@ -133,7 +132,7 @@ def compare(
 
 
 class _Index:
-    """Os jogos por conteúdo (hash e impressão rápida) e por (sistema, nome)."""
+    """The games by contents (hash and quick fingerprint) and by (system, name)."""
 
     def __init__(self, games: list[Game]) -> None:
         self.contents: dict[Content, list[Game]] = {}
@@ -146,8 +145,8 @@ class _Index:
 
     def twins(self, game: Game) -> list[Game]:
         """
-        Os de conteúdo igual. A impressão rápida só decide se falta o hash completo num
-        dos dois: ela não vê uma diferença no meio do arquivo.
+        The ones with equal contents. The quick fingerprint decides only if one of the two has no
+        full hash: it does not see a difference in the middle of the file.
         """
         if not game.content:
             return []
@@ -157,7 +156,7 @@ class _Index:
 
 
 def _unfinished(conn: sqlite3.Connection, device: str) -> bool:
-    """A última varredura de algum volume do dispositivo não terminou?"""
+    """Did the last scan of a volume of the device not end?"""
     row = conn.execute(
         """
         SELECT count(*) FROM volume v JOIN device d ON d.id = v.device_id
@@ -171,7 +170,7 @@ def _unfinished(conn: sqlite3.Connection, device: str) -> bool:
 
 
 def _games(conn: sqlite3.Connection, device: str, system: str | None) -> list[Game]:
-    """Os jogos de um dispositivo (todos os volumes), por sistema e caminho."""
+    """The games of a device (all the volumes), by system and path."""
     rows = conn.execute(
         """
         SELECT f.id, f.volume_id, f.relpath, f.system, f.size, f.kind, f.crc32, f.sha1,
@@ -207,11 +206,11 @@ def _games(conn: sqlite3.Connection, device: str, system: str | None) -> list[Ga
     games = []
     for r in rows:
         if r["owner_id"] is not None:
-            continue  # faixa: vai com o CUE/GDI dela
+            continue  # track: it goes with its CUE/GDI
         name = r["system"] or _ROOT
         if system is not None and name != system:
             continue
-        # Um CUE vale pelas faixas: o texto dele muda com o nome dos arquivos.
+        # A CUE counts for its tracks: its text changes with the names of the files.
         parts = tracks.get(r["id"], [])
         files = parts or [r]
         content = {u for p in files for u in members.get(p["id"]) or _unit(p)}
@@ -234,8 +233,8 @@ def _games(conn: sqlite3.Connection, device: str, system: str | None) -> list[Ga
 
 def _unit(row: sqlite3.Row, *, quick: bool = False) -> set[tuple[str, str, int]]:
     """
-    A identidade do conteúdo de um arquivo solto (vazia se não foi lido ou tem 0 bytes).
-    Com `quick`, a impressão rápida vem antes do hash completo.
+    The identity of the contents of a loose file (empty if it was not read or has 0 bytes).
+    With `quick`, the quick fingerprint comes before the full hash.
     """
     if not row["size"]:
         return set()
@@ -243,7 +242,9 @@ def _unit(row: sqlite3.Row, *, quick: bool = False) -> set[tuple[str, str, int]]
         return {("quick", row["fingerprint"], row["size"])}
     if row["crc32"]:
         return {("crc32", row["crc32"], row["size"])}
-    if row["sha1"]:  # CHD: o SHA1 do cabeçalho é o dos dados, sem o tamanho do arquivo
+    if row[
+        "sha1"
+    ]:  # CHD: the SHA1 of the header is the one of the data, without the size of the file
         return {("sha1", row["sha1"], 0)}
     if row["fingerprint"]:
         return {("quick", row["fingerprint"], row["size"])}

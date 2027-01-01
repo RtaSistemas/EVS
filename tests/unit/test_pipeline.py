@@ -1,5 +1,5 @@
 """
-Testes para emupipeline.core.pipeline (executor único) e emupipeline.core.context.
+Tests for emupipeline.core.pipeline (the only executor) and emupipeline.core.context.
 """
 
 from __future__ import annotations
@@ -164,7 +164,7 @@ class TestPipeline:
     def test_audit_with_a_non_utf8_name_finishes(
         self, config_factory: Any, tmp_project: Any
     ) -> None:
-        """Um nome latin-1 no relatório de auditoria fazia Pipeline.run() levantar."""
+        """A latin-1 name in the audit report made Pipeline.run() raise."""
         import json
         import os
 
@@ -252,7 +252,7 @@ class TestCliFunctions:
 
 
 def _fake_file_run(self: Any, **kw: Any) -> None:
-    """run() de mentira que usa o contador de arquivos do BaseProcessor."""
+    """False run() that uses the file counter of BaseProcessor."""
     from pathlib import Path
 
     self.begin_files(2)
@@ -262,7 +262,7 @@ def _fake_file_run(self: Any, **kw: Any) -> None:
 
 
 def _cancel_midway(self: Any, **kw: Any) -> None:
-    """run() que recebe o cancelamento depois do primeiro arquivo (como o botão do painel)."""
+    """run() that gets the cancel after the first file (as from the button of the panel)."""
     from pathlib import Path
 
     self.begin_files(3)
@@ -323,7 +323,7 @@ class TestProgress:
 
 
 class TestRunContext:
-    """Um run_id e um config por execução (WO-001 T13a)."""
+    """One run_id and one config for each run (WO-001 T13a)."""
 
     def _spy(self, seen: list[Any]) -> Any:
         def fake_run(self: Any, **kw: Any) -> None:
@@ -360,7 +360,7 @@ class TestRunContext:
         seen: list[Any] = []
 
         def first(self: Any, **kw: Any) -> None:
-            cfg_module.reload_config()  # como o botão "Recarregar config"
+            cfg_module.reload_config()  # as the button "Reload config"
             seen.append(self.context.config)
 
         def second(self: Any, **kw: Any) -> None:
@@ -374,7 +374,7 @@ class TestRunContext:
                 [_cls("optimize_videos"), _cls("compare_folders")], ExecutionMode.DRY_RUN
             ).run()
         assert seen[0] is seen[1]
-        assert seen[0] is not cfg_module.get_config().schema  # o reload criou outro schema
+        assert seen[0] is not cfg_module.get_config().schema  # the reload made a different schema
 
     def test_run_id_sorts_by_time(self) -> None:
         import re
@@ -391,7 +391,7 @@ class TestRunContext:
 
 
 class TestStepConfigComesFromRun:
-    """Steps criados dentro de uma execução leem o config dela, não o do processo."""
+    """Steps made in a run read the config of the run, not the one of the process."""
 
     def test_step_config_is_run_config(self, config_factory: Any) -> None:
         import emupipeline.core.config as cfg_module
@@ -400,7 +400,7 @@ class TestStepConfigComesFromRun:
         seen: list[Any] = []
 
         def spy(self: Any, **kw: Any) -> None:
-            cfg_module.reload_config()  # outro objeto para as próximas execuções
+            cfg_module.reload_config()  # a different object for the next runs
             seen.append(self.config)
 
         with patch.object(_cls("compare_folders"), "run", spy):
@@ -411,7 +411,7 @@ class TestStepConfigComesFromRun:
     def test_dat_and_reports_come_from_the_run_config(
         self, config_factory: Any, tmp_path: Path, sample_dat: Path
     ) -> None:
-        """Pipeline(config=X): o DAT e o metrics.json seguem X, não o config do processo."""
+        """Pipeline(config=X): the DAT and the metrics.json obey X, not the config of the process."""
         import emupipeline.core.config as cfg_module
         from emupipeline.core import pipeline as pipeline_module
 
@@ -420,7 +420,7 @@ class TestStepConfigComesFromRun:
             {"paths": {"dat_file": str(sample_dat), "output_reports": str(run_reports)}}
         )
         config_factory({"paths": {"dat_file": str(tmp_path / "other.dat")}})
-        cfg_module.reload_config()  # o processo agora aponta para outro DAT e outra pasta
+        cfg_module.reload_config()  # the process now points to a different DAT and a different folder
         seen: list[Any] = []
         real = pipeline_module.load_dat
 
@@ -448,7 +448,7 @@ class TestStepConfigComesFromRun:
 
 
 class TestRunLock:
-    """Relatório de falhas, item 4: duas execuções não mudam a mesma biblioteca ao mesmo tempo."""
+    """Failure report, item 4: two runs do not change the same library at the same time."""
 
     def test_normal_run_is_refused_while_another_holds_the_lock(self, config_factory) -> None:
         from emupipeline.core import runlock
@@ -471,7 +471,7 @@ class TestRunLock:
             pytest.raises(runlock.RunInProgress),
         ):
             Pipeline([step_cls], ExecutionMode.NORMAL).run()
-        assert ran == []  # nenhum step começou
+        assert ran == []  # no step started
 
     @pytest.mark.parametrize("mode", ["DRY_RUN", "AUDIT"])
     def test_safe_modes_do_not_need_the_lock(self, config_factory, mode: str) -> None:
@@ -498,10 +498,10 @@ class TestRunLock:
 
 
 class TestSequence:
-    """A ordem de execução: a recomendada, ou a que a pessoa escolheu."""
+    """The sequence of the run: the recommended one, or the one that the person selected."""
 
     def test_every_step_has_a_place_that_follows_the_hints(self, config_factory: Any) -> None:
-        """A ordem recomendada nunca gera aviso de ordem."""
+        """The recommended sequence never causes a sequence warning."""
         from emupipeline.core.pipeline import order_warnings
         from emupipeline.core.registry import autodiscover, get_all_steps
 
@@ -510,12 +510,12 @@ class TestSequence:
         steps = get_all_steps()
         order = sort_steps(list(steps.values()))
         assert order_warnings(order) == []
-        assert len({c.meta.place for c in order}) == len(order)  # sem empate
+        assert len({c.meta.place for c in order}) == len(order)  # no equal places
         for cls in order:
             assert {h.step for h in cls.meta.after} <= set(steps)
 
     def test_manual_steps_go_where_they_belong(self, config_factory: Any) -> None:
-        """Antes, ampliar (manual) ia para o fim: depois do WebP e do gamelist."""
+        """Before, the enlargement (manual) went to the end: after the WebP and the gamelist."""
         config_factory()
         ids = ["generate_metadata", "convert_webp", "upscale_images", "organize_images"]
         order = [c.meta.id for c in sort_steps([_cls(i) for i in ids])]

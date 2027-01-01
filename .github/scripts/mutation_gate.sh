@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# Teste de mutação dos módulos de segurança (EVS-WO-003 T15, D15).
-# Módulos e exceções equivalentes: [tool.mutmut] no pyproject.toml.
-# Falha se algum mutante sobreviver: cada sobrevivente é um teste que falta.
+# Mutation test of the safety modules (EVS-WO-003 T15, D15).
+# Modules and equivalent exceptions: [tool.mutmut] in pyproject.toml.
+# It fails if a mutant survives: each survivor is a missing test.
 set -euo pipefail
 
 children="${MUTMUT_CHILDREN:-$(nproc)}"
 rm -rf mutants
 uv run --frozen mutmut run --max-children "$children" > mutmut-run.log 2>&1 || {
   tail -50 mutmut-run.log
-  echo "mutmut não terminou (log acima)"
+  echo "mutmut did not end (log above)"
   exit 2
 }
 uv run --frozen mutmut results --all true > mutmut-results.txt 2>/dev/null
 
-echo "Resultado por módulo:"
+echo "Result for each module:"
 awk '{split($1, a, "."); print a[3], $2}' mutmut-results.txt | sort | uniq -c
 
 if grep -q ": suspicious" mutmut-results.txt; then
-  echo "Aviso: mutantes 'suspicious' (teste instável?):"
+  echo "Warning: 'suspicious' mutants (unstable test?):"
   grep ": suspicious" mutmut-results.txt
 fi
 
 if grep -q ": survived" mutmut-results.txt; then
   echo
-  echo "Mutantes sobreviventes (escreva o teste que pega cada um; veja com 'mutmut show <nome>'):"
+  echo "Mutants that survived (write the test that finds each one; see it with 'mutmut show <name>'):"
   grep ": survived" mutmut-results.txt | while read -r name _; do
     name="${name%:}"
     echo "== $name"
@@ -31,4 +31,4 @@ if grep -q ": survived" mutmut-results.txt; then
   done
   exit 1
 fi
-echo "Nenhum mutante sobreviveu."
+echo "No mutant survived."

@@ -1,8 +1,8 @@
 """
-Ferramentas externas: manifesto, localização e instalação.
+External tools: manifest, location, and installation.
 
     from emupipeline.tools.locate import binary_path
-    binary_path("ffmpeg")   # caminho, ou None
+    binary_path("ffmpeg")   # path, or None
 
-Comando: `emupipeline tools check | install | update | remove | doctor`.
+Command: `emupipeline tools check | install | update | remove | doctor`.
 """

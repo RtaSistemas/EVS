@@ -1,14 +1,15 @@
 """
-Step image_triage — Triagem de imagens (EVS-WO-003 T8). Só lê: nunca muda, move ou apaga.
+Step image_triage — triage of pictures (EVS-WO-003 T8). It only reads: never changes, moves, or
+deletes.
 
-Mede cada imagem com o ImageMagick (tamanho, cores, brilho, nitidez, contornos),
-classifica (broken, small, blank, blurry, pixel_art) e acha duplicatas.
-As medidas ficam no state.db por conteúdo (SHA-256) e versão do ImageMagick:
-na segunda vez, só o que mudou é medido de novo.
+Measures each picture with ImageMagick (size, colors, brightness, sharpness, edges), puts it in
+classes (broken, small, blank, blurry, pixel_art), and finds duplicates. The measures are in the
+state.db by contents (SHA-256) and version of ImageMagick: the second time, only what changed is
+measured again.
 
-Relatório: `triagem-<data>.csv` e `.html` em paths.output_reports. O HTML é
-autocontido: miniaturas pequenas (lado maior 160 px) embutidas como `data:`, no
-máximo MAX_THUMBS; abre igual pelo painel (que bloqueia `file://`) e como arquivo.
+Report: `triage-<date>.csv` and `.html` in paths.output_reports. The HTML is complete in itself:
+small thumbnails (longest side 160 px) as `data:`, MAX_THUMBS at most. It opens the same from the
+panel (which blocks `file://`) and as a file.
 """
 
 from __future__ import annotations
@@ -31,8 +32,8 @@ from emupipeline.core.registry import register
 from emupipeline.core.step_interface import After, StepMeta
 
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
-# Miniaturas embutidas no HTML: só reduz, lado maior THUMB_SIDE; acima de MAX_THUMBS
-# imagens, as demais aparecem só pelo nome (o HTML não cresce sem limite).
+# Thumbnails in the HTML: only made smaller, longest side THUMB_SIDE; above MAX_THUMBS pictures, the
+# others are shown only by name (the HTML does not grow without a limit).
 THUMB_SIDE = 160
 MAX_THUMBS = 300
 REPORT_CLASSES = (
@@ -78,11 +79,11 @@ class ImageTriage(BaseProcessor):
         self._folder = self.config.get("paths", "images")
         self._base = Path(self.config.base_dir)
         self._results: dict[Path, tuple[imaging.ImageStats, list[str]]] = {}
-        self._broken: dict[Path, str] = {}  # arquivo → por que não dá para ler
+        self._broken: dict[Path, str] = {}  # file → why it is not readable
         self._lock = threading.Lock()
 
     def run(self, **kwargs: Any) -> None:
-        if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
+        if not self.require_tools():  # D13: without the tool, stop here (each mode)
             return
         folder = self._resolve_dir(self._folder, "Folder of pictures (paths.images)")
         if folder is None:
@@ -117,7 +118,7 @@ class ImageTriage(BaseProcessor):
         return "cached" if cached else "measured"
 
     def _unreadable(self, file_path: Path, why: str, status: str) -> str:
-        """Guarda para o relatório uma imagem que não dá para ler; devolve `status`."""
+        """Keep for the report a picture that is not readable; return `status`."""
         with self._lock:
             self._broken[file_path] = why
         self.note(detail=why)
@@ -134,7 +135,7 @@ class ImageTriage(BaseProcessor):
         out.mkdir(parents=True, exist_ok=True)
         stem = out / f"triage-{datetime.now():%Y%m%d-%H%M%S}"
         rows = [self._row(p, group_of) for p in sorted([*self._results, *self._broken])]
-        # surrogateescape: um nome que não é UTF-8 (HD antigo) fica igual ao do disco.
+        # surrogateescape: a name that is not UTF-8 (old disk) stays the same as on the disk.
         with stem.with_suffix(".csv").open(
             "w", newline="", encoding="utf-8", errors="surrogateescape"
         ) as fh:
@@ -154,7 +155,7 @@ class ImageTriage(BaseProcessor):
         self.logger.info(f"Triage: {stem.with_suffix('.csv')} and .html")
 
     def _row(self, path: Path, group_of: dict[str, int]) -> dict[str, str]:
-        """A linha de `path` no CSV."""
+        """The line of `path` in the CSV."""
         row = {"file": str(path), "classes": "broken", "duplicate_group": ""}
         if path in self._broken:
             blank = dict.fromkeys(("width", "height", "colors", "deviation", "sharpness"), "")
@@ -173,7 +174,7 @@ class ImageTriage(BaseProcessor):
         }
 
     def _thumbnail(self, path: str, dest: Path, chain: presets.Chain) -> str | None:
-        """Miniatura WebP de `path` como URI `data:` (None, com aviso, se falhar)."""
+        """WebP thumbnail of `path` as a `data:` URI (None, with a warning, if it fails)."""
         try:
             imaging.apply(Path(path).absolute(), dest, chain, fmt="webp", parallel=True)
             data = base64.b64encode(dest.read_bytes()).decode("ascii")
@@ -183,7 +184,7 @@ class ImageTriage(BaseProcessor):
         return f"data:image/webp;base64,{data}"
 
     def _thumbnails(self, paths: list[str]) -> dict[str, str]:
-        """Miniatura WebP de cada imagem como URI `data:` (quem falhar fica de fora)."""
+        """WebP thumbnail of each picture as a `data:` URI (the ones that fail are left out)."""
         chain = presets.parse([{"resize": {"width": THUMB_SIDE, "height": THUMB_SIDE}}, "strip"])
         with (
             tempfile.TemporaryDirectory(prefix="emupipeline-triage-") as tmp,

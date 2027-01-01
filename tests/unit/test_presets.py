@@ -1,4 +1,4 @@
-"""Presets de pós-processamento (EVS-WO-003 T9, D8): operações fechadas e validadas."""
+"""Presets of image processing (EVS-WO-003 T9, D8): closed and validated operations."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def _boundary_values(param: presets.Param) -> list[Any]:
 
 
 class TestNoUserStringReachesMagick:
-    """Propriedade: nenhuma combinação permitida gera argumento perigoso (D8)."""
+    """Property: no permitted combination makes a dangerous argument (D8)."""
 
     @pytest.mark.parametrize("name", sorted(presets.OPERATIONS))
     def test_every_operation_at_every_boundary(self, name: str) -> None:
@@ -87,14 +87,14 @@ class TestConfig:
 
 class TestRunConfig:
     def test_a_save_during_a_run_does_not_change_its_presets(self, config_factory: Any) -> None:
-        """Salvar as Configurações no meio de uma execução mudava os presets dela."""
+        """A save of the Settings in the middle of a run changed its presets."""
         from emupipeline.core.run_context import RunContext, activate
 
         config_factory({"imaging": {"presets": {"meu": ["strip"]}}})
         with activate(RunContext.from_current_config()):
-            config_factory({"imaging": {"presets": {"meu": ["srgb"]}}})  # salvo no painel
+            config_factory({"imaging": {"presets": {"meu": ["srgb"]}}})  # saved in the panel
             assert presets.resolve("meu").args() == ["-strip"]
-        assert presets.resolve("meu").args() == ["-colorspace", "sRGB"]  # próximas execuções
+        assert presets.resolve("meu").args() == ["-colorspace", "sRGB"]  # next runs
 
 
 class TestNewNames:
@@ -140,10 +140,10 @@ def test_apply_failure_raises(fake_magick: Any, programs: Any, tmp_path: Any) ->
 
 
 class TestRestorationOperations:
-    """T12: operações medidas contra imagens estragadas de propósito."""
+    """T12: operations measured against pictures with intentional damage."""
 
     def test_contrast_stretch_per_channel(self) -> None:
-        """Por canal: tira a dominante de cor que o ajuste conjunto não tira."""
+        """For each channel: removes the dominant color that the joint adjustment does not remove."""
         spec = {"contrast_stretch": {"black": 0.5, "white": 0.5, "per_channel": True}}
         args = presets.parse([spec]).args()
         assert args == ["-channel", "RGB", "-contrast-stretch", "0.5%x0.5%", "+channel"]
@@ -159,7 +159,7 @@ class TestRestorationOperations:
 
 
 class TestExactMessages:
-    """O texto da recusa é o que o usuário lê no config (mutantes de T15 sobreviviam)."""
+    """The text of the refusal is what the user reads in the config (mutants of T15 survived)."""
 
     @pytest.mark.parametrize(
         ("spec", "message"),

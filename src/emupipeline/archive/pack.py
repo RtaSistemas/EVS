@@ -1,18 +1,17 @@
 """
-Empacotar o que foi baixado da internet (EVS-WO-008, D25).
+Pack what was downloaded from the internet (EVS-WO-008, D25).
 
-Junta, numa pasta, os arquivos que o EmuPipeline buscou (os pacotes baixados das
-ferramentas e os DATs, com as versões antigas), com um manifesto (de onde veio cada
-um, versão, tamanho, SHA-256) e as somas (`SHA256SUMS`). A pasta serve de backup
-ou de lote para enviar a outro lugar, **mas este módulo não envia nada**.
+Put in one folder the files that EmuPipeline downloaded (the packages of the tools, and the DATs
+with their old versions). Add a manifest (source, version, size, and SHA-256 of each file) and the
+checksums (`SHA256SUMS`). The folder is a backup, or a batch to send to a different place,
+**but this module sends nothing**.
 
-- Não afirma licença nenhuma: o README diz que cada arquivo mantém a dos autores.
-- Os arquivos entram por link físico quando a pasta de saída está no mesmo disco, ou
-  por cópia; antes de colocar, cada origem é conferida de novo (SHA-256) e o pacote
-  inteiro é conferido depois (`verify`).
-- Uma pasta de saída que já tem coisa dentro é recusada.
-- Link simbólico (arquivo ou pasta de ferramenta) não entra: levaria ao pacote um
-  arquivo de fora das pastas de downloads e de DATs. Ele é pulado e relatado.
+- It gives no license: the README tells that each file keeps the license of its authors.
+- The files go in as hard links when the output folder is on the same disk, or as copies. Each
+  source is checked again first (SHA-256), and the full pack is checked after (`verify`).
+- An output folder that is not empty is refused.
+- A symbolic link (file or tool folder) does not go in: it would put in the pack a file from outside
+  the folders of downloads and DATs. It is skipped and reported.
 """
 
 from __future__ import annotations
@@ -42,15 +41,15 @@ SCHEMA_VERSION = 1
 
 
 class PackError(RuntimeError):
-    """O pacote não pôde ser feito (ou conferido); a mensagem diz por quê."""
+    """The pack could not be made (or checked); the message tells why."""
 
 
 @dataclass(frozen=True)
 class Item:
-    """Um arquivo do pacote: de onde sai (`source`), onde fica (`rel`) e o que se sabe dele."""
+    """A file of the pack: its source (`source`), its place (`rel`), and what is known about it."""
 
     kind: str  # tool | dat | registry
-    rel: str  # caminho dentro do pacote, com /
+    rel: str  # path in the pack, with /
     source: Path
     sha256: str
     size: int
@@ -58,13 +57,13 @@ class Item:
 
 
 def pack_name(created: str) -> str:
-    """`emupipeline-backup-AAAAMMDD-HHMMSS` a partir de `2026-12-06T12:34:56Z`."""
+    """`emupipeline-backup-YYYYMMDD-HHMMSS` from `2026-12-06T12:34:56Z`."""
     stamp = created.replace("-", "").replace(":", "").replace("T", "-").removesuffix("Z")
     return f"emupipeline-backup-{stamp}"
 
 
 def _tool_locks() -> list[tuple[Path, dict[str, Any] | None]]:
-    """Cada tools.lock.json que existe (user e system) e o conteúdo; None = ilegível."""
+    """Each tools.lock.json that exists (user and system) and its contents; None = unreadable."""
     locks: list[tuple[Path, dict[str, Any] | None]] = []
     for kind in ("user", "system"):
         path = resolve_prefix(kind).root / TOOLS_LOCK
@@ -81,9 +80,9 @@ def _tool_locks() -> list[tuple[Path, dict[str, Any] | None]]:
 
 def unreadable_registries(dats_root: Path) -> list[Path]:
     """
-    Os registros de download que existem mas não se leem (ferramentas e DATs).
+    The records of downloads that exist but are not readable (tools and DATs).
 
-    Os arquivos deles entram no pacote do mesmo jeito, mas sem a origem anotada.
+    Their files go into the pack in the same way, but without their source.
     """
     bad = [path for path, lock in _tool_locks() if lock is None]
     store = DatStore(dats_root)
@@ -91,7 +90,7 @@ def unreadable_registries(dats_root: Path) -> list[Path]:
 
 
 def _registrations() -> list[tuple[str, dict[str, Any]]]:
-    """(ferramenta, registro) de cada tools.lock.json dos destinos user e system."""
+    """(tool, record) of each tools.lock.json of the destinations user and system."""
     return [
         (tool, entry)
         for _, lock in _tool_locks()
@@ -110,9 +109,9 @@ def _tool_items(skipped: list[str]) -> list[Item]:
         if tool_dir.is_symlink():
             skipped.append(f"tools/{tool_dir.name} (symbolic link)")
             continue
-        for path in walk_files(tool_dir, recursive=False):  # pragma: no mutate — None e False são o mesmo  # fmt: skip
+        for path in walk_files(tool_dir, recursive=False):  # pragma: no mutate — None and False are the same  # fmt: skip
             if path.suffix == ".part":
-                continue  # download que não terminou
+                continue  # download that did not end
             if path.is_symlink():
                 skipped.append(f"tools/{tool_dir.name}/{path.name} (symbolic link)")
                 continue
@@ -144,7 +143,7 @@ def _dat_items(root: Path, skipped: list[str]) -> list[Item]:
         return []
     entries = {e["path"]: e for e in DatStore(root).entries().values() if "path" in e}
     items = []
-    for path in walk_files(root):  # não entra em pasta que é link
+    for path in walk_files(root):  # does not go into a folder that is a link
         rel = path.relative_to(root).as_posix()
         if path.is_symlink():
             skipped.append(f"dats/{rel} (symbolic link)")
@@ -170,9 +169,9 @@ def _dat_items(root: Path, skipped: list[str]) -> list[Item]:
 
 def collect(dats_root: Path, skipped: list[str] | None = None) -> list[Item]:
     """
-    Tudo que foi baixado (ferramentas e DATs), ordenado pelo caminho no pacote.
+    All that was downloaded (tools and DATs), sorted by the path in the pack.
 
-    Links simbólicos ficam de fora; `skipped` (se dada) recebe um texto para cada um.
+    Symbolic links are left out; `skipped` (if given) gets a text for each one.
     """
     out: list[str] = [] if skipped is None else skipped
     return sorted([*_tool_items(out), *_dat_items(dats_root, out)], key=lambda i: i.rel)
@@ -181,7 +180,7 @@ def collect(dats_root: Path, skipped: list[str] | None = None) -> list[Item]:
 def _place(source: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.link(source, dest)  # mesmo disco: não ocupa espaço
+        os.link(source, dest)  # same disk: it uses no space
     except OSError:
         shutil.copy2(source, dest)
 
@@ -208,15 +207,16 @@ def _readme(created: str) -> str:
 
 def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:
     """
-    Monta o pacote em `out` e devolve o manifesto.
+    Make the pack in `out` and return the manifest.
 
     Raises:
-        PackError: `out` já tem coisa, ou um arquivo mudou desde que foi listado.
-        NotEnoughSpace: não cabe (a conta é a de uma cópia inteira, com a reserva do sistema).
+        PackError: `out` is not empty, or a file changed after it was listed.
+        NotEnoughSpace: it does not fit (calculated for a full copy, with the reserve of the
+            system).
     """
     if out.exists() and any(out.iterdir()):
         raise PackError(f"the folder {out} exists and is not empty; select a different name")
-    for item in items:  # nada é colocado antes de conferir tudo
+    for item in items:  # nothing is placed before all is checked
         if item.source.is_symlink():
             raise PackError(f"{item.source} is a symbolic link; make the pack again")
         if file_sha256(item.source) != item.sha256:
@@ -245,13 +245,13 @@ def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:
 
 
 def verify(out: Path) -> list[str]:
-    """Confere o pacote contra o próprio manifesto: lista o que sumiu ou mudou (vazia = ok).
+    """Check the pack against its manifest: list what is missing or changed (empty = ok).
 
-    Caminho do manifesto que sai do pacote (`..`, absoluto) é um problema, não um arquivo
-    a conferir; arquivo no pacote que o manifesto não lista também aparece ("a mais"),
-    inclusive com nome oculto. Link simbólico (no lugar de um arquivo, ou numa pasta do
-    caminho) é recusado: o conteúdo estaria fora do pacote. O SHA256SUMS precisa ser
-    exatamente o que o manifesto diz (é ele que o README manda conferir).
+    A path of the manifest that goes out of the pack (`..`, absolute) is a problem, not a file to
+    check. A file in the pack that is not in the manifest is also reported, also with a hidden name.
+    A symbolic link (in the place of a file, or in a folder of the path) is refused: its contents
+    would be outside the pack. SHA256SUMS must be exactly what the manifest tells (the README tells
+    to check it).
     """
     try:
         manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
@@ -278,13 +278,13 @@ def verify(out: Path) -> list[str]:
 
 
 def _unexpected(out: Path, listed: set[str]) -> list[str]:
-    """Links simbólicos e arquivos a mais (nomes ocultos também) dentro do pacote."""
+    """Symbolic links and files that are not in the manifest (hidden names also) in the pack."""
     problems = []
     own = {MANIFEST, SUMS, README}
     for path in walk_files(out, include_hidden=True, include_links=True):
         rel = path.relative_to(out).as_posix()
         if path.is_symlink():
-            if rel not in listed:  # o listado já foi acusado no verify
+            if rel not in listed:  # verify reported the listed one already
                 problems.append(f"symbolic link: {rel}")
         elif rel not in listed and rel not in own:
             problems.append(f"not in the manifest: {rel}")
@@ -292,15 +292,15 @@ def _unexpected(out: Path, listed: set[str]) -> list[str]:
 
 
 def _sums_text(entries: list[tuple[str, str]]) -> str:
-    """O SHA256SUMS de uma lista (caminho, sha256): uma linha por arquivo, pelo caminho."""
+    """The SHA256SUMS of a list (path, sha256): one line for each file, sorted by path."""
     return "".join(f"{sha}  {rel}\n" for rel, sha in sorted(entries))
 
 
 def _check_sums(out: Path, entries: list[tuple[str, str]]) -> list[str]:
-    """O SHA256SUMS do pacote é exatamente o que o manifesto diz? (lista de problemas)"""
+    """Is the SHA256SUMS of the pack exactly what the manifest tells? (list of problems)"""
     path = out / SUMS
     if path.is_symlink():
-        return []  # acusado na varredura
+        return []  # reported in the scan
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -311,7 +311,7 @@ def _check_sums(out: Path, entries: list[tuple[str, str]]) -> list[str]:
 
 
 def _manifest_items(manifest: Any, out: Path) -> list[tuple[str, str]]:
-    """(caminho, sha256) de cada item; manifesto fora do formato é recusado."""
+    """(path, sha256) of each item; a manifest with an incorrect format is refused."""
     items = manifest.get("items") if isinstance(manifest, dict) else None
     if not isinstance(items, list) or not all(
         isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("sha256"), str)

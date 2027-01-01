@@ -1,10 +1,10 @@
 """
-As regras do CLAUDE.md, verificadas no código (EVS-WO-001, T7).
+The rules of CLAUDE.md, checked in the code (EVS-WO-001, T7).
 
-Cada teste lê o código-fonte com `ast` (não regex) e falha apontando arquivo e
-linha. Uma regra sem teste se perde com o tempo.
+Each test reads the source with `ast` (not regex) and fails with the file and the line. A rule
+without a test is lost with time.
 
-Exceções ficam nas listas `ALLOW_*` abaixo, cada uma com o motivo.
+The exceptions are in the lists `ALLOW_*` below, each one with its reason.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def _rel(path: Path) -> str:
 
 
 def _call_name(node: ast.Call) -> str:
-    """'print', 'os.remove', '.unlink' (método), 'shutil.rmtree'…"""
+    """'print', 'os.remove', '.unlink' (method), 'shutil.rmtree'…"""
     f = node.func
     if isinstance(f, ast.Name):
         return f.id
@@ -48,7 +48,7 @@ def _call_name(node: ast.Call) -> str:
 
 
 def _functions(tree: ast.AST) -> dict[ast.AST, str]:
-    """Nó → nome da função que o contém (para mensagens e listas de exceção)."""
+    """Node → name of the function that contains it (for messages and lists of exceptions)."""
     owner: dict[ast.AST, str] = {}
     for fn in ast.walk(tree):
         if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -58,7 +58,7 @@ def _functions(tree: ast.AST) -> dict[ast.AST, str]:
 
 
 # ---------------------------------------------------------------------------
-# 1. Sem print() fora dos cli.py
+# 1. No print() outside the cli.py files
 # ---------------------------------------------------------------------------
 
 
@@ -75,20 +75,20 @@ def test_no_print_outside_cli() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Arquivos do usuário só são descartados pela lixeira
+# 2. Files of the user are discarded only through the trash
 # ---------------------------------------------------------------------------
 
 DELETE_CALLS = {".unlink", ".rmdir", "shutil.rmtree", "os.remove", "os.unlink", "os.rmdir"}
 
-# Módulos que podem apagar: a própria lixeira, as transações e o instalador
-# (que só mexe na pasta das ferramentas que ele mesmo criou).
+# Modules that can delete: the trash itself, the transactions, and the installer (which only changes
+# the folder of the tools that it made).
 ALLOW_DELETE_MODULES = {
     "src/emupipeline/core/trash.py": "the trash is the only module that discards files",
     "src/emupipeline/core/transaction.py": "temporary files and staging of the program",
     "src/emupipeline/tools/installer.py": "only the folder of the managed tools",
 }
 
-# (arquivo, função) → motivo. Tudo aqui apaga só arquivos que o programa criou.
+# (file, function) → reason. All of these delete only files that the program made.
 ALLOW_DELETE = {
     ("src/emupipeline/core/processor.py", "run_subprocess"): "partial output of the tool",
     ("src/emupipeline/steps/step_compress.py", "run"): ".emupipeline-partial-<game> of the step",
@@ -136,7 +136,7 @@ def test_delete_allow_list_has_no_stale_entries() -> None:
 
 
 def test_atomic_write_over_user_files_passes_discard_existing() -> None:
-    """Em steps/, substituir um arquivo existente passa pela lixeira (T2)."""
+    """In steps/, a replacement of an existing file goes through the trash (T2)."""
     allowed = {
         ("step_organize.py", "_flush_sidecars"): "record of the step",
         ("step_dat_split.py", "_write_manifest"): "manifest of the step",
@@ -156,7 +156,7 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. Programas externos só por tools.locate
+# 3. External programs only through tools.locate
 # ---------------------------------------------------------------------------
 
 
@@ -164,7 +164,7 @@ def test_external_programs_only_through_locate() -> None:
     from emupipeline.tools.manifest import TOOLS
 
     binaries = {n for spec in TOOLS for b in spec.binaries for n in (b.name, *b.aliases)}
-    assert "ffmpeg" in binaries  # o teste precisa enxergar os nomes
+    assert "ffmpeg" in binaries  # the test must see the names
     bad = []
     for path in _py(STEPS):
         for node in ast.walk(_tree(path)):
@@ -180,7 +180,7 @@ def test_external_programs_only_through_locate() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. Sem `cfg` importado no nível de módulo
+# 4. No `cfg` imported at the level of the module
 # ---------------------------------------------------------------------------
 
 
@@ -202,7 +202,7 @@ def test_no_module_level_cfg_import() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5 e 6. Steps destrutivos: guarda de modo antes de I/O e testes nos 3 modos
+# 5 and 6. Destructive steps: guard of the mode before I/O, and tests in the 3 modes
 # ---------------------------------------------------------------------------
 
 IO_CALLS = {
@@ -240,7 +240,7 @@ def _mentions_mode(node: ast.AST) -> bool:
 
 
 def _io_guarded_inside(stmt: ast.stmt) -> bool:
-    """True se toda chamada de I/O em `stmt` está dentro de um `if` que lê o modo."""
+    """True if each I/O call in `stmt` is in an `if` that reads the mode."""
 
     def visit(node: ast.AST, guarded: bool) -> bool:
         if isinstance(node, ast.Call) and _call_name(node) in IO_CALLS and not guarded:
@@ -305,7 +305,7 @@ def test_destructive_step_tested_in_three_modes(cls_path: tuple[type, Path]) -> 
 
 
 # ---------------------------------------------------------------------------
-# 7. Estatísticas só por update_stat()
+# 7. Statistics only with update_stat()
 # ---------------------------------------------------------------------------
 
 
@@ -326,7 +326,7 @@ def test_stats_only_through_update_stat() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 8. Supressões com motivo
+# 8. Suppressions with a reason
 # ---------------------------------------------------------------------------
 
 _SUPPRESSION = re.compile(r"#\s*(noqa\b|type:\s*ignore\b|pragma:\s*no mutate\b)")
@@ -340,14 +340,14 @@ def test_suppressions_have_a_reason() -> None:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if tok.type != tokenize.COMMENT or not _SUPPRESSION.search(tok.string):
                 continue
-            tail = tok.string[_SUPPRESSION.search(tok.string).end() :]  # type: ignore[union-attr]  # — search acima não é None
+            tail = tok.string[_SUPPRESSION.search(tok.string).end() :]  # type: ignore[union-attr]  # — the search above is not None
             if not _REASON.search(tail):
                 bad.append(f"{_rel(path)}:{tok.start[0]}: {tok.string.strip()}")
     assert not bad, "Each suppression needs a reason: `# noqa: X — reason`:\n" + "\n".join(bad)
 
 
 # ---------------------------------------------------------------------------
-# 9. Sem pickle (T10: carregar pickle executa código)
+# 9. No pickle (T10: a load of a pickle runs code)
 # ---------------------------------------------------------------------------
 
 
@@ -366,14 +366,14 @@ def test_no_pickle_in_the_package() -> None:
 
 
 # ---------------------------------------------------------------------------
-# --reverify: o texto diz só o que o código faz
+# --reverify: the text tells only what the code does
 # ---------------------------------------------------------------------------
 
 REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": ("compress roms", "compress")}
 
 
 def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
-    """Quem lê `reverify_requested()` e o que o texto promete têm que ser o mesmo conjunto."""
+    """The readers of `reverify_requested()` and the promise of the text must be the same set."""
     readers = {
         _rel(p)
         for p in _py(SRC)
@@ -409,21 +409,35 @@ def _text_after(path: Path, marker: str, lines: int, before: int = 0) -> str:
 # name in a migration) do not match: "_" is part of the word.
 PORTUGUESE = re.compile(
     r"(?<![\w.@/-])("
-    r"não|nao|para|com|uma|umas|dos|das|pelo|pela|pelos|pelas|são|está|estão|já|só|também|até|"
+    r"não|nao|para|com|uma|umas|das|pelo|pela|pelos|pelas|são|está|estão|já|só|também|até|"
     r"então|porque|quando|onde|qual|quais|cada|todo|toda|todos|todas|outro|outra|mesmo|mesma|"
     r"sem|sobre|entre|depois|antes|agora|ainda|nunca|sempre|aqui|isso|isto|esse|essa|este|esta|"
     r"ele|ela|eles|elas|seu|sua|seus|suas|foi|ser|tem|têm|deve|pode|fica|ficam|vai|vão|faz|"
     r"arquivo|arquivos|pasta|pastas|imagem|imagens|vídeo|vídeos|jogo|jogos|caminho|erro|erros|"
     r"aviso|motivo|nome|nomes|tamanho|teste|testes|configuração|execução|versão|saída|entrada|"
     r"antigo|antiga|novo|nova|velho|velha|vazio|vazia|igual|iguais|falta|faltam|linha|linhas|"
-    r"comando|programa|painel|disco|conteúdo|lê|grava|roda|apaga|mostra|confere|devolve"
+    r"comando|programa|painel|disco|conteúdo|lê|grava|roda|apaga|mostra|confere|devolve|"
+    r"usuario|conteudo|escolha|registro|leitura|gravado|etapa|etapas|vale|saiu|sobra|metade|certo|"
+    r"errado|nenhum|nenhuma|dentro|fora|lugar|segundo|primeiro|imita|ferramenta|ferramentas"
     r")(?![\w-])|[ãõ]",
     re.IGNORECASE,
 )
 
 
+# Data, not text: names that exist outside the project.
+NOT_TEXT: dict[str, set[str] | None] = {
+    "src/emupipeline/web/triage_view.py": {"arquivo", "motivo"},  # CSV columns before 5.2
+    "tests/unit/test_web_triage_view.py": {"arquivo", "motivo"},  # the same columns
+    "tests/conventions/test_rules.py": None,  # the list of words itself
+}
+
+
 def _project_texts() -> list[Path]:
-    return [*ROOT.glob("*.md"), *sorted((ROOT / "docs").rglob("*.md"))]
+    folders = ("docs", "src", "tests", "scripts", ".github")
+    kinds = {".md", ".py", ".js", ".html", ".css", ".xml", ".yml", ".sh"}
+    inside = [p for name in folders for p in (ROOT / name).rglob("*") if p.suffix in kinds]
+    names = ("pyproject.toml", ".pre-commit-config.yaml", ".editorconfig", ".gitignore")
+    return [*ROOT.glob("*.md"), *(ROOT / name for name in names), *sorted(inside)]
 
 
 def test_the_project_is_in_english() -> None:
@@ -431,18 +445,21 @@ def test_the_project_is_in_english() -> None:
     found = [
         f"{_rel(path)}:{number}: {match.group()}"
         for path in _project_texts()
+        if (data := NOT_TEXT.get(_rel(path), set())) is not None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if (match := PORTUGUESE.search(line))
+        for match in PORTUGUESE.finditer(line)
+        if match.group() not in data
     ]
     assert not found, "\n".join(found[:50])
 
 
-# Registros: citam o que valia na época.
+# Records: they name what was valid at their time.
 RECORDS = ("DECISIONS.md", "EVIDENCE.md")
 
 
 def test_scripts_and_guides_name_steps_that_exist() -> None:
-    """`--step NOME` nos scripts do CI, no README e nos guias: um step removido quebra o teste do binário."""
+    """`--step NAME` in the scripts of the CI, README, and guides: a removed step breaks the binary
+    test."""
     from emupipeline.core.registry import autodiscover, get_all_steps
 
     autodiscover()
@@ -462,7 +479,7 @@ def test_scripts_and_guides_name_steps_that_exist() -> None:
 
 
 def test_no_step_is_called_by_a_number() -> None:
-    """Um step tem nome (D39): o número não dizia a ordem e mudava de sentido."""
+    """A step has a name (D39): the number did not tell the sequence, and its meaning changed."""
     files = [
         *_py(SRC),
         *(SRC / "web/ui").glob("*.js"),

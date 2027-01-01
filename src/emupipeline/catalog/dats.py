@@ -1,10 +1,10 @@
 """
-Importação de DATs para o catálogo.
+Import of DATs into the catalog.
 
-Regras:
-  - Um DAT por nome (o nome do cabeçalho, ex.: "Nintendo - Game Boy").
-  - Importar outra versão do mesmo DAT substitui a anterior.
-  - Importar o mesmo arquivo de novo (mesmo SHA-256) não faz nada.
+Rules:
+  - One DAT for each name (the name in the header, example: "Nintendo - Game Boy").
+  - A different version of the same DAT replaces the previous one.
+  - The same file again (same SHA-256) changes nothing.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class DatImport:
-    """Resultado de uma importação."""
+    """Result of an import."""
 
     name: str
     version: str
@@ -34,11 +34,11 @@ class DatImport:
 
 def import_dat(conn: sqlite3.Connection, path: Path, *, system: str | None = None) -> DatImport:
     """
-    Importa um DAT XML.
+    Import an XML DAT.
 
     Raises:
-        DatParseError: o arquivo não é um DAT XML válido.
-        FileNotFoundError: o arquivo não existe.
+        DatParseError: the file is not a correct XML DAT.
+        FileNotFoundError: the file does not exist.
     """
     header = read_header(path)
     digest = file_sha256(path)
@@ -52,7 +52,7 @@ def import_dat(conn: sqlite3.Connection, path: Path, *, system: str | None = Non
         return DatImport(header.name, header.version, old["games"], old["roms"], "unchanged")
 
     games = roms = 0
-    with conn:  # uma transação: ou importa tudo, ou nada
+    with conn:  # one transaction: all is imported, or nothing
         if old is not None:
             conn.execute("DELETE FROM dat WHERE id = ?", (old["id"],))
         dat_id = conn.execute(

@@ -1,17 +1,17 @@
 """
-Leitor de DATs XML em streaming (Logiqx e MAME -listxml).
+Streaming reader of XML DATs (Logiqx and MAME -listxml).
 
-Formatos aceitos:
+Accepted formats:
   - Logiqx / ClrMamePro XML: <datafile><game>…  (No-Intro, Redump, FBNeo)
   - MAME -listxml:           <mame><machine>…
 
-Para cada jogo, devolve os arquivos esperados (<rom>) e as imagens de disco
-(<disk>, que no MAME correspondem a arquivos CHD) com tamanho e hashes.
+For each game, it gives the expected files (<rom>) and the disk images (<disk>, which are CHD files
+in MAME) with size and hashes.
 
-Lê o arquivo aos poucos (iterparse) e descarta cada jogo depois de usá-lo,
-então um DAT do MAME com centenas de MB não precisa caber na memória.
+It reads the file in parts (iterparse) and discards each game after its use. Thus a DAT of MAME with
+hundreds of MB does not have to fit in the memory.
 
-O formato texto do ClrMamePro (`clrmamepro ( … )`) não é suportado.
+The text format of ClrMamePro (`clrmamepro ( … )`) is not supported.
 """
 
 from __future__ import annotations
@@ -33,26 +33,26 @@ _HEX8 = re.compile(r"^[0-9a-f]{1,8}$")
 
 
 class DatParseError(ValueError):
-    """O arquivo não é um DAT XML válido."""
+    """The file is not a correct XML DAT."""
 
 
 @dataclass(frozen=True, slots=True)
 class DatRom:
-    """Um arquivo esperado por um jogo do DAT."""
+    """A file that a game of the DAT expects."""
 
     name: str
     size: int | None
-    crc32: str | None  # 8 dígitos hex minúsculos
-    sha1: str | None  # 40 dígitos hex minúsculos
+    crc32: str | None  # 8 hex digits in lowercase
+    sha1: str | None  # 40 hex digits in lowercase
     md5: str | None
-    kind: str = "rom"  # "rom" ou "disk" (imagem CHD no MAME)
+    kind: str = "rom"  # "rom" or "disk" (CHD image in MAME)
     status: str = "good"  # good | baddump | nodump | verified
-    merge: str | None = None  # nome do arquivo igual no parent (sets merged/split)
+    merge: str | None = None  # name of the equal file in the parent (merged/split sets)
 
 
 @dataclass(slots=True)
 class DatGame:
-    """Um jogo (ou máquina) do DAT."""
+    """A game (or machine) of the DAT."""
 
     name: str
     description: str
@@ -60,14 +60,14 @@ class DatGame:
     romof: str | None = None
     is_bios: bool = False
     sourcefile: str = ""
-    year: str = ""  # como está no DAT: "1991", "199?"…
+    year: str = ""  # as in the DAT: "1991", "199?"…
     manufacturer: str = ""  # "Capcom", "Capcom (Romstar license)"…
     roms: list[DatRom] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
 class DatHeader:
-    """Cabeçalho do DAT."""
+    """Header of the DAT."""
 
     name: str
     description: str
@@ -75,12 +75,12 @@ class DatHeader:
 
 
 # ---------------------------------------------------------------------------
-# Normalização de hashes
+# Normalization of hashes
 # ---------------------------------------------------------------------------
 
 
 def norm_crc32(value: str | None) -> str | None:
-    """'DEADBEEF' → 'deadbeef'; '1a2b' → '00001a2b'; inválido → None."""
+    """'DEADBEEF' → 'deadbeef'; '1a2b' → '00001a2b'; incorrect → None."""
     if not value:
         return None
     v = value.strip().lower()
@@ -88,7 +88,7 @@ def norm_crc32(value: str | None) -> str | None:
 
 
 def norm_sha1(value: str | None) -> str | None:
-    """SHA1 em hex minúsculo, ou None se o valor não for um SHA1."""
+    """SHA1 in lowercase hex, or None if the value is not a SHA1."""
     if not value:
         return None
     v = value.strip().lower()
@@ -96,7 +96,7 @@ def norm_sha1(value: str | None) -> str | None:
 
 
 def norm_md5(value: str | None) -> str | None:
-    """MD5 em hex minúsculo, ou None se o valor não for um MD5."""
+    """MD5 in lowercase hex, or None if the value is not an MD5."""
     if not value:
         return None
     v = value.strip().lower()
@@ -114,7 +114,7 @@ def _size(value: str | None) -> int | None:
 
 
 # ---------------------------------------------------------------------------
-# Leitura
+# Read
 # ---------------------------------------------------------------------------
 
 
@@ -160,7 +160,7 @@ _ARCHIVE_MAGIC = (b"PK\x03\x04", b"7z\xbc\xaf\x27\x1c", b"Rar!", b"\x1f\x8b")
 
 
 def why_not_a_dat(path: Path, detail: object) -> str:
-    """Por que o arquivo não é um DAT em XML e o que fazer (`detail`: o erro do leitor)."""
+    """Why the file is not an XML DAT, and what to do (`detail`: the error of the reader)."""
     with path.open("rb") as fh:
         raw = fh.read(512)
     head = raw.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
@@ -183,29 +183,29 @@ def why_not_a_dat(path: Path, detail: object) -> str:
 
 def iter_dat(path: str | Path) -> Iterator[DatGame]:
     """
-    Percorre os jogos de um DAT XML, um por vez.
+    Go through the games of an XML DAT, one at a time.
 
     Raises:
-        DatParseError: o arquivo não é XML válido.
-        FileNotFoundError: o arquivo não existe.
+        DatParseError: the file is not correct XML.
+        FileNotFoundError: the file does not exist.
     """
     path = Path(path)
     depth = 0
     root: ET.Element | None = None
     try:
         with path.open("rb") as fh:
-            for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
+            for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — local XML; expat does not resolve external entities (Python >= 3.7.1)
                 if event == "start":
                     if root is None:
                         root = elem
                     depth += 1
                     continue
                 depth -= 1
-                # Jogos ficam logo abaixo da raiz (profundidade 1 depois do "end").
+                # Games are immediately below the root (depth 1 after the "end").
                 if elem.tag in GAME_TAGS and depth == 1:
                     game = _game_from_element(elem)
                     if root is not None:
-                        root.clear()  # libera os jogos já lidos
+                        root.clear()  # releases the games that were read
                     if game is not None:
                         yield game
     except ET.ParseError as exc:
@@ -214,9 +214,9 @@ def iter_dat(path: str | Path) -> Iterator[DatGame]:
 
 def read_header(path: str | Path) -> DatHeader:
     """
-    Lê só o cabeçalho do DAT. Para no primeiro jogo, então é rápido.
+    Read only the header of the DAT. It stops at the first game, thus it is quick.
 
-    DATs do MAME não têm <header>: o nome vem do atributo `build` da raiz.
+    DATs of MAME have no <header>: the name comes from the attribute `build` of the root.
     """
     path = Path(path)
     state = {"name": "", "description": "", "version": "", "build": ""}
@@ -235,9 +235,9 @@ def read_header(path: str | Path) -> DatHeader:
 
 
 def _scan_header(fh: BinaryIO, state: dict[str, str]) -> None:
-    """Preenche `state` com os campos do cabeçalho. Para no primeiro jogo."""
+    """Put the fields of the header in `state`. It stops at the first game."""
     in_header = False
-    for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
+    for event, elem in ET.iterparse(fh, events=("start", "end")):  # noqa: S314 — local XML; expat does not resolve external entities (Python >= 3.7.1)
         if event == "start":
             if elem.tag in ("datafile", "mame") and not state["build"]:
                 state["build"] = elem.get("build", "")

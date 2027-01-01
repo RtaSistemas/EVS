@@ -1,9 +1,9 @@
 """
-Os guias (README.md e docs/*.md) que o usuário lê.
+The guides (README.md and docs/*.md) that the user reads.
 
-Inglês no estilo ASD-STE100: frases curtas e sem palavras ambíguas. O dicionário oficial
-não é conferido palavra por palavra. Links, imagens, chaves de configuração e steps citados
-têm que existir.
+English in the style of ASD-STE100: short sentences, without ambiguous words. The official
+dictionary is not checked word by word. The links, pictures, configuration keys, and steps in them
+must exist.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ RECORDS = [
     *(ROOT / name for name in ("CHANGELOG.md", "CLAUDE.md", "CONTRIBUTING.md")),
     *sorted((ROOT / "docs/work-orders").glob("*.md")),
 ]
-MAX_WORDS = 25  # STE: 25 numa descrição (20 numa instrução)
+MAX_WORDS = 25  # STE: 25 in a description (20 in an instruction)
 BANNED = re.compile(
     r"\b(\w+n't|it's|you're|don't|should|please|e\.g\.|i\.e\.|etc\.|via|utilize|in order to)\b",
     re.IGNORECASE,
@@ -37,7 +37,7 @@ def _prose(path: Path) -> str:
 
 
 def _sentences(text: str) -> list[str]:
-    """As frases de cada linha: parágrafos, itens de lista e células de tabela."""
+    """The sentences of each line: paragraphs, list items, and table cells."""
     found = []
     for line in text.splitlines():
         if re.fullmatch(r"[\s|:\-]*", line) or "img.shields" in line or line.startswith("[!["):
@@ -81,7 +81,8 @@ def test_links_and_pictures_exist(path: Path) -> None:
 
 
 def test_every_guide_and_picture_is_used() -> None:
-    """Um guia sem link no README ninguém acha; uma imagem sem uso só pesa no repositório."""
+    """Nobody finds a guide without a link in the README; an unused picture only makes the
+    repository larger."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert not [p.name for p in GUIDES[1:] if f"docs/{p.name}" not in readme]
     text = "".join(p.read_text(encoding="utf-8") for p in GUIDES)
@@ -89,7 +90,7 @@ def test_every_guide_and_picture_is_used() -> None:
 
 
 def test_settings_named_in_the_guides_exist() -> None:
-    """Uma chave que mudou de nome não fica para trás num guia."""
+    """A key with a new name does not stay with the old one in a guide."""
     from emupipeline.core.config_schema import ConfigSchema
 
     sections = ConfigSchema.model_fields
@@ -105,7 +106,7 @@ def test_settings_named_in_the_guides_exist() -> None:
                     wrong.append(f"{path.name}: {key}")
                     break
                 fields = getattr(fields[part].annotation, "model_fields", None)
-                if fields is None:  # um valor, ou um dicionário livre
+                if fields is None:  # a value, or a free dictionary
                     break
     assert not wrong, wrong
 

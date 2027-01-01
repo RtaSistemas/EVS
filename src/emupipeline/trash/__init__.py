@@ -1,1 +1,1 @@
-"""Comando `emupipeline trash` (a pasta de originais em si fica em core/trash.py)."""
+"""Command `emupipeline trash` (the folder of kept files itself is in core/trash.py)."""

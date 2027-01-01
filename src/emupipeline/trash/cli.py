@@ -1,9 +1,9 @@
 """
-`emupipeline trash …` — ver, restaurar e apagar os originais guardados (WO-001 T2, WO-004).
+`emupipeline trash …` — see, restore, and delete the kept files (WO-001 T2, WO-004).
 
     emupipeline trash list
     emupipeline trash restore <run_id> [--dry-run] [--replace-existing]
-    emupipeline trash purge --older-than <dias> [--dry-run]
+    emupipeline trash purge --older-than <days> [--dry-run]
 """
 
 from __future__ import annotations
@@ -16,12 +16,12 @@ from emupipeline.core.progress import human_size, printable
 
 
 def _say(line: str = "", *, err: bool = False) -> None:
-    """Imprime uma linha; nome de arquivo que não é UTF-8 sai escapado (\\xe9)."""
+    """Print a line; a file name that is not UTF-8 is escaped (\\xe9)."""
     print(printable(line), file=sys.stderr if err else sys.stdout)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser de `emupipeline trash`."""
+    """Parser of `emupipeline trash`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline trash",
         description=(
@@ -153,7 +153,7 @@ def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline trash …`. Devolve o código de saída."""
+    """Run `emupipeline trash …`. Return the exit code."""
     from emupipeline.core.config import NotConfigured
     from emupipeline.core.config_schema import ConfigError
     from emupipeline.core.runlock import RunInProgress

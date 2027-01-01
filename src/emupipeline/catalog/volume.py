@@ -1,17 +1,16 @@
 """
-Identificação do disco (volume) onde fica uma pasta.
+Identification of the disk (volume) of a folder.
 
-Um cartão SD ou HD externo pode ser montado em caminhos diferentes a cada vez
-(/run/media/deck/SD, /media/usuario/SD…). O catálogo reconhece o disco pelo
-UUID do sistema de arquivos, lido com `findmnt` (util-linux).
+An SD card or an external disk can be mounted at a different path each time (/run/media/user/SD,
+/media/user/SD…). The catalog recognizes the disk by the UUID of the file system, which `findmnt`
+(util-linux) gives.
 
-A chave usa também a pasta do sistema de arquivos que está montada (FSROOT):
-um bind mount de /mnt/sd/roms e o próprio /mnt/sd, ou os subvolumes btrfs
-/home e / do Fedora, têm o mesmo UUID e o mesmo caminho relativo ao ponto de
-montagem, mas são pastas diferentes.
+The key also uses the mounted folder of the file system (FSROOT). A bind mount of /mnt/sd/roms and
+/mnt/sd, or the btrfs subvolumes /home and / of Fedora, have the same UUID and the same path
+relative to the mount point, but they are different folders.
 
-Sem `findmnt` (ou sem UUID, como em pastas de rede), o volume é reconhecido
-pelo caminho absoluto.
+Without `findmnt` (or without a UUID, as in network folders), the volume is recognized by its
+absolute path.
 """
 
 from __future__ import annotations
@@ -27,21 +26,21 @@ from emupipeline.tools.locate import binary_path
 
 @dataclass(frozen=True, slots=True)
 class VolumeInfo:
-    """Disco que contém uma pasta."""
+    """Disk that contains a folder."""
 
     uuid: str | None
     label: str | None
     fs_type: str | None
     mount_point: Path | None
-    fs_root: str = "/"  # pasta do sistema de arquivos montada ali (FSROOT do findmnt)
+    fs_root: str = "/"  # mounted folder of the file system (FSROOT of findmnt)
 
     @property
     def whole_fs(self) -> bool:
-        """A montagem é a raiz do sistema de arquivos (FSROOT "/": sem bind nem subvolume)."""
+        """The mount is the root of the file system (FSROOT "/": no bind and no subvolume)."""
         return PurePosixPath("/", self.fs_root).as_posix() == "/"
 
     def _inside(self, root: Path) -> str | None:
-        """`root` relativo ao ponto de montagem ("." na própria montagem); None se fora."""
+        """`root` relative to the mount point ("." at the mount itself); None if it is outside."""
         if not self.uuid or self.mount_point is None:
             return None
         try:
@@ -51,11 +50,11 @@ class VolumeInfo:
 
     def key_for(self, root: Path) -> str:
         """
-        Chave estável do volume para uma pasta raiz.
+        Stable key of the volume for a root folder.
 
-        Com UUID: "uuid:<UUID>:<FSROOT>/<pasta relativa ao ponto de montagem>" (o
-        caminho da pasta dentro do sistema de arquivos), que não muda quando o
-        disco é montado em outro lugar nem quando a pasta é vista por um bind mount.
+        With a UUID: "uuid:<UUID>:<FSROOT>/<folder relative to the mount point>" (the path of the
+        folder in the file system). It does not change when the disk is mounted at a different
+        place, or when the folder is seen through a bind mount.
         """
         inside = self._inside(root)
         if inside is not None:
@@ -65,13 +64,13 @@ class VolumeInfo:
         return f"path:{root.resolve().as_posix()}"
 
     def legacy_key_for(self, root: Path) -> str | None:
-        """A chave das versões anteriores (sem FSROOT), para migrar o volume; ou None."""
+        """The key of the previous versions (without FSROOT), to migrate the volume; or None."""
         inside = self._inside(root)
         return None if inside is None else f"uuid:{self.uuid}:{inside}"
 
 
 def volume_info(path: Path) -> VolumeInfo:
-    """Lê UUID, rótulo, tipo e ponto de montagem do disco de `path`. Nunca levanta."""
+    """Read the UUID, label, type, and mount point of the disk of `path`. It never raises."""
     findmnt = binary_path("findmnt")
     if findmnt is None:
         return VolumeInfo(None, None, None, None)

@@ -1,12 +1,12 @@
 """
-Nenhum arquivo do usuário se perde (simulação de todos os fluxos).
+No file of the user is lost (simulation of all the flows).
 
-Monta uma coleção com arquivos "do usuário" em toda pasta que algum step toca, roda o
-programa como no terminal, com as ferramentas de verdade, e confere pelo SHA-256: o
-conteúdo de cada arquivo que existia antes continua no disco, no lugar ou na pasta de
-originais. Depois restaura tudo e confere que cada arquivo voltou ao lugar.
+Makes a collection with files "of the user" in each folder that a step touches, runs the program as
+in the terminal, with the real tools, and checks with the SHA-256: the contents of each file that
+existed before are still on the disk, in place or in the folder of kept files. Then it restores all
+and checks that each file came back to its place.
 
-O upscayl-bin é trocado por um script (sem GPU no teste); o resto é real.
+A script replaces upscayl-bin (no GPU in the test); all the others are real.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ STEPS = (
     "image_triage",
     "image_normalize",
 )
-# Pastas e arquivos do próprio programa (não são do usuário).
+# Folders and files of the program itself (not of the user).
 OURS = (".emupipeline", ".cache", "rep", "logs", "home")
 
 FAKE_UPSCAYL = """#!/bin/sh
@@ -66,7 +66,7 @@ def _sha(path: Path) -> str:
 
 
 def snapshot(base: Path) -> dict[str, str]:
-    """Caminho relativo → SHA-256 de cada arquivo do usuário (sem os do programa)."""
+    """Relative path → SHA-256 of each file of the user (without the ones of the program)."""
     found = {}
     for folder, dirs, files in os.walk(base):
         rel = Path(folder).relative_to(base)
@@ -81,12 +81,12 @@ def snapshot(base: Path) -> dict[str, str]:
 
 
 def contents(base: Path) -> set[str]:
-    """SHA-256 de tudo o que está no disco, com as pastas de originais."""
+    """SHA-256 of all that is on the disk, with the folders of kept files."""
     return {_sha(p) for p in base.rglob("*") if p.is_file()}
 
 
 class Library:
-    """Uma coleção de teste e o programa rodando sobre ela."""
+    """A test collection and the program that runs on it."""
 
     def __init__(self, base: Path) -> None:
         self.base = base
@@ -127,7 +127,7 @@ class Library:
             with zipfile.ZipFile(path, "w") as zf:
                 zf.writestr("p.bin", rom)
         self.put("t.dat", xml + "</datafile>")
-        # Nas pastas de saída, arquivos do usuário com os nomes que os steps gravam.
+        # In the output folders, files of the user with the names that the steps write.
         self.put("out/roms/sf2.zip", "my sf2.zip, edited")
         self.put("out/roms/save.sav", "meu save")
         self.put("out/dats/cps.dat", "my DAT of cps")
@@ -139,7 +139,7 @@ class Library:
         self.put("launch/Game/autorun.sh", "# meu launcher")
         self.put("launch/Game.desktop", "meu desktop")
         self.put("ports/Game/game.sh", "#!/bin/sh")
-        # Discos
+        # Discs
         self.put("roms/psx/a.bin", bytes(range(256)) * 9 * 200 + b"\0" * (2352 * 200 - 460800))
         self.put(
             "roms/psx/a.cue",
@@ -148,7 +148,7 @@ class Library:
         self.put("roms/psx/a.iso", b"I" * 2048 * 20)
         self.put("roms/ps2/b.iso", b"B" * 2048 * 300)
         self.put("roms/ps2/bad.cue", 'FILE "missing.bin" BINARY\n')
-        # Imagens
+        # Pictures
         self.magick("-size", "60x80", "plasma:red-blue", to="img/psx/covers/cover.png")
         self.magick("-size", "60x80", "plasma:tan-navy", to="img/psx/covers/photo.jpg")
         self.magick("-size", "60x80", "plasma:gold-navy", to="img/psx/covers/par.png")
@@ -157,13 +157,13 @@ class Library:
         self.magick("-size", "90x40", "xc:none", "-fill", "#f00", "-draw", "circle 40,20 40,5",
                     to="img/psx/marquees/logo.png")  # fmt: skip
         self.magick("-size", "16x16", "pattern:checkerboard", to="img/psx/screenshots/px.png")
-        self.put("img/psx/covers/bad.png", b"\x89PNG quebrado")
+        self.put("img/psx/covers/bad.png", b"\x89PNG broken")
         self.put("img/psx/covers/leia.txt", "my notes")
         self.magick("-size", "50x50", "plasma:cyan-black", to="inbox/sf2.png")
         self.magick("-size", "50x50", "plasma:cyan-red", to="inbox/Street Fighter 2.png")
         self.magick("-size", "50x50", "plasma:white-red", to="inbox/unknown.png")
         self.magick("-size", "50x50", "plasma:blue-red", to="img/cps/kof97.png")
-        # Vídeos
+        # Videos
         for name, codec in (("a.avi", "mpeg4"), ("b.mp4", "mpeg4"), ("c.mkv", "libx264")):
             path = self.base / "vid" / name
             path.parent.mkdir(exist_ok=True)
@@ -172,7 +172,7 @@ class Library:
                  "-c:v", codec, str(path)], check=True,
             )  # fmt: skip
         self.put("vid/bad.mkv", "not a video")
-        # Comparar pastas
+        # Compare folders
         self.put("cmp_a/x.rom", "same")
         self.put("cmp_b/x.rom", "same")
         self.put("cmp_a/y.rom", "from A")
@@ -223,7 +223,7 @@ class Library:
         )  # fmt: skip
 
     def copy(self, base: Path) -> Library:
-        """A mesma coleção em outra pasta (que é refeita)."""
+        """The same collection in a different folder (which is made again)."""
         shutil.rmtree(base, ignore_errors=True)
         shutil.copytree(self.base, base, symlinks=True)
         other = Library.__new__(Library)
@@ -235,10 +235,10 @@ class Library:
         return other
 
     def restore_all(self) -> None:
-        """Desfaz cada execução, da mais nova para a mais velha."""
+        """Undo each run, from the newest to the oldest."""
         from emupipeline.core import state, trash
 
-        with state.connect(self.base) as conn:  # rowid: duas execuções no mesmo segundo
+        with state.connect(self.base) as conn:  # rowid: two runs in the same second
             rows = conn.execute("SELECT run_id FROM trash_dirs ORDER BY rowid DESC").fetchall()
         runs = [r for r in dict.fromkeys(row[0] for row in rows) if "restore" not in r]
         for run_id in runs:
@@ -246,7 +246,7 @@ class Library:
 
 
 def lost(before: dict[str, str], base: Path) -> list[str]:
-    """Arquivos cujo conteúdo não está mais em lugar nenhum do disco."""
+    """Files with contents that are not anywhere on the disk now."""
     now = contents(base)
     return sorted(path for path, digest in before.items() if digest not in now)
 
@@ -258,8 +258,8 @@ def library(tmp_path: Path) -> Library:
 
 def test_every_step_in_sequence_loses_nothing_and_everything_goes_back(library: Library) -> None:
     before = snapshot(library.base)
-    for round_ in (1, 2):  # a segunda vez pega o que só estraga ao repetir
-        if round_ == 2:  # o usuário guarda algo dele numa pasta que o programa criou
+    for round_ in (1, 2):  # the second time finds what only breaks when it is repeated
+        if round_ == 2:  # the user keeps a file in a folder that the program made
             library.put("launch/meu.txt", "my note")
             before = {**before, **{"launch/meu.txt": _sha(library.base / "launch/meu.txt")}}
         for step in STEPS:
@@ -281,7 +281,8 @@ def test_simulate_and_audit_change_nothing(library: Library, flag: str) -> None:
     assert not list(library.base.rglob(ORIGINALS))
 
 
-# Mata o processo logo antes da N-ésima operação que muda o disco (audit hook do Python).
+# Kill the process immediately before the Nth operation that changes the disk (audit hook of
+# Python).
 KILLER = """
 import os, signal, sys
 left, base = int(os.environ["KILL_AT"]), os.environ["KILL_BASE"]
@@ -302,7 +303,7 @@ main()
 """
 
 
-# (step, de quantas em quantas operações): os de imagem e vídeo têm dezenas, todas iguais.
+# (step, each how many operations): the ones of pictures and video have tens of them, all equal.
 @pytest.mark.parametrize(
     ("step", "every"),
     [("dat_split", 2), ("rom_manager", 1), ("compare_folders", 1), ("organize_images", 2), ("convert_webp", 7), ("upscale_images", 11), ("optimize_videos", 7), ("generate_metadata", 1), ("ports_launchers", 2), ("compress_roms", 3), ("image_presets", 7),
@@ -320,7 +321,7 @@ def test_killed_at_any_moment_loses_nothing(tmp_path: Path, step: str, every: in
             cwd=library.home, capture_output=True, timeout=170, check=False,
         )  # fmt: skip
         assert lost(before, library.base) == [], f"operation {at}"
-        library.run("--step", step)  # a execução seguinte continua dali
+        library.run("--step", step)  # the next run continues from there
         assert lost(before, library.base) == [], f"operation {at}, on the way back"
         library.restore_all()
         after = snapshot(library.base)
@@ -332,7 +333,7 @@ def test_killed_at_any_moment_loses_nothing(tmp_path: Path, step: str, every: in
 
 
 def test_restore_killed_at_any_moment_loses_nothing(tmp_path: Path) -> None:
-    library = Library(tmp_path / "base")  # sempre no mesmo lugar: o registro é absoluto
+    library = Library(tmp_path / "base")  # always in the same place: the record is absolute
     before = snapshot(library.base)
     library.run("--step", "convert_webp")
     produced = {**before, **snapshot(library.base)}

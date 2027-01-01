@@ -1,4 +1,4 @@
-"""core.romset: quais jogos do DAT vão para a biblioteca (D30)."""
+"""core.romset: which games of the DAT go to the library (D30)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from emupipeline.core.romset import Game, ReportRow
 
 
 def _game(name: str, title: str = "", dat: str = "d", body: str = "", **attrs: str) -> Game:
-    el = ET.fromstring(f"<game><description>{title}</description>{body}</game>")  # noqa: S314 — XML do teste
+    el = ET.fromstring(f"<game><description>{title}</description>{body}</game>")  # noqa: S314 — XML of the test
     el.attrib.update({"name": name, **attrs})
     return Game(el, dat)
 
@@ -22,10 +22,10 @@ class TestRegion:
         ("title", "order", "rank"),
         [
             ("SF II (US 911003)", ["WORLD", "USA"], 1),
-            ("Robusta (World)", ["USA", "WORLD"], 1),  # "us" só como palavra
-            ("World Heroes (Japan)", ["WORLD", "JPN"], 1),  # só dentro dos parênteses
+            ("Robusta (World)", ["USA", "WORLD"], 1),  # "us" only as a word
+            ("World Heroes (Japan)", ["WORLD", "JPN"], 1),  # only in the parentheses
             ("Puck (Hong Kong)", ["HK"], 0),
-            ("Game (Xyz)", ["XYZ"], 0),  # código que não está na tabela
+            ("Game (Xyz)", ["XYZ"], 0),  # code that is not in the table
             ("Game", ["WORLD"], 1),
         ],
     )
@@ -35,7 +35,7 @@ class TestRegion:
 
 class TestFamilies:
     def test_parent_in_another_dat(self) -> None:
-        """O step dat_split divide por driver, e o principal pode ser de outro."""
+        """The step dat_split divides by driver, and the parent can be of a different one."""
         parent, clone = _game("p", dat="a"), _game("c", dat="b", cloneof="p")
         kept, replaced = romset.choose_one_per_family([parent, clone], {parent, clone}, [])
         assert kept == [parent] and replaced == {clone: parent}
@@ -79,7 +79,7 @@ class TestBios:
         assert ("cloneof" in out.attrib, "romof" in out.attrib) == (not alone, not alone)
 
     def test_roms_nobody_has_are_not_asked_for(self) -> None:
-        """nodump: 6% dos jogos do FBNeo têm um, e o igir recusava o zip completo."""
+        """nodump: 6% of the games of FBNeo have one, and igir refused the complete zip."""
         body = '<rom name="a" crc="1"/><rom name="b" size="9" status="nodump"/>'
         body += '<rom name="c" sha1="2"/><rom name="d" md5="3"/><rom name="e" size="9"/><disk/>'
         out = romset.for_igir(_game("g", body=body), None, alone=True)
@@ -106,7 +106,7 @@ class TestSmall:
             ("FOUND", ("a.zip", "b.7z"), False),
             ("FOUND", ("a.zip", "a.chd"), True),
             ("MISSING", (), False),
-            ("FOUND", (), False),  # jogo sem nenhuma ROM extraída
+            ("FOUND", (), False),  # game with no dumped ROM
         ],
     )
     def test_complete(self, status: str, files: tuple[str, ...], complete: bool) -> None:

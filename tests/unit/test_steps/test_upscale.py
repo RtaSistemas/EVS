@@ -1,13 +1,13 @@
 """
-Step upscale_images (EVS-WO-003 T6): um upscaler só (upscayl-bin), imagem por imagem.
+Step upscale_images (EVS-WO-003 T6): one upscaler only (upscayl-bin), picture by picture.
 
-O upscayl-bin é simulado pelo fixture `programs` e reproduz o que o programa real
-faz (conferido com o binário 20240601-103425):
-- modelo inexistente: código 0, "Upscayled Successfully!" e um arquivo gravado;
-- entrada ilegível: código 0, nada gravado;
-- sem GPU: código 255.
-Por isso o step confere o modelo antes de chamar e decodifica a saída antes de
-aceitá-la. O teste real (Vulkan por software, lavapipe) está em integration.
+The fixture `programs` simulates upscayl-bin and does what the real program does (checked with the
+binary 20240601-103425):
+- model that does not exist: code 0, "Upscayled Successfully!", and a file is written;
+- unreadable input: code 0, nothing is written;
+- no GPU: code 255.
+Thus the step checks the model before the call, and decodes the output before it accepts it. The
+real test (software Vulkan, lavapipe) is in integration.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ PNG = (FIXTURES / "valid.png").read_bytes()
 
 @pytest.fixture
 def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any) -> Any:
-    """upscayl-bin falso + modelos falsos + imagens de entrada."""
+    """false upscayl-bin + false models + input pictures."""
     exe = tmp_project / "bin" / "upscayl-bin"
     exe.parent.mkdir(parents=True, exist_ok=True)
     exe.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -37,17 +37,19 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
     for name in ("realesrgan-x4plus", "realesrgan-x4plus-anime"):
         (models / f"{name}.param").write_text("7767517\n3 3\n", encoding="utf-8")
         (models / f"{name}.bin").write_bytes(b"\0" * 8)
-    src = tmp_project / "output" / "images"  # paths.images (uma pasta por mídia, WO-005)
+    src = (
+        tmp_project / "output" / "images"
+    )  # paths.images (one folder for each type of media, WO-005)
     (src / "arcade").mkdir(parents=True, exist_ok=True)
-    # Conteúdos diferentes: o registro do que já foi feito é por conteúdo (WO-005 T2).
+    # Different contents: the record of finished files is by the contents (WO-005 T2).
     (src / "sf2.png").write_bytes(PNG + b"sf2")
     (src / "arcade" / "kof97.png").write_bytes(PNG + b"kof97")
     (src / ".emupipeline-original").mkdir()
     (src / ".emupipeline-original" / "junk.png").write_bytes(PNG)
 
     def make(**upscale: Any) -> Any:
-        # route=False: estes testes conferem o comando do upscayl; a rota (padrão
-        # ligado, WO-004 T3) tem a classe dela, que pede route=True.
+        # route=False: these tests check the upscayl command; the route (on by default, WO-004 T3)
+        # has its own class, which asks for route=True.
         settings = {"models_dir": str(models), "route": False, **upscale}
         config_factory(
             {
@@ -60,7 +62,7 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
         return Upscaler
 
     def writes_png(cmd: list[str]) -> tuple[int, str, str]:
-        # Saída diferente da entrada (como a real): PNG + o nome da entrada.
+        # Output different from the input (as the real one): PNG + the name of the input.
         Path(cmd[cmd.index("-o") + 1]).write_bytes(
             PNG + Path(cmd[cmd.index("-i") + 1]).stem.encode() + b"x2"
         )
@@ -72,7 +74,7 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
         pass
 
     e = Env()
-    e.make, e.src, e.models, e.exe, e.programs, e.magick = (  # type: ignore[attr-defined]  # — atributos do objeto de teste
+    e.make, e.src, e.models, e.exe, e.programs, e.magick = (  # type: ignore[attr-defined]  # — attributes of the test object
         make,
         src,
         models,
@@ -88,12 +90,12 @@ def _calls(env: Any) -> list[list[str]]:
 
 
 def _given(cmd: list[str]) -> str:
-    """A imagem de uma chamada do upscayl-bin (`.sf2.src.png`: a cópia sem marca de rotação)."""
+    """The picture of one call of upscayl-bin (`.sf2.src.png`: the copy without a rotation mark)."""
     return Path(cmd[cmd.index("-i") + 1]).name.removeprefix(".").removesuffix(".src.png")
 
 
 def _visible(env: Any) -> list[str]:
-    """Arquivos da biblioteca, fora da pasta de originais."""
+    """Files of the library, outside the folder of kept files."""
     return sorted(
         p.relative_to(env.src).as_posix()
         for p in env.src.rglob("*")
@@ -115,7 +117,7 @@ class TestCommand:
         opts = {cmd[i]: cmd[i + 1] for i in range(1, len(cmd) - 1) if cmd[i].startswith("-")}
         assert opts["-n"] == "realesrgan-x4plus"
         assert opts["-m"] == str(env.models)
-        assert (opts["-z"], opts["-s"]) == ("4", "2")  # escala do modelo e da saída
+        assert (opts["-z"], opts["-s"]) == ("4", "2")  # scale of the model and of the output
         assert (opts["-t"], opts["-g"], opts["-j"], opts["-f"]) == ("256", "0", "1:2:2", "png")
 
     def test_auto_gpu_is_not_passed(self, env: Any) -> None:
@@ -123,7 +125,7 @@ class TestCommand:
         assert "-g" not in _calls(env)[0]
 
     def test_result_replaces_the_image_in_place(self, env: Any) -> None:
-        """EVS-WO-005: mesma pasta; o PNG anterior vai para .emupipeline-original."""
+        """EVS-WO-005: same folder; the previous PNG goes to .emupipeline-original."""
         up = env.make(post_preset=None)()
         up.run()
         assert _visible(env) == ["arcade/kof97.webp", "sf2.webp"]
@@ -139,7 +141,7 @@ class TestTrustNothingFromTheTool:
         with patch.object(up.logger, "error") as error:
             up.run()
         assert up.get_stats().get("error") == 2
-        assert _visible(env) == ["arcade/kof97.png", "sf2.png"]  # nada mudou
+        assert _visible(env) == ["arcade/kof97.png", "sf2.png"]  # nothing changed
         assert all("did not write the output" in c.args[0] for c in error.call_args_list)
 
     def test_output_that_does_not_decode_is_not_kept(self, env: Any) -> None:
@@ -172,7 +174,7 @@ class TestTrustNothingFromTheTool:
         assert all("10 min" in m and "upscale.timeout_min" in m for m in said)
 
     def test_another_picture_is_not_kept(self, env: Any) -> None:
-        """D33: GPU com defeito grava preto ou lixo, que decodifica sem erro."""
+        """D33: a defective GPU writes black or noise, which decodes without an error."""
         env.magick.difference = 0.4
         up = env.make()()
         with patch.object(up.logger, "error") as error:
@@ -180,11 +182,11 @@ class TestTrustNothingFromTheTool:
         assert up.get_stats().get("error") == 2
         assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
         assert all("does not look like the same picture" in c.args[0] for c in error.call_args_list)
-        assert not [p.name for p in env.src.rglob(".*.png") if p.is_file()]  # nada sobrou
+        assert not [p.name for p in env.src.rglob(".*.png") if p.is_file()]  # nothing is left
 
     @pytest.mark.parametrize("code", [-2, -15])
     def test_stopped_by_the_user_is_not_an_error(self, env: Any, code: int) -> None:
-        """O Ctrl+C chega também ao upscayl-bin: a imagem não tem defeito."""
+        """Ctrl+C also gets to upscayl-bin: the picture has no defect."""
         env.programs.on("upscayl-bin", lambda cmd: (code, "", ""))
         up = env.make()()
         up.run()
@@ -205,7 +207,7 @@ class TestTrustNothingFromTheTool:
 
 class TestModels:
     def test_unknown_model_stops_before_any_call(self, env: Any) -> None:
-        """O upscayl-bin real aceita modelo inexistente e 'tem sucesso'."""
+        """The real upscayl-bin accepts a model that does not exist, and 'succeeds'."""
         up = env.make(model="does-not-exist")()
         with patch.object(up.logger, "error") as error:
             up.run()
@@ -240,10 +242,10 @@ class TestModels:
         assert "emupipeline tools install upscayl" in error.call_args.args[0]
 
     def test_a_folder_with_another_name_works(self, env: Any) -> None:
-        """O upscayl-bin real recusa a pasta sem "models" no caminho (todas falhavam)."""
+        """The real upscayl-bin refuses a folder without "models" in its path (all of them failed)."""
         mine = env.models.rename(env.models.with_name("my-upscalers"))
         seen: list[bool] = []
-        env.make(models_dir=str(mine))()  # a configuração aponta para a pasta nova
+        env.make(models_dir=str(mine))()  # the configuration points to the new folder
 
         def real(cmd: list[str]) -> tuple[int, str, str]:
             folder = Path(cmd[cmd.index("-m") + 1])
@@ -258,7 +260,9 @@ class TestModels:
         up.run()
         assert up.get_stats()["upscaled"] == 2 and seen == [True, True]
         used = Path(_calls(env)[0][_calls(env)[0].index("-m") + 1])
-        assert not used.exists() and len(list(mine.iterdir())) == 4  # o atalho saiu; os modelos não
+        assert (
+            not used.exists() and len(list(mine.iterdir())) == 4
+        )  # the link went out; the models did not
 
 
 class TestMissingTool:
@@ -272,7 +276,7 @@ class TestMissingTool:
 
 
 class TestNotTwice:
-    """EVS-WO-005 T2: no lugar, a próxima execução não amplia de novo (2× não vira 4×)."""
+    """EVS-WO-005 T2: in place, the next run does not enlarge again (2× does not become 4×)."""
 
     def test_second_run_does_nothing(self, env: Any) -> None:
         env.make(post_preset=None)().run()
@@ -284,13 +288,13 @@ class TestNotTwice:
 
     def test_edited_file_runs_again(self, env: Any) -> None:
         env.make(post_preset=None)().run()
-        (env.src / "sf2.webp").write_bytes(PNG + b"editada")  # o usuário trocou a imagem
+        (env.src / "sf2.webp").write_bytes(PNG + b"edited")  # the user replaced the picture
         up = env.make(post_preset=None)()
         up.run()
         assert [_given(c) for c in _calls(env)[2:]] == ["sf2"]
 
     def test_other_settings_do_not_enlarge_its_own_output(self, env: Any) -> None:
-        """Escala nova não amplia de novo o que o upscale já ampliou (2× viraria 6×)."""
+        """A new scale does not enlarge again what the upscale enlarged (2× would become 6×)."""
         env.make(post_preset=None)().run()
         up = env.make(post_preset=None, scale=3, model="realesrgan-x4plus-anime")()
         up.run()
@@ -298,14 +302,15 @@ class TestNotTwice:
         assert up.get_stats() == {"already_done": 2}
 
     def test_a_later_preset_does_not_make_it_new(self, env: Any) -> None:
-        """upscale → preset → upscale: o preset muda o conteúdo, mas a imagem já foi ampliada."""
+        """upscale → preset → upscale: the preset changes the contents, but the picture is already
+        enlarged."""
         from emupipeline.steps.step_presets import ImagePresets
 
         env.make(post_preset=None)().run()
         presets = ImagePresets(mode=ExecutionMode.NORMAL)
         presets.run()
-        # O simulador grava o mesmo WebP para as duas, e o registro é por conteúdo: se uma
-        # termina antes de a outra começar, a outra conta como feita.
+        # The simulator writes the same WebP for the two, and the record is by the contents: if one
+        # ends before the other starts, the other counts as done.
         stats = presets.get_stats()
         assert stats["applied"] + stats.get("already_done", 0) == 2
         up = env.make(post_preset=None)()
@@ -315,10 +320,11 @@ class TestNotTwice:
 
 
 class TestDoneBeforeReplace:
-    """O registro do que foi feito vale antes de a saída substituir o anterior."""
+    """The record of the finished file is valid before the output replaces the previous file."""
 
     def test_registry_failure_leaves_the_original(self, env: Any) -> None:
-        """Gravar e só depois registrar: um erro (ou kill) no meio ampliava de novo (4×)."""
+        """Write and only then record: an error (or kill) between them caused a second enlargement
+        (4×)."""
         up = env.make(post_preset=None)()
         with patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("database locked")):
             up.run()
@@ -336,7 +342,7 @@ class TestDoneBeforeReplace:
             real(src, dest, write, **kw)
             seen.append(up.already_done(dest, "k"))
 
-        up.replace_in_place = spy  # type: ignore[method-assign]  # — espia do teste
+        up.replace_in_place = spy  # type: ignore[method-assign]  # — spy of the test
         with patch.object(up, "mark_done", side_effect=AssertionError("too late")):
             up._check_tool() and up._check_model()
             up._key = "k"
@@ -359,7 +365,8 @@ class TestSharpen:
         assert not [c for c in env.programs.called("magick") if "-unsharp" in c]
 
     def test_no_sharpening_by_default(self, config_factory: Any) -> None:
-        """Medido com arte real: depois da rede, a nitidez só afasta da verdadeira."""
+        """Measured with real art: after the network, a sharpen only moves away from the true
+        picture."""
         from emupipeline.core.config_schema import UpscaleConfig
 
         assert UpscaleConfig().post_preset is None
@@ -370,17 +377,17 @@ class TestSharpen:
 
 
 class TestRoute:
-    """upscale.route: a triagem decide o que cada imagem precisa (WO-003 T10)."""
+    """upscale.route: the triage decides what each picture needs (WO-003 T10)."""
 
     def _measures(self, env: Any, sizes: dict[str, tuple[int, int, int, float, bool]]) -> None:
-        """nome → (largura, altura, cores, desvio, contorno duro) que o magick simulado responde."""
+        """name → (width, height, colors, deviation, hard edge) that the simulated magick answers."""
 
-        # Conteúdos diferentes: o cache da triagem é por conteúdo (iguais = mesma medida).
-        def answer(cmd: list[str]) -> Any:  # noqa: PLR0911 — uma resposta por tipo de comando
+        # Different contents: the cache of the triage is by the contents (equal = same measure).
+        def answer(cmd: list[str]) -> Any:  # noqa: PLR0911 — one answer for each type of command
             if cmd[1] == "-version":
                 return (0, "Version: ImageMagick 7.1.2-35", "")
             name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
-            own = name.startswith(".")  # .sf2.src.png e .sf2.raw.png: o step mede as dele
+            own = name.startswith(".")  # .sf2.src.png and .sf2.raw.png: the step measures its own
             w, h, colors, sd, hard = sizes.get(name, (320, 240, 5000, 0.2, False))
             if own:
                 return env.magick(cmd)
@@ -396,7 +403,7 @@ class TestRoute:
     def test_each_source_image_is_read_once_for_its_hash(
         self, env: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Já feito? → triagem → pasta de originais: antes 3 leituras do mesmo PNG, agora 1."""
+        """Already done? → triage → folder of kept files: before, 3 reads of the same PNG, now 1."""
         from emupipeline.core import hashing
 
         self._measures(env, {})
@@ -413,7 +420,7 @@ class TestRoute:
         assert sorted(sources) == ["kof97.png", "sf2.png"], reads
 
     def test_route_is_on_by_default(self, config_factory: Any) -> None:
-        """Decisão do dono (EVS-WO-004 T3)."""
+        """Decision of the owner (EVS-WO-004 T3)."""
         assert config_factory().schema.upscale.route is True
 
     def test_route_off_upscales_everything(self, env: Any) -> None:
@@ -425,12 +432,12 @@ class TestRoute:
     @pytest.mark.parametrize(
         ("size", "limit", "enlarged"),
         [
-            ((1920, 1080), {}, True),  # antes: pulada em silêncio a partir de 640 px
-            ((3840, 2160), {}, True),  # 4K ainda amplia (decisão do dono, 2026-12-30)
+            ((1920, 1080), {}, True),  # before: skipped without a message from 640 px
+            ((3840, 2160), {}, True),  # 4K is still enlarged (decision of the owner, 2026-12-30)
             ((3841, 2160), {}, False),
             ((2160, 3841), {}, False),
             ((900, 900), {"max_long_side": 800}, False),
-            ((8000, 8000), {"max_long_side": 0}, True),  # 0 = sem limite
+            ((8000, 8000), {"max_long_side": 0}, True),  # 0 = no limit
         ],
     )
     def test_only_larger_than_the_limit_is_skipped(
@@ -443,7 +450,8 @@ class TestRoute:
         assert up.get_stats()["upscaled"] == (2 if enlarged else 1)
 
     def test_too_large_is_skipped_by_the_header_alone(self, env: Any) -> None:
-        """Medir uma imagem de 12 MP levava 40 s, para depois pulá-la pelo tamanho."""
+        """The measure of a picture of 12 MP needed 40 s, and then it was skipped because of its
+        size."""
         self._measures(env, dict.fromkeys(("sf2.png", "kof97.png"), (5000, 9, 9, 0.0, False)))
         env.make(post_preset=None, route=True)().run()
         images = [c for c in env.programs.called("magick") if c[1] != "-version"]
@@ -451,7 +459,7 @@ class TestRoute:
 
     @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
     def test_an_almost_plain_picture_is_enlarged_too(self, env: Any, mode: ExecutionMode) -> None:
-        """Decisão do dono (2026-12-31): imagem quase de uma cor só não é pulada."""
+        """Decision of the owner (2026-12-31): a picture of almost one color is not skipped."""
         self._measures(env, {"kof97.png": (320, 240, 1, 0.0, False)})
         up = env.make(post_preset=None, route=True)(mode=mode)
         up.run()
@@ -464,7 +472,7 @@ class TestRoute:
         up = env.make(post_preset=None, route=True, scale=3)()
         up.run()
         called = [_given(c) for c in _calls(env)]
-        assert called == ["kof97"]  # só a imagem comum vai para a rede neural
+        assert called == ["kof97"]  # only the usual picture goes to the neural network
         scale = [c for c in env.programs.called("magick") if "-scale" in c]
         assert len(scale) == 1 and scale[0][scale[0].index("-scale") + 1] == "300%"
         assert "point" in scale[0]
@@ -473,7 +481,7 @@ class TestRoute:
 
 
 class TestSimulationMatchesTheRealRun:
-    """A simulação dizia que tudo seria ampliado; a execução real pulava ou mudava a rota."""
+    """The simulation told that all would be enlarged; the real run skipped or changed the route."""
 
     _measures = TestRoute._measures
     SIZES = {
@@ -499,7 +507,8 @@ class TestSimulationMatchesTheRealRun:
 
     @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
     def test_a_broken_file_is_skipped_with_the_reason(self, env: Any, mode: ExecutionMode) -> None:
-        """Vazio, cortado, página salva como .png: não é defeito do step (nem para o lote)."""
+        """Empty, cut, a page saved as .png: not a defect of the step (and it does not stop the
+        batch)."""
         for n, body in enumerate((b"", PNG[:-20], b"<html>", b"<html>2", b"<html>3")):
             (env.src / f"bad{n}.png").write_bytes(body)
         up = env.make(route=True)(mode=mode)
@@ -514,7 +523,8 @@ class TestSimulationMatchesTheRealRun:
     def test_one_pixel_high_does_not_go_to_the_network(
         self, env: Any, height: int, calls: int
     ) -> None:
-        """A rede inventa a cor de uma imagem de 1 pixel: dava erro sem haver defeito."""
+        """The network invents the color of a picture of 1 pixel: this gave an error without a
+        defect."""
         fake = env.programs.handlers["magick"]
         env.programs.on(
             "magick",
@@ -535,9 +545,9 @@ class TestSimulationMatchesTheRealRun:
     def test_a_result_the_format_cannot_hold_is_skipped_before_the_work(
         self, env: Any, side: int, fmt: str, skipped: int
     ) -> None:
-        size = lambda cmd: (0, f"PNG {side} 10\n", "") if cmd[1] == "identify" else None  # noqa: E731 — resposta curta
+        size = lambda cmd: (0, f"PNG {side} 10\n", "") if cmd[1] == "identify" else None  # noqa: E731 — short answer
         fake = env.programs.handlers["magick"]
-        ask = lambda cmd: "%[colorspace]\n" not in cmd and "%n\n" not in cmd  # noqa: E731 — idem
+        ask = lambda cmd: "%[colorspace]\n" not in cmd and "%n\n" not in cmd  # noqa: E731 — the same
         env.programs.on("magick", lambda cmd: (size(cmd) if ask(cmd) else None) or fake(cmd))
         up = env.make(max_long_side=0, output_format=fmt)(mode=ExecutionMode.DRY_RUN)
         up.run()
@@ -570,7 +580,7 @@ class TestModes:
         assert sorted(Path(e.source).name for e in report.entries()) == ["kof97.png", "sf2.png"]
 
     def test_simulation_uses_the_cpu_threads(self, env: Any) -> None:
-        """Só a GPU pede uma imagem por vez; simular mede com a CPU."""
+        """Only the GPU needs one picture at a time; simulate measures with the CPU."""
         up = env.make(parallel=1)
         normal = up.__mro__[1].threads.fget  # BaseProcessor.threads
         for mode in (ExecutionMode.DRY_RUN, ExecutionMode.AUDIT):

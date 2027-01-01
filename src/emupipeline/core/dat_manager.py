@@ -1,12 +1,9 @@
 """
-DatMaster v5 — Parser e índice de DATs XML (FBNeo/MAME).
+DatMaster v5 — parser and index of XML DATs (FBNeo/MAME).
 
-Melhorias em relação à v4:
-  - Hash MD5 64KB substituído por SHA-256 híbrido (primeiros 512KB + últimos 64KB)
-    → detecta adições no final do XML, que é onde FBNeo adiciona novos jogos
-  - Cache em SQLite (core/dat_cache.py), chave = SHA-256 do conteúdo do DAT
-  - normalize_string() e resolve_driver() permanecem como funções de módulo
-    para reutilização em steps
+Differences from v4:
+  - Cache in SQLite (core/dat_cache.py), key = SHA-256 of the contents of the DAT
+  - normalize_string() and resolve_driver() stay as module functions, for use in steps
 """
 
 from __future__ import annotations
@@ -38,18 +35,18 @@ if TYPE_CHECKING:
 
 log = setup_logger("DatMaster")
 
-# Bump quando GameInfo ou o formato do cache mudar
-# 5.1: GameInfo.roms (tamanho e hashes de cada arquivo do jogo)
+# Increase it when GameInfo or the format of the cache changes
+# 5.1: GameInfo.roms (size and hashes of each file of the game)
 
 
 # ---------------------------------------------------------------------------
-# Funções utilitárias de módulo (reutilizáveis em steps)
+# Module functions (also for the steps)
 # ---------------------------------------------------------------------------
 
 
 def resolve_driver(sourcefile: str) -> str:
     """
-    Determina o grupo a partir do atributo sourcefile do DAT.
+    Find the group from the attribute sourcefile of the DAT.
 
     'capcom/cps1.cpp' → 'capcom'
     'neogeo.cpp'      → 'neogeo'
@@ -60,7 +57,9 @@ def resolve_driver(sourcefile: str) -> str:
     sf = sourcefile.replace("\\", "/")
     if "/" in sf:
         folder = sf.split("/")[0]
-        return "misc" if not folder or folder.startswith(".") else folder  # vira nome de arquivo
+        return (
+            "misc" if not folder or folder.startswith(".") else folder
+        )  # becomes the name of a file
     stem = sf.split(".")[0]
     _ALIASES = {
         "cps1": "cps1",
@@ -77,18 +76,18 @@ def resolve_driver(sourcefile: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Modelo de dados
+# Data model
 # ---------------------------------------------------------------------------
 
 
 @dataclass(slots=True)
 class GameInfo:
     name: str  # ROM name lowercase
-    parent: str  # nome do parent (ou próprio se raiz)
-    description: str  # título legível original
-    driver: str  # grupo/driver
-    roms: tuple[DatRom, ...] = ()  # arquivos esperados, com tamanho e hashes
-    year: str = ""  # como está no DAT: "1991", "199?"…
+    parent: str  # name of the parent (or its own, if it is the root)
+    description: str  # original readable title
+    driver: str  # group/driver
+    roms: tuple[DatRom, ...] = ()  # expected files, with size and hashes
+    year: str = ""  # as in the DAT: "1991", "199?"…
     manufacturer: str = ""  # "Capcom", "Capcom (Romstar license)"…
     is_bios: bool = False
     clean_title: str = field(init=False)
@@ -104,10 +103,10 @@ class GameInfo:
 
 def _default_cache_db() -> Path | None:
     """
-    <base_dir>/.cache/dat-cache.db do config atual (None sem config).
+    <base_dir>/.cache/dat-cache.db of the current config (None without a config).
 
-    Config inválido: o DAT ainda é lido (o cache é só cache), mas com um aviso;
-    antes o ConfigError (um SystemExit) era engolido sem dizer nada.
+    Incorrect config: the DAT is still read (a cache is only a cache), but with a warning. Before,
+    the ConfigError (a SystemExit) was ignored without a message.
     """
     from emupipeline.core.config_schema import ConfigError
 
@@ -127,26 +126,27 @@ def _default_cache_db() -> Path | None:
 
 
 def _title_rank(game: GameInfo) -> tuple[bool, bool, int]:
-    """Quem fica com um título que serve a vários (menor vence; no empate, a ordem do DAT)."""
+    """Which game gets a title that fits more than one (the lowest wins; if equal, the sequence of
+    the DAT)."""
     return (is_unofficial(game.description), game.parent != game.name, len(game.name))
 
 
 class DatMaster:
     """
-    Carrega DAT XML, constrói índices em memória e responde consultas.
+    Load an XML DAT, make indexes in memory, and answer queries.
 
-    Índices:
+    Indexes:
       rom_map   : {rom_name_lower: GameInfo}
-      title_map : {clean_title:   GameInfo}   (o melhor jogo com esse título)
-      _full     : {descrição inteira, com a versão: GameInfo}
-      _titles   : {título canônico: (GameInfo, inteiro?)} — inteiro, ou sem o subtítulo
-      _joined   : {título canônico sem espaços: título canônico}  ("out run" = "outrun")
-      _bigrams  : {bigram: set[título canônico]}        (aceleração fuzzy)
+      title_map : {clean_title:   GameInfo}   (the best game with this title)
+      _full     : {full description, with the version: GameInfo}
+      _titles   : {canonical title: (GameInfo, full?)} — full, or without the subtitle
+      _joined   : {canonical title without spaces: canonical title}  ("out run" = "outrun")
+      _bigrams  : {bigram: set[canonical title]}        (makes the fuzzy search faster)
     """
 
     def __init__(self, dat_path: str | Path, cache_dir: str | Path | None = None) -> None:
         self.dat_path = Path(dat_path)
-        # Cache em SQLite fora da pasta do DAT (T10). Sem cache_dir: <base_dir>/.cache.
+        # Cache in SQLite outside the folder of the DAT (T10). Without cache_dir: <base_dir>/.cache.
         self._cache_db = (
             Path(cache_dir) / "dat-cache.db" if cache_dir is not None else _default_cache_db()
         )
@@ -164,7 +164,7 @@ class DatMaster:
 
     @property
     def identity(self) -> dict[str, str]:
-        """Qual DAT foi usado (vai para o metrics.json e a auditoria)."""
+        """Which DAT was used (it goes to metrics.json and to the audit)."""
         return {
             "file": self.dat_path.name,
             "header_version": self.header_version,
@@ -172,7 +172,7 @@ class DatMaster:
         }
 
     # ------------------------------------------------------------------
-    # Cache (SQLite, chave = SHA-256 do conteúdo inteiro)
+    # Cache (SQLite, key = SHA-256 of the full contents)
     # ------------------------------------------------------------------
 
     def _load(self) -> None:
@@ -235,7 +235,8 @@ class DatMaster:
         log.info(f"Index: {len(self.rom_map)} ROMs, {len(self.title_map)} titles.")
 
     def _build_title_index(self) -> None:
-        """Um jogo por título: o oficial antes do hack, o parent antes do clone, sf2 antes de sf2ce."""
+        """One game for each title: the official one before the hack, the parent before the clone,
+        sf2 before sf2ce."""
         whole: dict[str, list[GameInfo]] = defaultdict(list)
         short: dict[str, list[GameInfo]] = defaultdict(list)
         self._index_descriptions()
@@ -249,22 +250,22 @@ class DatMaster:
         for index, is_whole in ((whole, True), (short, False)):
             for title, games in index.items():
                 if title in self._titles:
-                    continue  # o título inteiro de um jogo vence o cortado de outro
+                    continue  # the full title of a game wins over the cut title of a different one
                 ranked = sorted(games, key=_title_rank)
                 best = ranked[0]
                 tied = {g.parent for g in ranked if _title_rank(g) == _title_rank(best)}
-                if is_whole or len(tied) == 1:  # "Dungeons & Dragons" serve a dois: nenhum
+                if is_whole or len(tied) == 1:  # "Dungeons & Dragons" fits two: none
                     self._titles[title] = (best, is_whole)
         self._joined = {}
-        for title in self._titles:  # os inteiros vêm primeiro
+        for title in self._titles:  # the full ones come first
             self._joined.setdefault(title.replace(" ", ""), title)
         self._build_bigram_index()
 
     def _index_descriptions(self) -> None:
-        """A descrição inteira e o título sem a versão; o melhor jogo fica com cada um."""
+        """The full description and the title without the version; the best game gets each one."""
         self.title_map, self._full = {}, {}
         ranked = sorted(self.rom_map.values(), key=_title_rank)
-        for key in (file_key, full_key):  # "S.O.S." e "SOS": só a pontuação difere
+        for key in (file_key, full_key):  # "S.O.S." and "SOS": only the punctuation is different
             for game in ranked:
                 self._full.setdefault(key(game.description), game)
         for game in ranked:
@@ -276,7 +277,7 @@ class DatMaster:
         self._bigram_len: dict[str, int] = {}
         for title in self._titles:
             grams = self._bigrams_of(title)
-            self._bigram_len[title] = len(grams)  # calculado uma vez, não a cada busca
+            self._bigram_len[title] = len(grams)  # calculated one time, not for each search
             for bg in grams:
                 self._bigrams[bg].add(title)
 
@@ -300,7 +301,7 @@ class DatMaster:
             log.warning(f"Cannot save the cache of the DAT: {exc}")
 
     # ------------------------------------------------------------------
-    # Consultas
+    # Queries
     # ------------------------------------------------------------------
 
     def get_game(self, name: str) -> GameInfo | None:
@@ -314,10 +315,10 @@ class DatMaster:
         size: int | None = None,
     ) -> list[tuple[GameInfo, DatRom]]:
         """
-        Jogos do DAT que esperam um arquivo com este conteúdo.
+        Games of the DAT that expect a file with these contents.
 
-        Usa o SHA1 quando ele é dado. Sem SHA1, exige CRC32 **e** tamanho,
-        porque só o CRC32 tem colisões demais para identificar um arquivo.
+        Uses the SHA1 when it is given. Without a SHA1, it needs the CRC32 **and** the size, because
+        the CRC32 alone has too many collisions to identify a file.
         """
         if self._sha1_index is None or self._crc_index is None:
             self._build_hash_index()
@@ -349,9 +350,9 @@ class DatMaster:
         fuzzy_threshold: float = 0.80,
     ) -> tuple[GameInfo | None, str | None]:
         """
-        Busca em 3 camadas: exata ROM → exata título → fuzzy (core.titles).
-        Retorna (GameInfo, match_type) ou (None, None). O GameInfo é o do jogo casado:
-        um clone continua clone (`game.parent` dá o parent).
+        Search in 3 layers: exact ROM → exact title → fuzzy (core.titles).
+        Return (GameInfo, match_type) or (None, None). The GameInfo is the one of the matched game:
+        a clone stays a clone (`game.parent` gives the parent).
         """
         game, match_type, _ = self.search_scored(filename, fuzzy_threshold)
         return game, match_type
@@ -361,14 +362,14 @@ class DatMaster:
         filename: str,
         fuzzy_threshold: float = 0.80,
     ) -> tuple[GameInfo | None, str | None, float]:
-        """Como `search`, mais a nota do match: 1.0 para exato, a semelhança para fuzzy."""
+        """As `search`, with the score of the match: 1.0 for exact, the similarity for fuzzy."""
         stem = Path(filename).stem
         base, _ = picture_name(stem)
-        for name in dict.fromkeys((stem, base)):  # o final de um scraper só se for preciso
+        for name in dict.fromkeys((stem, base)):  # the suffix of a scraper only if it is necessary
             for exact in self._exact(name):
                 return exact
 
-        # Fuzzy com pré-filtragem por bi-gramas; número ou palavra diferente é outro jogo
+        # Fuzzy with a bigram pre-filter; a different number or word is a different game
         name = canonical(base)
         scored = [
             c for c in self._fuzzy_candidates(name, fuzzy_threshold) if could_be_same(name, c[1])
@@ -380,22 +381,22 @@ class DatMaster:
 
     def _exact(self, stem: str) -> Iterator[tuple[GameInfo, str, float]]:
         """
-        Os jogos com este nome de ROM ou título, do sinal mais forte para o mais fraco.
+        The games with this ROM name or title, from the strongest signal to the weakest.
 
-        O jogo casado é o próprio (um clone continua clone): quem chama leva ao parent
-        (step organize_images: image_stem) e sabe se a imagem é do jogo ou de um clone.
+        The matched game is the one itself (a clone stays a clone). The caller goes to the parent
+        (step organize_images: image_stem) and knows if the picture is of the game or of a clone.
         """
         raw, clean = stem.lower(), normalize_string(stem)
         if not clean:
             return
         rom = self.rom_map.get(raw)
         full = self._full.get(file_key(stem)) or self._full.get(full_key(stem))
-        # Nome de ROM é minúsculo: "block" é a ROM; "Block" é o título, se houver um.
+        # A ROM name is in lowercase: "block" is the ROM; "Block" is the title, if there is one.
         if rom and (stem == raw or rom is full):
             yield rom, "exact_rom", 1.0
         if full:
             yield full, "exact_title", 1.0
-        # Uma versão que o DAT não tem ("(Brazil)") perde para o título sem dúvida.
+        # A version that the DAT does not have ("(Brazil)") loses to the title without a doubt.
         sure = 0.995 if "(" in stem else 1.0
         if game := self.title_map.get(clean):
             yield game, "exact_title", sure
@@ -407,12 +408,12 @@ class DatMaster:
             yield found, "exact_title", sure
         if game := self.rom_map.get(clean):  # "sf2 (USA)"
             yield game, "exact_rom", sure
-        if found:  # sem o subtítulo: perde para o inteiro
+        if found:  # without the subtitle: loses to the full one
             yield found, "exact_title", 0.99
 
     def _fuzzy_candidates(self, stem: str, threshold: float) -> list[tuple[float, str]]:
-        """(semelhança, título) dos títulos com semelhança >= `threshold` (cada uma calculada
-        uma vez só)."""
+        """(similarity, title) of the titles with a similarity >= `threshold` (each one calculated
+        only one time)."""
         stem_bgs = set(self._bigrams_of(stem))
         if not stem_bgs:
             return []
@@ -424,7 +425,7 @@ class DatMaster:
 
         n_stem = len(stem_bgs)
         sizes = self._bigram_len
-        matcher = difflib.SequenceMatcher(None, stem)  # mesma ordem de sempre (a=stem, b=título)
+        matcher = difflib.SequenceMatcher(None, stem)  # always the same sequence (a=stem, b=title)
         scored: list[tuple[float, str]] = []
         for title, cnt in scores.items():
             if cnt / (n_stem + sizes[title] - cnt) < 0.5:

@@ -1,20 +1,21 @@
 """
-Limites de tempo dos programas externos (D32).
+Time limits of the external programs (D32).
 
-Cada limite é um campo do config em minutos (0 = sem limite). Passou do limite, o
-programa é morto; a mensagem diz qual limite foi e como mudar.
+Each limit is a field of the config in minutes (0 = no limit). After the limit, the program is
+killed; the message tells which limit it was and how to change it.
 """
 
 from __future__ import annotations
 
 
 def seconds(minutes: int) -> float | None:
-    """O `timeout` de core.exec para um limite em minutos (0 → None: sem limite)."""
+    """The `timeout` of core.exec for a limit in minutes (0 → None: no limit)."""
     return minutes * 60 or None
 
 
 def exceeded(minutes: int, key: str) -> str:
-    """O motivo, para o log: que limite passou e onde mudar (`key`: o campo do config)."""
+    """The reason, for the log: which limit it was and where to change it (`key`: the field of the
+    config)."""
     return (
         f"it took more than the limit of {minutes} min and was stopped. To change the "
         f"limit: {key} (0 = no limit)"

@@ -1,17 +1,17 @@
 """
-Guarda de caminhos vindos da configuração (EVS-WO-001, T1).
+Guard for the paths of the configuration (EVS-WO-001, T1).
 
-Três funções, usadas por todo caminho que o usuário escreve:
+Each path that the user writes goes through these functions:
 
-- `resolve_user_path(base, raw)`: expande `~` e `$VAR`, junta caminhos relativos
-  com `base` e resolve links simbólicos. Um caminho só tem um significado.
-- `ensure_not_root(target)`: recusa `/` e a pasta home. Vale para qualquer pasta
-  de entrada ou saída: elas podem ficar fora do `base_dir` (ex.: vídeos ou ROMs
-  num HD externo), mas nunca podem ser a raiz do sistema ou a home inteira.
-- `ensure_within(base, target)`: recusa um destino fora de `base` ou igual a
-  `base`. Vale para pastas que um step apaga, esvazia ou recria.
-- `walk_files(root)`: o único jeito de percorrer uma pasta do usuário (pula
-  nomes ocultos abaixo da raiz, como a pasta de originais).
+- `resolve_user_path(base, raw)`: expands `~` and `$VAR`, joins relative paths with `base`, and
+  resolves symbolic links. A path has only one meaning.
+- `ensure_not_root(target)`: refuses `/` and the home folder. For each input or output folder: it
+  can be outside the `base_dir` (example: videos or ROMs on an external disk), but never the root of
+  the system or the full home folder.
+- `ensure_within(base, target)`: refuses a destination outside `base` or equal to `base`. For
+  folders that a step deletes, empties, or makes again.
+- `walk_files(root)`: the only way to walk a folder of the user (skips hidden names below the root,
+  such as the folder of kept files).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 class UnsafePathError(ValueError):
-    """Um caminho do config aponta para um lugar que o programa não pode alterar."""
+    """A path of the config points to a place that the program must not change."""
 
     def __init__(self, key: str, value: object, reason: str) -> None:
         self.key = key
@@ -35,7 +35,7 @@ class UnsafePathError(ValueError):
 
 
 def resolve_user_path(base: Path, raw: str | Path) -> Path:
-    """`~` e `$VAR` expandidos; relativo vira `base/raw`; links resolvidos."""
+    """`~` and `$VAR` expanded; a relative path becomes `base/raw`; links resolved."""
     p = Path(os.path.expandvars(str(raw))).expanduser()
     if not p.is_absolute():
         p = Path(base).expanduser() / p
@@ -43,7 +43,7 @@ def resolve_user_path(base: Path, raw: str | Path) -> Path:
 
 
 def ensure_not_root(target: Path, *, key: str = "path") -> Path:
-    """Recusa `/` e a pasta home (depois de resolver links)."""
+    """Refuse `/` and the home folder (after the links are resolved)."""
     resolved = Path(target).expanduser().resolve()
     if resolved == Path(resolved.anchor):
         raise UnsafePathError(key, str(target), "is the root of the file system")
@@ -53,7 +53,7 @@ def ensure_not_root(target: Path, *, key: str = "path") -> Path:
 
 
 def ensure_within(base: Path, target: Path, *, key: str = "path") -> Path:
-    """Recusa `target` fora de `base` ou igual a `base` (depois de resolver links)."""
+    """Refuse `target` outside `base` or equal to `base` (after the links are resolved)."""
     resolved = ensure_not_root(target, key=key)
     base_resolved = Path(base).expanduser().resolve()
     if resolved == base_resolved:
@@ -77,21 +77,21 @@ def walk_files(
     on_skip: Callable[[Path], None] | None = None,
 ) -> Iterator[Path]:
     """
-    Arquivos de uma pasta do usuário, em ordem (o varredor único, EVS-WO-004 T0).
+    Files of a folder of the user, sorted (the only scanner, EVS-WO-004 T0).
 
-    Pula todo nome que começa com `.` **abaixo** de `root` (pasta de originais,
-    `.git`, arquivos ocultos); o caminho da própria `root` não conta (ex.:
-    `~/.var/app/…`). Não entra em pasta que é link simbólico.
+    Skip each name that starts with `.` **below** `root` (folder of kept files, `.git`, hidden
+    files). The path of `root` itself does not count (example: `~/.var/app/…`). It does not go into
+    a folder that is a symbolic link.
 
-    `max_depth`: quantos níveis de subpasta abaixo de `root` (0 = só a pasta;
-    None = sem limite). `recursive=False` é o mesmo que 0.
+    `max_depth`: how many levels of subfolders below `root` (0 = only the folder; None = no limit).
+    `recursive=False` is the same as 0.
 
-    Para conferir uma pasta inteira (ex.: um pacote): `include_hidden=True` não
-    pula os nomes com `.`; `include_links=True` devolve também todo link simbólico
-    (para arquivo, para pasta ou quebrado), sem segui-lo, para quem vai recusá-lo.
+    To check a full folder (example: a pack), `include_hidden=True` does not skip the names with
+    `.`. `include_links=True` also gives each symbolic link (to a file, to a folder, or broken), and
+    does not follow it, for a caller that refuses links.
 
-    `on_skip` recebe cada pasta em que a varredura não entra (oculta, link, abaixo de
-    `max_depth` ou que não se consegue ler), para quem quer dizer ao usuário o que ficou de fora.
+    `on_skip` gets each folder that the scan does not go into (hidden, link, below `max_depth`, or
+    not readable), to tell the user what was left out.
     """
     limit = 0 if not recursive else max_depth
     base_depth = len(Path(root).parts)
@@ -104,7 +104,7 @@ def walk_files(
         here = Path(dirpath)
         depth = len(here.parts) - base_depth
         keep = limit is None or depth < limit
-        names = sorted([*filenames, *dirnames])  # link para pasta vem em dirnames
+        names = sorted([*filenames, *dirnames])  # a link to a folder comes in dirnames
         shown = [d for d in dirnames if include_hidden or not d.startswith(".")]
         entered = sorted(shown) if keep else []
         if on_skip is not None:

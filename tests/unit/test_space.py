@@ -1,4 +1,4 @@
-"""core/space.py: não gravar sem espaço (relatório de falhas, item 3)."""
+"""core/space.py: no write without space (failure report, item 3)."""
 
 from __future__ import annotations
 
@@ -47,9 +47,9 @@ class TestRequire:
         space.require(tmp_path, 5 * GIB)
 
     def test_the_reserve_is_kept_free(self, free, tmp_path: Path) -> None:
-        """Livre − necessário tem que sobrar a reserva (1 GiB): o sistema não pode chegar a zero."""
+        """Free − necessary must leave the reserve (1 GiB): the system must not get to zero."""
         free(5 * GIB + space.RESERVE)
-        space.require(tmp_path, 5 * GIB)  # sobra exatamente a reserva: passa
+        space.require(tmp_path, 5 * GIB)  # exactly the reserve is left: it passes
         free(5 * GIB + space.RESERVE - 1)
         with pytest.raises(space.NotEnoughSpace):
             space.require(tmp_path, 5 * GIB)
@@ -64,7 +64,7 @@ class TestRequire:
         assert str(tmp_path) in text
 
     def test_is_an_os_error(self, free, tmp_path: Path) -> None:
-        """Os steps já tratam OSError como erro do arquivo: nada fica pela metade."""
+        """The steps already treat OSError as an error of the file: nothing stays half done."""
         free(0)
         with pytest.raises(OSError, match="no disk space"):
             space.require(tmp_path, 1)
@@ -75,7 +75,7 @@ class TestRequire:
 
 
 class TestReserve:
-    """Vários arquivos gravando juntos (run_parallel) dividem o mesmo espaço livre."""
+    """Files that are written at the same time (run_parallel) share the same free space."""
 
     @pytest.fixture
     def free(self, monkeypatch: pytest.MonkeyPatch):
@@ -88,28 +88,29 @@ class TestReserve:
         free(10 * GIB)
         with space.reserve(tmp_path, 5 * GIB):
             assert space.reserved_bytes(tmp_path) == 5 * GIB
-            # 10 − 5 − 5 < reserva
+            # 10 − 5 − 5 < reserve
             with (
                 pytest.raises(space.NotEnoughSpace) as info,
                 space.reserve(tmp_path / "s", 5 * GIB),
             ):
                 pass
             assert "5.0 GB already reserved" in str(info.value)
-            with space.reserve(tmp_path, 4 * GIB):  # 10 − 5 − 4 = 1: sobra a reserva
+            with space.reserve(tmp_path, 4 * GIB):  # 10 − 5 − 4 = 1: the reserve is left
                 assert space.reserved_bytes(tmp_path) == 9 * GIB
             assert space.reserved_bytes(tmp_path) == 5 * GIB
         assert space.reserved_bytes(tmp_path) == 0
-        with space.reserve(tmp_path, 5 * GIB):  # o primeiro terminou: cabe de novo
+        with space.reserve(tmp_path, 5 * GIB):  # the first one ended: it fits again
             pass
 
     def test_what_is_already_written_is_not_counted_twice(self, free, tmp_path: Path) -> None:
-        """O espaço livre já desconta o que o temporário gravou; a reserva conta só o resto."""
+        """The free space already subtracts what the temporary file has; the reservation counts only
+        the rest."""
         free(10 * GIB)
         tmp = tmp_path / ".tmp_video"
         tmp.write_bytes(b"x" * 1000)
         with space.reserve(tmp_path, 5000, writing=tmp):
             assert space.reserved_bytes(tmp_path) == 4000
-            tmp.write_bytes(b"x" * 6000)  # gravou mais do que estimou: nada negativo
+            tmp.write_bytes(b"x" * 6000)  # it wrote more than the estimate: nothing negative
             assert space.reserved_bytes(tmp_path) == 0
         assert space.reserved_bytes(tmp_path) == 0
 
@@ -159,7 +160,7 @@ class TestEstimate:
 
 
 class TestFactors:
-    """Quanto cada step pode ocupar a mais (estimativa conservadora, por tipo de saída)."""
+    """How much more space each step can use (safe estimate, for each type of output)."""
 
     @pytest.mark.parametrize(
         ("module", "cls", "config", "factor"),
@@ -202,7 +203,7 @@ class TestEstimateDetails:
 
 
 class TestDiskFull:
-    """D33: disco cheio é dito com essas palavras, e não como "disk I/O error"."""
+    """D33: a full disk is told in these words, and not as "disk I/O error"."""
 
     @staticmethod
     def _sqlite(code: int) -> sqlite3.OperationalError:

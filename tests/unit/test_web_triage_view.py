@@ -1,4 +1,4 @@
-"""web/triage_view.py: relatório e miniaturas da triagem (mutação, WO-007 T3)."""
+"""web/triage_view.py: report and thumbnails of the triage (mutation, WO-007 T3)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def lib(config_factory: Any, tmp_project: Path) -> Any:
         pass
 
     lib = Lib()
-    lib.cfg, lib.images, lib.reports = cfg, images, reports  # type: ignore[attr-defined]  # — objeto de teste
+    lib.cfg, lib.images, lib.reports = cfg, images, reports  # type: ignore[attr-defined]  # — test object
     return lib
 
 
@@ -49,7 +49,7 @@ def _row(path: Path, classes: str = "", group: str = "", w: int = 10, h: int = 2
 
 
 def test_a_latin1_name(lib: Any) -> None:
-    """Um nome que não é UTF-8 no CSV derrubava o cartão inteiro."""
+    """A name that is not UTF-8 in the CSV stopped the full card."""
     a = _image(lib, os.fsdecode(b"lat\xe7.png"))
     text = HEADER + _row(a, "blank") + "\n"
     (lib.reports / "triage-20200101-000000.csv").write_bytes(os.fsencode(text))
@@ -120,7 +120,7 @@ class TestSummary:
 
         shutil.rmtree(lib.images)
         body = triage_view.summary(lib.cfg)
-        assert body["report"] is None  # sem a pasta, não há o que mostrar
+        assert body["report"] is None  # without the folder, there is nothing to show
 
     def test_exact_items_counts_and_groups(self, lib: Any) -> None:
         a, b, c, d, e = (_image(lib, f"snes/{n}.png") for n in "abcde")
@@ -134,7 +134,7 @@ class TestSummary:
                 _row(d, "", "1"),
                 _row(e, "pixel_art", "2", w=8, h=8),
                 f"{f},broken,,,,,,,cut",
-                _row(lib.images.parent / "outside.png", "blank"),  # fora da biblioteca
+                _row(lib.images.parent / "outside.png", "blank"),  # outside the library
             ],
         )
         body = triage_view.summary(lib.cfg)
@@ -161,7 +161,7 @@ class TestSummary:
     def test_duplicate_groups_are_capped_but_counted(
         self, lib: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Milhares de duplicatas: a tela recebe as primeiras; a contagem é a de todas."""
+        """Thousands of duplicates: the screen gets the first ones; the count is the one of all."""
         monkeypatch.setattr(triage_view, "MAX_GROUPS", 2)
         rows = []
         for g in range(3):
@@ -182,7 +182,7 @@ class TestSummary:
         assert triage_view.summary(lib.cfg)["counts"] == {"blank": 1}
 
     def test_rows_of_another_folder_are_counted(self, lib: Any) -> None:
-        """paths.images mudou: a tela dizia "Nada a apontar"."""
+        """paths.images changed: the screen told "Nothing to report"."""
         a = _image(lib, "a.png")
         outside = [_row(lib.images.parent / f"{n}.png", "blank") for n in "xy"]
         _report(lib, [*outside, _row(a, "blank")])
@@ -237,8 +237,10 @@ class TestThumbnail:
         assert resize[resize.index("-resize") + 1].startswith("160x120")
         calls = len(programs.called("magick"))
         assert triage_view.thumbnail(lib.cfg, "snes/a.png") == thumb
-        assert len(programs.called("magick")) == calls  # do cache, sem chamar o magick de novo
-        a.write_bytes(PNG + b"changed")  # other size: outra miniatura
+        assert (
+            len(programs.called("magick")) == calls
+        )  # from the cache, without one more call of magick
+        a.write_bytes(PNG + b"changed")  # other size: a different thumbnail
         assert triage_view.thumbnail(lib.cfg, "snes/a.png") != thumb
 
     def test_the_name_follows_the_modification_time(self, lib: Any, fake_magick: Any) -> None:
@@ -277,13 +279,14 @@ class TestThumbnail:
     def test_cache_keeps_only_the_newest(
         self, lib: Any, fake_magick: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Os que ficam são os de data mais nova, não os de nome maior (a ordem é pela data)."""
+        """The ones with the newest date stay, not the ones with the last name (the order is by the
+        date)."""
         made = []
         for n in range(4):
             _image(lib, f"{n}.png")
             made.append(triage_view.thumbnail(lib.cfg, f"{n}.png"))
         by_name = sorted(made)
-        for rank, thumb in enumerate(by_name):  # o menor nome é o mais novo
+        for rank, thumb in enumerate(by_name):  # the first name is the newest
             os.utime(thumb, ns=(0, (len(by_name) - rank) * 10**9))
         monkeypatch.setattr(triage_view, "CACHE_FILES", 2)
         triage_view._prune(triage_view.thumb_dir(lib.cfg))

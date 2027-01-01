@@ -1,23 +1,24 @@
-"""Step generate_metadata — Geração de gamelist.xml para EmulationStation.
+"""Step generate_metadata — makes the gamelist.xml for EmulationStation.
 
-- `<path>` e `<image>` são relativos à pasta das ROMs (`./sf2.zip`): todo EmulationStation
-  resolve "./" pela pasta do sistema, onde quer que o gamelist esteja (o ES-DE o lê de
-  ~/ES-DE/gamelists/<sistema>/ e ignora o que está na pasta das ROMs). Fora dela, o
-  caminho completo.
-- A imagem de cada jogo é procurada onde o step organize_images a coloca (`step_organize.ImageLayout`):
-  com o nome da ROM, depois com o do parent; em qualquer extensão de imagem.
-- O ES-DE grava `<alternativeEmulator>` fora do `<gameList>`: o arquivo não tem uma raiz
-  só. É lido e gravado assim (`_read_gamelist`).
-- Do DAT: nome, ano, fabricante (e quem licenciou); do catver.ini, o gênero (o do original,
-  se o clone não tem). Campo sem valor não é gravado. BIOS não é jogo: fica de fora.
-- gamelist.xml que já existe: o ES-DE grava nele favoritos, contagem de partidas,
-  descrições do scraper… Cada jogo (casado por `<path>`) mantém o que já tem: o nome,
-  a descrição, o gênero e a imagem que estão lá vencem os do DAT (D32). O step só
-  preenche o que está vazio, a descrição que ele mesmo gerou (`Driver: …`) e a imagem
-  que não existe mais (virou WebP). Jogos que o step não gera
-  (CHD, outros sistemas) continuam no arquivo. O anterior vai para a pasta de
-  originais e o novo é gravado de forma atômica; se o resultado é igual ao que já
-  está lá, nada é gravado nem guardado.
+- `<path>` and `<image>` are relative to the folder of the ROMs (`./sf2.zip`): each EmulationStation
+  resolves "./" from the folder of the system, in any place that the gamelist is (ES-DE reads it
+  from ~/ES-DE/gamelists/<system>/ and ignores the one in the folder of the ROMs). Outside it, the
+  full path.
+- The picture of each game is searched where the step organize_images puts it
+  (`step_organize.ImageLayout`): with the name of the ROM, then with the one of the parent; with any
+  picture extension.
+- ES-DE writes `<alternativeEmulator>` outside the `<gameList>`: the file has more than one root. It
+  is read and written in this way (`_read_gamelist`).
+- From the DAT: name, year, manufacturer (and the licensee); from the catver.ini, the genre (the one
+  of the parent, if the clone has none). A field without a value is not written. A BIOS is not a
+  game: it is left out.
+- A gamelist.xml that exists: ES-DE writes favorites, play counts, and scraper descriptions in it.
+  Each game (found by its `<path>`) keeps what it has: the name, the description, the genre, and the
+  picture in the file win over the ones of the DAT (D32). The step fills only what is empty, the
+  description that it made itself (`Driver: …`), and a picture that does not exist now (it became
+  WebP). Games that the step does not make (CHD, other systems) stay in the file. The previous file
+  goes to the folder of kept files, and the new one is written with an atomic operation. If the
+  result is equal to what is there, nothing is written or kept.
 """
 
 from __future__ import annotations
@@ -37,15 +38,17 @@ from emupipeline.steps.step_organize import ImageLayout
 if TYPE_CHECKING:
     from emupipeline.core.dat_manager import DatMaster
 
-# Extensões procuradas, nesta ordem (o WebP do step convert_webp primeiro).
+# Extensions to search, in this sequence (the WebP of the step convert_webp first).
 _IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif")
 
 
-_OUR_DESC = "Driver: "  # começo da descrição que este step gera (não é texto do usuário)
+_OUR_DESC = (
+    "Driver: "  # start of the description that this step makes (it is not a text of the user)
+)
 
-_NAMES = 15  # nomes citados no aviso
+_NAMES = 15  # names in the warning
 
-_YEAR = re.compile(r"[12]\d{3}")  # "199?" e "1991-1993" não viram data inventada
+_YEAR = re.compile(r"[12]\d{3}")  # "199?" and "1991-1993" do not become an invented date
 _LICENSE = re.compile(r"(.+?) \((.+) license\)")  # "Capcom (Romstar license)"
 
 
@@ -106,7 +109,8 @@ class MetadataGenerator(WholeRunStep):
         self._dat = dat
 
     def _warn_left_out(self, unknown: list[str], bios: list[str]) -> None:
-        """Diz o que não entrou no gamelist: outros formatos, zips fora do DAT e BIOS."""
+        """Tell what did not go into the gamelist: other formats, zips that are not in the DAT, and
+        BIOS."""
         self._log_notes()
         if unknown:
             self.logger.warning(
@@ -125,7 +129,7 @@ class MetadataGenerator(WholeRunStep):
         roms_dir = Path(str(self.config.get("paths", "output_roms")))
         xml_out = Path(str(self.config.get("paths", "output_xml")))
         if self._mode != ExecutionMode.NORMAL and not roms_dir.exists():
-            # A primeira simulação do pipeline: nada foi criado ainda, e isso não é erro.
+            # The first simulation of the pipeline: nothing exists yet, and this is not an error.
             self.logger.warning(
                 f"{roms_dir} does not exist yet: “Organize ROMs” makes this folder in the "
                 "real run. Only after that is it possible to know which games go into "
@@ -135,7 +139,8 @@ class MetadataGenerator(WholeRunStep):
         root, legacy = self._games(roms_dir, xml_out)
         count = len(root)
 
-        # A simulação lê e junta o gamelist atual como a execução: o que ela diz é o que acontece.
+        # The simulation reads and joins the current gamelist as the run does: what it tells is what
+        # occurs.
         outside: list[ET.Element] = []
         added = count
         if xml_out.exists():
@@ -176,7 +181,7 @@ class MetadataGenerator(WholeRunStep):
         # NORMAL
         self.update_stat("entries", count)
         if same:
-            # Nada mudou: não regrava nem guarda outra cópia igual nos originais.
+            # Nothing changed: do not write it again and do not keep one more equal copy.
             self.logger.info(f"gamelist.xml is up to date: {count} games ({xml_out})")
             return
         with atomic_write(
@@ -188,10 +193,10 @@ class MetadataGenerator(WholeRunStep):
 
     def _games(self, roms_dir: Path, xml_out: Path) -> tuple[ET.Element, dict[str, str]]:
         """
-        O `<gameList>` com um `<game>` por ROM que está no DAT.
+        The `<gameList>` with one `<game>` for each ROM that is in the DAT.
 
-        O segundo valor liga o `<path>` como versões antigas gravavam (relativo a outra
-        pasta, ou completo) ao de agora.
+        The second value connects the `<path>` as old versions wrote it (relative to a different
+        folder, or full) to the current one.
         """
         catver_raw = self.config.get("paths", "catver_ini")
         genres = self._genres(Path(str(catver_raw)) if catver_raw else None)
@@ -247,12 +252,12 @@ class MetadataGenerator(WholeRunStep):
         legacy: dict[str, str],
     ) -> int:
         """
-        Traz do gamelist anterior o que o usuário (ou o ES-DE) gravou nele.
+        Bring from the previous gamelist what the user (or ES-DE) wrote in it.
 
-        Devolve quantos jogos não estavam lá.
+        Return how many games were not there.
 
-        `legacy`: <path> antigo → novo; o jogo gravado com o caminho antigo é o mesmo jogo.
-        `bases`: pastas a que um "./" gravado pode se referir (a das ROMs primeiro).
+        `legacy`: old <path> → new; a game written with the old path is the same game.
+        `bases`: folders that a written "./" can refer to (the one of the ROMs first).
         """
         generated = {_entry_path(g): g for g in root.findall("game")}
         kept = 0
@@ -261,7 +266,7 @@ class MetadataGenerator(WholeRunStep):
             key = _entry_path(old)
             new = generated.get(legacy.get(key, key)) if old.tag == "game" else None
             if new is None:
-                root.append(old)  # jogo (ou elemento) que este step não gera
+                root.append(old)  # game (or element) that this step does not make
                 continue
             known.add(_entry_path(new))
             if _keep_user_fields(new, old, bases):
@@ -275,7 +280,8 @@ class MetadataGenerator(WholeRunStep):
         return len(generated) - len(known)
 
     def _genres(self, catver: Path | None) -> dict[str, str]:
-        """Gêneros do catver.ini; configurado mas inútil, avisa (os gêneros sairiam vazios)."""
+        """Genres of the catver.ini; if it is configured but not usable, a warning (the genres would
+        be empty)."""
         if catver is None:
             return {}
         if not catver.is_file():
@@ -307,19 +313,19 @@ class MetadataGenerator(WholeRunStep):
 
 
 def _few(names: list[str]) -> str:
-    """Os primeiros nomes e quantos faltam."""
+    """The first names, and how many more there are."""
     more = f" and {len(names) - _NAMES} more" if len(names) > _NAMES else ""
     return f"{', '.join(names[:_NAMES])}{more}"
 
 
 def _makers(manufacturer: str) -> tuple[str, str]:
-    """Quem fez e quem publicou sob licença (vazio se o DAT não diz)."""
+    """Who made it and who published it with a license (empty if the DAT does not tell)."""
     match = _LICENSE.fullmatch(manufacturer)
     return (match[1], match[2]) if match else (manufacturer, "")
 
 
 def _is_utf8(text: str) -> bool:
-    """O texto pode ser gravado em UTF-8? (um nome de arquivo em latin-1 não pode)"""
+    """Can the text be written in UTF-8? (a file name in latin-1 cannot)"""
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
@@ -329,9 +335,9 @@ def _is_utf8(text: str) -> bool:
 
 def _keep_user_fields(new: ET.Element, old: ET.Element, bases: tuple[Path, ...]) -> bool:
     """
-    Põe em `new` o que `old` tem; True se um texto do usuário venceu um valor diferente.
+    Put in `new` what `old` has; True if a text of the user won over a different value.
 
-    `bases`: as pastas a que a imagem pode ser relativa.
+    `bases`: the folders that the picture can be relative to.
     """
     kept = False
     for child in old:
@@ -349,12 +355,12 @@ def _keep_user_fields(new: ET.Element, old: ET.Element, bases: tuple[Path, ...])
 
 
 def _is_the_users(tag: str, text: str, ours: str, bases: tuple[Path, ...]) -> bool:
-    """O valor que já estava no gamelist fica? (vazio, gerado por nós ou imagem que sumiu: não)"""
+    """Does the value in the gamelist stay? (empty, made by us, or a picture that went away: no)"""
     if not text or (tag == "desc" and text.startswith(_OUR_DESC)):
         return False
     if tag != "image":
         return True
-    # A mesma imagem, escrita com o caminho antigo, é a nossa.
+    # The same picture, written with the old path, is ours.
     mine = (bases[0] / ours).resolve()
     found = [p for p in (base / Path(text).expanduser() for base in bases) if p.exists()]
     return bool(found) and all(p.resolve() != mine for p in found)
@@ -362,20 +368,20 @@ def _is_the_users(tag: str, text: str, ours: str, bases: tuple[Path, ...]) -> bo
 
 def _read_gamelist(data: bytes) -> tuple[ET.Element, list[ET.Element]]:
     """
-    O `<gameList>` e o que o ES-DE grava ao lado dele (`<alternativeEmulator>`).
+    The `<gameList>` and what ES-DE writes next to it (`<alternativeEmulator>`).
 
     Raises:
-        ET.ParseError: não é XML, ou não tem `<gameList>`.
+        ET.ParseError: it is not XML, or it has no `<gameList>`.
     """
     try:
         text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:  # outra codificação, dita na declaração: o expat a lê
-        root = ET.fromstring(data)  # noqa: S314 — arquivo local do usuário; o expat não resolve entidades externas (Python >= 3.7.1)
+    except UnicodeDecodeError:  # a different encoding, told in the declaration: expat reads it
+        root = ET.fromstring(data)  # noqa: S314 — local file of the user; expat does not resolve external entities (Python >= 3.7.1)
         if root.tag != "gameList":
             raise ET.ParseError("has no <gameList>") from None
         return root, []
     body = re.sub(r"^\s*<\?xml.*?\?>", "", text, count=1, flags=re.DOTALL)
-    doc = ET.fromstring(f"<doc>{body}</doc>")  # noqa: S314 — arquivo local do usuário; o expat não resolve entidades externas (Python >= 3.7.1)
+    doc = ET.fromstring(f"<doc>{body}</doc>")  # noqa: S314 — local file of the user; expat does not resolve external entities (Python >= 3.7.1)
     games = doc.find("gameList")
     if games is None:
         raise ET.ParseError("has no <gameList>")
@@ -383,7 +389,7 @@ def _read_gamelist(data: bytes) -> tuple[ET.Element, list[ET.Element]]:
 
 
 def _gamelist_bytes(elements: list[ET.Element]) -> bytes:
-    """O arquivo: a declaração e cada elemento do primeiro nível."""
+    """The file: the declaration and each element of the first level."""
     parts = ['<?xml version="1.0" encoding="UTF-8"?>']
     for element in elements:
         ET.indent(element, space="  ")
@@ -393,7 +399,7 @@ def _gamelist_bytes(elements: list[ET.Element]) -> bytes:
 
 
 def _find_image(stem: Path | None) -> Path | None:
-    """A primeira imagem `stem.<ext>` que existe (None se o nome não é seguro)."""
+    """The first picture `stem.<ext>` that exists (None if the name is not safe)."""
     if stem is None:
         return None
     for ext in _IMAGE_EXTS:
@@ -404,12 +410,12 @@ def _find_image(stem: Path | None) -> Path | None:
 
 
 def _entry_path(game: ET.Element) -> str:
-    """O `<path>` de um jogo do gamelist, como chave (sem espaços nas pontas)."""
+    """The `<path>` of a game of the gamelist, as a key (without spaces at the ends)."""
     return (game.findtext("path") or "").strip()
 
 
 def _gamelist_path(path: Path, base: Path) -> str:
-    """`./relativo` se está abaixo da pasta do gamelist; senão o caminho completo."""
+    """`./relative` if it is below the folder of the gamelist; if not, the full path."""
     try:
         return f"./{path.relative_to(base)}"
     except ValueError:

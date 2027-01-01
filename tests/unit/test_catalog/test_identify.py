@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.identify."""
+"""Tests for emupipeline.catalog.identify."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class TestZip:
             ("t.gb", len(TETRIS), crc(TETRIS)),
             ("dir/b.bin", 1, crc(b"b")),
         }
-        assert r.hashed_bytes == 0  # não leu o conteúdo
+        assert r.hashed_bytes == 0  # it did not read the contents
 
     def test_broken_zip_falls_back_to_file_hash(self, tmp_path: Path) -> None:
         bad = tmp_path / "bad.zip"
@@ -63,7 +63,7 @@ class TestZip:
 
 
 class TestNeverRaises:
-    """identify() nunca levanta: um arquivo estranho vira erro do arquivo, não do lote."""
+    """identify() never raises: a strange file becomes an error of the file, not of the batch."""
 
     def test_zip_with_an_invalid_utf8_name(self, tmp_path: Path) -> None:
         import zipfile
@@ -72,10 +72,10 @@ class TestNeverRaises:
         with zipfile.ZipFile(bad, "w") as zf:
             zf.writestr("x.gb", b"rom")
         raw = bytearray(bad.read_bytes())
-        # Marca o nome como UTF-8 (bit 11) e troca por bytes que não são UTF-8 válido.
+        # Mark the name as UTF-8 (bit 11) and replace it with bytes that are not correct UTF-8.
         for header, flag_at, name_at in ((b"PK\x03\x04", 6, 30), (b"PK\x01\x02", 8, 46)):
             i = raw.find(header)
-            raw[i + flag_at + 1] |= 0x08  # bit 11 (0x0800): nome em UTF-8
+            raw[i + flag_at + 1] |= 0x08  # bit 11 (0x0800): name in UTF-8
             raw[i + name_at : i + name_at + 4] = b"\xff\xfe.g"
         bad.write_bytes(bytes(raw))
         report = identify(bad, full_hash_max_bytes=BIG)
@@ -147,7 +147,7 @@ class Test7z:
 
     def test_binary_lookup(self) -> None:
         with patch("shutil.which", side_effect=lambda n: "/x/7z" if n == "7z" else None):
-            assert ident.seven_zip_binary() == "/x/7z"  # 7zz ausente: aceita o apelido 7z
+            assert ident.seven_zip_binary() == "/x/7z"  # 7zz missing: accepts the other name 7z
 
 
 class TestChd:
@@ -190,7 +190,7 @@ class TestRawAndOpaque:
         f.write_bytes(b"a" * (2 * QUICK_SPAN + 10))
         r = identify(f, full_hash_max_bytes=100, force_full=True)
         assert r.hash_quality == "full" and r.sha1
-        # Também a rápida: o outro dispositivo pode só ter essa.
+        # The quick one also: the other device can have only this one.
         assert r.fingerprint == identify(f, full_hash_max_bytes=100).fingerprint
         small = tmp_path / "s.iso"
         small.write_bytes(b"s")

@@ -1,15 +1,15 @@
 """
-Banco de configurações: cada gravação é uma versão (EVS-WO-006, D23).
+Settings database: each save is a version (EVS-WO-006, D23).
 
-Mora em `$XDG_CONFIG_HOME/emupipeline/settings.db` (`~/.config/...`), ou onde
-`EMUPIPELINE_SETTINGS` mandar. O painel e `emupipeline config` gravam aqui;
-`core.config.load_config()` lê a versão mais nova.
+It is in `$XDG_CONFIG_HOME/emupipeline/settings.db` (`~/.config/...`), or where
+`EMUPIPELINE_SETTINGS` points. The panel and `emupipeline config` write here;
+`core.config.load_config()` reads the newest version.
 
-- Nada inválido é gravado: `save()` passa por `core.config.parse` (o mesmo schema
-  e as mesmas guardas de caminho) e recusa com `InvalidSettings`, campo a campo.
-- Restaurar é gravar de novo os dados de uma versão antiga (o histórico só cresce).
-- `expected=`: o painel diz qual versão leu; se outra gravação veio antes, `Conflict`.
-- Perguntar não cria o banco: sem arquivo, não há configuração.
+- Nothing incorrect is saved: `save()` goes through `core.config.parse` (the same schema and the
+  same path guards) and refuses with `InvalidSettings`, field by field.
+- A restore saves the data of an old version again (the history only grows).
+- `expected=`: the panel tells which version it read; if a different save came first, `Conflict`.
+- A question does not make the database: without a file, there is no configuration.
 """
 
 from __future__ import annotations
@@ -28,23 +28,23 @@ from emupipeline.core.config_schema import ConfigError
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-# Formato do banco (PRAGMA user_version). Um banco mais novo que o código é recusado.
+# Format of the database (PRAGMA user_version). A database newer than the code is refused.
 DB_VERSION = 1
 
-InvalidSettings = ConfigError  # o mesmo erro do carregamento, com `errors` por campo
+InvalidSettings = ConfigError  # the same error as at the load, with `errors` for each field
 
 
 class SettingsError(Exception):
-    """O banco de configurações não pode ser usado (versão mais nova, sem dados…)."""
+    """The settings database cannot be used (newer version, no data…)."""
 
 
 class Conflict(SettingsError):
-    """Outra gravação veio antes da versão que quem grava tinha lido."""
+    """A different save came before, after the version that the caller read."""
 
 
 @dataclass(frozen=True)
 class Revision:
-    """Uma versão gravada."""
+    """A saved version."""
 
     id: int
     saved_at: str
@@ -54,7 +54,7 @@ class Revision:
 
 
 def settings_path() -> Path:
-    """`EMUPIPELINE_SETTINGS`, ou `$XDG_CONFIG_HOME/emupipeline/settings.db`."""
+    """`EMUPIPELINE_SETTINGS`, or `$XDG_CONFIG_HOME/emupipeline/settings.db`."""
     env = os.environ.get("EMUPIPELINE_SETTINGS")
     if env:
         return Path(env).expanduser()
@@ -63,7 +63,7 @@ def settings_path() -> Path:
 
 
 def schema_version() -> int:
-    """Versão do formato dos dados que `save()` grava."""
+    """Version of the format of the data that `save()` writes."""
     from emupipeline.core.config import SCHEMA_VERSION
 
     return SCHEMA_VERSION
@@ -80,7 +80,7 @@ def _check_version(conn: sqlite3.Connection, path: Path) -> None:
 
 @contextmanager
 def reading() -> Iterator[sqlite3.Connection | None]:
-    """Conexão só de leitura, ou None se o banco não existe (também usada pelos favoritos)."""
+    """Read-only connection, or None if the database does not exist (the favorites also use it)."""
     path = settings_path()
     if not path.exists():
         yield None
@@ -95,12 +95,12 @@ def reading() -> Iterator[sqlite3.Connection | None]:
 
 @contextmanager
 def writing() -> Iterator[sqlite3.Connection]:
-    """Conexão numa transação: grava tudo ou nada, um de cada vez."""
+    """Connection in a transaction: it writes all or nothing, one at a time."""
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None)
     try:
-        conn.execute("BEGIN IMMEDIATE")  # uma gravação por vez
+        conn.execute("BEGIN IMMEDIATE")  # one write at a time
         _check_version(conn, path)
         conn.execute(
             "CREATE TABLE IF NOT EXISTS revision ("
@@ -114,7 +114,7 @@ def writing() -> Iterator[sqlite3.Connection]:
         yield conn
         conn.execute("COMMIT")
     except BaseException:
-        # Se o próprio BEGIN falhou não há transação: ROLLBACK esconderia a causa.
+        # If the BEGIN itself failed there is no transaction: ROLLBACK would hide the cause.
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
@@ -137,7 +137,7 @@ def _has_table(conn: sqlite3.Connection) -> bool:
 
 
 def current() -> Revision | None:
-    """A versão mais nova, ou None se nada foi gravado."""
+    """The newest version, or None if nothing was saved."""
     with reading() as conn:
         if conn is None or not _has_table(conn):
             return None
@@ -146,7 +146,7 @@ def current() -> Revision | None:
 
 
 def get(revision_id: int) -> Revision:
-    """Uma versão pelo número; KeyError se não existe."""
+    """A version by its number; KeyError if it does not exist."""
     with reading() as conn:
         row = None
         if conn is not None and _has_table(conn):
@@ -157,7 +157,7 @@ def get(revision_id: int) -> Revision:
 
 
 def history(limit: int = 50) -> list[Revision]:
-    """As versões, da mais nova para a mais antiga."""
+    """The versions, from the newest to the oldest."""
     with reading() as conn:
         if conn is None or not _has_table(conn):
             return []
@@ -167,14 +167,14 @@ def history(limit: int = 50) -> list[Revision]:
 
 def save(data: dict[str, Any], *, source: str, expected: int | None = None) -> Revision:
     """
-    Valida e grava uma versão nova.
+    Validate and save a new version.
 
-    Dados sem `schema_version` são da versão atual. `expected`: a versão que quem
-    grava leu (0 = nenhuma); se a mais nova for outra, `Conflict`.
+    Data without `schema_version` are from the current version. `expected`: the version that the
+    caller read (0 = none); if the newest one is different, `Conflict`.
 
     Raises:
-        InvalidSettings: algum campo recusado (nada é gravado).
-        Conflict: outra gravação veio antes.
+        InvalidSettings: a field was refused (nothing is saved).
+        Conflict: a different save came first.
     """
     from emupipeline.core.config import parse
 
@@ -201,30 +201,30 @@ def _store(
             "INSERT INTO revision (saved_at, source, data, notes) VALUES (?, ?, ?, ?)",
             (saved_at, source, _text(data), _text(notes)),
         )
-        new_id = int(cur.lastrowid or 0)  # pragma: no mutate — após um INSERT nunca é None
+        new_id = int(cur.lastrowid or 0)  # pragma: no mutate — after an INSERT it is never None
     return get(new_id)
 
 
 def _text(value: Any) -> str:
-    """JSON legível (acentos como são); Path e afins viram texto."""
+    """Readable JSON (accents as they are); Path and similar types become text."""
     return json.dumps(
         value,
-        ensure_ascii=False,  # pragma: no mutate — None é falso como False
+        ensure_ascii=False,  # pragma: no mutate — None is false as False is
         default=str,
     )
 
 
 def restore(revision_id: int) -> Revision:
-    """Grava de novo os dados de uma versão antiga (vira a mais nova)."""
+    """Save the data of an old version again (it becomes the newest)."""
     old = get(revision_id)
     return save(old.data, source=f"restored from version {revision_id}")
 
 
 def import_file(path: Path) -> Revision:
     """
-    Importa um arquivo: JSON exportado ou o config.yaml antigo (que fica intocado).
+    Import a file: exported JSON or the old config.yaml (which does not change).
 
-    Arquivo sem `schema_version` é do formato mais antigo (versão 0), como sempre foi.
+    A file without `schema_version` has the oldest format (version 0), as always.
     """
     from emupipeline.core.config import parse, read_file
 
@@ -234,7 +234,7 @@ def import_file(path: Path) -> Revision:
 
 
 def export_json(dest: Path) -> Path:
-    """Grava a versão mais nova num arquivo JSON (cópia de segurança, outra máquina)."""
+    """Write the newest version to a JSON file (backup, different computer)."""
     rev = current()
     if rev is None:
         raise SettingsError("nothing to export: there is no saved configuration yet")

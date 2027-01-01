@@ -1,18 +1,18 @@
 """
-Verificação de conteúdo antes de descartar um original (EVS-WO-001, T3; decisão D2).
+Check of the contents before an original is discarded (EVS-WO-001, T3; decision D2).
 
-Cada função lê o arquivo de verdade e devolve `Verified` ou `Failed(motivo)`.
-Tamanho ou código de saída 0 não bastam: um arquivo truncado passa nos dois.
+Each function really reads the file and returns `Verified` or `Failed(reason)`. The size or the exit
+code 0 are not sufficient: a cut file passes the two.
 
-| Formato        | Como                                                            |
+| Format         | How                                                             |
 |----------------|-----------------------------------------------------------------|
-| PNG/JPEG/WebP  | ImageMagick decodifica tudo, aviso = erro (`core.imaging`)       |
-| Vídeo          | `ffprobe`: um stream de vídeo; quantos de vídeo/áudio/legenda e a duração (± 1 s) iguais aos da origem |
+| PNG/JPEG/WebP  | ImageMagick decodes all of it, warning = error (`core.imaging`) |
+| Video          | `ffprobe`: a video stream; the number of video/audio/subtitle streams and the duration (± 1 s) equal to the source |
 | CHD            | `chdman verify -i`                                              |
-| RVZ            | `dolphin-tool verify -a sha1`: o mesmo disco que a origem        |
-| CSO/ZSO        | `basic`: cabeçalho CISO/ZISO; `full`: descomprime e compara SHA-256 |
+| RVZ            | `dolphin-tool verify -a sha1`: the same disc as the source      |
+| CSO/ZSO        | `basic`: CISO/ZISO header; `full`: decompresses and compares the SHA-256 |
 
-Nunca levanta exceção: qualquer problema vira `Failed`.
+It never raises an exception: any problem becomes `Failed`.
 """
 
 from __future__ import annotations
@@ -34,12 +34,12 @@ DURATION_TOLERANCE_S = 1.0
 
 @dataclass(frozen=True)
 class Verified:
-    """O arquivo passou na verificação."""
+    """The file passed the check."""
 
     detail: str = ""
 
     def __str__(self) -> str:
-        return self.detail  # vai nas mensagens para o usuário
+        return self.detail  # goes into the messages for the user
 
     def __bool__(self) -> bool:
         return True
@@ -47,12 +47,12 @@ class Verified:
 
 @dataclass(frozen=True)
 class Failed:
-    """O arquivo não passou; `reason` explica por quê."""
+    """The file did not pass; `reason` tells why."""
 
     reason: str
 
     def __str__(self) -> str:
-        return self.reason  # vai nas mensagens para o usuário
+        return self.reason  # goes into the messages for the user
 
     def __bool__(self) -> bool:
         return False
@@ -70,19 +70,19 @@ def _tail(text: str, n: int = 200) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Imagens
+# Pictures
 # ---------------------------------------------------------------------------
 
 
 def image(path: Path) -> Result:
-    """Decodifica a imagem inteira pelo ImageMagick (core.imaging.decode_check)."""
+    """Decode the full picture with ImageMagick (core.imaging.decode_check)."""
     from emupipeline.core.imaging import decode_check
 
     return decode_check(path)
 
 
 # ---------------------------------------------------------------------------
-# Vídeo
+# Video
 # ---------------------------------------------------------------------------
 
 
@@ -105,16 +105,16 @@ def _duration(path: Path) -> float | None:
     try:
         return float(r.stdout.strip())
     except ValueError:
-        return None  # "N/A": o container não informa a duração
+        return None  # "N/A": the container does not tell the duration
 
 
-# Tipos de stream que a saída tem de manter, um a um (anexo e dados não entram: o MP4
-# não os guarda e o step optimize_videos nem os mapeia).
+# Types of stream that the output must keep, one by one (not attachments and data: MP4 cannot
+# contain them, and the step optimize_videos does not map them).
 STREAM_TYPES = ("video", "audio", "subtitle")
 
 
 def _stream_counts(path: Path) -> dict[str, int]:
-    """Quantos streams de cada tipo de STREAM_TYPES o arquivo tem."""
+    """How many streams of each type of STREAM_TYPES the file has."""
     r = _run(
         [
             binary_or_name("ffprobe"),
@@ -135,7 +135,7 @@ def _stream_counts(path: Path) -> dict[str, int]:
 
 
 def _stream_mismatch(path: Path, source: Path | None) -> str | None:
-    """Motivo para reprovar pelos streams (sem vídeo; contagem diferente da origem)."""
+    """Reason for a failure from the streams (no video; number different from the source)."""
     streams = _stream_counts(path)
     if not streams["video"]:
         return "ffprobe did not find a video stream"
@@ -149,9 +149,8 @@ def _stream_mismatch(path: Path, source: Path | None) -> str | None:
 
 def video(path: Path, source: Path | None = None) -> Result:
     """
-    Vídeo legível, com stream de vídeo; com a origem: os mesmos números de streams de
-    vídeo, áudio e legenda (uma faixa de áudio ou legenda perdida reprova) e a mesma
-    duração.
+    Readable video, with a video stream. With the source: the same numbers of video, audio, and
+    subtitle streams (a lost audio or subtitle track is a failure) and the same duration.
     """
     try:
         mismatch = _stream_mismatch(path, source)
@@ -171,12 +170,12 @@ def video(path: Path, source: Path | None = None) -> Result:
 
 
 # ---------------------------------------------------------------------------
-# Imagens de disco
+# Disc images
 # ---------------------------------------------------------------------------
 
 
 def _limit() -> int:
-    """compress.timeout_min da execução em andamento (minutos; 0 = sem limite)."""
+    """compress.timeout_min of the run in progress (minutes; 0 = no limit)."""
     from emupipeline.core.run_context import run_config
 
     return run_config().schema.compress.timeout_min
@@ -194,17 +193,18 @@ def _tool_verify(tool: str, path: Path) -> Result:
     except (OSError, subprocess.SubprocessError) as exc:
         return Failed(f"{tool} verify did not run: {exc}")
     if r.returncode != 0:
-        output = f"{r.stderr}\n{r.stdout}"  # separados: sem colar a última e a primeira palavra
+        output = f"{r.stderr}\n{r.stdout}"  # separate: the last word does not join the first one
         return Failed(f"{tool} verify: {_tail(output) or r.returncode}")
     return Verified(f"{tool} verify ok")
 
 
 def chd(path: Path, source: Path | None = None) -> Result:
     """
-    `chdman verify` (confere os hashes gravados no próprio CHD).
+    `chdman verify` (checks the hashes recorded in the CHD itself).
 
-    Com a ISO de origem e um CHD de DVD, também prova que é o mesmo disco: o SHA-1 dos
-    dados é o da ISO. No CHD de CD não há o que comparar (o setor é guardado noutro formato).
+    With the source ISO and a DVD CHD, it also proves that it is the same disc: the SHA-1 of the
+    data is the one of the ISO. A CD CHD has nothing to compare (the sector is kept in a different
+    format).
     """
     checked = _tool_verify("chdman", path)
     if not checked or source is None or source.suffix.lower() != ".iso":
@@ -213,7 +213,7 @@ def chd(path: Path, source: Path | None = None) -> Result:
 
 
 def _same_dvd(path: Path, source: Path, checked: Result) -> Result:
-    """O SHA-1 dos dados de um CHD de DVD é o da ISO? `checked` se o CHD é de CD."""
+    """Is the SHA-1 of the data of a DVD CHD the one of the ISO? `checked` if the CHD is of a CD."""
     try:
         r = _run([binary_or_name("chdman"), "info", "-i", str(path)], limits.seconds(_limit()))
         digest = re.search(r"^Data SHA1:\s+([0-9a-f]{40})", r.stdout, re.MULTILINE)
@@ -221,7 +221,7 @@ def _same_dvd(path: Path, source: Path, checked: Result) -> Result:
             return Failed("chdman info did not give the SHA-1 of the disc")
         if "Tag='DVD" not in r.stdout:
             return checked
-        ours = file_digest(source, "sha1")  # pragma: no mutate — "SHA1" é o mesmo
+        ours = file_digest(source, "sha1")  # pragma: no mutate — "SHA1" is the same
         if ours != digest[1]:
             return Failed("the disc in the CHD is different from the source")
     except subprocess.TimeoutExpired:
@@ -233,19 +233,19 @@ def _same_dvd(path: Path, source: Path, checked: Result) -> Result:
 
 def dolphin_user_dir() -> tempfile.TemporaryDirectory[str]:
     """
-    Pasta de uso do dolphin-tool (`-u`), só para uma chamada.
+    User folder of dolphin-tool (`-u`), for one call only.
 
-    Sem ela, ele cria arquivos na pasta do emulador Dolphin do usuário.
+    Without it, it makes files in the folder of the Dolphin emulator of the user.
     """
     return tempfile.TemporaryDirectory(prefix="emupipeline-dolphin-")
 
 
 def _disc_sha1(path: Path) -> str:
     """
-    SHA-1 do disco inteiro dentro de `path` (ISO, GCZ, WBFS, RVZ), pelo dolphin-tool.
+    SHA-1 of the full disc in `path` (ISO, GCZ, WBFS, RVZ), from dolphin-tool.
 
     Raises:
-        RuntimeError: ele não leu o arquivo.
+        RuntimeError: it did not read the file.
     """
     with dolphin_user_dir() as user:
         r = _run(
@@ -254,7 +254,7 @@ def _disc_sha1(path: Path) -> str:
         )
     digest = r.stdout.strip()
     if re.fullmatch("[0-9a-f]{40}", digest):
-        return digest  # mesmo que ele caia ao encerrar: a comparação decide
+        return digest  # also if it crashes at its end: the comparison decides
     if r.returncode != 0:
         raise RuntimeError(_tail(f"{r.stderr}\n{r.stdout}") or str(r.returncode))
     raise RuntimeError("did not give the SHA-1")
@@ -262,10 +262,11 @@ def _disc_sha1(path: Path) -> str:
 
 def rvz(path: Path, source: Path | None = None) -> Result:
     """
-    O disco no RVZ é o mesmo da origem (SHA-1 do conteúdo, calculado pelo dolphin-tool).
+    The disc in the RVZ is the same as the source (SHA-1 of the contents, calculated by
+    dolphin-tool).
 
-    O código de saída não serve: o `dolphin-tool verify` sai com 0 até para um RVZ
-    corrompido no meio.
+    The exit code is not usable: `dolphin-tool verify` ends with 0 also for an RVZ that is damaged
+    in the middle.
     """
     if source is None:
         return Failed("the check of an RVZ needs the source file")
@@ -285,7 +286,8 @@ def rvz(path: Path, source: Path | None = None) -> Result:
 
 
 def _same_when_decompressed(path: Path, source: Path) -> Result:
-    """Descomprime o CSO/ZSO num temporário ao lado e compara o SHA-256 com o da origem."""
+    """Decompress the CSO/ZSO to a temporary file next to it and compare the SHA-256 with the
+    source."""
     with tempfile.TemporaryDirectory(prefix=".verify_", dir=path.parent) as tmp:
         raw = Path(tmp) / "raw.iso"
         try:
@@ -304,10 +306,10 @@ def _same_when_decompressed(path: Path, source: Path) -> Result:
     return Verified("decompressed = source (SHA-256)")
 
 
-def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
+def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:  # noqa: PLR0911 — long function that existed; a split needs tests for each branch (pending)
     """
-    CSO/ZSO. `basic`: cabeçalho e tamanho. `full`: descomprime para um arquivo
-    temporário e compara o SHA-256 com a origem.
+    CSO/ZSO. `basic`: header and size. `full`: decompresses to a temporary file and compares the
+    SHA-256 with the source.
     """
     try:
         with path.open("rb") as fh:
@@ -329,7 +331,7 @@ def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Resu
 
 
 def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str = "basic") -> Result:
-    """Despacha pelo formato de saída do step de compressão."""
+    """Select the check from the output format of the compression step."""
     if fmt == "chd":
         return chd(path, source)
     if fmt == "rvz":
@@ -339,21 +341,21 @@ def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str =
     return Failed(f"there is no check for this format: {fmt}")
 
 
-_TAIL = 64 * 1024  # onde procurar o fim da imagem (alguns programas gravam algo depois dele)
+_TAIL = 64 * 1024  # where to search for the end of the picture (some programs write data after it)
 
 
 def quick_problem(path: Path) -> str | None:
     """
-    Por que o arquivo não pode ser uma imagem inteira (None: parece uma).
+    Why the file cannot be a complete picture (None: it looks like one).
 
-    Só lê o começo e o fim: acha o vazio, a página da internet salva como .png e o
-    download cortado. Um estrago no meio só a leitura inteira acha (`imaging.decode_check`).
+    It reads only the start and the end: it finds an empty file, a web page saved as .png, and a cut
+    download. Only the full read finds damage in the middle (`imaging.decode_check`).
     """
     try:
         with path.open("rb") as fh:
             head = fh.read(12)
             size = fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, size - _TAIL))  # pragma: no mutate — 1: o começo já está em head
+            fh.seek(max(0, size - _TAIL))  # pragma: no mutate — 1: the start is already in head
             tail = fh.read()
     except OSError as exc:
         return f"cannot read it: {exc}"

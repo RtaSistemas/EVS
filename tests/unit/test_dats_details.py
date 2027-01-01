@@ -1,4 +1,4 @@
-"""dats/store.py: o que a mutação mostrou que faltava provar (mutation_gate.sh, EVS-WO-008)."""
+"""dats/store.py: what the mutation showed that was not proved (mutation_gate.sh, EVS-WO-008)."""
 
 from __future__ import annotations
 
@@ -48,8 +48,12 @@ class TestNameLimits:
             store._valid_name("x" * 197 + ".dat")
 
     def test_two_dots_in_a_row_are_refused(self) -> None:
-        with pytest.raises(store.DatError):
+        with pytest.raises(store.DatError) as refused:
             store._valid_name("a..b.dat")
+        assert str(refused.value) == (
+            "this name is not valid: 'a..b.dat' (letters, numbers, space, and ()[].,'&+_-!~; "
+            "it ends in .dat or .xml)"
+        )
 
 
 class TestListAndCheck:
@@ -162,7 +166,7 @@ class TestFetchDetails:
         (dest,) = seen
         assert dest.parent.parent == dats.root
         assert dest.parent.name.startswith(".download-") and dest.name == "download"
-        assert not dest.parent.exists()  # limpo no fim
+        assert not dest.parent.exists()  # clean at the end
 
     def test_a_bad_file_is_named_in_the_refusal(self, dats: store.DatStore, net: Net) -> None:
         net.files[_url()] = b"this is not xml"
@@ -276,7 +280,7 @@ GOOD = {"source": "fbneo", "name": "a.dat", "sha256": "0", "path": "fbneo/a.dat"
 
 
 class TestMalformedLockEntries:
-    """Uma linha estragada no dats.lock.json fazia `dats status` imprimir "✗ path" e sair 2."""
+    """A damaged line in dats.lock.json made `dats status` print "✗ path" and end with 2."""
 
     @staticmethod
     def _lock(dats: store.DatStore, entries: dict[str, Any]) -> None:
@@ -332,7 +336,7 @@ class TestMalformedLockEntries:
             GOOD,
             {**GOOD, "games": 3, "dat_version": "1", "fetched_at": "x"},
             {**GOOD, "path": "fbneo/sub/a.dat"},
-            {**GOOD, "path": "a..b.dat"},  # ".." só como pasta é fuga
+            {**GOOD, "path": "a..b.dat"},  # ".." only as a folder goes out
         ],
     )
     def test_good_entries_are_read(self, dats: store.DatStore, entry: Any) -> None:
@@ -385,7 +389,8 @@ class TestMalformedLockEntries:
 
 
 class TestSpaceBeforeWriting:
-    """O espaço era conferido só depois de baixar e de descompactar até 2 GB na pasta."""
+    """The space was checked only after the download and after up to 2 GB were extracted to the
+    folder."""
 
     URL = "https://github.com/mamedev/mame/releases/download/mame0271/mame0271lx.zip"
 
@@ -437,11 +442,11 @@ class TestSpaceBeforeWriting:
         monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + 100)
         net.assets = self._asset(100)
         net.files[self.URL] = _zip({"mame0271.xml": b"y" * 101})
-        with pytest.raises(space.NotEnoughSpace) as info:  # o membro (101) já não cabe
+        with pytest.raises(space.NotEnoughSpace) as info:  # the member (101) does not fit
             dats.fetch(MAME)
         assert self.URL in net.asked
         assert "101 B necessary" in str(info.value)
-        assert [p.name for p in dats.root.iterdir()] == []  # nada extraído ficou
+        assert [p.name for p in dats.root.iterdir()] == []  # nothing extracted is left
 
     def test_no_space_for_the_member_extracts_nothing(
         self, dats: store.DatStore, net: Net, monkeypatch: pytest.MonkeyPatch
@@ -495,7 +500,7 @@ class TestSpaceBeforeWriting:
 class TestUnreadableLock:
     @pytest.mark.parametrize("content", ["{broken", "[]", '{"entries": ["x"]}'])
     def test_status_says_so(self, dats: store.DatStore, content: str) -> None:
-        """Antes: "Nenhum DAT baixado ainda", com os DATs na pasta."""
+        """Before: "No DAT downloaded yet", with the DATs in the folder."""
         dats.root.mkdir(parents=True)
         dats.lock_path.write_text(content, encoding="utf-8")
         (row,) = dats.status()

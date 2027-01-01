@@ -1,15 +1,15 @@
 """
-Onde está cada ferramenta externa.
+Where each external tool is.
 
-Ordem de busca de um executável:
-  1. configuração — tools.<id>.path (se não existir: erro, sem procurar outro);
-  2. instalação gerenciada pelo EmuPipeline (~/.local/opt/emupipeline/tools e
-     /opt/emupipeline/tools), lida de installed.json;
-  3. instalações manuais conhecidas (ex.: /opt/ffmpeg/ffmpeg, feitas por scripts);
-  4. PATH, com o nome e os apelidos do executável.
+Sequence of the search for an executable:
+  1. configuration — tools.<id>.path (if it does not exist: an error, no other search);
+  2. installation that EmuPipeline manages (~/.local/opt/emupipeline/tools and
+     /opt/emupipeline/tools), read from installed.json;
+  3. known manual installations (example: /opt/ffmpeg/ffmpeg, made by scripts);
+  4. PATH, with the name and the other names of the executable.
 
-Os steps chamam `binary_path("ffmpeg")` em vez de `shutil.which("ffmpeg")`.
-Assim uma ferramenta instalada pelo EmuPipeline funciona mesmo sem o link no PATH.
+The steps call `binary_path("ffmpeg")`, not `shutil.which("ffmpeg")`. Thus a tool that EmuPipeline
+installed operates also without the link in the PATH.
 """
 
 from __future__ import annotations
@@ -30,22 +30,22 @@ from emupipeline.tools.manifest import TOOLS, Binary, ToolSpec, get_tool, tool_f
 SYSTEM_ROOT = Path("/opt/emupipeline/tools")
 SYSTEM_BIN = Path("/usr/local/bin")
 INSTALLED_FILE = "installed.json"
-LOCK_FILE = "tools.lock.json"  # SHA-256 do que foi instalado (WO-001 T9)
-ROOTS_ENV = "EMUPIPELINE_TOOLS_ROOTS"  # lista separada por ":" (testes e casos especiais)
+LOCK_FILE = "tools.lock.json"  # SHA-256 of what was installed (WO-001 T9)
+ROOTS_ENV = "EMUPIPELINE_TOOLS_ROOTS"  # list separated by ":" (tests and special cases)
 
 
 def user_root() -> Path:
-    """Pasta gerenciada do usuário (~/.local/opt/emupipeline/tools)."""
+    """Managed folder of the user (~/.local/opt/emupipeline/tools)."""
     return Path.home() / ".local" / "opt" / "emupipeline" / "tools"
 
 
 def user_bin() -> Path:
-    """Pasta de links do usuário (~/.local/bin)."""
+    """Folder of links of the user (~/.local/bin)."""
     return Path.home() / ".local" / "bin"
 
 
 def managed_roots() -> list[Path]:
-    """Pastas gerenciadas, da mais específica (usuário) para a do sistema."""
+    """Managed folders, from the most specific (user) to the one of the system."""
     env = os.environ.get(ROOTS_ENV)
     if env:
         return [Path(p) for p in env.split(os.pathsep) if p]
@@ -53,7 +53,8 @@ def managed_roots() -> list[Path]:
 
 
 def read_installed(root: Path) -> dict[str, Any]:
-    """Conteúdo de <root>/installed.json ({"tools": {...}}). Vazio se não existir ou estiver ruim."""
+    """Contents of <root>/installed.json ({"tools": {...}}). Empty if it does not exist or is
+    damaged."""
     try:
         data = json.loads((root / INSTALLED_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -65,38 +66,38 @@ def read_installed(root: Path) -> dict[str, Any]:
 
 @dataclass(frozen=True, slots=True)
 class Located:
-    """Resultado da busca por um executável."""
+    """Result of the search for an executable."""
 
     binary: str
     path: Path | None
     origin: str | None  # config | managed | legacy | path | None
-    root: Path | None = None  # pasta gerenciada, quando origin == "managed"
+    root: Path | None = None  # managed folder, when origin == "managed"
     note: str = ""
 
 
 @dataclass(slots=True)
 class ToolStatus:
-    """Situação de uma ferramenta."""
+    """Status of a tool."""
 
     tool: ToolSpec
     binaries: dict[str, Located] = field(default_factory=dict)
     version: str | None = None
     version_ok: bool = True
-    managed_version: str | None = None  # versão registrada em installed.json
+    managed_version: str | None = None  # version recorded in installed.json
 
     @property
     def found(self) -> bool:
-        """True se todos os executáveis da ferramenta foram achados."""
+        """True if all the executables of the tool were found."""
         return all(b.path is not None for b in self.binaries.values())
 
     @property
     def origin(self) -> str | None:
-        """Origem do executável principal."""
+        """Origin of the main executable."""
         return self.binaries[self.tool.primary.name].origin
 
     @property
     def path(self) -> Path | None:
-        """Caminho do executável principal."""
+        """Path of the main executable."""
         return self.binaries[self.tool.primary.name].path
 
 
@@ -105,7 +106,7 @@ def _is_exec(path: Path) -> bool:
 
 
 def _config_value(tool: ToolSpec) -> str | None:
-    """tools.<id>.path do config, se houver."""
+    """tools.<id>.path of the config, if there is one."""
     try:
         from emupipeline.core.config import get_config
 
@@ -118,11 +119,11 @@ def _config_value(tool: ToolSpec) -> str | None:
 
 def _configured(binary: Binary, tool: ToolSpec) -> Located | None:
     """
-    O que tools.<id>.path escolhe, ou None (não há, ou é o nome de sempre).
+    What tools.<id>.path selects, or None (there is none, or it is the usual name).
 
-    Sem fallback (D13): o que o usuário escolheu e não existe é "não achado", com o motivo.
-    O campo é do executável principal. Os outros da ferramenta (ffprobe) são procurados ao
-    lado dele; se não estão lá, como sempre.
+    No fallback (D13): what the user selected and does not exist is "not found", with the reason.
+    The field is for the main executable. The others of the tool (ffprobe) are searched next to it;
+    if they are not there, as usual.
     """
     value = _config_value(tool)
     if not value:
@@ -147,8 +148,8 @@ def _configured(binary: Binary, tool: ToolSpec) -> Located | None:
     return Located(binary.name, None, "config", note=f"tools.{tool.id}.path {why}")
 
 
-def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
-    """Procura um executável na ordem config → gerenciada → manual → PATH."""
+def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR0912 — long function that existed; a split needs tests for each branch (pending)
+    """Search for an executable in the sequence config → managed → manual → PATH."""
     names = [binary.name, *binary.aliases]
     note = ""
 
@@ -180,7 +181,7 @@ def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR
 
 
 def installed_data_dir(tool_id: str, name: str) -> Path | None:
-    """Pasta `name` da versão instalada de `tool_id` (ex.: modelos do upscayl), ou None."""
+    """Folder `name` of the installed version of `tool_id` (example: models of upscayl), or None."""
     for root in managed_roots():
         if isinstance(read_installed(root)["tools"].get(tool_id), dict):
             folder = root / tool_id / "current" / name
@@ -191,9 +192,9 @@ def installed_data_dir(tool_id: str, name: str) -> Path | None:
 
 def binary_path(name: str) -> str | None:
     """
-    Caminho de um executável conhecido (ffmpeg, igir, chdman, 7zz…), ou None.
+    Path of a known executable (ffmpeg, igir, chdman, 7zz…), or None.
 
-    Para nomes fora do manifesto, usa só o PATH.
+    For names that are not in the manifest, use only the PATH.
     """
     tool = tool_for_binary(name)
     if tool is None:
@@ -204,12 +205,12 @@ def binary_path(name: str) -> str | None:
 
 
 def binary_or_name(name: str) -> str:
-    """Caminho do executável, ou o próprio nome se não for achado (o erro aparece ao rodar)."""
+    """Path of the executable, or its name if it is not found (the error comes at the run)."""
     return binary_path(name) or name
 
 
 # ---------------------------------------------------------------------------
-# Versão
+# Version
 # ---------------------------------------------------------------------------
 
 _version_cache: dict[tuple[str, int, int, int], str | None] = {}
@@ -218,10 +219,10 @@ _version_lock = threading.Lock()
 
 def read_version(tool: ToolSpec, path: Path) -> str | None:
     """
-    Versão lida do próprio executável. Nunca levanta.
+    Version read from the executable itself. It never raises.
 
-    Cache pelo arquivo de verdade: caminho resolvido (`current` muda de versão sem
-    mudar o caminho), data em ns, inode e tamanho (o npm dá a todos a mesma data).
+    The cache uses the real file: resolved path (`current` changes the version and not the path),
+    date in ns, inode, and size (npm gives the same date to all).
     """
     try:
         st = path.stat()
@@ -244,7 +245,7 @@ def read_version(tool: ToolSpec, path: Path) -> str | None:
 
 
 def version_ge(version: str, minimum: str) -> bool:
-    """'7.1.2-35' >= '7.0'? Versões que não dá para ler contam como compatíveis."""
+    """'7.1.2-35' >= '7.0'? Versions that are not readable count as compatible."""
 
     def parse(s: str) -> tuple[int, ...]:
         return tuple(int(x) for x in re.findall(r"\d+", s)[:3])
@@ -254,7 +255,7 @@ def version_ge(version: str, minimum: str) -> bool:
 
 
 def tool_status(tool_id: str, *, with_version: bool = True) -> ToolStatus:
-    """Situação de uma ferramenta: onde estão os executáveis e qual a versão."""
+    """Status of a tool: where the executables are, and the version."""
     tool = get_tool(tool_id)
     status = ToolStatus(tool=tool)
     for binary in tool.binaries:
@@ -273,10 +274,10 @@ def tool_status(tool_id: str, *, with_version: bool = True) -> ToolStatus:
 
 def missing_tool(tool_id: str) -> str | None:
     """
-    Por que a ferramenta não pode ser usada, com a instrução de instalação (D13); None se achada.
+    Why the tool cannot be used, with the installation instruction (D13); None if it was found.
 
-    Ex.: "ImageMagick 7 (magick) não encontrado. Instale com: emupipeline tools install
-    imagemagick". Ferramenta que o programa não instala: o comando do pacote do sistema.
+    Example: "ImageMagick 7 (magick) was not found. Install it with: emupipeline tools install
+    imagemagick". For a tool that the program does not install: the command of the system package.
     """
     status = tool_status(tool_id, with_version=False)
     if status.found:
@@ -288,11 +289,12 @@ def missing_tool(tool_id: str) -> str | None:
         hint = f"Install it with: emupipeline tools install {tool.id}"
     else:
         hint = "Install it with the system: " + "; ".join(tool.packages.values())
-    # "chdman (chdman)" repetiria o nome: o binário só entre parênteses quando é outro.
+    # "chdman (chdman)" would repeat the name: the program is in parentheses only when it is
+    # different.
     name = tool.label if missing == tool.label else f"{tool.label} ({missing})"
     return " ".join([f"Cannot find {name}.", *notes, hint])
 
 
 def all_status(*, with_version: bool = True) -> list[ToolStatus]:
-    """Situação de todas as ferramentas do manifesto."""
+    """Status of all the tools of the manifest."""
     return [tool_status(t.id, with_version=with_version) for t in TOOLS]

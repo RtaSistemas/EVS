@@ -1,4 +1,4 @@
-"""Testes para emupipeline.tools.sources (rede simulada)."""
+"""Tests for emupipeline.tools.sources (simulated network)."""
 
 from __future__ import annotations
 
@@ -157,7 +157,7 @@ class TestHelpers:
 
 
 class _Body:
-    """Resposta HTTP simulada para urlopen (`with`, headers, read em pedaços)."""
+    """Simulated HTTP answer for urlopen (`with`, headers, read in pieces)."""
 
     def __init__(self, data: bytes, length: bool = True) -> None:
         import io
@@ -176,7 +176,7 @@ class _Body:
 
 
 class TestDownloadFile:
-    """Um só lugar para baixar um arquivo (ferramentas e DATs): D14."""
+    """One place only to download a file (tools and DATs): D14."""
 
     def test_writes_the_file_atomically(self, tmp_path: Path) -> None:
         dest = tmp_path / "sub" / "a.bin"
@@ -232,7 +232,8 @@ class TestDownloadFile:
         assert list(tmp_path.iterdir()) == []
 
     def test_a_server_that_sends_more_than_it_said_is_cut(self, tmp_path: Path) -> None:
-        """Content-Length diz 1 MB e o servidor manda sem parar: o disco não enche."""
+        """Content-Length tells 1 MB and the server sends without end: the disk does not become
+        full."""
 
         class Endless(_Body):
             def read(self, n: int = -1) -> bytes:
@@ -249,7 +250,7 @@ class TestDownloadFile:
         assert list(tmp_path.iterdir()) == []
 
     def test_a_little_over_the_hint_is_fine(self, tmp_path: Path) -> None:
-        """size_hint é estimativa (versão nova pode ser um pouco maior)."""
+        """size_hint is an estimate (a new version can be a little larger)."""
         body = _Body(b"z" * 1000, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
             src_mod.download_file("https://example/a", tmp_path / "a", size_hint=900)
@@ -261,7 +262,7 @@ class TestDownloadFile:
 
 
 class TestLatestAsset:
-    """Achar o arquivo de uma release do GitHub: ferramentas e DATs usam o mesmo código."""
+    """Find the file of a GitHub release: tools and DATs use the same code."""
 
     def _patch(self, releases: Any) -> Any:
         return patch.object(src_mod, "fetch_json", return_value=releases)
@@ -309,15 +310,15 @@ class TestLatestAsset:
             src_mod.latest_asset("o/r", re.compile("x"))
 
 
-_REAL_URLOPEN = src_mod.urllib.request.urlopen  # antes do guarda de rede do conftest
+_REAL_URLOPEN = src_mod.urllib.request.urlopen  # before the network guard of the conftest
 _REAL_OPENER_OPEN = src_mod.urllib.request.OpenerDirector.open
 
 
 class _FakeNet:
-    """Rede simulada dentro do urllib: as rotas respondem, o resto do urllib é o real.
+    """Simulated network in urllib: the routes answer, the rest of urllib is real.
 
-    Cada rota é (código, cabeçalhos, corpo). `seen` guarda (url, Authorization) de
-    cada pedido que chegou à "rede".
+    Each route is (code, headers, body). `seen` keeps (url, Authorization) of each request that got
+    to the "network".
     """
 
     def __init__(self, routes: dict[str, tuple[int, dict[str, str], bytes]]) -> None:
@@ -336,7 +337,7 @@ class _FakeNet:
             for k, v in headers.items():
                 msg[k] = v
             resp = urllib.response.addinfourl(io.BytesIO(body), msg, req.full_url, code)
-            resp.msg = "Found" if code != 200 else "OK"  # type: ignore[attr-defined]  # — o urllib lê .msg
+            resp.msg = "Found" if code != 200 else "OK"  # type: ignore[attr-defined]  # — urllib reads .msg
             return resp
 
         class FakeHTTPS(urllib.request.HTTPSHandler):
@@ -366,7 +367,7 @@ class _FakeNet:
 
 
 class TestRedirects:
-    """Redirecionamento só para HTTPS; o token não vai para outro endereço (D14)."""
+    """A redirect only to HTTPS; the token does not go to a different address (D14)."""
 
     API = "https://api.github.com/repos/x/y/releases"
 
@@ -375,7 +376,7 @@ class TestRedirects:
         net.install(monkeypatch)
         with pytest.raises(SourceError, match="HTTPS"):
             src_mod.fetch_text(self.API)
-        assert [url for url, _ in net.seen] == [self.API]  # o http nunca foi pedido
+        assert [url for url, _ in net.seen] == [self.API]  # the http was never requested
 
     def test_a_download_redirected_to_ftp_leaves_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -386,7 +387,7 @@ class TestRedirects:
         with pytest.raises(SourceError, match="HTTPS"):
             src_mod.download_file(url, tmp_path / "x.tgz")
         assert list(tmp_path.iterdir()) == []
-        assert [u for u, _ in net.seen] == [url]  # o ftp nunca foi pedido
+        assert [u for u, _ in net.seen] == [url]  # the ftp was never requested
 
     def test_the_token_is_not_sent_to_another_host(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GITHUB_TOKEN", "t0k")
@@ -416,7 +417,7 @@ class TestRedirects:
 
 
 class TestIncompleteDownloads:
-    """Corpo menor que o anunciado, conexão cortada no meio, Ctrl-C: nada fica pela metade."""
+    """Body smaller than announced, connection cut in the middle, Ctrl-C: nothing stays half done."""
 
     def test_a_short_body_with_a_known_length_is_an_error(self, tmp_path: Path) -> None:
         body = _Body(b"x" * 500)
@@ -430,7 +431,7 @@ class TestIncompleteDownloads:
         assert list(tmp_path.iterdir()) == []
 
     def test_a_short_body_against_the_hint_alone_is_fine(self, tmp_path: Path) -> None:
-        """size_hint é estimativa: só o Content-Length do servidor é exigido."""
+        """size_hint is an estimate: only the Content-Length of the server is enforced."""
         body = _Body(b"x" * 500, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
             src_mod.download_file("https://example/a", tmp_path / "a", size_hint=1000)

@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.cli (comando `emupipeline catalog`)."""
+"""Tests for emupipeline.catalog.cli (command `emupipeline catalog`)."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ class TestCommands:
     def test_scan_refused_while_another_scan_holds_the_catalog(
         self, tmp_path: Path, library: Path, capsys: Any
     ) -> None:
-        """O painel roda o mesmo comando: o lock do terminal vale para os dois."""
+        """The panel runs the same command: the lock of the terminal is valid for the two."""
         import fcntl
         import os
 
@@ -88,10 +88,10 @@ class TestCommands:
     def test_non_utf8_paths_are_printed_escaped(
         self, tmp_path: Path, library: Path, strict_stdio: Any
     ) -> None:
-        """Antes: pasta ou DAT com nome latin-1 derrubava o comando no print."""
+        """Before: a folder or DAT with a latin-1 name stopped the command at the print."""
         import os
 
-        root = library.rename(library.with_name(os.fsdecode(b"games (c\xf3pia)")))
+        root = library.rename(library.with_name(os.fsdecode(b"games (c\xf3py)")))
         bad = tmp_path / os.fsdecode(b"bad\xe9.dat")
         bad.write_text("<datafile>", encoding="utf-8")
         with strict_stdio() as read:
@@ -99,16 +99,16 @@ class TestCommands:
             assert run("--db", db, "scan", str(root), "--device", "d", "--dry-run") == 0
             assert run("--db", str(tmp_path / "c.db"), "import-dat", str(bad)) == 1
         out, err = read()
-        assert "games (c\\xf3pia)" in out
+        assert "games (c\\xf3py)" in out
         assert "bad\\xe9.dat" in err
 
     def test_real_scan_of_non_utf8_names_and_listing(
         self, tmp_path: Path, library: Path, strict_stdio: Any
     ) -> None:
-        """Antes: a varredura real quebrava no SQLite (surrogates not allowed)."""
+        """Before: the real scan failed in SQLite (surrogates not allowed)."""
         import os
 
-        root = library.rename(library.with_name(os.fsdecode(b"games (c\xf3pia)")))
+        root = library.rename(library.with_name(os.fsdecode(b"games (c\xf3py)")))
         gb = root / "Emulation" / "roms" / os.fsdecode(b"gb-pok\xe9mon")
         gb.mkdir(parents=True)
         (gb / os.fsdecode(b"Pok\xe9mon.gb")).write_bytes(b"pk")
@@ -119,8 +119,8 @@ class TestCommands:
             assert run("--db", db, "devices") == 0
             assert run("--db", db, "status") == 0
         out, _err = read()
-        assert "games (c\\xf3pia)" in out  # devices: a pasta, escapada
-        assert "gbpokémon" in out  # status: o sistema (Latin-1 lido como texto)
+        assert "games (c\\xf3py)" in out  # devices: the folder, escaped
+        assert "gbpokémon" in out  # status: the system (latin-1 read as text)
 
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2
@@ -167,8 +167,8 @@ class TestSettings:
     def test_without_config_needs_db(
         self, monkeypatch: Any, tmp_path: Path, capsys: Any, command: list[str]
     ) -> None:
-        """Nada configurado: código 2, como os outros casos (antes, SystemExit com texto = 1)."""
-        # Banco de configurações vazio: get_config() levanta NotConfigured (EVS-WO-006).
+        """Nothing configured: code 2, as in the other cases (before, SystemExit with a text = 1)."""
+        # Empty settings database: get_config() raises NotConfigured (EVS-WO-006).
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         assert catalog_cli._settings(None).db is None
         assert run(*command) == 2
@@ -178,9 +178,9 @@ class TestSettings:
     def test_invalid_config_is_reported_not_ignored(
         self, monkeypatch: Any, tmp_path: Path, capsys: Any
     ) -> None:
-        """ConfigError é SystemExit: antes era engolido e o catálogo usava os padrões."""
+        """ConfigError is a SystemExit: before, it was hidden and the catalog used the defaults."""
         bad = tmp_path / "config.yaml"
-        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
+        bad.write_text("videos: {crf: much}\n", encoding="utf-8")
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
         assert run("--db", str(tmp_path / "c.db"), "init") == 2

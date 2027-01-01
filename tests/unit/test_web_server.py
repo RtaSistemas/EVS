@@ -1,7 +1,7 @@
 """
-Testes para emupipeline.web.server (API do painel web).
+Tests for emupipeline.web.server (API of the web panel).
 
-Usam o TestClient do FastAPI. Pulados se o extra [web] não estiver instalado.
+They use the TestClient of FastAPI. Skipped if the extra [web] is not installed.
 """
 
 from __future__ import annotations
@@ -16,12 +16,12 @@ import pytest
 pytest.importorskip("fastapi", reason="the extra [web] is not installed")
 pytest.importorskip("httpx", reason="httpx is not installed")
 
-from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
+from fastapi.testclient import TestClient  # noqa: E402 — importorskip before the import
 
-from emupipeline.web.runner import (  # noqa: E402 — importorskip antes do import
+from emupipeline.web.runner import (  # noqa: E402 — importorskip before the import
     JobManager,
 )
-from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
+from emupipeline.web.server import create_app  # noqa: E402 — importorskip before the import
 
 
 @pytest.fixture
@@ -29,13 +29,13 @@ def client(config_factory) -> Any:
     config_factory()
     manager = JobManager()
     with TestClient(create_app(manager)) as c:
-        c.manager = manager  # type: ignore[attr-defined]  # — atributo extra no TestClient do teste
+        c.manager = manager  # type: ignore[attr-defined]  # — extra attribute on the TestClient of the test
         yield c
     manager.wait(5)
 
 
 # ---------------------------------------------------------------------------
-# Informação
+# Information
 # ---------------------------------------------------------------------------
 
 
@@ -52,7 +52,7 @@ class TestInfo:
         assert paths["output_xml"]["status"] == "pending"
 
     def test_an_output_folder_is_not_reported_as_a_problem(self, client, tmp_project: Path) -> None:
-        """O programa cria a pasta de saída: vermelho ali parecia erro de configuração."""
+        """The program makes the output folder: red there looked like a configuration error."""
         import shutil
 
         shutil.rmtree(tmp_project / "output")
@@ -70,7 +70,7 @@ class TestInfo:
     def test_info_without_any_config_says_not_configured(
         self, client, tmp_path: Path, monkeypatch
     ) -> None:
-        """Sem configuração o painel abre na tela de Configurações (EVS-WO-006)."""
+        """Without a configuration the panel opens on the Settings screen (EVS-WO-006)."""
         from emupipeline.core.config import reset_config
 
         monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
@@ -83,7 +83,7 @@ class TestInfo:
         data = client.get("/api/steps").json()
         ids = {s["id"] for s in data["steps"]}
         assert {"dat_split", "compare_folders", "image_normalize"} <= ids
-        assert "clean_originals" not in ids  # step 14 saiu (EVS-WO-005)
+        assert "clean_originals" not in ids  # step 14 was removed (EVS-WO-005)
 
     def test_in_place_steps_say_where_the_old_file_goes(self, client) -> None:
         steps = {s["id"]: s for s in client.get("/api/steps").json()["steps"]}
@@ -91,7 +91,7 @@ class TestInfo:
                         "optimize_videos"):  # fmt: skip
             assert any(".emupipeline-original" in w for w in steps[step_id]["warnings"]), step_id
         assert steps["compare_folders"]["warnings"] == []
-        (dats,) = steps["dat_split"]["warnings"]  # grava DATs, não "ROMs, imagens e vídeos"
+        (dats,) = steps["dat_split"]["warnings"]  # it writes DATs, not "ROMs, pictures, and videos"
         assert "DATs" in dats and ".emupipeline-original" in dats
         (roms,) = steps["rom_manager"]["warnings"]
         assert "only read" in roms and ".emupipeline-original" in roms
@@ -106,7 +106,7 @@ class TestInfo:
         assert lacks()["rom_manager"] == ["paths.dat_file"]
         shutil.rmtree(tmp_project / "source" / "roms")
         assert lacks()["rom_manager"] == ["paths.input_roms", "paths.dat_file"]
-        assert lacks()["ports_launchers"] == ["ports.source_dir"]  # não configurado
+        assert lacks()["ports_launchers"] == ["ports.source_dir"]  # not configured
         labels = {s["id"]: s["missing_paths"] for s in client.get("/api/steps").json()["steps"]}
         assert labels["dat_split"] == [{"key": "paths.dat_file", "label": "Master DAT"}]
 
@@ -124,9 +124,9 @@ class TestInfo:
             data = client.get("/api/env").json()
         names = {t["name"] for t in data["tools"]}
         assert {"ffmpeg", "igir"} <= names
-        assert data["critical"] is True  # ffmpeg é obrigatório e não foi achado
+        assert data["critical"] is True  # ffmpeg is mandatory and was not found
         upscayl = next(t for t in data["tools"] if t["name"] == "upscayl")
-        assert upscayl["needed_for"] == "Enlarge pictures"  # o nome da tela
+        assert upscayl["needed_for"] == "Enlarge pictures"  # the name of the screen
 
     def test_reload_config(self, client) -> None:
         r = client.post("/api/config/reload")
@@ -135,7 +135,7 @@ class TestInfo:
 
 
 # ---------------------------------------------------------------------------
-# Configurações (EVS-WO-006)
+# Settings (EVS-WO-006)
 # ---------------------------------------------------------------------------
 
 
@@ -145,8 +145,8 @@ class TestSettings:
 
         data = client.get("/api/settings").json()
         assert data["revision"] == settings.current().id
-        assert data["values"]["videos"]["crf"] == 28  # o que está gravado
-        assert data["effective"]["scan"]["recursive"] is True  # o que vale (com padrões)
+        assert data["values"]["videos"]["crf"] == 28  # what is saved
+        assert data["effective"]["scan"]["recursive"] is True  # what is valid (with defaults)
         crf = data["schema"]["$defs"]["VideosConfig"]["properties"]["crf"]
         assert (crf["minimum"], crf["maximum"]) == (0, 51)
         assert "global" in data["schema"]["properties"]
@@ -162,11 +162,11 @@ class TestSettings:
         assert r.status_code == 200
         assert r.json()["revision"] == before["revision"] + 1
         assert settings.current().source == "panel"
-        assert get_config().get("videos", "crf") == 22  # próximas execuções
+        assert get_config().get("videos", "crf") == 22  # next runs
 
     @pytest.mark.parametrize("route", ["save", "restore", "reload"])
     def test_new_config_is_applied_under_the_start_lock(self, client, route: str) -> None:
-        """Uma tarefa que começasse no meio teria os handlers de log fechados."""
+        """A task that started in the middle would have its log handlers closed."""
         from emupipeline.core import settings
 
         held: list[bool] = []
@@ -180,7 +180,7 @@ class TestSettings:
                 payload = {"values": before["values"], "expected": before["revision"]}
                 r = client.post("/api/settings", json=payload)
             elif route == "restore":
-                revision = settings.current().id  # type: ignore[union-attr]  # — já gravado
+                revision = settings.current().id  # type: ignore[union-attr]  # — already saved
                 r = client.post("/api/settings/restore", json={"revision": revision})
             else:
                 r = client.post("/api/config/reload")
@@ -195,7 +195,7 @@ class TestSettings:
         r = client.post("/api/settings", json={"values": values, "expected": before["revision"]})
         assert r.status_code == 422
         fields = {e["field"] for e in r.json()["errors"]}
-        assert fields == {"videos.crf"}  # o schema recusa antes das guardas de caminho
+        assert fields == {"videos.crf"}  # the schema refuses before the path guards
         assert client.get("/api/settings").json()["revision"] == before["revision"]
 
     def test_bad_breaker_override_is_refused_field_by_field(self, client) -> None:
@@ -213,7 +213,9 @@ class TestSettings:
         before = client.get("/api/settings").json()
         body = {"values": before["values"], "expected": before["revision"]}
         assert client.post("/api/settings", json=body).status_code == 200
-        r = client.post("/api/settings", json=body)  # mesma versão lida: outra gravação veio antes
+        r = client.post(
+            "/api/settings", json=body
+        )  # same version that was read: a different save came first
         assert r.status_code == 409
 
     def test_first_save_on_an_empty_database(self, client, tmp_path: Path, monkeypatch) -> None:
@@ -253,7 +255,7 @@ class TestSettings:
 
 
 class TestFolderPicker:
-    """Escolher pasta no painel: lista só subpastas, sem as ocultas."""
+    """Select a folder in the panel: it lists only subfolders, without the hidden ones."""
 
     def test_lists_subfolders(self, client, tmp_path: Path) -> None:
         root = tmp_path / "select"
@@ -266,7 +268,7 @@ class TestFolderPicker:
         assert data["dirs"] == ["Bios", "roms"]
 
     def test_files_and_hidden_are_opt_in(self, client, tmp_path: Path) -> None:
-        root = tmp_path / "escolha2"
+        root = tmp_path / "choice2"
         (root / "folder").mkdir(parents=True)
         (root / ".hidden").mkdir()
         (root / "a.dat").write_text("x", encoding="utf-8")
@@ -313,7 +315,7 @@ class TestFolderPicker:
 
 
 # ---------------------------------------------------------------------------
-# Execução
+# Run
 # ---------------------------------------------------------------------------
 
 
@@ -369,7 +371,7 @@ class TestRun:
 
 
 # ---------------------------------------------------------------------------
-# Eventos (SSE)
+# Events (SSE)
 # ---------------------------------------------------------------------------
 
 
@@ -402,7 +404,7 @@ class TestEvents:
         assert f"id: {client.manager.events.instance}:1\n" in r.text
 
     def test_cursor_from_previous_server_replays_everything(self, client) -> None:
-        """Aba aberta antes de o servidor reiniciar: não pode perder eventos."""
+        """Tab opened before the server started again: it must not lose events."""
         client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
         r = client.get(
@@ -423,7 +425,7 @@ class TestEvents:
 
 
 # ---------------------------------------------------------------------------
-# Relatórios e pastas
+# Reports and folders
 # ---------------------------------------------------------------------------
 
 
@@ -468,7 +470,7 @@ class TestReports:
         assert popen.call_args.kwargs["start_new_session"] is True
 
     def test_missing_xdg_open_says_what_to_install(self, client, tmp_project: Path) -> None:
-        """Antes: "[Errno 2] No such file or directory: 'xdg-open'" cru na tela."""
+        """Before: a raw "[Errno 2] No such file or directory: 'xdg-open'" on the screen."""
         missing = FileNotFoundError(2, "No such file or directory", "xdg-open")
         with patch("emupipeline.core.exec.subprocess.Popen", side_effect=missing):
             r = client.post("/api/open-folder", json={"key": "output_reports"})
@@ -491,7 +493,7 @@ class TestReports:
 
 
 class TestReportIsolation:
-    """Um relatório não roda código na origem do painel (CSP própria, só tipos conhecidos)."""
+    """A report runs no code in the origin of the panel (its own CSP, only known types)."""
 
     @pytest.mark.parametrize(
         ("name", "media"),
@@ -512,12 +514,12 @@ class TestReportIsolation:
         assert r.headers["content-type"].startswith(media)
         csp = r.headers["content-security-policy"]
         directives = [d.strip() for d in csp.split(";")]
-        assert directives[0] == "sandbox"  # sem allow-scripts nem allow-same-origin
+        assert directives[0] == "sandbox"  # without allow-scripts and without allow-same-origin
         assert "allow-same-origin" not in csp and "allow-scripts" not in csp
         assert "default-src 'none'" in directives
         assert "script-src 'self'" not in csp and "connect-src 'self'" not in csp
-        assert "style-src 'unsafe-inline'" in directives  # o <style> do relatório vale
-        assert "img-src data:" in directives  # as miniaturas embutidas da triagem
+        assert "style-src 'unsafe-inline'" in directives  # the <style> of the report is valid
+        assert "img-src data:" in directives  # the embedded thumbnails of the triage
         assert r.headers["x-content-type-options"] == "nosniff"
 
     @pytest.mark.parametrize("name", ["evil.js", "page.htm", "x.svg", "no_extension"])
@@ -545,7 +547,7 @@ class TestReportIsolation:
 
 
 # ---------------------------------------------------------------------------
-# Segurança e interface
+# Security and interface
 # ---------------------------------------------------------------------------
 
 
@@ -562,7 +564,7 @@ class TestSecurityAndUi:
 
 class TestUiSyntax:
     def test_app_js_parses(self) -> None:
-        """Um erro de sintaxe no app.js deixa o painel vazio sem nenhum outro aviso."""
+        """A syntax error in app.js leaves the panel empty, with no other warning."""
         import shutil
         import subprocess
         from pathlib import Path
@@ -576,7 +578,7 @@ class TestUiSyntax:
 
 
 class TestOriginAndHeaders:
-    """WO-001 T15: Origin (CSRF) e cabeçalhos de segurança."""
+    """WO-001 T15: Origin (CSRF) and security headers."""
 
     def test_post_from_other_origin_is_refused(self, client) -> None:
         r = client.post("/api/cancel", headers={"Origin": "https://evil.example"})
@@ -593,12 +595,12 @@ class TestOriginAndHeaders:
     @pytest.mark.parametrize(
         ("site", "path", "status"),
         [
-            ("cross-site", "/api/triage/thumb", 403),  # <img> de outro site: CPU de graça
+            ("cross-site", "/api/triage/thumb", 403),  # <img> of a different site: free CPU
             ("cross-site", "/api/info", 403),
-            ("same-site", "/api/tools", 403),  # outra porta do localhost
-            ("same-origin", "/api/info", 200),  # o próprio painel
-            ("none", "/api/info", 200),  # endereço digitado
-            ("cross-site", "/", 200),  # link para abrir o painel continua valendo
+            ("same-site", "/api/tools", 403),  # a different port of localhost
+            ("same-origin", "/api/info", 200),  # the panel itself
+            ("none", "/api/info", 200),  # typed address
+            ("cross-site", "/", 200),  # a link that opens the panel is still valid
         ],
     )
     def test_reads_from_other_sites_are_refused(
@@ -634,12 +636,12 @@ class TestOriginAndHeaders:
 
         from starlette.routing import Route
 
-        # Antes do StaticFiles montado em "/", senão ele responde 404.
+        # Before the StaticFiles mounted at "/", or else it answers 404.
         client.app.router.routes.insert(0, Route("/api/boom", boom))
         r = client.get("/api/boom")
         assert r.status_code == 500
         assert "default-src 'self'" in r.headers["content-security-policy"]
-        assert "internal error" not in r.text  # nada de detalhes internos
+        assert "internal error" not in r.text  # no internal details
 
     def test_ui_has_no_external_or_inline_resources(self) -> None:
         ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
@@ -647,14 +649,16 @@ class TestOriginAndHeaders:
         js = (ui / "app.js").read_text(encoding="utf-8")
         assert "googleapis" not in html and "gstatic" not in html
         assert 'style="' not in html
-        assert "<script>" not in html  # só <script src=…>
+        assert "<script>" not in html  # only <script src=…>
         assert 'setAttribute("style"' not in js
 
     def test_every_font_of_the_style_is_in_the_package_with_its_license(self) -> None:
         ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
         css = (ui / "style.css").read_text(encoding="utf-8")
         used = set(re.findall(r'url\("fonts/([^"]+)"\)', css))
-        assert used == {p.name for p in (ui / "fonts").glob("*.woff2")}  # nem falta nem sobra
+        assert used == {
+            p.name for p in (ui / "fonts").glob("*.woff2")
+        }  # nothing missing and nothing left over
         families = set(re.findall(r'@font-face \{ font-family: "([^"]+)"', css))
         assert families == {"Inter", "Barlow Condensed", "Share Tech Mono"}
         licenses = {p.name for p in (ui / "fonts").glob("LICENSE-*.txt")}
@@ -663,12 +667,14 @@ class TestOriginAndHeaders:
     def test_the_icon_is_in_the_tab_and_in_the_header(self, client) -> None:
         html = client.get("/").text
         assert '<link rel="icon" href="icon.svg" type="image/svg+xml">' in html
-        assert '<h1 class="logo"><img src="icon.svg" alt=""' in html  # o nome já diz o que é
+        assert (
+            '<h1 class="logo"><img src="icon.svg" alt=""' in html
+        )  # the name already tells what it is
         r = client.get("/icon.svg")
         assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
 
     def test_icons_are_drawn_not_emoji(self) -> None:
-        """Um emoji tem cor própria e muda de um sistema para outro (D40)."""
+        """An emoji has its own color and changes from one system to another (D40)."""
         ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
         sources = [ui / "index.html", ui / "style.css", *ui.glob("*.js")]
         emoji = {
@@ -683,7 +689,7 @@ class TestOriginAndHeaders:
         assert used and used == {p.name for p in (ui / "icons").glob("*.svg")}
 
     def test_brand_color_only_in_the_brand_and_accent_not_in_titles(self) -> None:
-        """Magenta é só a marca (D40); ciano é ação, seleção, foco e link, não título."""
+        """Magenta is only the brand (D40); cyan is action, selection, focus, and link, not a title."""
         ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
         css = (ui / "style.css").read_text(encoding="utf-8")
         rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
@@ -697,11 +703,12 @@ class TestOriginAndHeaders:
 
 
 class TestNetworkMode:
-    """--host da rede: Host fixo e um token por execução (DNS rebinding, outra máquina)."""
+    """--host of the network: fixed Host and one token for each run (DNS rebinding, other
+    computers)."""
 
     TOKEN = "s3cret-token"
     LAN = "http://192.168.0.10:8765"
-    COOKIE = "emupipeline_token_8765"  # um nome por porta
+    COOKIE = "emupipeline_token_8765"  # one name for each port
 
     @pytest.fixture
     def lan(self, config_factory) -> Any:
@@ -712,7 +719,7 @@ class TestNetworkMode:
             yield c
 
     def test_rebinding_host_is_refused(self, lan) -> None:
-        """Com allowed_hosts=["*"], um site que reaponta o DNS passava pelo Origin."""
+        """With allowed_hosts=["*"], a site that changes its DNS passed the Origin check."""
         lan.cookies.set(self.COOKIE, self.TOKEN)
         r = lan.post(
             "/api/cancel",
@@ -727,11 +734,13 @@ class TestNetworkMode:
         assert lan.post("/api/cancel", headers={"Origin": self.LAN}).status_code == 401
 
     def test_the_page_itself_opens_without_the_token(self, lan) -> None:
-        assert lan.get("/").status_code == 200  # a página avisa; só a API exige o token
+        assert lan.get("/").status_code == 200  # the page tells it; only the API needs the token
 
     def test_token_in_the_url_becomes_a_strict_cookie(self, lan) -> None:
         r = lan.get(f"/?token={self.TOKEN}&x=1", follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"] == "/?x=1"  # some da barra
+        assert (
+            r.status_code == 303 and r.headers["location"] == "/?x=1"
+        )  # it goes away from the address bar
         cookie = r.headers["set-cookie"]
         assert cookie.startswith(f"{self.COOKIE}={self.TOKEN};")
         assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/" in cookie
@@ -753,13 +762,13 @@ class TestNetworkMode:
     @pytest.mark.parametrize(
         ("cookie", "status"),
         [
-            # Outro painel (outra porta) do mesmo host gravou o mesmo nome: a cópia velha vem
-            # primeiro e a boa era ignorada.
+            # A different panel (different port) of the same host wrote the same name: the old copy
+            # comes first, and the good one was ignored.
             ("emupipeline_token_8765=old; emupipeline_token_8765={t}", 200),
             ("emupipeline_token_8765={t}; emupipeline_token_8765=old", 200),
             ("emupipeline_token_8765=old; emupipeline_token_8765=other", 401),
-            ("emupipeline_token_9000={t}", 401),  # cookie de outra porta não vale aqui
-            ("emupipeline_token={t}", 401),  # o nome antigo, de antes da porta no nome
+            ("emupipeline_token_9000={t}", 401),  # a cookie of a different port is not valid here
+            ("emupipeline_token={t}", 401),  # the old name, from before the port was in the name
             ("x_emupipeline_token_8765={t}", 401),
         ],
     )
@@ -769,7 +778,7 @@ class TestNetworkMode:
 
     @staticmethod
     def _exchange(path: str, query: str, token: str) -> dict[str, str]:
-        """Chama o middleware direto (o httpx trataria //host como outro servidor)."""
+        """Calls the middleware directly (httpx would treat //host as a different server)."""
         import asyncio
 
         from emupipeline.web.security import SecurityMiddleware
@@ -790,7 +799,7 @@ class TestNetworkMode:
             "headers": [],
             "server": ("192.168.0.10", 8765),
         }
-        asyncio.run(SecurityMiddleware(app, token=token)(scope, None, send))  # type: ignore[arg-type]  # — receive não é usado
+        asyncio.run(SecurityMiddleware(app, token=token)(scope, None, send))  # type: ignore[arg-type]  # — receive is not used
         assert sent[0]["status"] == 303
         return {k.decode(): v.decode() for k, v in sent[0]["headers"]}
 
@@ -804,7 +813,7 @@ class TestNetworkMode:
         ],
     )
     def test_token_exchange_redirects_only_inside_the_panel(self, path: str, location: str) -> None:
-        """`//evil.example/x?token=…` mandava o navegador para outro site (open redirect)."""
+        """`//evil.example/x?token=…` sent the browser to a different site (open redirect)."""
         headers = self._exchange(path, f"token={self.TOKEN}&y=1", self.TOKEN)
         assert headers["location"] == location
         assert headers["set-cookie"].startswith(f"{self.COOKIE}={self.TOKEN};")
@@ -828,23 +837,23 @@ class TestNetworkMode:
             patch.object(server.socket, "gethostname", return_value="mypc"),
             patch.object(server, "machine_addresses", return_value=["192.168.0.10"]),
         ):
-            wildcard = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
+            wildcard = server.network_hosts("0.0.0.0")  # noqa: S104 — only the text; nothing is opened
             specific = server.network_hosts("10.0.0.5")
             v6 = server.network_hosts("FD00::5")
-        assert "*" not in wildcard and "0.0.0.0" not in wildcard  # noqa: S104 — idem
+        assert "*" not in wildcard and "0.0.0.0" not in wildcard  # noqa: S104 — the same
         assert {"127.0.0.1", "localhost", "mypc", "mypc.local", "192.168.0.10"} <= set(wildcard)
         assert "10.0.0.5" in specific and "10.0.0.5" not in wildcard
         assert "[fd00::5]" in v6
 
     def test_host_names_are_lowercase_with_dot_local(self) -> None:
-        """O navegador manda o Host em minúsculas e o Starlette compara o texto exato."""
+        """The browser sends the Host in lowercase, and Starlette compares the exact text."""
         from emupipeline.web import server
 
         with (
             patch.object(server.socket, "gethostname", return_value="Gaming-PC"),
             patch.object(server, "machine_addresses", return_value=[]),
         ):
-            hosts = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
+            hosts = server.network_hosts("0.0.0.0")  # noqa: S104 — only the text; nothing is opened
             already = server.network_hosts("::")
         assert "gaming-pc" in hosts and "gaming-pc.local" in hosts
         assert hosts == [h.lower() for h in hosts]
@@ -860,7 +869,7 @@ class TestNetworkMode:
             patch.object(server.socket, "gethostname", return_value="Gaming-PC"),
             patch.object(server, "machine_addresses", return_value=[]),
         ):
-            hosts = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
+            hosts = server.network_hosts("0.0.0.0")  # noqa: S104 — only the text; nothing is opened
         app = create_app(JobManager(), allowed_hosts=hosts, token=self.TOKEN)
         with TestClient(app, base_url=self.LAN) as c:
             c.cookies.set(self.COOKIE, self.TOKEN)
@@ -897,7 +906,8 @@ class TestNetworkMode:
             assert server.machine_addresses() == []
 
     def test_addresses_of_every_interface(self, tmp_path: Path) -> None:
-        """Não só a rota padrão: a VPN, o segundo cabo, o Wi-Fi e os IPv6 de cada um."""
+        """Not only the default route: the VPN, the second cable, the Wi-Fi, and the IPv6 of each
+        one."""
         import socket as real_socket
 
         from emupipeline.web import server
@@ -961,8 +971,8 @@ class TestNetworkMode:
             patch.object(server, "_bind", **_BOUND_8765),
             patch.object(server, "machine_addresses", return_value=["192.168.0.10"]),
         ):
-            server.serve("0.0.0.0", 8765, open_browser=False, announce=lines.append)  # noqa: S104 — servidor simulado
-            server.serve("0.0.0.0", 8765, open_browser=False, announce=lines.append)  # noqa: S104 — idem
+            server.serve("0.0.0.0", 8765, open_browser=False, announce=lines.append)  # noqa: S104 — simulated server
+            server.serve("0.0.0.0", 8765, open_browser=False, announce=lines.append)  # noqa: S104 — the same
         assert srv.return_value.run.call_count == 2
         tokens = [c.kwargs["token"] for c in made.call_args_list]
         assert all(tokens) and tokens[0] != tokens[1] and len(tokens[0]) >= 32
@@ -991,7 +1001,7 @@ _BOUND_8765 = {"return_value.getsockname.return_value": ("127.0.0.1", 8765)}
 
 
 class TestPortInUse:
-    """Porta ocupada: recusa antes de mostrar token ou abrir o navegador (o outro painel)."""
+    """Port in use: refuse before a token is shown or the browser opens (the other panel)."""
 
     @pytest.fixture
     def busy_port(self):
@@ -1003,7 +1013,7 @@ class TestPortInUse:
         yield other.getsockname()[1]
         other.close()
 
-    @pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])  # noqa: S104 — porta ocupada
+    @pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])  # noqa: S104 — port in use
     def test_refused_without_token_or_browser(self, busy_port: int, host: str) -> None:
         from emupipeline.web import server
 
@@ -1032,7 +1042,7 @@ class TestPortInUse:
         sockets[0].close()
 
     def test_two_panels_at_once_second_is_refused(self) -> None:
-        """Com SO_REUSEADDR, dois binds sem listen passavam: o segundo painel subia também."""
+        """With SO_REUSEADDR, two binds without listen passed: the second panel started too."""
         import errno
         import socket
 
@@ -1043,7 +1053,7 @@ class TestPortInUse:
             with pytest.raises(OSError) as info:
                 server._bind("127.0.0.1", first.getsockname()[1])
             assert info.value.errno == errno.EADDRINUSE
-            # Já escutando: um cliente conecta antes de o uvicorn assumir o socket.
+            # Already listening: a client connects before uvicorn takes the socket.
             client = socket.create_connection(first.getsockname(), timeout=2)
             client.close()
         finally:
@@ -1065,7 +1075,7 @@ class TestPortInUse:
 
 
 # ---------------------------------------------------------------------------
-# Originais (EVS-WO-007 T0)
+# Kept files (EVS-WO-007 T0)
 # ---------------------------------------------------------------------------
 
 
@@ -1074,7 +1084,7 @@ class TestOriginals:
 
     @pytest.fixture
     def kept(self, client, tmp_project: Path) -> Path:
-        """Um arquivo descartado (guardado em .emupipeline-original)."""
+        """A discarded file (kept in .emupipeline-original)."""
         from emupipeline.core.trash import Trash
 
         src = tmp_project / "output" / "images" / "sf2.png"
@@ -1100,7 +1110,8 @@ class TestOriginals:
         assert not kept.exists()
         r = client.post("/api/originals/restore", json={"run_id": self.RUN})
         assert r.json()["restored"] == [str(kept)] and kept.read_bytes() == b"x" * 2048
-        # Uma execução sem nada guardado some da lista (o painel mostra só o que ainda ocupa espaço).
+        # A run with nothing kept goes out of the list (the panel shows only what still uses disk
+        # space).
         assert client.get("/api/originals").json()["runs"] == []
 
     def test_restore_conflict_is_reported_not_overwritten(self, client, kept: Path) -> None:
@@ -1123,13 +1134,13 @@ class TestOriginals:
             conn.execute("UPDATE trash_dirs SET created = '2020-01-01T00:00:00'")
         r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
         assert r.json()["runs"][0]["run_id"] == self.RUN and r.json()["freed_bytes"] == 2048
-        assert client.get("/api/originals").json()["runs"]  # simulação não apaga
+        assert client.get("/api/originals").json()["runs"]  # a simulation does not delete
         r = client.post("/api/originals/purge", json={"older_than_days": 1})
         assert r.json()["freed_bytes"] == 2048 and r.json()["dry_run"] is False
         assert client.get("/api/originals").json()["runs"] == []
 
     def test_purge_zero_days_needs_the_flag(self, client, kept: Path) -> None:
-        """Apagar tudo (0 dias) não é um clique só: o painel manda `everything`."""
+        """To delete all (0 days) is not one click only: the panel sends `everything`."""
         r = client.post("/api/originals/purge", json={"older_than_days": 0})
         assert r.status_code == 422
         r = client.post("/api/originals/purge", json={"older_than_days": 0, "everything": True})
@@ -1137,7 +1148,7 @@ class TestOriginals:
 
     def test_refused_while_a_job_runs(self, client, kept: Path) -> None:
         with patch.object(type(client.manager), "running", True):
-            assert client.get("/api/originals").status_code == 200  # ler pode
+            assert client.get("/api/originals").status_code == 200  # a read is permitted
             for path, body in (
                 ("/api/originals/restore", {"run_id": self.RUN}),
                 ("/api/originals/purge", {"older_than_days": 1}),
@@ -1166,7 +1177,7 @@ class TestOriginals:
     def test_nothing_else_starts_while_originals_change(
         self, client, kept: Path, name: str, path: str, body: dict[str, Any], word: str
     ) -> None:
-        """Restaurar/apagar não marcava o painel ocupado: uma execução começava no meio."""
+        """Restore/delete did not mark the panel as busy: a run started in the middle."""
         import threading
 
         from emupipeline.web import originals_api
@@ -1198,7 +1209,7 @@ class TestOriginals:
                 release.set()
                 worker.join(5)
         assert done[0].status_code == 200
-        # Terminou: o painel está livre de novo.
+        # It ended: the panel is free again.
         r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
         assert r.status_code == 200
 
@@ -1218,7 +1229,7 @@ class TestOriginals:
 
 
 class TestFavorites:
-    """Favoritos no painel: os mesmos do terminal (core.favorites)."""
+    """Favorites in the panel: the same as in the terminal (core.favorites)."""
 
     FAV = {"name": "Night", "steps": ["convert_webp", "organize_images"], "mode": "normal"}
 

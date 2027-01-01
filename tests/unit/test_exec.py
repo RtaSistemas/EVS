@@ -1,4 +1,4 @@
-"""core/exec.py: o único lugar que inicia programas externos (EVS-WO-003 D14)."""
+"""core/exec.py: the only place that starts external programs (EVS-WO-003 D14)."""
 
 from __future__ import annotations
 
@@ -86,11 +86,12 @@ class TestLines:
 
 
 class TestNoStdin:
-    """O programa não herda o stdin: um pedido de senha escondido (7z) não espera para sempre."""
+    """The program does not inherit the stdin: a hidden password question (7z) does not wait
+    forever."""
 
     @pytest.fixture
     def open_stdin(self) -> Any:
-        """O fd 0 deste processo vira um pipe aberto e vazio (como um terminal calado)."""
+        """The fd 0 of this process becomes an open and empty pipe (such as a silent terminal)."""
         import os
 
         read_end, write_end = os.pipe()
@@ -137,7 +138,7 @@ class TestSpawn:
 
 
 class TestMutationGaps:
-    """Lacunas achadas pelo teste de mutação (EVS-WO-003 T15)."""
+    """Gaps that the mutation test found (EVS-WO-003 T15)."""
 
     def test_invalid_utf8_output_is_replaced_not_raised(self) -> None:
         code = "import sys; sys.stdout.buffer.write(b'ok\\xff')"

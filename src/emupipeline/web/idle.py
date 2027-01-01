@@ -1,17 +1,15 @@
 """
-Processo do painel parado e calado por tempo demais é encerrado.
+A process of the panel without output for too long is stopped.
 
-Instalação de ferramentas e comandos (benchmark, catálogo, DATs, pacote) rodam como
-subprocesso e escrevem o andamento linha a linha. Um que fica `limit_s` segundos sem
-escrever nada está travado (janela de senha esquecida, download parado): o guarda o
-encerra, e o painel volta a aceitar outras tarefas. O limite é por silêncio, não pelo
-tempo total: uma varredura longa que continua escrevendo nunca é cortada.
+The installation of tools and the commands (benchmark, catalog, DATs, pack) run as a subprocess and
+write the progress line by line. One that writes nothing for `limit_s` seconds hangs (forgotten
+password window, stopped download). The guard stops it, and the panel accepts other tasks again. The
+limit is for the silence, not for the total time: a long scan that continues to write is never cut.
 
-Parar (guarda ou botão Cancelar) é com SIGINT primeiro: o comando Python vê um
-KeyboardInterrupt e roda a limpeza (temporários do benchmark, parciais de download).
-Só se ele não sair em `grace_s` vem o SIGTERM, e depois o SIGKILL. Um processo que
-virou root (pkexec depois da senha) não pode ser parado pelo painel: `stop_gently`
-devolve False e quem chamou diz isso ao usuário.
+A stop (guard or Cancel button) sends SIGINT first: the Python command gets a KeyboardInterrupt and
+does its cleanup (temporary files of the benchmark, partial downloads). Only if it does not end in
+`grace_s` comes the SIGTERM, and then the SIGKILL. The panel cannot stop a process that became root
+(pkexec after the password): `stop_gently` returns False, and the caller tells this to the user.
 """
 
 from __future__ import annotations
@@ -21,19 +19,19 @@ import threading
 import time
 from typing import Any
 
-# Minutos sem nenhuma linha de saída até encerrar.
+# Minutes without a line of output until the stop.
 COMMAND_IDLE_S = 60 * 60
 TOOLS_IDLE_S = 20 * 60
-# Segundos entre o SIGINT e o SIGTERM (e entre o SIGTERM e o SIGKILL).
+# Seconds between the SIGINT and the SIGTERM (and between the SIGTERM and the SIGKILL).
 GRACE_S = 10.0
 
 
 def stop_gently(proc: Any, *, grace_s: float = GRACE_S) -> bool:
     """
-    Pede para `proc` parar: SIGINT agora; SIGTERM e SIGKILL depois, se ele não sair.
+    Ask `proc` to stop: SIGINT now; SIGTERM and SIGKILL later, if it does not end.
 
     Returns:
-        False se o sinal não pôde ser mandado (processo de root, ou já acabou).
+        False if the signal could not be sent (process of root, or already ended).
     """
     try:
         proc.send_signal(signal.SIGINT)
@@ -57,7 +55,7 @@ def stop_gently(proc: Any, *, grace_s: float = GRACE_S) -> bool:
 
 
 class IdleGuard:
-    """Encerra `proc` se ele ficar `limit_s` segundos sem `touch()` (use com `with`)."""
+    """Stop `proc` if there is no `touch()` for `limit_s` seconds (use it with `with`)."""
 
     def __init__(self, proc: Any, *, limit_s: float, check_s: float | None = None) -> None:
         self.proc = proc
@@ -69,11 +67,11 @@ class IdleGuard:
         self._thread: threading.Thread | None = None
 
     def touch(self) -> None:
-        """O processo escreveu algo: o relógio recomeça."""
+        """The process wrote something: the clock starts again."""
         self._last = time.monotonic()
 
     def message(self) -> str:
-        """O que o painel mostra quando o guarda encerra o processo."""
+        """What the panel shows when the guard stops the process."""
         minutes = round(self.limit_s / 60)
         return f"Stopped: {minutes} min with no output. The process was stopped."
 
@@ -93,6 +91,6 @@ class IdleGuard:
             if self.proc.poll() is not None:
                 return
             if time.monotonic() - self._last > self.limit_s:
-                # Só diz "encerrado" se conseguiu mandar o sinal (root: não consegue).
+                # It tells "stopped" only if the signal could be sent (root: it cannot).
                 self.expired = stop_gently(self.proc)
                 return

@@ -1,4 +1,4 @@
-"""Testes de core/verify.py (WO-001 T3). Ferramentas externas sempre mockadas."""
+"""Tests of core/verify.py (WO-001 T3). External tools are always simulated."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def _proc(rc: int = 0, out: str = "", err: str = "") -> MagicMock:
 
 
 class TestImage:
-    """verify.image é o decode do ImageMagick (core.imaging); aqui, simulado."""
+    """verify.image is the decode of ImageMagick (core.imaging); here, simulated."""
 
     @pytest.mark.parametrize("name", ["valid.png", "valid.webp"])
     def test_valid(self, fake_magick, name: str) -> None:
@@ -29,7 +29,7 @@ class TestImage:
 
     def test_truncated_webp_fails_although_size_passes(self, fake_magick) -> None:
         bad = FIXTURES / "truncated.webp"
-        assert bad.stat().st_size >= 50  # a checagem antiga (só tamanho) aprovava
+        assert bad.stat().st_size >= 50  # the old check (only the size) accepted it
         result = verify.image(bad)
         assert isinstance(result, verify.Failed)
         assert "corrupt image" in str(result)
@@ -74,7 +74,7 @@ class TestVideo:
 
 
 class TestVideoStreams:
-    """Antes: só o 1º stream de vídeo era conferido; faixa de áudio ou legenda perdida passava."""
+    """Before: only the 1st video stream was checked; a lost audio track or subtitle passed."""
 
     def _video(self, tmp_path: Path, new: str, old: str) -> verify.Result:
         rec = _Recorder(_proc(out=new), _proc(out=old), _proc(out="60\n"), _proc(out="60\n"))
@@ -150,19 +150,19 @@ class TestDiscImages:
             assert verify.cso(out, src, level="full")
 
         def wrong(cmd, **kw):
-            Path(cmd[-1]).write_bytes(b"outra coisa")
+            Path(cmd[-1]).write_bytes(b"something else")
             return _proc()
 
         with patch("emupipeline.core.exec.subprocess.run", side_effect=wrong):
             assert not verify.cso(out, src, level="full")
-        assert not list(tmp_path.glob(".verify_*"))  # temporário removido
+        assert not list(tmp_path.glob(".verify_*"))  # temporary file removed
 
     def test_unknown_format(self, tmp_path: Path) -> None:
         assert not verify.disc_image("7z", tmp_path / "x.7z")
 
 
 class TestRemainingBranches:
-    """Ramos de erro: a meta de verify.py é 100% (WO-001 T14)."""
+    """Branches of errors: the target of verify.py is 100% (WO-001 T14)."""
 
     def test_output_without_duration_fails(self, tmp_path: Path) -> None:
         run = [V, V, _proc(out="N/A\n"), _proc(out="60.0\n")]
@@ -201,7 +201,7 @@ class TestRemainingBranches:
 
 
 class _Recorder:
-    """subprocess.run simulado que guarda comando e tempo-limite de cada chamada."""
+    """Simulated subprocess.run that keeps the command and the time limit of each call."""
 
     def __init__(self, *results: MagicMock, on_call: Any = None) -> None:
         self.results = list(results)
@@ -226,7 +226,7 @@ FFPROBE_DURATION = ["ffprobe", "-v", "error", "-show_entries", "format=duration"
 
 
 class TestToolContract:
-    """O comando exato e o tempo-limite de cada ferramenta (mutantes de T15 sobreviviam)."""
+    """The exact command and the time limit of each tool (mutants of T15 survived)."""
 
     def test_video_commands_and_timeouts(self, tmp_path: Path) -> None:
         new, old = tmp_path / "new.mp4", tmp_path / "old.mkv"
@@ -290,12 +290,12 @@ class TestToolContract:
         assert cmd == ["maxcso", "--decompress", str(out), "-o", str(raw)]
         assert timeout == 3600
         assert raw.name == "raw.iso"
-        assert raw.parent.parent == tmp_path  # no mesmo disco do arquivo
+        assert raw.parent.parent == tmp_path  # on the same disk as the file
         assert raw.parent.name.startswith(".verify_")
 
 
 class TestExactOutcomes:
-    """Limites e mensagens: o motivo é o que aparece no log do step."""
+    """Limits and messages: the reason is what the log of the step shows."""
 
     def test_duration_difference_of_exactly_the_tolerance_passes(self, tmp_path: Path) -> None:
         rec = _Recorder(V, V, _proc(out="61.0\n"), _proc(out="60.0\n"))
@@ -312,7 +312,7 @@ class TestExactOutcomes:
             assert verify.video(tmp_path / "n.mp4") == verify.Verified(
                 "no duration in the source; there is a video stream"
             )
-        assert len(rec.calls) == 2  # sem origem: não pergunta a duração dela
+        assert len(rec.calls) == 2  # without a source: it does not ask for its duration
 
     def test_tool_failure_shows_the_output_or_the_code(self, tmp_path: Path) -> None:
         with _with(_Recorder(_proc(3, out="bad  hash", err="error:"))):
@@ -323,10 +323,10 @@ class TestExactOutcomes:
     @pytest.mark.parametrize(("extra", "ok"), [(20, False), (21, True)])
     def test_cso_size_limit(self, tmp_path: Path, extra: int, ok: bool) -> None:
         p = tmp_path / "g.cso"
-        p.write_bytes(b"CISO" + b"\0" * extra)  # 24 bytes: só o cabeçalho; 25: há dados
+        p.write_bytes(b"CISO" + b"\0" * extra)  # 24 bytes: only the header; 25: there is data
         expected = verify.Verified("header CISO") if ok else verify.Failed("file with no data")
         assert verify.cso(p) == expected
-        assert verify.disc_image("cso", p) == expected  # nível padrão: basic
+        assert verify.disc_image("cso", p) == expected  # default level: basic
 
     def test_cso_messages(self, tmp_path: Path) -> None:
         bad = tmp_path / "b.cso"
@@ -381,7 +381,7 @@ class TestDefaults:
 
 
 class TestRvz:
-    """`dolphin-tool verify` sai com 0 até para um RVZ corrompido: vale o SHA-1 do disco."""
+    """`dolphin-tool verify` ends with 0 also for a damaged RVZ: the SHA-1 of the disc decides."""
 
     A, B = "a" * 40, "0123456789abcdef" + "b" * 24
 
@@ -391,7 +391,7 @@ class TestRvz:
         with _with(rec):
             checked = verify.disc_image("rvz", new, old)
         assert checked == verify.Verified("same disc as the source (SHA-1)")
-        # -u: sem ela, ele usa a pasta do emulador Dolphin do usuário.
+        # -u: without it, it uses the folder of the Dolphin emulator of the user.
         folders = [Path(cmd.pop()) for cmd, _ in rec.calls]
         assert rec.calls == [
             (["dolphin-tool", "verify", "-i", str(path), "-a", "sha1", "-u"], 3600)
@@ -401,7 +401,8 @@ class TestRvz:
         assert not any(f.exists() for f in folders)
 
     def test_a_crash_after_the_answer_does_not_matter(self, tmp_path: Path) -> None:
-        """Versões 0.2603 a 0.2606 caem ao encerrar, com o SHA-1 já escrito: a comparação decide."""
+        """Versions 0.2603 to 0.2606 crash at the end, with the SHA-1 already written: the
+        comparison decides."""
         with _with(_Recorder(_proc(-11, out=self.B), _proc(out=self.B))):
             assert verify.disc_image("rvz", tmp_path / "g.rvz", tmp_path / "g.iso")
 
@@ -448,7 +449,7 @@ class TestRvz:
 
 
 class TestQuickProblem:
-    """Sem abrir a imagem: vazio, página da internet e arquivo cortado (um download ruim)."""
+    """Without a decode: empty, an internet page, and a cut file (a bad download)."""
 
     PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 40 + b"IEND\xaeB`\x82"
     JPG = b"\xff\xd8\xff\xe0" + b"x" * 40 + b"\xff\xd9"
@@ -461,12 +462,12 @@ class TestQuickProblem:
             (b"<html>404</html>", "not a picture"),
             (b"RIFF\x04\0\0\0WAVE", "not a picture"),
             (PNG, None),
-            (PNG + b"sobra" * 9000, None),
+            (PNG + b"extra" * 9000, None),
             (PNG[:-8], "cut"),
             (JPG, None),
             (JPG[:-1], "cut"),
             (WEBP, None),
-            (WEBP + b"sobra", None),
+            (WEBP + b"extra", None),
             (WEBP[:-1], "cut"),
             (b"GIF89a", None),
             (b"GIF87a", None),
@@ -484,7 +485,7 @@ class TestQuickProblem:
 
 
 class TestChdOfADvd:
-    """O SHA-1 dos dados de um CHD de DVD é o da ISO: prova que é o mesmo disco."""
+    """The SHA-1 of the data of a DVD CHD is the one of the ISO: it proves that it is the same disc."""
 
     def _check(self, tmp_path: Path, *results: Any, source: str = "g.iso") -> Any:
         iso = tmp_path / source
@@ -511,7 +512,7 @@ class TestChdOfADvd:
         assert got == verify.Failed("the disc in the CHD is different from the source")
 
     def test_a_cd_has_no_sha1_to_compare(self, tmp_path: Path) -> None:
-        """No CHD de CD os dados têm outro formato (2448 bytes por setor)."""
+        """In a CD CHD the data has a different format (2448 bytes for each sector)."""
         got, _ = self._check(tmp_path, self._info("1" * 40, tag="CHT2"))
         assert got == verify.Verified("chdman verify ok")
 

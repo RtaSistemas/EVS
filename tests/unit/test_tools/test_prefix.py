@@ -1,4 +1,4 @@
-"""Testes para emupipeline.tools.prefix."""
+"""Tests for emupipeline.tools.prefix."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ class TestPrefix:
         assert pf.resolve_prefix("auto", steam).kind == "user"
         system = pf.resolve_prefix("system")
         assert (system.root, system.bin_dir) == (locate.SYSTEM_ROOT, locate.SYSTEM_BIN)
-        # Os de verdade (o conftest troca por pastas temporárias).
+        # The real ones (the conftest replaces them with temporary folders).
         assert f"{SYSTEM_ROOT} {SYSTEM_BIN}" == "/opt/emupipeline/tools /usr/local/bin"
         with pytest.raises(ValueError, match="destination"):
             pf.resolve_prefix("elsewhere")

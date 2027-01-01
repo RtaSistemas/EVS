@@ -1,17 +1,16 @@
 """
-Onde instalar: sistema (/opt) ou usuário (~/.local).
+Where to install: system (/opt) or user (~/.local).
 
-| Destino | Ferramentas                    | Links             | Precisa de root |
-|---------|--------------------------------|-------------------|-----------------|
-| system  | /opt/emupipeline/tools/<id>/   | /usr/local/bin/   | sim             |
-| user    | ~/.local/opt/emupipeline/tools | ~/.local/bin/     | não             |
+| Destination | Tools                          | Links             | Needs root |
+|-------------|--------------------------------|-------------------|------------|
+| system      | /opt/emupipeline/tools/<id>/   | /usr/local/bin/   | yes        |
+| user        | ~/.local/opt/emupipeline/tools | ~/.local/bin/     | no         |
 
-"auto" escolhe:
-  - SteamOS → user. A Valve avisa que o que fica fora do Flatpak pode ser
-    apagado na atualização do sistema (a raiz é somente leitura).
-  - Outras distros (Bazzite, Fedora, Arch, Debian…) → system. No Bazzite,
-    /opt aponta para /var/opt e /usr/local para /var/usrlocal: graváveis e
-    preservados nas atualizações.
+"auto" selects:
+  - SteamOS → user. Valve tells that what is outside Flatpak can be deleted in an update of the
+    system (the root is read-only).
+  - Other distributions (Bazzite, Fedora, Arch, Debian…) → system. On Bazzite, /opt points to
+    /var/opt and /usr/local to /var/usrlocal: they are writable, and the updates keep them.
 """
 
 from __future__ import annotations
@@ -27,16 +26,16 @@ OS_RELEASE = Path("/etc/os-release")
 
 @dataclass(frozen=True, slots=True)
 class OsInfo:
-    """Distro em uso, lida de /etc/os-release."""
+    """Distribution in use, read from /etc/os-release."""
 
     id: str
     name: str
     id_like: tuple[str, ...]
-    atomic: bool  # Fedora Atomic / Bazzite / SteamOS (raiz somente leitura)
+    atomic: bool  # Fedora Atomic / Bazzite / SteamOS (read-only root)
 
     @property
     def family(self) -> str:
-        """fedora | debian | arch | steamos | other — para sugerir o comando de pacote."""
+        """fedora | debian | arch | steamos | other — to recommend the package command."""
         ids = (self.id, *self.id_like)
         if self.id == "steamos":
             return "steamos"
@@ -47,7 +46,7 @@ class OsInfo:
 
 
 def os_info(path: Path = OS_RELEASE) -> OsInfo:
-    """Lê /etc/os-release. Nunca levanta."""
+    """Read /etc/os-release. It never raises."""
     values: dict[str, str] = {}
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -68,19 +67,19 @@ def os_info(path: Path = OS_RELEASE) -> OsInfo:
 
 @dataclass(frozen=True, slots=True)
 class Prefix:
-    """Destino de instalação."""
+    """Destination of the installation."""
 
     kind: str  # system | user | custom
-    root: Path  # pasta das ferramentas
-    bin_dir: Path  # pasta dos links
+    root: Path  # folder of the tools
+    bin_dir: Path  # folder of the links
 
     @property
     def needs_root(self) -> bool:
-        """True se o usuário atual não consegue gravar no destino."""
+        """True if the current user cannot write to the destination."""
         return not (_writable(self.root) and _writable(self.bin_dir))
 
     def to_dict(self) -> dict[str, object]:
-        """Representação para JSON."""
+        """Representation for JSON."""
         return {
             "kind": self.kind,
             "root": str(self.root),
@@ -90,7 +89,7 @@ class Prefix:
 
 
 def _writable(path: Path) -> bool:
-    """O usuário atual pode criar `path` (ou gravar nele, se já existe)?"""
+    """Can the current user make `path` (or write to it, if it exists)?"""
     probe = path
     while not probe.exists():
         if probe.parent == probe:
@@ -100,17 +99,17 @@ def _writable(path: Path) -> bool:
 
 
 def default_kind(info: OsInfo | None = None) -> str:
-    """'user' no SteamOS; 'system' nas outras distros."""
+    """'user' on SteamOS; 'system' on the other distributions."""
     info = info or os_info()
     return "user" if info.id == "steamos" else "system"
 
 
 def resolve_prefix(choice: str = "auto", info: OsInfo | None = None) -> Prefix:
     """
-    Destino a partir de "auto", "user" ou "system".
+    Destination from "auto", "user", or "system".
 
     Raises:
-        ValueError: escolha desconhecida.
+        ValueError: unknown selection.
     """
     kind = default_kind(info) if choice == "auto" else choice
     if kind == "system":
@@ -122,13 +121,13 @@ def resolve_prefix(choice: str = "auto", info: OsInfo | None = None) -> Prefix:
 
 def privilege_helper() -> str | None:
     """
-    Programa para ganhar root na interface gráfica: `pkexec` (janela de senha do
-    sistema). None se não existir.
+    Program to get root in the graphical interface: `pkexec` (password window of the system). None
+    if it does not exist.
     """
     return binary_path("pkexec")
 
 
 def bin_dir_in_path(bin_dir: Path) -> bool:
-    """A pasta dos links está no PATH? (Se não, o terminal não acha os comandos.)"""
+    """Is the folder of the links in the PATH? (If not, the terminal does not find the commands.)"""
     parts = [Path(p).expanduser() for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     return any(p == bin_dir for p in parts)

@@ -1,1 +1,1 @@
-"""Painel web do EmuPipeline (Control Center). Requer o extra [web]."""
+"""Web panel of EmuPipeline (Control Center). Needs the extra [web]."""

@@ -1,11 +1,11 @@
 """
-Prévia de preset para o painel (EVS-WO-003 T11). Sem FastAPI aqui: só a lógica.
+Preview of a preset for the panel (EVS-WO-003 T11). No FastAPI here: only the logic.
 
-- Só pastas conhecidas do config (FOLDER_KEYS) e caminhos relativos dentro dela
-  (core.paths.ensure_within): nada de "..", caminho absoluto ou link para fora.
-- "Antes" e "depois" vão para `<base_dir>/.cache/previews/`, com nome gerado; o
-  painel só pede por esse nome. Nada é escrito fora do cache.
-- O cache guarda no máximo CACHE_FILES arquivos (os pares mais velhos saem inteiros).
+- Only known folders of the config (FOLDER_KEYS) and relative paths in them
+  (core.paths.ensure_within): no "..", absolute path, or link to outside.
+- "Before" and "after" go to `<base_dir>/.cache/previews/`, with a generated name; the panel asks
+  only for this name. Nothing is written outside the cache.
+- The cache keeps CACHE_FILES files at most (the oldest pairs go out complete).
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ _NAME = re.compile(r"^[0-9a-f]{16}-(before|after)\.(png|jpe?g|webp|gif|bmp)$")
 
 
 class PreviewError(ValueError):
-    """Pedido recusado; `status` é o código HTTP sugerido."""
+    """Refused request; `status` is the recommended HTTP code."""
 
     def __init__(self, message: str, status: int = 400) -> None:
         super().__init__(message)
@@ -37,12 +37,12 @@ class PreviewError(ValueError):
 
 
 def cache_dir(cfg: Any) -> Path:
-    """Pasta do cache de prévias."""
+    """Folder of the cache of previews."""
     return Path(cfg.base_dir) / ".cache" / "previews"
 
 
 def folder_for(cfg: Any, key: str) -> Path:
-    """A pasta `paths.<key>` do config, se a chave for conhecida e a pasta existir."""
+    """The folder `paths.<key>` of the config, if the key is known and the folder exists."""
     if key not in FOLDER_KEYS:
         raise PreviewError(f"Unknown folder: {key}. Use {', '.join(FOLDER_KEYS)}.")
     raw = cfg.get("paths", key)
@@ -53,7 +53,7 @@ def folder_for(cfg: Any, key: str) -> Path:
 
 
 def list_images(cfg: Any, key: str, text: str = "") -> tuple[list[str], int]:
-    """Até LIST_LIMIT imagens da pasta com `text` no caminho (relativo), e o total delas."""
+    """Up to LIST_LIMIT pictures of the folder with `text` in the (relative) path, and their total."""
     wanted = text.strip().casefold()
     folder = folder_for(cfg, key)
     found = sorted(
@@ -64,11 +64,13 @@ def list_images(cfg: Any, key: str, text: str = "") -> tuple[list[str], int]:
 
 
 def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
-    """Gera antes/depois no cache e devolve os nomes."""
+    """Make before/after in the cache and return the names."""
     folder = folder_for(cfg, key)
     if "\x00" in image:
         raise PreviewError("The path is not valid.")
-    src = folder / image  # absoluto ou com ".." que saia da pasta: ensure_within recusa
+    src = (
+        folder / image
+    )  # absolute, or with ".." that goes out of the folder: ensure_within refuses
     try:
         ensure_within(folder, src.resolve(), key=f"paths.{key}")
     except UnsafePathError as exc:
@@ -83,18 +85,18 @@ def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
     cache = cache_dir(cfg)
     cache.mkdir(parents=True, exist_ok=True)
     stat = src.stat()
-    # A receita entra na chave: mudar um preset do usuário muda a prévia.
+    # The recipe goes into the key: a change of a preset of the user changes the preview.
     key_text = f"{src}|{stat.st_mtime_ns}|{stat.st_size}|{preset}|{' '.join(chain.args())}"
     ident = text_sha256(key_text)[:16]
     ext = src.suffix.lower().lstrip(".")
     before, after = cache / f"{ident}-before.{ext}", cache / f"{ident}-after.png"
-    # Só serve do cache um par inteiro: um lado que falta faz gerar os dois de novo.
+    # Only a complete pair comes from the cache: if one side is missing, the two are made again.
     if not (before.is_file() and after.is_file()):
         shutil.copyfile(src, before)
         try:
             render_into_cache(src, after, chain, fmt="png")
         except PreviewError:
-            before.unlink(missing_ok=True)  # sem "depois", o "antes" não serve para nada
+            before.unlink(missing_ok=True)  # without the "after", the "before" has no use
             raise
     _prune(cache)
     return {"before": before.name, "after": after.name}
@@ -102,10 +104,10 @@ def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
 
 def render_into_cache(src: Path, dest: Path, chain: Any, *, fmt: str) -> None:
     """
-    Gera `dest` com o magick sem nunca deixar um arquivo pela metade com o nome final.
+    Make `dest` with magick, and never leave a partial file with the final name.
 
-    Grava num temporário ao lado e troca de uma vez: dois pedidos ao mesmo tempo ou um
-    magick morto no meio não deixam no cache algo que depois seria servido.
+    Write to a temporary file next to it and replace at once. Thus two requests at the same time, or
+    a magick killed in the middle, leave nothing in the cache that would later be served.
     """
     tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
@@ -123,10 +125,10 @@ def render_into_cache(src: Path, dest: Path, chain: Any, *, fmt: str) -> None:
 
 def _prune(cache: Path) -> None:
     """
-    Deixa no cache só os pares mais novos, até CACHE_FILES arquivos (só nomes de prévia).
+    Keep in the cache only the newest pairs, up to CACHE_FILES files (only names of previews).
 
-    Sai o par inteiro: o "antes" é gravado primeiro e é sempre o mais velho; cortar
-    arquivo por arquivo deixaria um "depois" cujo "antes" já não existe.
+    The complete pair goes out. The "before" is written first and is always the oldest; a cut file
+    by file would leave an "after" without its "before".
     """
     pairs: dict[str, list[Path]] = {}
     for p in cache.iterdir():
@@ -141,7 +143,7 @@ def _prune(cache: Path) -> None:
 
 
 def cached_file(cfg: Any, name: str) -> Path | None:
-    """Arquivo do cache pelo nome gerado; qualquer outro nome: None."""
+    """File of the cache by the generated name; any other name: None."""
     if not _NAME.match(name):
         return None
     path = cache_dir(cfg) / name

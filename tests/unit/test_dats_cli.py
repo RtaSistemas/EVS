@@ -1,4 +1,4 @@
-"""`emupipeline dats …`: listar, baixar, ver o estado e conferir as fontes (EVS-WO-008)."""
+"""`emupipeline dats …`: list, download, see the status, and check the sources (EVS-WO-008)."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ class TestFetch:
         code, out, _ = _run(capsys, "fetch", "fbneo")
         assert code == 0 and f"✓ new: fbneo/{NAME}" in out
         assert (tmp_project / "dats" / "fbneo" / NAME).is_file()
-        assert "paths.dat_file" in out  # diz onde apontar
+        assert "paths.dat_file" in out  # it tells where to point
 
     def test_second_time_is_unchanged_then_updated(
         self, config_factory: Any, capsys: Any, net: Net
@@ -170,7 +170,7 @@ class TestStatusAndCheck:
         assert code == 0 and NAME in out and "9.9" in out and "ok" in out
         (tmp_project / "dats" / "fbneo" / NAME).write_bytes(b"x")
         code, out, _ = _run(capsys, "status")
-        assert code == 1 and "changed" in out  # integridade falhou: código de saída 1
+        assert code == 1 and "changed" in out  # integrity failure: exit code 1
 
     def test_check_all_sources(self, config_factory: Any, capsys: Any, net: Net) -> None:
         config_factory()

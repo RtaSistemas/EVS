@@ -1,10 +1,10 @@
 """
-`emupipeline archive …` — empacotar o que foi baixado da internet (EVS-WO-008, D25).
+`emupipeline archive …` — pack what was downloaded from the internet (EVS-WO-008, D25).
 
-    emupipeline archive pack [--out PASTA] [--dry-run]   monta o pacote (e confere)
-    emupipeline archive verify PASTA                      confere um pacote contra o manifesto
+    emupipeline archive pack [--out FOLDER] [--dry-run]   makes the pack (and checks it)
+    emupipeline archive verify FOLDER                     checks a pack against its manifest
 
-Este comando só empacota. Nada é enviado para lugar nenhum.
+This command only packs. Nothing is sent to any other place.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from emupipeline.dats.store import dats_root
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser de `emupipeline archive`."""
+    """Parser of `emupipeline archive`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline archive",
         description=(
@@ -97,7 +97,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline archive …`. Devolve o código de saída."""
+    """Run `emupipeline archive …`. Return the exit code."""
     from emupipeline.core.config import NotConfigured
 
     args = build_parser().parse_args(argv)

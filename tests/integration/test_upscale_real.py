@@ -1,9 +1,9 @@
 """
-upscayl-bin real (EVS-WO-003 T6), numa GPU de verdade ou no Vulkan por software
-do Mesa (lavapipe), que é o que o CI usa.
+Real upscayl-bin (EVS-WO-003 T6), on a real GPU or on the software Vulkan of Mesa (lavapipe), which
+the CI uses.
 
-Precisa de: `upscayl-bin` no PATH, os modelos em EMUPIPELINE_TEST_UPSCAYL_MODELS
-(o CI instala com `emupipeline tools install upscayl`), ImageMagick e Vulkan.
+It needs: `upscayl-bin` in the PATH, the models in EMUPIPELINE_TEST_UPSCAYL_MODELS (the CI installs
+them with `emupipeline tools install upscayl`), ImageMagick, and Vulkan.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def models() -> Path:
 def test_real_upscale_doubles_and_sharpens(
     models: Path, tmp_project: Path, config_factory: Any
 ) -> None:
-    src = tmp_project / "output" / "images"  # paths.images: no lugar (WO-005)
+    src = tmp_project / "output" / "images"  # paths.images: in place (WO-005)
     src.mkdir(parents=True, exist_ok=True)
     config_factory(
         {
@@ -57,14 +57,14 @@ def test_real_upscale_doubles_and_sharpens(
     info = imaging.identify(result)
     assert (info.format, info.width, info.height) == ("WEBP", 48, 48)
     hidden = [p.name for p in src.iterdir() if p.name.startswith(".")]
-    assert hidden == [".emupipeline-original"]  # o PNG anterior; nenhum .raw sobrou
+    assert hidden == [".emupipeline-original"]  # the previous PNG; no .raw is left
 
 
 def test_route_keeps_pixel_art_colors_exactly(
     models: Path, tmp_project: Path, config_factory: Any
 ) -> None:
-    """Sprite 32x32 ampliado 4x pela rota: nenhuma cor nova (a rede neural criaria)."""
-    src = tmp_project / "output" / "images"  # paths.images: no lugar (WO-005)
+    """Sprite of 32x32, enlarged 4x by the route: no new color (the neural network would make some)."""
+    src = tmp_project / "output" / "images"  # paths.images: in place (WO-005)
     src.mkdir(parents=True, exist_ok=True)
     config_factory(
         {

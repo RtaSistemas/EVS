@@ -1,1 +1,1 @@
-"""Steps do EmuPipeline — descobertos automaticamente pelo registry."""
+"""Steps of EmuPipeline — the register finds them automatically."""

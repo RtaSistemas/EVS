@@ -1,16 +1,16 @@
 """
-Testes para step_ports (PortsAutomator).
+Tests for step_ports (PortsAutomator).
 
-Foco em:
-  - Diretório de ports não encontrado → retorna early
-  - Dry-run → nenhum arquivo criado, stats["dry_run"] incrementado
-  - Audit mode → AuditReport registrado, nenhum arquivo criado
-  - Port Linux: autorun.sh e .desktop criados corretamente
-  - Port Windows (Wine): autorun.sh com WINEPREFIX
-  - Sem executável → warning e skipped_no_exec
-  - gamemode e mangohud inseridos no autorun.sh Linux
-  - Erro de I/O → logado, stats["error"] incrementado, continua para próximo port
-  - name = "PortsAutomator" acessível como atributo de classe e instância
+Focus on:
+  - Folder of ports not found → early return
+  - Dry-run → no file is made, stats["dry_run"] increases
+  - Audit mode → AuditReport has records, no file is made
+  - Linux port: autorun.sh and .desktop are correct
+  - Windows port (Wine): autorun.sh with WINEPREFIX
+  - No executable → warning and skipped_no_exec
+  - gamemode and mangohud in the Linux autorun.sh
+  - I/O error → in the log, stats["error"] increases, continues with the next port
+  - name = "PortsAutomator" available as an attribute of the class and of the instance
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def _make_windows_port(ports_dir: Path, name: str = "WinGame") -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Atributo name
+# Attribute name
 # ---------------------------------------------------------------------------
 
 
@@ -88,7 +88,7 @@ class TestName:
 
 
 # ---------------------------------------------------------------------------
-# Diretório não encontrado
+# Folder not found
 # ---------------------------------------------------------------------------
 
 
@@ -141,7 +141,7 @@ class TestDryRun:
         automator.run()
 
         out_dir = tmp_project / "output" / "ports_launchers"
-        # Em dry_run, o diretório de saída não deve ser criado
+        # In dry_run, the output folder must not be made
         assert not out_dir.exists()
 
     def test_dry_run_increments_stat(self, config_factory, ports_dir, tmp_project):
@@ -223,7 +223,7 @@ class TestAuditMode:
         automator = PortsAutomator(mode=ExecutionMode.AUDIT, audit=report)
         automator.run()
 
-        # out_dir pode ser criado (não é dry-run), mas sem autorun.sh nem .desktop
+        # out_dir can be made (it is not a dry-run), but without autorun.sh and .desktop
         for f in out_dir.rglob("*.desktop"):
             pytest.fail(f".desktop file made in audit mode: {f}")
         for f in out_dir.rglob("autorun.sh"):
@@ -356,7 +356,7 @@ class TestCommandLine:
     def test_wrappers_are_separate_words(
         self, config_factory, ports_dir, tmp_project, gamemode, mangohud, expected
     ):
-        """'"gamemoderun mygame"' entre aspas era um programa só, que não existe."""
+        """'"gamemoderun mygame"' in quotation marks was one program only, which does not exist."""
         import shlex
 
         out_dir = tmp_project / "output" / "ports_launchers"
@@ -381,7 +381,7 @@ class TestCommandLine:
     def test_a_folder_name_with_a_line_break_is_skipped(
         self, config_factory, ports_dir, tmp_project
     ):
-        """Quebra de linha no nome viraria uma segunda linha Exec= no .desktop."""
+        """A line break in the name would become a second Exec= line in the .desktop."""
         out_dir = tmp_project / "output" / "ports_launchers"
         config_factory({"ports": {"source_dir": str(ports_dir), "output_dir": str(out_dir)}})
         from emupipeline.steps.step_ports import PortsAutomator
@@ -448,7 +448,7 @@ class TestWindowsPort:
 
 
 # ---------------------------------------------------------------------------
-# Sem executável → skipped
+# No executable → skipped
 # ---------------------------------------------------------------------------
 
 
@@ -470,7 +470,7 @@ class TestNoExecutable:
         )
         from emupipeline.steps.step_ports import PortsAutomator
 
-        # Cria pasta sem nenhum executável
+        # Make a folder without an executable
         empty_port = ports_dir / "EmptyGame"
         empty_port.mkdir()
         (empty_port / "readme.txt").write_text("no exe here")
@@ -538,7 +538,7 @@ class TestLaunchWrappers:
         assert "mangohud" in content
 
     def test_gamemode_and_mangohud_work_with_wine_too(self, config_factory, ports_dir, tmp_project):
-        """Ligado no config e ignorado nos jogos Windows, sem uma palavra."""
+        """On in the config and ignored in the Windows games, without a message."""
         out_dir = tmp_project / "output" / "ports_launchers"
         config_factory(
             {
@@ -564,7 +564,7 @@ class TestLaunchWrappers:
 
 
 # ---------------------------------------------------------------------------
-# Erro de I/O
+# I/O error
 # ---------------------------------------------------------------------------
 
 
@@ -634,7 +634,7 @@ class TestIOError:
         with patch.object(Path, "write_text", selective_fail):
             automator.run()
 
-        # ZZZ_OkGame deve ter sido processado apesar da falha em AAA_FailGame
+        # ZZZ_OkGame must be processed after the failure in AAA_FailGame
         assert (out_dir / "ZZZ_OkGame.desktop").exists()
 
 
@@ -689,12 +689,13 @@ class TestFindExecutable:
 
 
 # ---------------------------------------------------------------------------
-# .desktop: Exec= segundo a Desktop Entry Specification; AppImage
+# .desktop: Exec= as in the Desktop Entry Specification; AppImage
 # ---------------------------------------------------------------------------
 
 
 def _desktop_exec_argv(line: str) -> list[str]:
-    """Lê Exec= como o ambiente gráfico: escape de string, %% e aspas da especificação."""
+    """Reads Exec= as the graphical environment does: string escape, %%, and quotation marks of the
+    specification."""
     import re
 
     assert line.startswith("Exec=")
@@ -703,13 +704,13 @@ def _desktop_exec_argv(line: str) -> list[str]:
         lambda m: {"s": " ", "n": "\n", "t": "\t", "r": "\r"}.get(m[1], m[1]),
         line[len("Exec=") :],
     )
-    assert "%" not in value.replace("%%", ""), value  # % sozinho é código de campo
-    assert re.search(r"(?<!\\)[$`]", value) is None, value  # a especificação pede \$ e \`
+    assert "%" not in value.replace("%%", ""), value  # a % alone is a field code
+    assert re.search(r"(?<!\\)[$`]", value) is None, value  # the specification asks for \$ and \`
     return _exec_split(value.replace("%%", "%"))
 
 
 def _exec_split(value: str) -> list[str]:
-    """Separa os argumentos: espaço fora de aspas; dentro, `\\` antes de " ` $ \\."""
+    """Separates the arguments: a space outside quotation marks; in them, `\\` before " ` $ \\."""
     args: list[str] = []
     word, quoted, i = "", False, 0
     while i < len(value):
@@ -731,7 +732,7 @@ def _exec_split(value: str) -> list[str]:
 
 @pytest.fixture
 def out_automator(config_factory, ports_dir, tmp_project):
-    """PortsAutomator com a saída em tmp_project/output/ports_launchers."""
+    """PortsAutomator with the output in tmp_project/output/ports_launchers."""
     out = tmp_project / "output" / "ports_launchers"
     config_factory({"ports": {"source_dir": str(ports_dir), "output_dir": str(out)}})
     from emupipeline.steps.step_ports import PortsAutomator
@@ -745,7 +746,7 @@ class TestDesktopExec:
         ["100%_Orange_Juice", "Game $HOME", 'Diga "oi"', "Backtick `id`", "Slash \\ n", "Simples"],
     )
     def test_exec_opens_the_autorun_of_the_port(self, out_automator, ports_dir, name):
-        """O ES-DE passa o Exec ao shell como está: com `id` no caminho, ele rodava `id`."""
+        """ES-DE gives the Exec to the shell as it is: with `id` in the path, it ran `id`."""
         import re
 
         _make_linux_port(ports_dir, name)
@@ -784,7 +785,7 @@ class TestDesktopExec:
 class TestAppImage:
     @pytest.mark.parametrize("filename", ["Game.AppImage", "game.appimage"])
     def test_appimage_is_found(self, tmp_path, filename):
-        """Antes: suffix.lower() nunca era igual a '.AppImage'."""
+        """Before: suffix.lower() was never equal to '.AppImage'."""
         from emupipeline.steps.step_ports import PortsAutomator
 
         port_dir = tmp_path / "Game"
@@ -795,7 +796,7 @@ class TestAppImage:
 
 class TestSeveralExecutables:
     def test_the_choice_is_told_and_does_not_change(self, tmp_path: Path) -> None:
-        """Pegava o primeiro que o disco devolvesse, sem dizer que havia outros."""
+        """It took the first one that the disk gave, and did not tell that there were others."""
         from emupipeline.steps.step_ports import PortsAutomator
 
         for name in ("setup.exe", "game.exe", "open.sh"):
@@ -827,7 +828,7 @@ class TestSeveralExecutables:
 
 class TestEditedLaunchers:
     def test_an_edited_launcher_goes_to_the_originals(self, out_automator, ports_dir):
-        """Antes: a edição do usuário era sobrescrita, sem aviso e sem cópia."""
+        """Before: the edit of the user was overwritten, without a warning and without a copy."""
         from unittest.mock import patch
 
         from emupipeline.steps.step_ports import PortsAutomator
@@ -867,20 +868,21 @@ class TestEditedLaunchers:
 
 class TestEsDe:
     def test_the_autorun_folder_is_not_listed_as_a_game(self, automator, ports_dir):
-        """O ES-DE mostra .desktop e .sh da pasta ports: o autorun.sh aparecia como outro jogo."""
+        """ES-DE shows .desktop and .sh of the ports folder: the autorun.sh was shown as one more
+        game."""
         _make_linux_port(ports_dir)
         automator.run()
         out = Path(str(automator.config.get("ports", "output_dir")))
         assert (out / "MyGame.desktop").is_file()
         assert (out / "MyGame" / "noload.txt").is_file()
-        assert not (out / "noload.txt").exists()  # a pasta dos atalhos é lida
+        assert not (out / "noload.txt").exists()  # the folder of the launchers is read
 
 
 ELF = b"\x7fELF"
 
 
 class TestTheGameIsFound:
-    """O que abre o jogo, pelo conteúdo e não só pelo nome."""
+    """What starts the game, from the contents and not only from the name."""
 
     def _found(self, folder: Path, **files: Any) -> list[str]:
         from emupipeline.steps.step_ports import PortsAutomator
@@ -894,13 +896,13 @@ class TestTheGameIsFound:
         return [str(p.relative_to(folder)) for p in found]
 
     def test_a_text_with_the_execute_bit_is_not_a_game(self, tmp_path):
-        """Num disco NTFS todo arquivo é executável: LICENSE era escolhido."""
+        """On an NTFS disk each file is executable: LICENSE was selected."""
         files = {"LICENSE": (b"MIT", 0o777), "game": (ELF, 0o777)}
         assert self._found(tmp_path, **files) == ["game"]
 
     @pytest.mark.parametrize("name", ["game", "openarena-0.8.8", "game.x86"])
     def test_a_linux_program_without_the_execute_bit(self, tmp_path, name):
-        """Baixado num zip, o programa perde a permissão: "Sem executável"."""
+        """Downloaded in a zip, the program loses its permission: "No executable"."""
         assert self._found(tmp_path, **{name: (ELF, 0o644)}) == [name]
 
     def test_libraries_are_not_games(self, tmp_path):
@@ -916,7 +918,7 @@ class TestTheGameIsFound:
             assert self._found(tmp_path) == []
 
     def test_helpers_come_last(self, tmp_path):
-        """O relator de falhas do Unity vinha antes do jogo, por ordem alfabética."""
+        """The crash reporter of Unity came before the game, by the alphabetical order."""
         files = {
             "UnityCrashHandler64.exe": (b"MZ", 0o644),
             "Zelda.exe": (b"MZ", 0o644),
@@ -931,13 +933,13 @@ class TestTheGameIsFound:
         assert self._found(tmp_path / "My_Game", **files)[0] == "mygame.exe"
 
     def test_a_game_inside_an_inner_folder(self, tmp_path):
-        """Um zip extraído costuma dar Jogo/Jogo-1.0/…: dizia "Sem executável"."""
+        """An extracted zip usually gives Game/Game-1.0/…: it told "No executable"."""
         files = {"Game-1.0/bin/game": (ELF, 0o755), "Game-1.0/bin/x/other": (ELF, 0o755)}
         assert self._found(tmp_path, **files) == ["Game-1.0/bin/game"]
 
 
 def _run_ports(config_factory: Any, source: Path, out: Path, mode: Any = None, **ports: Any) -> Any:
-    """Roda o step; devolve o step e as linhas de aviso e erro."""
+    """Runs the step; returns the step and the lines of warnings and errors."""
     from unittest.mock import patch
 
     from emupipeline.steps.step_ports import PortsAutomator
@@ -955,7 +957,7 @@ def _run_ports(config_factory: Any, source: Path, out: Path, mode: Any = None, *
 
 class TestNothingIsSilent:
     def test_a_folder_name_that_is_not_utf8(self, config_factory, ports_dir, tmp_path):
-        """Antes: UnicodeEncodeError e os ports seguintes ficavam sem atalho."""
+        """Before: UnicodeEncodeError, and the next ports got no launcher."""
         import os
 
         _make_linux_port(ports_dir, os.fsdecode(b"a\xe7ao"))
@@ -967,7 +969,7 @@ class TestNothingIsSilent:
 
     @pytest.mark.parametrize("out", [".", "launchers"])
     def test_the_output_is_never_a_port(self, config_factory, ports_dir, out):
-        """Na mesma pasta, o autorun.sh ia para dentro do jogo e, depois, abria a si mesmo."""
+        """In the same folder, the autorun.sh went into the game and, later, opened itself."""
         _make_linux_port(ports_dir, "Game")
         before = sorted(p.name for p in (ports_dir / "Game").iterdir())
         for _ in range(2):
@@ -990,7 +992,7 @@ class TestNothingIsSilent:
         assert any("Loose.AppImage" in line and "in its folder" in line for line in said)
 
     def test_a_missing_program_is_told(self, config_factory, ports_dir, tmp_path):
-        """O atalho era "criado" e não abria nada: command not found."""
+        """The launcher was "made" and opened nothing: command not found."""
         _make_windows_port(ports_dir)
         _make_linux_port(ports_dir)
         ports = {"windows_runner": "wine-that-does-not-exist", "enable_gamemode": True}
@@ -1029,7 +1031,7 @@ class TestNothingIsSilent:
         _make_linux_port(ports_dir, "Old")
         _make_linux_port(ports_dir, "New")
         _run_ports(config_factory, ports_dir, out)
-        (out / "my folder").mkdir()  # não é nossa: não é citada
+        (out / "my folder").mkdir()  # it is not ours: it is not named
         shutil.rmtree(ports_dir / "Old")
         _, said = _run_ports(config_factory, ports_dir, out)
         assert [line for line in said if "Old" in line and "without a game" in line]
@@ -1046,7 +1048,7 @@ class TestNothingIsSilent:
         assert str(ports_dir / "A_") in folders["A_"]
 
     def test_the_wine_folder_is_hidden_from_es_de(self, config_factory, ports_dir, tmp_path):
-        """O ES-DE mostra pastas ocultas: cada .exe do Windows do Wine virava um "jogo"."""
+        """ES-DE shows hidden folders: each .exe of the Windows of Wine became a "game"."""
         _make_windows_port(ports_dir)
         _run_ports(config_factory, ports_dir, tmp_path / "o")
         assert (tmp_path / "o/.wine_ports/noload.txt").is_file()

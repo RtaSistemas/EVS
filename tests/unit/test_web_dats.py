@@ -1,4 +1,5 @@
-"""DATs da internet e pacote de backup no painel (EVS-WO-008): web/command_jobs.py + /api/dats."""
+"""DATs from the internet and backup pack in the panel (EVS-WO-008): web/command_jobs.py +
+/api/dats."""
 
 from __future__ import annotations
 
@@ -12,11 +13,14 @@ import pytest
 pytest.importorskip("fastapi", reason="the extra [web] is not installed")
 pytest.importorskip("httpx", reason="httpx is not installed")
 
-from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
+from fastapi.testclient import TestClient  # noqa: E402 — importorskip before the import
 
-from emupipeline.web import command_jobs as cj  # noqa: E402 — importorskip antes do import
-from emupipeline.web.runner import EventLog, JobManager  # noqa: E402 — importorskip antes do import
-from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
+from emupipeline.web import command_jobs as cj  # noqa: E402 — importorskip before the import
+from emupipeline.web.runner import (  # noqa: E402 — importorskip before the import
+    EventLog,
+    JobManager,
+)
+from emupipeline.web.server import create_app  # noqa: E402 — importorskip before the import
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -46,7 +50,7 @@ def _proc(code: int = 0) -> MagicMock:
 def client(config_factory: Any) -> Any:
     config_factory()
     with TestClient(create_app(JobManager())) as c:
-        c.command_jobs = c.app.state.command_jobs  # type: ignore[attr-defined]  # — atributo extra
+        c.command_jobs = c.app.state.command_jobs  # type: ignore[attr-defined]  # — extra attribute
         yield c
     c.command_jobs.wait(5)
 

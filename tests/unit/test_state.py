@@ -1,10 +1,10 @@
-"""Testes de core/state.py: migração do banco de estado entre processos."""
+"""Tests of core/state.py: migration of the state database between processes."""
 
 from __future__ import annotations
 
 import multiprocessing as mp
 import sqlite3
-from pathlib import Path  # noqa: TC003 — usado em tempo de execução (filho do Pool)
+from pathlib import Path  # noqa: TC003 — used at run time (child of the Pool)
 
 import pytest
 
@@ -12,20 +12,20 @@ from emupipeline.core import state
 
 
 def _open(base: Path) -> str:
-    """Num processo filho: abre (e migra) o banco de estado."""
+    """In a child process: open (and migrate) the state database."""
     try:
         with state.connect(base) as conn:
             conn.execute("SELECT count(*) FROM produced").fetchone()
         return "ok"
-    except Exception as exc:  # noqa: BLE001 — o pai mostra qualquer erro do filho
+    except Exception as exc:  # noqa: BLE001 — the parent shows any error of the child
         return f"{type(exc).__name__}: {exc}"
 
 
 class TestMigrationRace:
-    """Dois processos abrindo um banco novo ao mesmo tempo: os dois funcionam."""
+    """Two processes that open a new database at the same time: the two operate."""
 
     def test_another_process_migrates_between_read_and_create(self, tmp_path, monkeypatch):
-        """Outro processo migra logo depois desta conexão ler user_version."""
+        """A different process migrates immediately after this connection reads user_version."""
         real_connect = sqlite3.connect
         path = state.state_path(tmp_path)
         path.parent.mkdir(parents=True)
@@ -37,16 +37,16 @@ class TestMigrationRace:
                 state._migrate(other, path)
 
         def connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-            conn = real_connect(*args, **kwargs)  # type: ignore[arg-type]  # — repassa
+            conn = real_connect(*args, **kwargs)  # type: ignore[arg-type]  # — passes it on
 
             def trace(sql: str) -> None:
-                # O aviso chega antes de cada comando: o seguinte ao que leu a versão.
+                # The message comes before each command: the one after the read of the version.
                 if seen and not raced:
                     raced.append(sql)
                     try:
                         other_process()
                     except sqlite3.OperationalError:
-                        raced.append("locked")  # esta conexão já tem a trava de escrita
+                        raced.append("locked")  # this connection already has the write lock
                 if "user_version" in sql and "=" not in sql:
                     seen.append(sql)
 
@@ -59,7 +59,7 @@ class TestMigrationRace:
         assert raced
 
     def test_tables_without_version_are_kept(self, tmp_path):
-        """Tabela criada, user_version não gravado (queda no meio): abre e completa."""
+        """Table made, user_version not written (stop in the middle): it opens and completes it."""
         path = state.state_path(tmp_path)
         path.parent.mkdir(parents=True)
         with closing_db(path) as conn:
@@ -78,7 +78,7 @@ class TestMigrationRace:
             assert results == ["ok"] * 6
 
     def test_migration_failure_leaves_the_old_version(self, tmp_path, monkeypatch):
-        """Erro no meio: nada da migração fica (tudo numa transação)."""
+        """Error in the middle: nothing of the migration stays (all in one transaction)."""
         monkeypatch.setitem(state._MIGRATIONS, 3, "CREATE TABLE produced (x")
         with pytest.raises(sqlite3.OperationalError), state.connect(tmp_path):
             pass
@@ -103,7 +103,7 @@ class TestMigrationRace:
 
 
 class _FlakyWal:
-    """Conexão falsa: as primeiras `fails` trocas de modo respondem com `error`."""
+    """False connection: the first `fails` changes of mode answer with `error`."""
 
     def __init__(self, fails: int, error: str = "database is locked") -> None:
         self.fails = fails
@@ -122,18 +122,18 @@ class _FlakyWal:
 
 
 class TestWal:
-    """A troca para WAL num banco novo pode responder "locked" sem esperar."""
+    """The change to WAL in a new database can answer "locked" and not wait."""
 
     def test_locked_is_tried_again(self, monkeypatch):
         monkeypatch.setattr(state.time, "sleep", lambda _s: None)
         conn = _FlakyWal(fails=3)
-        state._use_wal(conn)  # type: ignore[arg-type]  # — conexão falsa
+        state._use_wal(conn)  # type: ignore[arg-type]  # — false connection
         assert conn.calls == 4
 
     def test_other_errors_are_raised_at_once(self):
         conn = _FlakyWal(fails=1, error="disk I/O error")
         with pytest.raises(sqlite3.OperationalError, match="disk I/O"):
-            state._use_wal(conn)  # type: ignore[arg-type]  # — conexão falsa
+            state._use_wal(conn)  # type: ignore[arg-type]  # — false connection
         assert conn.calls == 1
 
     def test_gives_up_after_the_wait(self, monkeypatch):
@@ -142,7 +142,7 @@ class TestWal:
         monkeypatch.setattr(state.time, "sleep", lambda _s: None)
         conn = _FlakyWal(fails=99)
         with pytest.raises(sqlite3.OperationalError, match="locked"):
-            state._use_wal(conn, wait_s=30.0)  # type: ignore[arg-type]  # — conexão falsa
+            state._use_wal(conn, wait_s=30.0)  # type: ignore[arg-type]  # — false connection
         assert conn.calls == 2
 
     def test_the_database_ends_in_wal(self, tmp_path):
@@ -150,12 +150,12 @@ class TestWal:
             assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
-def closing_db(path: Path):  # noqa: ANN201 — context manager simples dos testes
-    """Conexão com commit ao sair e fechada depois."""
+def closing_db(path: Path):  # noqa: ANN201 — simple context manager of the tests
+    """Connection with a commit at the end, closed after it."""
     from contextlib import closing, contextmanager
 
     @contextmanager
-    def _cm():  # noqa: ANN202 — idem
+    def _cm():  # noqa: ANN202 — the same
         with closing(sqlite3.connect(path)) as conn:
             yield conn
             conn.commit()
@@ -164,7 +164,7 @@ def closing_db(path: Path):  # noqa: ANN201 — context manager simples dos test
 
 
 def test_a_database_from_before_the_last_table_still_answers(tmp_path: Path) -> None:
-    """Atualizar o programa não pode fazer o upscale ampliar de novo o que já ampliou."""
+    """An update of the program must not make the upscale enlarge again what it enlarged."""
     from emupipeline.core import done
 
     image = tmp_path / "a.png"

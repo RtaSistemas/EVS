@@ -1,6 +1,6 @@
 """
-Triagem com miniaturas no painel (EVS-WO-007 T3), com o ImageMagick real.
-Precisa de Node + playwright (Chromium) e do `magick`; sem eles, é pulado.
+Triage with thumbnails in the panel (EVS-WO-007 T3), with the real ImageMagick.
+It needs Node + playwright (Chromium) and `magick`; without them, it is skipped.
 """
 
 from __future__ import annotations

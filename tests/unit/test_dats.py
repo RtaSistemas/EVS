@@ -1,4 +1,4 @@
-"""dats/: buscar DATs na internet, conferir e guardar versões (EVS-WO-008)."""
+"""dats/: get DATs from the internet, check them, and keep versions (EVS-WO-008)."""
 
 from __future__ import annotations
 
@@ -42,13 +42,13 @@ def _zip(members: dict[str, bytes]) -> bytes:
 
 
 class Net:
-    """A rede simulada: o que cada URL devolve e quais URLs foram pedidas."""
+    """The simulated network: what each URL returns, and which URLs were requested."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.files: dict[str, bytes] = {}
         self.asked: list[str] = []
         self.api: dict[str, Any] = {}
-        self.assets: Any = None  # o que latest_asset devolve
+        self.assets: Any = None  # what latest_asset returns
         self.fail: str | None = None
         monkeypatch.setattr(store, "download_file", self._download)
         monkeypatch.setattr(store, "fetch_json", self._json)
@@ -133,7 +133,7 @@ class TestNames:
 class TestFetchRepoFile:
     def test_new_file(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
         net.files[_url()] = _dat("7.1")
-        result = dats.fetch(FBNEO)  # sem nome: o padrão da fonte
+        result = dats.fetch(FBNEO)  # without a name: the default of the source
         current = tmp_path / "dats" / "fbneo" / NAME
         assert (result.status, result.path) == ("new", current)
         assert current.read_bytes() == _dat("7.1")
@@ -195,28 +195,31 @@ class TestFetchRepoFile:
     def test_fetching_again_repairs_a_damaged_file(
         self, dats: store.DatStore, net: Net, tmp_path: Path
     ) -> None:
-        """`dats status` disse "alterado": baixar de novo tem que trazer o arquivo certo."""
+        """`dats status` told "changed": a new download must bring the correct file."""
         net.files[_url()] = _dat()
         dats.fetch(FBNEO)
         current = tmp_path / "dats" / "fbneo" / NAME
-        current.write_bytes(b"<datafile>cortado")
+        current.write_bytes(b"<datafile>cut")
         import os
 
-        os.utime(current, (1_700_000_000, 1_700_000_000))  # data do arquivo ≠ a do registro
+        os.utime(
+            current, (1_700_000_000, 1_700_000_000)
+        )  # date of the file ≠ the one of the record
         first_stamp = dats.entries()[f"fbneo/{NAME}"]["fetched_at"]
         result = dats.fetch(FBNEO)
         assert result.status == "updated" and current.read_bytes() == _dat()
         kept = list((tmp_path / "dats" / "fbneo" / "versions").rglob("*.dat"))
-        assert [k.read_bytes() for k in kept] == [b"<datafile>cortado"]  # nada se perde
-        # Com registro, a cópia leva a data em que aquela versão foi baixada.
+        assert [k.read_bytes() for k in kept] == [b"<datafile>cut"]  # nothing is lost
+        # With a record, the copy has the date of the download of that version.
         assert kept[0].name.startswith(first_stamp.replace(":", "").replace("-", ""))
 
     def test_without_the_lock_the_current_file_is_kept_aside(
         self, dats: store.DatStore, net: Net, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Lock apagado à mão: o DAT que já estava lá vai para versions/, não some.
+        """Lock deleted by hand: the DAT that was there goes to versions/ and is not lost.
 
-        Sem registro, a data no nome da cópia é a do arquivo (em UTC, como o resto).
+        Without a record, the date in the name of the copy is the one of the file (in UTC, as the
+        others).
         """
         import hashlib
         import os
@@ -241,7 +244,7 @@ class TestFetchRepoFile:
     def test_an_unreadable_lock_is_not_overwritten(
         self, dats: store.DatStore, net: Net, tmp_path: Path
     ) -> None:
-        """Lock corrompido: recusa gravar (reescrever apagaria o registro dos outros DATs)."""
+        """Damaged lock: refuse to write (a new write would delete the record of the other DATs)."""
         net.files[_url()] = _dat()
         dats.fetch(FBNEO)
         lock = tmp_path / "dats" / "dats.lock.json"
@@ -456,7 +459,7 @@ class TestStatus:
     def test_a_broken_lock_file_reads_as_empty(self, dats: store.DatStore, tmp_path: Path) -> None:
         (tmp_path / "dats").mkdir()
         (tmp_path / "dats" / "dats.lock.json").write_text("{not json", encoding="utf-8")
-        assert dats.entries() == {}  # o status diz que está ilegível (test_dats_details)
+        assert dats.entries() == {}  # the status tells that it is unreadable (test_dats_details)
 
 
 class TestRoot:

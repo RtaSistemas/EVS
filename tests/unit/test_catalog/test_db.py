@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.db."""
+"""Tests for emupipeline.catalog.db."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class TestConnect:
             connect(path)
 
     def test_group_links_use_an_index(self, conn) -> None:
-        """Sem índice em file_ref.ref_relpath, cada varredura era quadrática (10 mil: 10 s)."""
+        """Without an index on file_ref.ref_relpath, each scan was quadratic (10 thousand: 10 s)."""
         plan = conn.execute(
             "EXPLAIN QUERY PLAN SELECT owner.relpath FROM file_ref r"
             " JOIN file owner ON owner.id = r.file_id WHERE r.ref_relpath = ?",
@@ -96,7 +96,7 @@ class TestConnect:
 
 
 class TestPathsInTheDb:
-    """Nome que não é UTF-8 (Latin-1) vai como BLOB com os bytes originais, sem perda."""
+    """A name that is not UTF-8 (latin-1) goes as a BLOB with the original bytes, without loss."""
 
     def test_utf8_stays_text(self) -> None:
         from emupipeline.catalog.db import path_from_db, path_to_db
@@ -112,7 +112,7 @@ class TestPathsInTheDb:
         name = os.fsdecode(b"psx/Pok\xe9mon.bin")
         assert path_to_db(name) == b"psx/Pok\xe9mon.bin"
         assert path_from_db(path_to_db(name)) == name
-        # Um nome que tem "\xe9" escrito (texto) não se confunde com ele.
+        # A name that contains "\xe9" as text is not confused with it.
         assert path_to_db("psx/Pok\\xe9mon.bin") == "psx/Pok\\xe9mon.bin"
         conn = connect(tmp_path / "c.db")
         conn.execute("CREATE TEMP TABLE t (p TEXT UNIQUE)")

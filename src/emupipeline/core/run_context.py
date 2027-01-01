@@ -1,18 +1,18 @@
 """
-Contexto de uma execução (EVS-WO-001, T13a).
+Context of a run (EVS-WO-001, T13a).
 
-Cada `Pipeline.run()` cria um `RunContext` e o entrega a todos os steps:
+Each `Pipeline.run()` makes a `RunContext` and gives it to all the steps:
 
-- `run_id`: identifica a execução. Ordenável por data
-  (`20261204-013015-a1b2c3`); é o nome da pasta desta execução dentro de .emupipeline-original.
-- `config`: o schema da configuração carregada no início da execução. Um
-  "Recarregar config" no meio da execução não muda o que os steps leem.
-- `base_dir`: global.base_dir já resolvido.
-- `trash`: a pasta de originais desta execução (core/trash.py), com os totais.
-- `cancel`: o pedido de cancelamento (botão do painel); o step em andamento para de
-  começar arquivos novos e os que já começaram terminam.
+- `run_id`: identifies the run. You can sort it by date (`20261204-013015-a1b2c3`); it is the name
+  of the folder of this run in .emupipeline-original.
+- `config`: the schema of the configuration loaded at the start of the run. A new load of the config
+  in the middle of the run does not change what the steps read.
+- `base_dir`: global.base_dir, already resolved.
+- `trash`: the folder of kept files of this run (core/trash.py), with the totals.
+- `cancel`: the request to cancel (button of the panel); the current step starts no new files, and
+  the ones in progress end.
 
-Código novo lê configurações de `self.context.config`, nunca do singleton `cfg`.
+New code reads the settings from `self.context.config`, never from the singleton `cfg`.
 """
 
 from __future__ import annotations
@@ -36,15 +36,15 @@ _active: ContextVar[RunContext | None] = ContextVar("emupipeline_run_context", d
 
 
 def active_context() -> RunContext | None:
-    """O contexto da execução em andamento nesta thread (None fora de uma execução)."""
+    """The context of the run in progress in this thread (None outside a run)."""
     return _active.get()
 
 
 def run_config() -> AppConfig:
     """
-    O config da execução em andamento nesta thread; fora de uma, o do processo.
+    The config of the run in progress in this thread; outside a run, the one of the process.
 
-    Salvar as Configurações no meio de uma execução não muda o que ela lê.
+    A save of the Settings in the middle of a run does not change what it reads.
     """
     from emupipeline.core.config import get_config
 
@@ -54,7 +54,7 @@ def run_config() -> AppConfig:
 
 @contextmanager
 def activate(context: RunContext) -> Iterator[None]:
-    """Torna `context` o contexto ativo (steps criados dentro do `with` o recebem)."""
+    """Make `context` the active context (steps made in the `with` get it)."""
     token = _active.set(context)
     try:
         yield
@@ -63,19 +63,19 @@ def activate(context: RunContext) -> Iterator[None]:
 
 
 def new_run_id() -> str:
-    """Id ordenável por data: AAAAMMDD-HHMMSS-xxxxxx."""
+    """Id that you can sort by date: YYYYMMDD-HHMMSS-xxxxxx."""
     return f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
 
 
 @dataclass(frozen=True)
 class RunContext:
-    """Valores fixos de uma execução."""
+    """Fixed values of a run."""
 
     run_id: str
-    config: Any  # ConfigSchema (pydantic) ou o fallback sem pydantic
+    config: Any  # ConfigSchema (pydantic)
     base_dir: Path
     trash: Trash
-    app: AppConfig  # o mesmo config, com .get() (o que os steps usam em self.config)
+    app: AppConfig  # the same config, with .get() (what the steps use as self.config)
     cancel: threading.Event = field(default_factory=threading.Event)
 
     @classmethod
@@ -85,7 +85,7 @@ class RunContext:
         app: AppConfig | None = None,
         cancel: threading.Event | None = None,
     ) -> RunContext:
-        """Contexto a partir de `app` (ou do config do processo, carregado agora)."""
+        """Context from `app` (or from the config of the process, loaded now)."""
         from emupipeline.core.config import get_config
         from emupipeline.core.trash import Trash
 
@@ -102,5 +102,5 @@ class RunContext:
         )
 
     def section(self, name: str) -> Any:
-        """Seção do config pelo nome do YAML (`global` vira `global_`)."""
+        """Section of the config by its name in the YAML (`global` becomes `global_`)."""
         return getattr(self.config, "global_" if name == "global" else name, None)

@@ -1,9 +1,9 @@
-"""Step compare_folders — Comparação de dois diretórios.
+"""Step compare_folders — comparison of two folders.
 
-Dois arquivos são o mesmo se têm o mesmo nome e o mesmo conteúdo (SHA-256; só lê os de
-tamanho igual). O mesmo nome com outro conteúdo é "diferente", não "em comum" (D32), e o
-mesmo conteúdo com outro nome é "outro nome", não "só em A" e "só em B".
-O relatório CSV traz cada arquivo e o resultado. O step só lê as pastas (D34).
+Two files are the same if they have the same name and the same contents (SHA-256; it reads only the
+ones with an equal size). The same name with different contents is "different", not "in common"
+(D32). The same contents with a different name are "different name", not "only in A" and "only in
+B". The CSV report has each file and its result. The step only reads the folders (D34).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from emupipeline.core.step_interface import StepMeta
 if TYPE_CHECKING:
     from emupipeline.core.progress import ProgressTracker
 
-_NAMES = 15  # nomes citados no log por grupo (o relatório tem todos)
+_NAMES = 15  # names in the log for each group (the report has all)
 
 
 def _names(names: list[str]) -> str:
@@ -31,7 +31,7 @@ def _names(names: list[str]) -> str:
 
 
 def _wrong_folders(a: Path, b: Path) -> str | None:
-    """Por que estas duas pastas não podem ser comparadas (None: podem)."""
+    """Why these two folders cannot be compared (None: they can)."""
     for path, key in ((a, "compare.source_a"), (b, "compare.source_b")):
         if not path.is_dir():
             return f"{path} does not exist or is not a folder ({key})."
@@ -95,7 +95,7 @@ class FolderComparator(WholeRunStep):
         self.end_files()
 
     def _files(self, folder: Path) -> list[Path]:
-        """Os arquivos da pasta; o que a varredura deixa de fora vai para o resumo."""
+        """The files of the folder; what the scan leaves out goes to the summary."""
         skipped: list[Path] = []
         found = list(self.walk(folder, include_links=True, on_skip=skipped.append))
         files = [p for p in found if p.is_file()]
@@ -105,17 +105,17 @@ class FolderComparator(WholeRunStep):
         return files
 
     def _digest(self, path: Path) -> str:
-        """SHA-256, lido uma vez por arquivo."""
+        """SHA-256, read one time for each file."""
         if path not in self._digests:
             self._digests[path] = file_sha256(path)
         return self._digests[path]
 
     def _same_content(self, in_a: list[Path], in_b: list[Path]) -> set[Path]:
         """
-        Os arquivos (dos dois lados) que têm um igual no outro lado (pelo SHA-256).
+        The files (of the two sides) that have an equal one on the other side (by the SHA-256).
 
         Raises:
-            OSError: um deles não pôde ser lido.
+            OSError: one of them was not readable.
         """
         size = {p: p.stat().st_size for p in (*in_a, *in_b)}
         shared = {size[p] for p in in_a} & {size[p] for p in in_b}
@@ -125,15 +125,15 @@ class FolderComparator(WholeRunStep):
 
     def _compare(self, files_a: list[Path], files_b: list[Path]) -> None:
         """
-        Registra cada arquivo (comum, diferente, outro nome, só em A, só em B).
+        Record each file (in common, different, different name, only in A, only in B).
 
-        Só lê o conteúdo de arquivos que têm outro do mesmo tamanho do outro lado.
+        It reads only the contents of files with one of the same size on the other side.
         """
         by_name: dict[str, tuple[list[Path], list[Path]]] = {}
         for side, files in enumerate((files_a, files_b)):
             for path in files:
                 by_name.setdefault(path.name, ([], []))[side].append(path)
-        # Uma linha por arquivo de A e por arquivo que só B tem.
+        # One line for each file of A and for each file that only B has.
         tracker = self.begin_files(sum(len(a or b) for a, b in by_name.values()))
         found: dict[str, list[str]] = {"renamed": [], "only_a": [], "only_b": [], "different": []}
         alone: tuple[list[Path], list[Path]] = ([], [])
@@ -159,7 +159,7 @@ class FolderComparator(WholeRunStep):
         if stats["common"] == sum(stats.values()) and not self.cancelled:
             self.logger.info("The two folders have the same files.")
 
-    def _compare_alone(  # noqa: PLR0913 — os dois lados e onde anotar
+    def _compare_alone(  # noqa: PLR0913 — the two sides and where to write
         self,
         files: list[Path],
         others: list[Path],
@@ -169,14 +169,15 @@ class FolderComparator(WholeRunStep):
         found: dict[str, list[str]],
     ) -> set[Path]:
         """
-        Arquivos cujo nome só este lado tem: o conteúdo existe no outro, com outro nome?
+        Files with a name that only this side has: do the contents exist on the other, with another
+        name?
 
-        `paired`: os que já entraram como par de um arquivo do outro lado. Devolve os do
-        outro lado que formaram par agora.
+        `paired`: the ones that are already the pair of a file of the other side. Return the ones of
+        the other side that became a pair now.
         """
         by_size: dict[int, list[Path]] = {}
         for other in others:
-            with contextlib.suppress(OSError):  # sumiu agora: não pode ser o par
+            with contextlib.suppress(OSError):  # it went away now: it cannot be the pair
                 by_size.setdefault(other.stat().st_size, []).append(other)
         pairs: set[Path] = set()
         for path in files:
@@ -204,7 +205,7 @@ class FolderComparator(WholeRunStep):
             found["renamed"].append(f"{path.name} = {equal[0].name}")
         return pairs
 
-    def _compare_name(  # noqa: PLR0913 — os dois lados e o resultado de um nome
+    def _compare_name(  # noqa: PLR0913 — the two sides and the result of a name
         self,
         name: str,
         in_a: list[Path],
@@ -212,7 +213,7 @@ class FolderComparator(WholeRunStep):
         same: set[Path],
         different: list[str],
     ) -> None:
-        """Um nome que existe dos dois lados: o que é igual (`same`) e o que não é."""
+        """A name that exists on the two sides: what is equal (`same`) and what is not."""
         others = [p for p in in_b if p not in same]
         for path in in_a:
             told = others if path in same else others or in_b
@@ -221,7 +222,7 @@ class FolderComparator(WholeRunStep):
             if path not in same:
                 different.append(name)
         if others and all(path in same for path in in_a):
-            different += [name] * len(others)  # só o lado B tem o diferente
+            different += [name] * len(others)  # only side B has the different one
             self.update_stat("different", len(others))
 
     def _log_found(self, found: dict[str, list[str]]) -> None:

@@ -1,8 +1,8 @@
 """
-Step validate_roms — Conferir as ROMs com o DAT, pelo conteúdo (core/romcheck.py).
+Step validate_roms — compare the ROMs with the DAT, by the contents (core/romcheck.py).
 
-Só lê as ROMs. Grava dois relatórios: um CSV com cada arquivo da pasta e o
-`validation_report.txt`, com os jogos que faltam.
+It only reads the ROMs. It writes two reports: a CSV with each file of the folder, and the
+`validation_report.txt`, with the missing games.
 """
 
 from __future__ import annotations
@@ -23,8 +23,10 @@ if TYPE_CHECKING:
     from emupipeline.core.romset import Game
 
 REPORT = "validation_report.txt"
-_NAMES = 15  # nomes citados no log por motivo (os relatórios têm todos)
-_MANY = 100  # com menos zips que isto, conferir é rápido e o andamento só polui o log
+_NAMES = 15  # names in the log for each reason (the reports have all)
+_MANY = (
+    100  # with fewer zips than this, the check is quick and the progress is only noise in the log
+)
 
 
 @register
@@ -94,7 +96,7 @@ class RomValidator(WholeRunStep):
         self._write(check, folder)
 
     def _tell_files(self, check: Check) -> None:
-        """Um registro por arquivo; no log, os nomes de tudo que não está perfeito."""
+        """One record for each file; in the log, the names of all that is not perfect."""
         names: dict[str, list[str]] = {}
         for found in check.files:
             name = found.game.name if found.game else ""
@@ -105,7 +107,7 @@ class RomValidator(WholeRunStep):
             names.setdefault(found.status, []).append(
                 found.path.name + (f" ({why})" if why else "")
             )
-        for status in self.default_stat_labels:  # do melhor para o pior
+        for status in self.default_stat_labels:  # from the best to the worst
             told = names.get(status)
             if told and status != "rom_ok":
                 more = f" and {len(told) - _NAMES} more" if len(told) > _NAMES else ""
@@ -115,7 +117,7 @@ class RomValidator(WholeRunStep):
                 )
 
     def _problems(self, zips: list[Path]) -> dict[Path, str]:
-        """Os que não abrem inteiros, com o andamento a cada 10%."""
+        """The ones that are not fully readable, with the progress at each 10%."""
         shown = 0
 
         def tell(done: int, total: int) -> None:
@@ -134,7 +136,8 @@ class RomValidator(WholeRunStep):
         )
 
     def _wanted(self, missing: list[Game]) -> list[Game]:
-        """Sem os que a lista de exclusão tira: o usuário disse que não os quer."""
+        """Without the ones that the exclusion list removes: the user told that they are not
+        necessary."""
         words = self.config.get("roms").blacklist
         return [g for g in missing if not romset.blacklisted(g, words)]
 
@@ -181,6 +184,7 @@ class RomValidator(WholeRunStep):
                 "\t".join((g.name, g.description, g.parent, here.get(g, "")))
                 for g in sorted(self._wanted(check.missing), key=lambda g: g.name)
             ]
-            # Nome latin-1 vai com os bytes do disco (como o unmatched_images.txt do organize).
+            # A latin-1 name goes with the bytes of the disk (as the unmatched_images.txt of
+            # organize).
             report.write_text("\n".join(lines) + "\n", "utf-8", errors="surrogateescape")
             self.logger.info(f"Missing games: {report}")
