@@ -14,7 +14,7 @@ of their time (see the table at the top of `docs/EVIDENCE.md`) and the current n
 
 ---
 
-## [5.2.0] — not released yet
+## [5.2.0] — 2027-01-01
 
 Summary for users: `docs/releases/v5.2.0.md`.
 

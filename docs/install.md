@@ -25,7 +25,7 @@ pip install -e ".[full]"
 | `[full]` | All of the above | Normal use (recommended) |
 | `[dev]` | Test and lint tools | Development |
 
-Each release also has a wheel file. Install it with `pip install "emupipeline-5.1.1-py3-none-any.whl[full]"`.
+Each release also has a wheel file. Install it with `pip install "emupipeline-5.2.0-py3-none-any.whl[full]"`.
 
 ## Install the external programs
 
