@@ -814,7 +814,7 @@ async function loadEnv() {
       badge.textContent = "Falta uma ferramenta obrigatória";
     } else if (neededMissing) {
       badge.className = "badge badge-warn";
-      badge.textContent = missing === 1 ? "Falta 1 ferramenta de um step manual" : `Faltam ${missing} ferramentas de steps manuais`;
+      badge.textContent = neededMissing === 1 ? "Falta 1 ferramenta de um step manual" : `Faltam ${neededMissing} ferramentas de steps manuais`;
     } else if (missing) {
       badge.className = "badge badge-warn";
       badge.textContent = missing === 1 ? "Falta 1 ferramenta opcional" : `Faltam ${missing} ferramentas opcionais`;

@@ -736,3 +736,34 @@ class TestTheSimulationTellsTheTruth(_RichDat):
         expected = "já está atualizado" if same else "2 jogos (1 novo(s))"
         assert expected in caplog.text
         assert xml.read_bytes() == before
+
+
+class TestFirstSimulation:
+    """A primeira simulação do pipeline: a pasta de ROMs de saída ainda não foi criada."""
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.DRY_RUN, ExecutionMode.AUDIT])
+    def test_missing_rom_folder_is_a_warning(
+        self, config_factory, tmp_path, sample_dat, mode, caplog
+    ) -> None:
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        config_factory({"paths": {"output_roms": str(tmp_path / "ainda-nao")}})
+        step = MetadataGenerator(mode=mode, audit=AuditReport())
+        step.logger.propagate = True
+        step.run(dat=DatMaster(str(sample_dat)))
+        assert "error" not in step.get_stats()
+        assert not [r for r in caplog.records if r.levelname == "ERROR"]
+        assert "o step 2 cria" in caplog.text
+
+    def test_missing_rom_folder_in_a_real_run_is_an_error(
+        self, config_factory, tmp_path, sample_dat, caplog
+    ) -> None:
+        from emupipeline.core.dat_manager import DatMaster
+        from emupipeline.steps.step_metadata import MetadataGenerator
+
+        config_factory({"paths": {"output_roms": str(tmp_path / "ainda-nao")}})
+        step = MetadataGenerator()
+        step.logger.propagate = True
+        step.run(dat=DatMaster(str(sample_dat)))
+        assert [r for r in caplog.records if r.levelname == "ERROR"]

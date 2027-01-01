@@ -115,13 +115,20 @@ class MetadataGenerator(WholeRunStep):
             self.logger.info(f"{len(bios)} BIOS fora da lista (não são jogos): {_few(bios)}")
 
     def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
-        if not self._resolve_dat(dat):
-            return
-        if self._mode == ExecutionMode.AUDIT and not self._require_audit():
+        if not self._resolve_dat(dat) or (
+            self._mode == ExecutionMode.AUDIT and not self._require_audit()
+        ):
             return
 
         roms_dir = Path(str(self.config.get("paths", "output_roms")))
         xml_out = Path(str(self.config.get("paths", "output_xml")))
+        if self._mode != ExecutionMode.NORMAL and not roms_dir.exists():
+            # A primeira simulação do pipeline: nada foi criado ainda, e isso não é erro.
+            self.logger.warning(
+                f"{roms_dir} ainda não existe: o step 2 cria essa pasta na execução real. "
+                "Só depois dá para dizer quais jogos entram no gamelist.xml."
+            )
+            return
         root, legacy = self._games(roms_dir, xml_out)
         count = len(root)
 
