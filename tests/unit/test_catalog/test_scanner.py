@@ -110,17 +110,66 @@ class TestFirstScan:
 class TestOddFolders:
     """Um arquivo ou uma pasta problemáticos não podem derrubar nem esvaziar o catálogo."""
 
-    def test_a_filename_that_is_not_utf8_is_skipped_with_an_error(
-        self, conn, library: Path
-    ) -> None:
-        import os
+    def test_a_filename_that_is_not_utf8_is_cataloged(self, conn, library: Path) -> None:
+        """Antes: era pulado com erro ("renomeie"); agora entra e volta igual."""
+        from emupipeline.catalog.db import path_from_db
 
         roms = library / "Emulation" / "roms" / "psx"
         roms.mkdir(parents=True, exist_ok=True)
-        (roms / os.fsdecode(b"Pok\xe9mon.bin")).write_bytes(b"latin-1")  # nome em Latin-1
+        name = os.fsdecode(b"Pok\xe9mon.bin")  # nome em Latin-1
+        (roms / name).write_bytes(b"latin-1")
         report = _scan(conn, library)
-        assert report.status == "done" and report.new == 4
-        assert any("Pok" in e and "UTF-8" in e for e in report.error_samples)
+        assert report.status == "done" and report.new == 5 and report.errors == 0
+        rows = {path_from_db(r["relpath"]): r for r in conn.execute("SELECT * FROM file")}
+        assert rows[f"psx/{name}"]["size"] == len(b"latin-1")
+        # A segunda varredura acha a mesma linha (não relê, não duplica, não remove).
+        again = _scan(conn, library)
+        assert (again.new, again.changed, again.removed, again.unchanged) == (0, 0, 0, 5)
+        assert conn.execute("SELECT count(*) FROM file").fetchone()[0] == 5
+
+    def test_a_root_folder_that_is_not_utf8_is_scanned(self, conn, tmp_path: Path) -> None:
+        """Antes: UnicodeEncodeError ao gravar o volume (surrogates not allowed)."""
+        from emupipeline.catalog.db import path_from_db
+
+        root = tmp_path / os.fsdecode(b"Jogos (c\xf3pia)")
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        report = _scan(conn, root, detect_root=False)
+        assert report.status == "done" and report.new == 1
+        (vol,) = conn.execute("SELECT root, key FROM volume").fetchall()
+        assert path_from_db(vol["root"]) == str(root)
+        again = _scan(conn, root, detect_root=False)
+        assert again.unchanged == 1 and again.new == 0
+        assert conn.execute("SELECT count(*) FROM volume").fetchone()[0] == 1
+
+    def test_a_system_folder_that_is_not_utf8_gets_a_readable_name(
+        self, conn, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "roms"
+        (root / os.fsdecode(b"jap\xe3o")).mkdir(parents=True)
+        (root / os.fsdecode(b"jap\xe3o") / "a.sfc").write_bytes(b"a")
+        report = _scan(conn, root, detect_root=False)
+        assert report.new == 1
+        (system,) = conn.execute("SELECT system FROM file").fetchone()
+        assert system == "japão"  # Latin-1 lido como texto, não "\\xe3"
+
+    def test_a_cue_with_a_non_utf8_track_links_it(self, conn, tmp_path: Path) -> None:
+        from emupipeline.catalog.db import path_from_db
+
+        root = tmp_path / "roms"
+        psx = root / "psx"
+        psx.mkdir(parents=True)
+        track = os.fsdecode(b"Jog\xe9 (Track 1).bin")
+        (psx / track).write_bytes(b"\0" * 2352)
+        (psx / os.fsdecode(b"Jog\xe9.cue")).write_bytes(
+            b'FILE "Jog\xe9 (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n'
+        )
+        _scan(conn, root, detect_root=False)
+        rows = {
+            path_from_db(r["relpath"]): r["group_relpath"]
+            for r in conn.execute("SELECT relpath, group_relpath FROM file")
+        }
+        assert path_from_db(rows[f"psx/{track}"]) == "psx/" + os.fsdecode(b"Jog\xe9.cue")
 
     def test_an_unreadable_folder_does_not_remove_its_files(
         self, conn, library: Path, monkeypatch: pytest.MonkeyPatch
@@ -143,6 +192,102 @@ class TestOddFolders:
         report = _scan(conn, library)
         assert report.removed == 0 and "snes/Hack.sfc" in _files(conn)
         assert report.errors >= 1
+
+
+class TestConcurrentScans:
+    """Duas varreduras do mesmo catálogo ao mesmo tempo apagavam linhas uma da outra."""
+
+    def test_a_second_scan_is_refused_while_one_runs(self, conn, library: Path) -> None:
+        from emupipeline.catalog.db import connect
+
+        _scan(conn, library)
+        (library / "Emulation" / "roms" / "gb" / "New.gb").write_bytes(b"new")
+        db = library.parent / "catalog.db"
+        real = scanner_mod.identify
+        refused: list[str] = []
+        fired: list[bool] = []
+
+        def during(path: Path, **kw: Any) -> Any:
+            if not fired:
+                fired.append(True)
+                other = connect(db)
+                try:
+                    _scan(other, library)
+                except ScanError as exc:
+                    refused.append(str(exc))
+                finally:
+                    other.close()
+            return real(path, **kw)
+
+        with patch.object(scanner_mod, "identify", side_effect=during):
+            report = _scan(conn, library)
+        assert refused and "outra varredura" in refused[0]
+        assert report.status == "done" and report.removed == 0
+        assert len(_files(conn)) == 5
+
+    def test_the_lock_is_released_after_the_scan(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        assert _scan(conn, library).status == "done"
+
+    def test_the_lock_is_released_after_a_failure(self, conn, library: Path) -> None:
+        with (
+            patch.object(Scanner, "_store", side_effect=RuntimeError("disco caiu")),
+            pytest.raises(RuntimeError),
+        ):
+            _scan(conn, library)
+        assert _scan(conn, library).status == "done"
+
+    def test_the_lock_file_sits_next_to_the_catalog(self, conn, library: Path) -> None:
+        _scan(conn, library)
+        assert (library.parent / "catalog.db.lock").exists()
+
+    def test_an_in_memory_catalog_needs_no_lock(self, library: Path) -> None:
+        from emupipeline.catalog.db import connect
+
+        mem = connect(":memory:")
+        try:
+            assert _scan(mem, library).new == 4
+        finally:
+            mem.close()
+
+
+class TestEmptyRoot:
+    """Pasta de rede desmontada: a raiz aparece vazia e não pode esvaziar o catálogo."""
+
+    def test_an_empty_root_does_not_remove_the_volume_rows(
+        self, conn, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        lib = tmp_path / "share"
+        (lib / "gb").mkdir(parents=True)
+        (lib / "gb" / "a.gb").write_bytes(b"a")
+        _scan(conn, lib, detect_root=False)
+        (lib / "gb" / "a.gb").unlink()
+        (lib / "gb").rmdir()
+        with caplog.at_level(logging.WARNING, logger=LOG.name):
+            report = _scan(conn, lib, detect_root=False)
+        assert report.seen == 0 and report.removed == 0
+        assert "gb/a.gb" in _files(conn)
+        assert any("vazia" in r.getMessage() for r in caplog.records)
+
+    def test_a_root_with_files_still_removes_what_vanished(self, conn, tmp_path: Path) -> None:
+        lib = tmp_path / "share"
+        (lib / "gb").mkdir(parents=True)
+        (lib / "gb" / "a.gb").write_bytes(b"a")
+        (lib / "gb" / "b.gb").write_bytes(b"b")
+        _scan(conn, lib, detect_root=False)
+        (lib / "gb" / "a.gb").unlink()
+        report = _scan(conn, lib, detect_root=False)
+        assert report.removed == 1 and set(_files(conn)) == {"gb/b.gb"}
+
+    def test_an_empty_first_scan_is_quiet(
+        self, conn, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        lib = tmp_path / "new"
+        lib.mkdir()
+        with caplog.at_level(logging.WARNING, logger=LOG.name):
+            report = _scan(conn, lib, detect_root=False)
+        assert report.status == "done" and report.removed == 0
+        assert not any("vazia" in r.getMessage() for r in caplog.records)
 
 
 class TestIncremental:
@@ -301,6 +446,16 @@ class TestFiltersAndSystems:
         assert set(_files(conn)) == {"gb/real.gb"}
         assert report.ignored == 2
 
+    def test_a_fifo_is_ignored_and_does_not_hang(self, conn, tmp_path: Path) -> None:
+        """Um FIFO (ou soquete, dispositivo) na pasta travava a varredura para sempre."""
+        lib = tmp_path / "lib"
+        (lib / "gb").mkdir(parents=True)
+        (lib / "gb" / "real.gb").write_bytes(b"r")
+        os.mkfifo(lib / "gb" / "pipe.gb")
+        report = _scan(conn, lib, detect_root=False)
+        assert set(_files(conn)) == {"gb/real.gb"}
+        assert report.ignored == 1 and report.seen == 1
+
     def test_system_change_is_updated_without_reading(self, conn, tmp_path: Path) -> None:
         lib = tmp_path / "lib"
         (lib / "md").mkdir(parents=True)
@@ -323,3 +478,224 @@ class TestFiltersAndSystems:
         report = _scan(conn, library, threads=4)
         assert report.new == 4
         assert conn.execute("SELECT count(*) FROM member").fetchone()[0] == 1
+
+
+class TestVolumeKeyMigration:
+    """Chave antiga `uuid:U:<relativo>` vira `uuid:U:<fsroot>/<relativo>` sem perder linhas."""
+
+    @staticmethod
+    def _scan_as(conn: Any, root: Path, info: VolumeInfo) -> Any:
+        with patch.object(scanner_mod, "volume_info", return_value=info):
+            return _scan(conn, root, detect_root=False)
+
+    @staticmethod
+    def _old_catalog(conn: Any, root: Path, info: VolumeInfo, legacy: str) -> int:
+        report = TestVolumeKeyMigration._scan_as(conn, root, info)
+        with conn:
+            conn.execute("UPDATE volume SET key = ?", (legacy,))
+        return report.new
+
+    def test_fsroot_slash_keeps_the_rows(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "sd"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, None, tmp_path, "/")
+        assert self._old_catalog(conn, root, info, "uuid:U:sd") == 1
+        (vol_id,) = conn.execute("SELECT id FROM volume").fetchone()
+        again = self._scan_as(conn, root, info)
+        assert (again.new, again.unchanged, again.removed) == (0, 1, 0)
+        assert [tuple(r) for r in conn.execute("SELECT id, key FROM volume")] == [
+            (vol_id, "uuid:U:/sd")
+        ]
+
+    def test_disk_mounted_elsewhere_keeps_the_rows(self, conn, tmp_path: Path) -> None:
+        """O caso comum: o SD montado em outro caminho (FSROOT "/") acha o volume antigo."""
+        a, b = tmp_path / "mnt-a", tmp_path / "mnt-b"
+        for m in (a, b):
+            (m / "roms" / "snes").mkdir(parents=True)
+            (m / "roms" / "snes" / "x.sfc").write_bytes(b"x")
+            os.utime(m / "roms" / "snes" / "x.sfc", ns=(10**18, 10**18))
+        self._old_catalog(conn, a / "roms", VolumeInfo("U", None, None, a, "/"), "uuid:U:roms")
+        again = self._scan_as(conn, b / "roms", VolumeInfo("U", None, None, b, "/"))
+        assert (again.new, again.unchanged, again.removed) == (0, 1, 0)
+        assert [r[0] for r in conn.execute("SELECT key FROM volume")] == ["uuid:U:/roms"]
+
+    def test_other_fsroot_with_the_same_root_keeps_the_rows(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "x"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, "btrfs", tmp_path, "/home")
+        self._old_catalog(conn, root, info, "uuid:U:x")
+        again = self._scan_as(conn, root, info)
+        assert (again.new, again.unchanged) == (0, 1)
+        assert [r[0] for r in conn.execute("SELECT key FROM volume")] == ["uuid:U:/home/x"]
+
+    def test_other_fsroot_elsewhere_gets_its_own_volume(self, conn, tmp_path: Path) -> None:
+        """A chave antiga de outra pasta (bind mount) não é tomada: suas linhas ficam."""
+        sd, bind = tmp_path / "sd", tmp_path / "r"
+        for d in (sd, bind):
+            (d / "snes").mkdir(parents=True)
+            (d / "snes" / f"{d.name}.sfc").write_bytes(d.name.encode())
+        self._old_catalog(conn, sd, VolumeInfo("U", None, None, sd, "/"), "uuid:U:.")
+        report = self._scan_as(conn, bind, VolumeInfo("U", None, None, bind, "/roms"))
+        assert (report.new, report.removed) == (1, 0)
+        keys = sorted(r[0] for r in conn.execute("SELECT key FROM volume"))
+        assert keys == ["uuid:U:.", "uuid:U:/roms"]
+        assert conn.execute("SELECT count(*) FROM file").fetchone()[0] == 2
+
+    def test_new_key_already_there_wins(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "sd"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, None, tmp_path, "/")
+        self._scan_as(conn, root, info)  # já com a chave nova
+        with conn:
+            conn.execute(
+                "INSERT INTO volume (device_id, key, root) SELECT device_id, 'uuid:U:sd', root"
+                " FROM volume"
+            )
+        again = self._scan_as(conn, root, info)
+        assert again.unchanged == 1
+        keys = sorted(r[0] for r in conn.execute("SELECT key FROM volume"))
+        assert keys == ["uuid:U:/sd", "uuid:U:sd"]
+
+    def test_other_device_is_not_touched(self, conn, tmp_path: Path) -> None:
+        root = tmp_path / "sd"
+        (root / "snes").mkdir(parents=True)
+        (root / "snes" / "a.sfc").write_bytes(b"a")
+        info = VolumeInfo("U", None, None, tmp_path, "/")
+        self._old_catalog(conn, root, info, "uuid:U:sd")
+        with patch.object(scanner_mod, "volume_info", return_value=info):
+            _scan(conn, root, device="pc", detect_root=False)
+        rows = sorted(
+            tuple(r)
+            for r in conn.execute(
+                "SELECT d.name, v.key FROM volume v JOIN device d ON d.id = v.device_id"
+            )
+        )
+        assert rows == [("deck", "uuid:U:sd"), ("pc", "uuid:U:/sd")]
+
+
+def _lib(root: Path, files: dict[str, bytes]) -> Path:
+    for rel, data in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return root
+
+
+class TestEmulationFolder:
+    def test_the_wrong_entries_of_an_older_scan_leave(self, conn, tmp_path: Path) -> None:
+        """Antes, `Emulation` inteira entrava como o sistema "roms"."""
+        top = _lib(tmp_path / "Emulation", {"bios/b.bin": b"b", "roms/snes/z.sfc": b"z"})
+        _scan(conn, top, detect_root=False)
+        assert _files(conn)["roms/snes/z.sfc"]["system"] == "roms"
+        report = _scan(conn, top)
+        assert report.root == top / "roms"
+        assert {k: v["system"] for k, v in _files(conn).items()} == {"snes/z.sfc": "snes"}
+
+    def test_a_second_roms_folder_is_told(self, conn, tmp_path: Path, caplog: Any) -> None:
+        top = _lib(tmp_path / "hd", {"pc/a.exe": b"a", "roms/snes/z.sfc": b"z"})
+        with caplog.at_level(logging.WARNING, logger="test-catalog"):
+            assert _scan(conn, top).root == top
+        assert str(top / "roms") in caplog.text
+
+
+class TestErrorsAreRetried:
+    def test_a_file_that_failed_is_read_again(self, conn, tmp_path: Path) -> None:
+        lib = _lib(tmp_path / "lib", {"snes/x.7z": b"7z", "snes/ok.sfc": b"ok"})
+        with patch("emupipeline.catalog.identify.seven_zip_binary", return_value=None):
+            assert _scan(conn, lib).errors == 1
+            again = _scan(conn, lib)
+        assert (again.errors, again.retried, again.unchanged, again.changed) == (1, 1, 1, 0)
+
+
+class TestWhatIsSkippedIsTold:
+    def test_extensions_and_folders_are_counted_by_name(self, conn, tmp_path: Path) -> None:
+        lib = _lib(
+            tmp_path / "lib",
+            {
+                "snes/a.sfc": b"a",
+                "snes/a.png": b"p",
+                "snes/b.PNG": b"q",
+                "snes/.x": b"h",
+                "snes/titles/t.sfc": b"t",
+                "psx/titles/t.bin": b"t",
+                "psx/no.bak": b"n",
+            },
+        )
+        report = _scan(conn, lib, ignore_files=("*.bak",))
+        assert report.ignored_by == {".png": 2, "ocultos": 1, "catalog.ignore_files": 1}
+        assert report.ignored == 4
+        assert report.skipped_dirs == {"titles": 2}
+
+    def test_pico8_carts_are_games(self, conn, tmp_path: Path) -> None:
+        _scan(conn, _lib(tmp_path / "lib", {"pico-8/celeste.p8.png": b"c"}), detect_root=False)
+        assert set(_files(conn)) == {"pico-8/celeste.p8.png"}
+
+    def test_audio_tracks_of_a_cue_are_part_of_the_game(self, conn, tmp_path: Path) -> None:
+        cue = b'FILE "S.bin" BINARY\nFILE "S 02.ogg" OGG\n'
+        lib = _lib(
+            tmp_path / "lib",
+            {"segacd/S.cue": cue, "segacd/S.bin": b"d", "segacd/S 02.OGG": b"m"}
+            | {"segacd/outra.ogg": b"o"},
+        )
+        report = _scan(conn, lib)
+        assert set(_files(conn)) == {"segacd/S.cue", "segacd/S.bin", "segacd/S 02.OGG"}
+        assert report.ignored_by == {".ogg": 1}
+
+    def test_an_unreadable_cue_does_not_stop_the_scan(self, conn, tmp_path: Path) -> None:
+        lib = _lib(tmp_path / "lib", {"segacd/S.cue": b"x", "segacd/m.ogg": b"m"})
+        with patch.object(scanner_mod, "read_index_refs", side_effect=OSError("ruim")):
+            assert _scan(conn, lib).ignored_by == {".ogg": 1}
+
+
+class TestLinks:
+    def test_linked_folders_and_files_are_read(self, conn, tmp_path: Path) -> None:
+        sd = _lib(tmp_path / "sd", {"psx/ff7.bin": b"ff7", "one.sfc": b"1"})
+        lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a"})
+        (lib / "psx").symlink_to(sd / "psx")
+        (lib / "snes" / "one.sfc").symlink_to(sd / "one.sfc")
+        report = _scan(conn, lib)
+        assert set(_files(conn)) == {"psx/ff7.bin", "snes/a.sfc", "snes/one.sfc"}
+        assert _files(conn)["snes/one.sfc"]["size"] == 1
+        assert report.unfollowed == []
+
+    def test_loops_and_repeats_are_not_followed_and_are_told(self, conn, tmp_path: Path) -> None:
+        sd = _lib(tmp_path / "sd", {"psx/ff7.bin": b"ff7"})
+        lib = _lib(tmp_path / "lib", {"genesis/s.md": b"s"})
+        (lib / "genesis" / "volta").symlink_to(lib)  # laço
+        (lib / "megadrive").symlink_to(lib / "genesis")  # a mesma pasta, dentro da biblioteca
+        (lib / "psx").symlink_to(sd / "psx")
+        (lib / "zz").symlink_to(sd)  # contém uma que já foi lida
+        (sd / "psx" / "volta").symlink_to(sd / "psx")  # laço na pasta do link
+        report = _scan(conn, lib)
+        assert set(_files(conn)) == {"genesis/s.md", "psx/ff7.bin"}
+        assert sorted(rel for rel, _ in report.unfollowed) == [
+            "genesis/volta",
+            "megadrive",
+            "psx/volta",
+            "zz",
+        ]
+
+    def test_a_broken_link_keeps_what_was_there(self, conn, tmp_path: Path, caplog: Any) -> None:
+        """SD desmontado: o link quebra, mas os jogos dele não sumiram."""
+        sd = _lib(tmp_path / "sd", {"psx/ff7.bin": b"ff7"})
+        lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a"})
+        (lib / "psx").symlink_to(sd / "psx")
+        _scan(conn, lib)
+        sd.rename(tmp_path / "fora")
+        with caplog.at_level(logging.WARNING, logger="test-catalog"):
+            report = _scan(conn, lib)
+        assert set(_files(conn)) == {"psx/ff7.bin", "snes/a.sfc"}
+        assert report.removed == 0 and report.unfollowed == [("psx", "o destino não existe")]
+        assert "psx" in caplog.text
+
+    def test_a_broken_link_with_nothing_cataloged_does_not_stop_the_cleanup(
+        self, conn, tmp_path: Path
+    ) -> None:
+        lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a", "snes/b.sfc": b"b"})
+        (lib / "velho").symlink_to(tmp_path / "nada")
+        _scan(conn, lib)
+        (lib / "snes" / "b.sfc").unlink()
+        assert _scan(conn, lib).removed == 1

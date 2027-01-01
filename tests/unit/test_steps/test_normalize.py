@@ -69,13 +69,16 @@ class TestProfiles:
     def test_logo_is_trimmed_and_gets_transparency(self, norm_env: Any) -> None:
         norm_env.make()().run()
         cmd = _cmd_for(norm_env, "marquees")
-        assert "-trim" in cmd and "-transparent" in cmd
-        assert cmd[-1].startswith("png:")
+        assert "-trim" in cmd and "-floodfill" in cmd
+        assert cmd[cmd.index("-write") + 1].startswith("png:")
 
-    @pytest.mark.parametrize(("device", "box"), [("deck", "512x512>"), ("tv", "1024x1024>")])
-    def test_device_variant_sets_the_size(self, norm_env: Any, device: str, box: str) -> None:
-        norm_env.make(device=device)().run()
-        cmd = _cmd_for(norm_env, "covers")
+    @pytest.mark.parametrize(
+        ("folder", "box"),
+        [("covers", "1024x1024>"), ("marquees", "800x320>"), ("screenshots", "1280x960>")],
+    )
+    def test_the_size_is_for_a_1080p_screen(self, norm_env: Any, folder: str, box: str) -> None:
+        norm_env.make()().run()
+        cmd = _cmd_for(norm_env, folder)
         assert cmd[cmd.index("-resize") + 1] == box
 
     def test_every_es_de_image_folder_has_a_default_profile(self, config_factory: Any) -> None:
@@ -121,11 +124,49 @@ class TestNotTwice:
         assert step.get_stats()["up_to_date"] == 3
         assert len(norm_env.programs.called("magick")) == calls
 
-    def test_other_device_runs_again(self, norm_env: Any) -> None:
-        norm_env.make(device="deck")().run()
-        step = norm_env.make(device="tv")()
+    def test_convert_to_webp_does_not_make_the_logo_new(self, norm_env: Any) -> None:
+        """normalize grava PNG (transparência), convert faz WebP: o próximo normalize pula.
+
+        Antes, o WebP era um arquivo "novo" e voltava a PNG a cada execução (perda sem fim).
+        """
+        from emupipeline.steps.step_convert import WebPConverter
+
+        marquees = norm_env.src / "snes" / "marquees"
+        norm_env.make()().run()
+        WebPConverter(mode=ExecutionMode.NORMAL).run()
+        assert (marquees / "mario.webp").is_file()
+        kept = _kept(norm_env)
+        step = norm_env.make()()
         step.run()
-        assert step.get_stats()["normalized"] == 3
+        assert step.get_stats()["up_to_date"] == 3
+        assert "normalized" not in step.get_stats()
+        assert sorted(p.name for p in marquees.iterdir() if p.is_file()) == ["mario.webp"]
+        assert _kept(norm_env) == kept
+
+    def test_other_preset_runs_again(self, norm_env: Any) -> None:
+        norm_env.make()().run()
+        step = norm_env.make(profiles={"covers": "nitidez_suave"})()
+        step.run()
+        assert step.get_stats()["normalized"] == 1
+
+
+class TestAlreadyRight:
+    """Uma imagem que já cabe não é regravada: só perderia qualidade."""
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_every_mode_says_so(self, norm_env: Any, mode: ExecutionMode) -> None:
+        norm_env.magick.seen = "1280 320 TopLeft sRGB"
+        before = _visible(norm_env)
+        report = AuditReport()
+        step = norm_env.make(profiles={"covers": "normalizar_tela"})(mode=mode, audit=report)
+        step.run()
+        assert step.get_stats()["already_right"] == 1
+        assert _visible(norm_env) == before and _kept(norm_env) == [] and not report.entries()
+        again = norm_env.make(profiles={"covers": "normalizar_tela"})()
+        again.run()
+        # Só a execução real lembra; simular não grava nada.
+        known = "up_to_date" if mode == ExecutionMode.NORMAL else "already_right"
+        assert again.get_stats()[known] == 1
 
 
 class TestFailure:
@@ -133,8 +174,9 @@ class TestFailure:
         truncated = (FIXTURES / "truncated.webp").read_bytes()
 
         def broken(cmd: list[str]) -> Any:
-            if cmd[-1].startswith("png:/"):
-                Path(cmd[-1].split(":", 1)[1]).write_bytes(truncated)
+            outs = [a for a in cmd if a.startswith("png:/")]
+            if outs:
+                Path(outs[0].split(":", 1)[1]).write_bytes(truncated)
                 return None
             return norm_env.magick(cmd)
 
@@ -152,7 +194,7 @@ class TestModes:
         before = _visible(norm_env)
         report = AuditReport()
         norm_env.make()(mode=mode, audit=report).run()
-        assert norm_env.programs.called("magick") == []
+        assert all(c[1] == "identify" for c in norm_env.programs.called("magick"))  # só lê
         assert _visible(norm_env) == before and _kept(norm_env) == []
         if mode == ExecutionMode.AUDIT:
             assert len(report.entries()) == 3
@@ -160,3 +202,40 @@ class TestModes:
     def test_normal_mode_writes(self, norm_env: Any) -> None:
         norm_env.make()(mode=ExecutionMode.NORMAL).run()
         assert _kept(norm_env)
+
+
+class TestSymlinkedPictures:
+    """O step organize_images (images.mode=symlink) deixa links em paths.images: o caminho não é seguido."""
+
+    @pytest.fixture
+    def linked(self, norm_env: Any, tmp_project: Path) -> Any:
+        store = tmp_project / "store"
+        for rel in FILES:
+            real = store / rel.replace("/", "_")
+            real.parent.mkdir(parents=True, exist_ok=True)
+            link = norm_env.src / rel
+            real.write_bytes(link.read_bytes())
+            link.unlink()
+            link.symlink_to(real)
+        norm_env.store = store
+        return norm_env
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_every_mode_sees_the_media_folder_of_the_link(
+        self, linked: Any, mode: ExecutionMode
+    ) -> None:
+        store = {p.name: p.read_bytes() for p in linked.store.iterdir()}
+        report = AuditReport()
+        step = linked.make()(mode=mode, audit=report)
+        step.run()
+        stats = step.get_stats()
+        assert "error" not in stats
+        assert stats["no_profile"] == 1
+        if mode == ExecutionMode.NORMAL:
+            assert stats["normalized"] == 3
+        elif mode == ExecutionMode.AUDIT:
+            assert len(report.entries()) == 3
+        else:
+            assert stats["dry_run"] == 3
+        # O alvo do link (fora de paths.images) nunca é alterado.
+        assert {p.name: p.read_bytes() for p in linked.store.iterdir()} == store

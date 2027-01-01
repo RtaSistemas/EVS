@@ -86,3 +86,111 @@ def test_dispatched_by_the_main_cli(bench_env: Any, monkeypatch: Any) -> None:
     with pytest.raises(SystemExit) as exc:
         cli.main()
     assert exc.value.code == 0
+
+
+def test_image_name_with_percent(bench_env: Any, tmp_project: Path, capsys: Any) -> None:
+    """`50%d.png`: o magick não pode ver o `%` (leria `500.png`)."""
+    from emupipeline.upscale_bench import main
+
+    imgs = tmp_project / "source" / "images"
+    for p in imgs.iterdir():
+        p.rename(imgs / f"50%d {p.name}")
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 0
+    assert "falhou" not in capsys.readouterr().out
+    paths = [a for c in bench_env.called("magick") for a in c[1:] if "/" in a]
+    assert paths and all("%" not in a for a in paths), paths
+
+
+def test_gpu_and_threads_come_from_the_config(
+    bench_env: Any, config_factory: Any, tmp_project: Path
+) -> None:
+    """O benchmark ignorava upscale.gpu_id e upscale.threads (media outra configuração)."""
+    from emupipeline.core.config import get_config
+    from emupipeline.upscale_bench import main
+
+    current = get_config().schema.model_dump(mode="json", by_alias=True)
+    current["upscale"].update({"gpu_id": "1", "threads": "2:4:4"})
+    config_factory(current)
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 0
+    (cmd,) = bench_env.called("upscayl-bin")
+    assert cmd[cmd.index("-g") + 1] == "1"
+    assert cmd[cmd.index("-j") + 1] == "2:4:4"
+
+
+def test_default_gpu_is_not_passed(bench_env: Any) -> None:
+    from emupipeline.upscale_bench import main
+
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 0
+    (cmd,) = bench_env.called("upscayl-bin")
+    assert "-g" not in cmd and cmd[cmd.index("-j") + 1] == "1:2:2"
+
+
+def test_failure_shows_stderr(bench_env: Any, capsys: Any) -> None:
+    """O upscayl-bin escreve o erro no stderr; o benchmark mostrava o stdout (vazio)."""
+    from emupipeline.upscale_bench import main
+
+    bench_env.on("upscayl-bin", lambda cmd: (255, "progresso 0%", "vkCreateInstance failed -9"))
+    assert main(["--images", "1", "--models", "realesrgan-x4plus"]) == 1
+    out = capsys.readouterr().out
+    assert "falhou: upscayl-bin falhou em a.png: vkCreateInstance failed -9" in out
+
+
+def test_failure_without_stderr_shows_stdout(bench_env: Any, capsys: Any) -> None:
+    from emupipeline.upscale_bench import main
+
+    bench_env.on("upscayl-bin", lambda cmd: (1, "so no stdout", ""))
+    main(["--images", "1", "--models", "realesrgan-x4plus"])
+    assert "upscayl-bin falhou em a.png: so no stdout" in capsys.readouterr().out
+
+
+def test_all_models_failing_is_a_failure(bench_env: Any, tmp_project: Path, capsys: Any) -> None:
+    """Antes: terminava com 0 e o painel mostrava "Concluído" com um relatório vazio."""
+    from emupipeline.upscale_bench import main
+
+    bench_env.on("upscayl-bin", lambda cmd: (255, "", "sem Vulkan"))
+    assert main(["--images", "1"]) == 1
+    assert "Nenhum modelo funcionou" in capsys.readouterr().err
+    assert not list(tmp_project.rglob("upscale-bench-*.csv"))
+
+
+def test_one_model_failing_is_not(bench_env: Any, capsys: Any) -> None:
+    from emupipeline.upscale_bench import main
+
+    def upscayl(cmd: list[str]) -> Any:
+        if cmd[cmd.index("-n") + 1] == "realesrgan-x4plus":
+            return (255, "", "sem memória")
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"ok")
+        return None
+
+    bench_env.on("upscayl-bin", upscayl)
+    assert main(["--images", "1"]) == 0
+
+
+def test_says_which_images_were_used(bench_env: Any, capsys: Any) -> None:
+    from emupipeline.upscale_bench import main
+
+    assert main(["--images", "2"]) == 0
+    assert "2 de 3 imagem(ns): a.png, b.png" in capsys.readouterr().out
+
+
+def test_time_limit_comes_from_the_config(
+    bench_env: Any, tmp_project: Path, config_factory: Any
+) -> None:
+    from emupipeline.core.config import get_config
+    from emupipeline.upscale_bench import main
+
+    cfg = get_config().schema
+    config_factory(
+        {
+            "tools": {"upscayl": {"path": cfg.tools["upscayl"].path}},
+            "paths": {"images": str(cfg.paths.images)},
+            "upscale": {"models_dir": str(tmp_project / "models"), "timeout_min": 0},
+        }
+    )
+    main(["--images", "1"])
+    used = [
+        kw["timeout"]
+        for cmd, kw in zip(bench_env.calls, bench_env.kwargs, strict=True)
+        if Path(cmd[0]).name == "upscayl-bin"
+    ]
+    assert used and set(used) == {None}

@@ -2,8 +2,8 @@
 Painel num navegador de verdade (WO-001 T15): sem erro de console e sem violação
 de CSP ao abrir o painel e rodar uma simulação.
 
-Precisa de Node e do pacote "playwright" do Node (com o Chromium). Sem eles, é
-pulado (no CI, com EMUPIPELINE_REQUIRE_BROWSER=1, falha: fixture browser_ready). No ambiente de desenvolvimento: `npm i -g playwright && npx playwright
+Precisa de Node e dos pacotes "playwright" (com o Chromium) e "axe-core" do Node. Sem eles, é
+pulado (no CI, com EMUPIPELINE_REQUIRE_BROWSER=1, falha: fixture browser_ready). No ambiente de desenvolvimento: `npm i -g playwright axe-core && npx playwright
 install chromium`.
 """
 
@@ -26,6 +26,14 @@ CATALOG_SCRIPT = Path(__file__).with_name("browser") / "catalog_check.js"
 PICKER_SCRIPT = Path(__file__).with_name("browser") / "picker_check.js"
 DATS_SCRIPT = Path(__file__).with_name("browser") / "dats_check.js"
 DIALOGS_SCRIPT = Path(__file__).with_name("browser") / "dialogs_check.js"
+FIXES_SCRIPT = Path(__file__).with_name("browser") / "fixes_check.js"
+RECONNECT_SCRIPT = Path(__file__).with_name("browser") / "reconnect_check.js"
+A11Y_SCRIPT = Path(__file__).with_name("browser") / "a11y_check.js"
+FAVORITES_SCRIPT = Path(__file__).with_name("browser") / "favorites_check.js"
+AREAS_SCRIPT = Path(__file__).with_name("browser") / "areas_check.js"
+FIRST_RUN_SCRIPT = Path(__file__).with_name("browser") / "first_run_check.js"
+KEYBOARD_SCRIPT = Path(__file__).with_name("browser") / "keyboard_check.js"
+PC_WINDOWS = [("1366", "768"), ("1920", "1080")]  # D27: só tamanhos de janela de PC
 
 
 def _free_port() -> int:
@@ -72,7 +80,16 @@ def test_panel_has_no_console_errors_or_csp_violations(config_factory) -> None:
     report = _run_with_panel(SCRIPT)
     assert report["problems"] == [], report
     assert report["fontsOk"] is True
-    assert "SIMULA" in report["badge"]
+    assert "simula" in report["badge"]
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_every_screen_meets_wcag_22_aa(config_factory) -> None:
+    """O que o axe-core consegue conferir da WCAG 2.2 A e AA, em cada tela e janela."""
+    config_factory()
+    report = _run_with_panel(A11Y_SCRIPT)
+    assert report["problems"] == [], "\n".join(report["problems"])
+    assert len(report["screens"]) > 15, report["screens"]
 
 
 @pytest.mark.usefixtures("browser_ready")
@@ -103,6 +120,47 @@ def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatc
 
 
 @pytest.mark.usefixtures("browser_ready")
+@pytest.mark.skipif(shutil.which("magick") is None, reason="precisa do ImageMagick (há no CI)")
+def test_first_run_from_settings_to_undo(tmp_path, monkeypatch) -> None:
+    """Quem só quer converter capas: um campo, um clique, e o Desfazer no resultado."""
+    monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+    base = tmp_path / "jogos"
+    covers = base / "media" / "covers"
+    covers.mkdir(parents=True)
+    pictures = {}
+    for n in range(3):
+        path = covers / f"Ação {n}.png"
+        picture = f"gradient:rgb({n * 40},9,9)-white"
+        subprocess.run([shutil.which("magick"), "-size", "64x64", picture, str(path)], check=True)
+        pictures[path] = path.read_bytes()
+
+    report = _run_with_panel(FIRST_RUN_SCRIPT, str(base))
+    assert report["problems"] == [], report
+    assert len(report["fields"]) <= 6 and "Pasta base" in report["fields"]
+    assert "paths.images" in report["keys"]  # a chave do terminal continua à vista
+    assert report["selected"] == ["convert_webp"]
+    assert report["listTop"] < 300  # sem rolar
+    assert "falta: DAT mestre" in report["splitTags"]
+    assert report["webpTags"] == ["muda arquivos"]
+    assert "Dividir o DAT" in report["leftOut"]  # o que ficou de fora é dito
+    assert "3 arquivo(s)" in report["note"] and "emupipeline trash" not in report["note"]
+    assert "Execução concluída" in report["log"]
+    assert "dot-ok" in report["logsDot"]  # a tela não fica com o estado de antes da execução
+    assert report["stillSelected"] == ["convert_webp"]
+    assert "Desfeito" in report["after"]
+    assert {p: p.read_bytes() for p in covers.glob("*.png")} == pictures
+    assert list(covers.glob("*.webp")) == []
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_everything_works_from_the_keyboard_and_zoomed() -> None:
+    """Tab por tudo: nome legível, foco visível e não coberto; leitor de tela; zoom de 400%."""
+    report = _run_with_panel(KEYBOARD_SCRIPT)
+    assert report["problems"] == [], "\n".join(report["problems"])
+    assert report["stops"] > 40
+
+
+@pytest.mark.usefixtures("browser_ready")
 def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
     """EVS-WO-007 T0/T1: o cartão lista, pergunta e restaura; reverificar começa desligado."""
     from emupipeline.core.trash import Trash
@@ -121,18 +179,56 @@ def test_originals_card_restores_a_file(config_factory, tmp_project) -> None:
 
 
 @pytest.mark.usefixtures("browser_ready")
+def test_purge_with_the_disk_unplugged(config_factory, tmp_project) -> None:
+    """D32: nada é apagado; o painel diz qual pasta não achou em vez de "Apagado: 0 B"."""
+    from emupipeline.core import state
+    from emupipeline.core.trash import Trash
+
+    config_factory()
+    src = tmp_project / "output" / "a.png"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    for run_id in ("20200101-000000-abcdef", "20200102-000000-abcdef"):
+        src.write_bytes(b"png")
+        Trash(tmp_project, run_id).discard(src, step="s", reason="x")
+    kept = src.parent / ".emupipeline-original"
+    kept.rename(src.parent / "desligado")
+    with state.connect(tmp_project) as conn:
+        conn.execute("UPDATE trash_dirs SET created = '2020-01-01T00:00:00'")
+    report = _run_with_panel(ORIGINALS_SCRIPT, "unplugged")
+    assert report["problems"] == [], report
+    assert str(kept) in report["said"] and "disco desligado" in report["said"]
+    assert report["dialogs"] == []
+
+
+@pytest.mark.usefixtures("browser_ready")
 def test_catalog_scan_from_the_panel(config_factory, tmp_path) -> None:
     """EVS-WO-007 T4: varre uma pasta pelo painel e o resumo aparece no cartão."""
-    config_factory()
+    cfg = config_factory()
     roms = tmp_path / "Emulation" / "roms" / "snes"
     roms.mkdir(parents=True)
     (roms / "jogo.sfc").write_bytes(b"rom" * 100)
+    images = Path(str(cfg.get("paths", "images")))
+    images.mkdir(parents=True, exist_ok=True)
+    for n in range(502):
+        (images / f"i{n:03}.png").write_bytes(b"x")
+    reports = Path(str(cfg.get("paths", "output_reports")))
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "triagem-20260101-000000.csv").write_text(
+        "arquivo,classes,grupo_duplicado,largura,altura\n/outra/a.png,small,,1,1\n"
+    )
     report = _run_with_panel(CATALOG_SCRIPT, str(roms))
     assert report["problems"] == [], report
     assert "Ainda não existe" in report["before"]
     assert report["benchTitle"] == "Benchmark do upscale" and report["benchFields"] == 4
     assert "Concluído" in report["log"]
     assert report["after"].startswith("1 volume(s)") and report["rows"] >= 1
+    # Nada some sem aviso (D31).
+    assert "outra pasta de imagens" in report["triage"]
+    assert "500 de 502" in report["pvBefore"]
+    assert report["pvOptions"] == 1 and report["pvAfter"] == ""
+    assert "Só rápido" in report["head"]
+    assert report["trimmedBefore"] and not report["trimmedAfter"]
+    assert "não terminou" in report["partial"]
 
 
 @pytest.mark.usefixtures("browser_ready")
@@ -150,6 +246,7 @@ def test_pickers_choose_a_file_and_make_a_folder(config_factory, tmp_path) -> No
     assert report["datValue"] == str(root / "a.dat")
     assert report["folderTitle"] == "Escolher pasta" and report["mkdirVisible"] is True
     assert report["shortcuts"] >= 1
+    assert report["typedKept"] is True  # a lista que chega não apaga o caminho digitado
     assert report["imagesValue"] == str(root / "Nova pasta") and (root / "Nova pasta").is_dir()
 
 
@@ -180,4 +277,159 @@ def test_dialogs_work_from_the_keyboard(config_factory) -> None:
         assert result == {"focusInside": True, "escCloses": True, "focusBack": True}, opener
     assert report["tabStaysInSettings"] is True  # Tab num campo vai ao próximo, não ao topo
     # A confirmação de "Executar" lê a config de agora (mudada depois de a página abrir).
-    assert "apaga a imagem de disco original" in report["confirm"], report["confirm"]
+    assert "tira a imagem de disco original; ela fica em" in report["confirm"], report["confirm"]
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_settings_errors_conflicts_and_drafts(config_factory, width: str, height: str) -> None:
+    """Erros sem campo e de grupo aparecem; 409 relê e mantém; JSON pela metade fica."""
+    config_factory()
+    report = _run_with_panel(FIXES_SCRIPT, "settings", width, height)
+    assert report["problems"] == [], report
+    # 1: erro sem campo vai para o aviso no topo; a seção mostrada continua existindo.
+    assert "configuração inteira recusada" in report["banner"]
+    assert report["sectionAfter422"] == "imaging"
+    assert "configuração inteira recusada" in report["bannerInImaging"]
+    # 2: erro do grupo e erro aninhado (imaging.presets.meu) aparecem na seção.
+    assert any("grupo imaging recusado" in t for t in report["imagingErrors"]), report
+    assert any("operação desconhecida" in t for t in report["imagingErrors"]), report
+    # 6: o rascunho de JSON inválido sobrevive a redesenhos e conta como mudança.
+    assert report["draftKept"] == '{"meu": [' and report["draftAfterRedraw"] == '{"meu": ['
+    assert report["draftError"] == "JSON inválido"
+    assert report["draftDirty"] is True and report["draftSaveEnabled"] is True
+    assert report["closeAsked"] is True
+    # 5: 409 relê, mantém a edição e a segunda tentativa grava as duas coisas.
+    assert "revise" in report["conflictToast"].lower()
+    assert report["keptAfterConflict"] == "21"
+    assert "gravada" in report["secondSave"]
+    assert report["mergedLogLevel"] == "DEBUG"  # o que a outra aba gravou continua
+    # 7: clique duplo em "restaurar" grava uma versão só.
+    assert report["restoreAdded"] == 1
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_panel_run_install_and_command_guards(
+    config_factory, tmp_project: Path, width: str, height: str
+) -> None:
+    """Recusa não apaga o log; clique duplo em Instalar; erro geral; comando que roda."""
+    from emupipeline.core import runlock
+
+    cfg = config_factory()
+    with runlock.hold(Path(cfg.base_dir), "teste do painel"):  # a execução real falha inteira
+        report = _run_with_panel(FIXES_SCRIPT, "panel", width, height)
+    assert report["problems"] == [], report
+    assert report["logKept"] is True  # 10
+    assert report["runDisabledWhileCommand"] is True and report["runEnabledAfter"] is True
+    assert report["cmdLog"] == "linha viva\n" and report["cmdPath"] == "/srv/roms-que-rodam"  # 12
+    assert report["cmdTitleOther"] == "Catálogo: varrer uma pasta"
+    assert report["installPosts"] == 1  # 8
+    assert report["jobErrorVisible"] is True and "RunInProgress" in report["jobError"]  # 9
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_dialog_focus_is_trapped_and_restored(config_factory, width: str, height: str) -> None:
+    """Seletor e "faltam ferramentas": o foco entra, fica dentro e volta a quem abriu."""
+    config_factory()
+    report = _run_with_panel(FIXES_SCRIPT, "focus", width, height)
+    assert report["problems"] == [], report
+    assert report["pickerFocusInside"] is True
+    assert report["pickerTabInside"] is True and report["pickerShiftTabInside"] is True
+    assert report["pickerClosed"] is True and report["settingsStillOpen"] is True
+    assert report["pickerFocusBack"] is True
+    assert report["chooseFocus"] is True
+    assert report["settingsTabInside"] is True
+    assert report["missingTabInside"] is True and report["missingFocusBack"] is True
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_reports_open_sandboxed_with_their_styles(
+    config_factory, tmp_project: Path, width: str, height: str
+) -> None:
+    """Relatório abre com o <style> e as miniaturas embutidas; script nenhum roda."""
+    from emupipeline.core.execution_mode import AuditReport
+
+    config_factory()
+    reports = tmp_project / "output" / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    audit = AuditReport()
+    audit.record(step="Teste", action="mover", source="/x/a.png")
+    audit.export_html(reports / "audit_report.html")
+    pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+    (reports / "triagem-teste.html").write_text(
+        "<!doctype html><title>Triagem</title><style>body{background:#123456}</style>"
+        f'<img src="data:image/png;base64,{pixel}" alt="">',
+        encoding="utf-8",
+    )
+    (reports / "evil.js").write_text("alert('js')", encoding="utf-8")
+    (reports / "evil.html").write_text(
+        "<!doctype html><title>Mal</title><script>alert('inline')</script>"
+        '<script src="evil.js"></script>',
+        encoding="utf-8",
+    )
+    report = _run_with_panel(FIXES_SCRIPT, "reports", width, height)
+    assert report["problems"] == [], report
+    audit_page = report["audit_report.html"]
+    assert audit_page["status"] == 200
+    assert audit_page["background"] == "rgb(26, 26, 26)"  # o <style> do relatório vale
+    triage_page = report["triagem-teste.html"]
+    assert triage_page["background"] == "rgb(18, 52, 86)" and triage_page["images"] == [1]
+    assert report["evil.html"]["dialogs"] == []  # nenhum script rodou
+    assert report["jsStatus"] == 404
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_events_closed_by_a_new_token_show_how_to_get_back(
+    config_factory, width: str, height: str
+) -> None:
+    """Painel na rede reiniciado: /api/events dá 401, a conexão fecha de vez e a tela dizia
+    "SERVIDOR OFFLINE" para sempre. Agora um aviso fixo manda abrir o endereço novo."""
+    config_factory()
+    report = _run_with_panel(RECONNECT_SCRIPT, "token", width, height)
+    assert report["problems"] == [], report
+    assert report["bannerVisible"] is True, report
+    assert "endereço" in report["bannerText"] and "terminal" in report["bannerText"]
+    assert "Conectado" not in report["badgeWhileRefused"]
+    # Aberto o endereço novo (mesmo cookie, outra aba), a tela volta sozinha.
+    assert "Conectado" in report["badgeAfter"] and report["bannerVisibleAfter"] is False
+
+
+@pytest.mark.usefixtures("browser_ready")
+@pytest.mark.parametrize(("width", "height"), PC_WINDOWS)
+def test_events_closed_by_a_server_error_retry_until_it_is_back(
+    config_factory, width: str, height: str
+) -> None:
+    """Uma resposta de erro fechava o EventSource para sempre; agora tenta de novo com espera."""
+    config_factory()
+    report = _run_with_panel(RECONNECT_SCRIPT, "down", width, height)
+    assert report["problems"] == [], report
+    assert report["bannerVisible"] is False  # não é caso de token: só tenta de novo
+    assert "Sem conexão" in report["badgeWhileRefused"]
+    assert report["triesWhileRefused"] >= 2, report  # a primeira recusa e pelo menos uma nova
+    assert "Conectado" in report["badgeAfter"], report
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_sequence_and_favorites(config_factory) -> None:
+    """Mudar a ordem (botões, mouse), salvar com nome, recarregar, substituir, apagar e rodar."""
+    from emupipeline.core import favorites
+
+    config_factory()
+    report = _run_with_panel(FAVORITES_SCRIPT)
+    assert report["problems"] == [], report
+    fav = favorites.get("Noite")
+    assert fav.steps == ("convert_webp", "upscale_images", "organize_images")
+    assert (fav.mode, fav.threads, fav.stop_on_error) == ("audit", 2, False)
+    assert favorites.names() == ["Noite"]  # o outro foi apagado pela tela
+
+
+@pytest.mark.usefixtures("browser_ready")
+def test_areas_theme_and_readable_text(config_factory) -> None:
+    """Uma área por vez, letra de 13 px para cima, um botão principal, tema claro lembrado."""
+    config_factory()
+    report = _run_with_panel(AREAS_SCRIPT)
+    assert report["problems"] == [], "\n".join(report["problems"])

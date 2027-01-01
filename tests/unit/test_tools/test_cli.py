@@ -109,6 +109,17 @@ class TestInstall:
             assert run("install", "chdman") == 1
         install.assert_not_called()
 
+    def test_without_a_terminal_it_says_to_use_yes(self, prefix: Prefix, capsys: Any) -> None:
+        """Num script não há quem responda: uma frase, e não um traceback de EOFError."""
+        with (
+            patch.object(tools_cli.Installer, "plan", side_effect=lambda t: _plan(t, prefix)),
+            patch("builtins.input", side_effect=EOFError),
+            patch.object(tools_cli.Installer, "install") as install,
+        ):
+            assert run("install", "chdman") == 2
+        install.assert_not_called()
+        assert "--yes" in capsys.readouterr().err
+
     def test_up_to_date_does_nothing(self, prefix: Prefix, capsys: Any) -> None:
         with (
             patch.object(
@@ -119,6 +130,21 @@ class TestInstall:
             assert run("install", "chdman", "--yes") == 0
         install.assert_not_called()
         assert "versão mais nova" in capsys.readouterr().out
+
+    def test_a_newer_install_is_kept_and_explained(self, prefix: Prefix, capsys: Any) -> None:
+        def plan(tool_id: str) -> Plan:
+            p = _plan(tool_id, prefix, installed="3.0")
+            p.pin_version = "2.0"
+            return p
+
+        with (
+            patch.object(tools_cli.Installer, "plan", side_effect=plan),
+            patch.object(tools_cli.Installer, "install") as install,
+        ):
+            assert run("update", "chdman", "--yes") == 0
+        install.assert_not_called()
+        out = capsys.readouterr().out
+        assert "chdman 3.0" in out and "mais nova que a testada (2.0)" in out and "--force" in out
 
     def test_needs_root_explains_sudo(self, prefix: Prefix, capsys: Any) -> None:
         with (

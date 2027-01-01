@@ -33,11 +33,12 @@ from emupipeline.core.config_schema import (
     ConfigError,
     ConfigSchema,
     FieldError,
+    PathsConfig,
     load_and_validate,
 )
 
 # Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 9
 
 
 class _Refused(Exception):
@@ -188,13 +189,97 @@ def _migrate_4_to_5(raw: dict[str, Any]) -> str:
     return "; ".join(notes) or "config na versão 4, lido como versão 5 (nada a mudar)"
 
 
+def _migrate_5_to_6(raw: dict[str, Any]) -> str:
+    """`roms.organize_subfolders` passou a funcionar (D30): ligada antes, não fazia nada."""
+    raw["schema_version"] = 6
+    roms = raw.get("roms")
+    if isinstance(roms, dict) and roms.pop("organize_subfolders", False):
+        return (
+            "roms.organize_subfolders desligada: ligada, ela não fazia nada; agora criaria uma "
+            "pasta por driver (ligue de novo se quiser)"
+        )
+    return ""  # nada a dizer
+
+
+def _without_device(name: Any, user: dict[str, Any]) -> Any:
+    """normalizar_capa_deck/_tv → normalizar_capa (um preset seu com o nome antigo fica)."""
+    old = isinstance(name, str) and name.startswith("normalizar_") and name not in user
+    return name.removesuffix("_deck").removesuffix("_tv") if old else name
+
+
+def _dict_at(raw: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """O dicionário em `keys`; um vazio (solto) se não houver."""
+    data: Any = raw
+    for key in keys:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def _migrate_6_to_7(raw: dict[str, Any]) -> str:
+    """Saíram: apagar de vez, a cópia do step compare_folders, o step de KPI e o tamanho `deck` (D34)."""
+    raw["schema_version"] = 7
+    notes = []
+    if _dict_at(raw, "safety").pop("delete_mode", None) == "permanent":
+        notes.append(
+            "safety.delete_mode: permanent não existe mais: o que um step substitui fica em "
+            ".emupipeline-original e ocupa espaço até emupipeline trash purge"
+        )
+    compare = _dict_at(raw, "compare")
+    copied = compare.pop("copy_common", False)
+    folder = compare.pop("output_dir", None)
+    if copied and folder:
+        notes.append(f"compare.copy_common não existe mais: a pasta {folder} fica como está")
+    _dict_at(raw, "safety", "breaker", "steps").pop("kpi_report", None)
+
+    user = _dict_at(raw, "imaging", "presets")
+    device = _dict_at(raw, "imaging", "normalize").pop("device", "deck")
+    profiles = _dict_at(raw, "imaging", "normalize", "profiles")
+    for media, preset in profiles.items():
+        own = f"{preset}_{device}"
+        profiles[media] = own if own in user else _without_device(preset, user)
+    for keys, field in ((("imaging", "apply"), "preset"), (("upscale",), "post_preset")):
+        holder = _dict_at(raw, *keys)
+        if field in holder:
+            holder[field] = _without_device(holder[field], user)
+    if device == "deck" and _dict_at(raw, "imaging").get("normalize") is not None:
+        notes.append("imaging.normalize.device não existe mais: normalizar usa o de 1920x1080")
+    return "; ".join(notes)
+
+
 # versão de origem → migração para a seguinte (em memória; o arquivo não muda)
+def _migrate_7_to_8(raw: dict[str, Any]) -> str:
+    """O padrão passou a ser a divisão do ES-DE; quem já tinha config fica como estava (D36)."""
+    raw["schema_version"] = 8
+    _dict_at(raw, "ports").pop("rename_plus_folders", None)  # nenhum step a lia
+    if raw.get("images") is None:
+        raw["images"] = {}
+    if not isinstance(raw["images"], dict) or "organization_mode" in raw["images"]:
+        return ""
+    raw["images"]["organization_mode"] = "subfolders"
+    return "images.organization_mode continua subfolders; para o ES-DE achar as imagens: es-de"
+
+
+def _migrate_8_to_9(raw: dict[str, Any]) -> str:
+    """A nitidez da triagem passou a ser medida de outro jeito: os limites antigos não servem."""
+    raw["schema_version"] = 9
+    limits = _dict_at(_dict_at(raw, "imaging"), "triage")
+    old = {"blur_sharpness": 0.005, "pixel_art_min_sharpness": 0.05}
+    changed = [k for k, v in old.items() if limits.pop(k, v) != v]
+    if not changed:
+        return ""
+    return f"imaging.triage: {', '.join(changed)} saiu; a nitidez agora é blur_detail (0 a 1)"
+
+
 _MIGRATIONS = {
     0: _migrate_0_to_1,
     1: _migrate_1_to_2,
     2: _migrate_2_to_3,
     3: _migrate_3_to_4,
     4: _migrate_4_to_5,
+    5: _migrate_5_to_6,
+    6: _migrate_6_to_7,
+    7: _migrate_7_to_8,
+    8: _migrate_8_to_9,
 }
 
 
@@ -281,17 +366,20 @@ class NotConfigured(FileNotFoundError):
 
 
 def legacy_config_path() -> Path | None:
-    """O config.yaml antigo (EMUPIPELINE_CONFIG ou ./config.yaml), se existir."""
+    """
+    O config.yaml antigo que EMUPIPELINE_CONFIG aponta, se houver.
+
+    O ./config.yaml da pasta atual não é importado sozinho: a pasta atual pode ser
+    um pacote baixado, e o arquivo poderia apontar tools.<id>.path para um programa
+    qualquer. Para usá-lo: `emupipeline config import config.yaml`.
+    """
     env = os.environ.get("EMUPIPELINE_CONFIG")
     if env:
         p = Path(env)
         if p.exists():
             return p
         raise FileNotFoundError(f"EMUPIPELINE_CONFIG aponta para arquivo inexistente: {p}")
-    # Só a pasta atual. Antes havia também a raiz do repositório, o que fazia
-    # a suíte de testes ler o config.yaml real do desenvolvedor (WO-001 T6).
-    candidate = Path.cwd() / "config.yaml"
-    return candidate if candidate.exists() else None
+    return None
 
 
 def read_file(path: Path) -> dict[str, Any]:
@@ -317,9 +405,18 @@ def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any
     work = copy.deepcopy(migrated)
 
     # Resolve caminhos relativos em `paths` contra base_dir
+    for section in ("global", "paths"):
+        if work.get(section) is not None and not isinstance(work[section], dict):
+            raise ConfigError(
+                origin, [FieldError(section, work[section], "deve ser um dicionário")]
+            )
     base_dir_raw = (work.get("global") or {}).get("base_dir", "~/emupipeline")
-    base = Path(str(base_dir_raw)).expanduser().resolve()
-    paths_raw = work.get("paths") or {}
+    # $VAR como no schema (config_schema._expand_path) e em core.paths.resolve_user_path.
+    base = Path(os.path.expandvars(str(base_dir_raw))).expanduser().resolve()
+    paths_raw = work["paths"] = work.get("paths") or {}
+    for key, field in PathsConfig.model_fields.items():
+        if field.default is not None:  # a pasta padrão também parte do base_dir
+            paths_raw.setdefault(key, str(field.default))
     for key, val in paths_raw.items():
         # Vazio fica como está: o schema recusa (base / "" seria o próprio base_dir).
         if not (isinstance(val, str) and val.strip()):
@@ -355,10 +452,16 @@ def load_config(path: Path | None = None) -> AppConfig:
     if rev is None:
         legacy = legacy_config_path()
         if legacy is None:
+            hint = (
+                "\nHá um config.yaml nesta pasta. Para usá-lo: emupipeline config import "
+                "config.yaml"
+                if (Path.cwd() / "config.yaml").is_file()
+                else ""
+            )
             raise NotConfigured(
                 "Nada configurado ainda.\n"
                 "Abra o painel (emupipeline --web) e preencha Configurações, ou importe um "
-                "arquivo: emupipeline config import <arquivo>."
+                "arquivo: emupipeline config import <arquivo>." + hint
             )
         rev = settings.import_file(legacy)
         notes: tuple[str, ...] = (
@@ -403,10 +506,18 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
     notes = []
     try:
         while version < SCHEMA_VERSION:
-            notes.append(_MIGRATIONS[version](raw))
+            note = _MIGRATIONS[version](raw)
+            if note:
+                notes.append(note)
             version += 1
     except _Refused as exc:
         raise ConfigError(origin, [exc.error]) from None
+    except (ValueError, TypeError, AttributeError) as exc:
+        # Valor antigo com o tipo errado (ex.: upscale.unsharp "abc"): recusa, sem traceback.
+        raise ConfigError(
+            origin,
+            [FieldError(f"schema_version {version}", None, f"migração impossível: {exc}")],
+        ) from None
     raw["schema_version"] = SCHEMA_VERSION
     return notes
 
@@ -475,12 +586,11 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
     Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
 
     - Toda pasta pode ficar fora do base_dir, mas nunca ser `/` ou a home inteira.
-    - Pastas que um step apaga ou recria (compare.output_dir) ficam dentro do base_dir.
+    - O DAT mestre não fica na pasta que o step dat_split regrava.
     """
     from emupipeline.core.paths import (
         UnsafePathError,
         ensure_not_root,
-        ensure_within,
         resolve_user_path,
     )
 
@@ -489,11 +599,31 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
         ensure_not_root(base, key="global.base_dir")
         for key, value in _iter_dirs(schema):
             ensure_not_root(resolve_user_path(base, value), key=key)
-        out = str(getattr(schema.compare, "output_dir", "") or "")
-        if out:
-            ensure_within(base, resolve_user_path(base, out), key="compare.output_dir")
     except UnsafePathError as exc:
         raise ConfigError(origin, [FieldError(exc.key, exc.value, exc.reason)]) from None
+    master = _master_dat_inside_output_dats(schema, base)
+    if master:
+        raise ConfigError(origin, master)
+
+
+def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:
+    """O DAT mestre dentro de paths.output_dats sairia da pasta na divisão do step dat_split."""
+    from emupipeline.core.paths import resolve_user_path
+
+    dat = getattr(schema.paths, "dat_file", None)
+    dats = getattr(schema.paths, "output_dats", None)
+    if not dat or not dats:
+        return []
+    folder = resolve_user_path(base, dats)
+    if folder not in resolve_user_path(base, dat).parents:
+        return []
+    return [
+        FieldError(
+            "paths.dat_file",
+            dat,
+            f"fica dentro de paths.output_dats ({folder}); “Dividir o DAT” regrava essa pasta",
+        )
+    ]
 
 
 def _iter_dirs(schema: Any) -> list[tuple[str, Any]]:

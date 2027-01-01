@@ -17,23 +17,27 @@ from emupipeline import __version__
 if TYPE_CHECKING:
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
     from emupipeline.core.pipeline import PipelineResult
+    from emupipeline.core.step_interface import StepProtocol
+
+
+def _menu_steps() -> list[type[StepProtocol]]:
+    """Os steps na ordem do menu: a opção 1 é o primeiro."""
+    from emupipeline.core.registry import steps_by_group
+
+    return [cls for group in steps_by_group().values() for cls in group]
 
 
 def _build_menu() -> str:
-    from emupipeline.core.registry import autodiscover, get_all_steps
+    from emupipeline.core.registry import steps_by_group
 
-    autodiscover()
-
-    groups: dict[str, list[Any]] = {}
-    for cls in sorted(get_all_steps().values(), key=lambda c: (c.meta.group, c.meta.menu_number)):
-        groups.setdefault(cls.meta.group, []).append(cls)
+    option = {cls.meta.id: n for n, cls in enumerate(_menu_steps(), 1)}
 
     w = 52
-    lines = ["╔" + "═" * w + "╗", f"║{'  EmuPipeline v5.0':^{w}}║", "╠" + "═" * w + "╣"]
-    for group_name, group_steps in groups.items():
+    lines = ["╔" + "═" * w + "╗", f"║{f'EmuPipeline {__version__}':^{w}}║", "╠" + "═" * w + "╣"]
+    for group_name, group_steps in steps_by_group().items():
         lines.append(f"║  {group_name:<{w - 2}}║")
         for cls in group_steps:
-            line = f"  {cls.meta.menu_number:>3}. {cls.meta.label}"
+            line = f"  {option[cls.meta.id]:>3}. {cls.meta.label}"
             lines.append(f"║{line:<{w}}║")
         lines.append("╠" + "═" * w + "╣")
     lines += [
@@ -56,49 +60,69 @@ _STATE_ICON = {
 
 def _print_result(result: PipelineResult) -> None:
     """Resumo da execução no terminal."""
+    from emupipeline.core.progress import printable
+
     print("\n" + "─" * 60)
     for step in result.steps:
         duration = step.to_dict()["duration_s"]
         took = f"{duration:7.1f}s" if duration is not None else "        "
-        print(
-            f"  {_STATE_ICON.get(step.state, '?')} {step.menu_number:>3}. {step.label:<42} {took}"
-        )
+        print(f"  {_STATE_ICON.get(step.state, '?')} {step.label:<42} {took}")
         if step.error:
-            print(f"        {step.error}")
+            print(printable(f"        {step.error}"))
     label = {"done": "concluída", "failed": "terminou com erro", "cancelled": "cancelada"}.get(
         result.status, result.status
     )
     print(f"\n  Execução {label}.")
     if result.reports:
-        print(f"  Relatórios: {', '.join(result.reports)}")
+        print(printable(f"  Relatórios: {', '.join(result.reports)}"))
     from emupipeline.core.pipeline import trash_summary_line
 
     t = result.trash
-    line = trash_summary_line(
-        int(t.get("files", 0)), int(t.get("bytes", 0)), int(t.get("permanent", 0)), result.run_id
-    )
+    line = trash_summary_line(int(t.get("files", 0)), int(t.get("bytes", 0)), result.run_id)
     if line:
         print(f"  {line}")
 
 
-def _run_step_by_number(
-    number: int,
+def _run_step(
+    cls: type[StepProtocol],
     mode: ExecutionMode,
     audit: AuditReport | None = None,
     threads: int | None = None,
     reverify: bool = False,
-) -> PipelineResult | None:
-    """Roda um step pelo número do menu."""
+) -> PipelineResult:
+    """Roda um step e mostra o resumo."""
     from emupipeline.core.pipeline import Pipeline
-    from emupipeline.core.registry import get_by_menu_number
 
-    cls = get_by_menu_number(number)
-    if cls is None:
-        print(f"  Step '{number}' não encontrado.")
-        return None
     result = Pipeline([cls], mode, audit=audit, threads=threads, reverify=reverify).run()
     _print_result(result)
     return result
+
+
+def _without_unused(steps: list[type[StepProtocol]]) -> list[type[StepProtocol]]:
+    """
+    Tira do pipeline os steps cuja entrada a pessoa nunca configurou, e diz quais.
+
+    Quem não tem vídeos parava nos vídeos e ficava sem o gamelist. Uma pasta
+    configurada que não existe (disco desligado?) continua sendo erro do step.
+    """
+    from emupipeline.core.config import get_config
+    from emupipeline.core.needs import missing_inputs
+
+    cfg = get_config()
+    kept = []
+    for cls in steps:
+        unused = [m for m in missing_inputs(cls.meta.needs, cfg) if m.unused]
+        if not unused:
+            kept.append(cls)
+            continue
+        what = ", ".join(f"{m.label} ({m.key})" for m in unused)
+        print(f"  – {cls.meta.label}: fora, falta configurar {what}")
+    if not kept:
+        raise SystemExit(
+            "\nNenhum step do pipeline tem o que precisa. Configure as pastas: "
+            "emupipeline --web, ou emupipeline config set"
+        )
+    return kept
 
 
 def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
@@ -106,7 +130,7 @@ def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções
     mode: ExecutionMode | None = None,
     audit: AuditReport | None = None,
     stop_on_error: bool = True,
-    skip_steps: set[int] | None = None,
+    skip_steps: set[str] | None = None,
     threads: int | None = None,
     reverify: bool = False,
 ) -> PipelineResult:
@@ -116,7 +140,8 @@ def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções
     from emupipeline.core.registry import autodiscover, get_pipeline_steps
 
     autodiscover()
-    steps = [c for c in get_pipeline_steps() if c.meta.menu_number not in (skip_steps or set())]
+    chosen = [c for c in get_pipeline_steps() if c.meta.id not in (skip_steps or set())]
+    steps = _without_unused(chosen)
     return Pipeline(
         steps,
         mode or _EM.NORMAL,
@@ -125,6 +150,32 @@ def _run_pipeline(  # noqa: PLR0913 — opções nomeadas; um objeto de opções
         threads=threads,
         reverify=reverify,
         dat=dat,
+    ).run()
+
+
+def _run_favorite(args: argparse.Namespace) -> PipelineResult:
+    """`--favorite NOME`: o que foi salvo; o que vier na linha de comando vale mais."""
+    from emupipeline.core import favorites
+    from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+    from emupipeline.core.pipeline import Pipeline
+
+    fav = favorites.get(args.favorite)
+    classes = favorites.step_classes(fav)
+    asked = "audit" if args.audit else "dry-run" if args.dry_run else fav.mode
+    mode = {
+        "normal": ExecutionMode.NORMAL,
+        "dry-run": ExecutionMode.DRY_RUN,
+        "audit": ExecutionMode.AUDIT,
+    }[asked]
+    print(f"  Favorito '{fav.name}': {favorites.MODE_LABELS[asked]}, {len(classes)} step(s)")
+    return Pipeline(
+        classes,
+        mode,
+        audit=AuditReport() if mode == ExecutionMode.AUDIT else None,
+        stop_on_error=fav.stop_on_error and not args.continue_on_error,
+        threads=args.threads if args.threads is not None else fav.threads,
+        reverify=fav.reverify or args.reverify,
+        keep_order=True,
     ).run()
 
 
@@ -153,7 +204,7 @@ def run_full_pipeline(
         return resp == "s"
 
     result = Pipeline(
-        get_pipeline_steps(),
+        _without_unused(get_pipeline_steps()),
         mode,
         audit=audit,
         threads=threads,
@@ -169,9 +220,7 @@ def interactive_menu(
     mode: ExecutionMode, audit: AuditReport | None = None, threads: int | None = None
 ) -> None:
     """Menu numerado no terminal."""
-    from emupipeline.core.registry import autodiscover
-
-    autodiscover()
+    steps = _menu_steps()
 
     while True:
         print(_build_menu())
@@ -185,9 +234,9 @@ def interactive_menu(
             break
         if opt == "99":
             run_full_pipeline(mode, audit, threads)
-        elif opt.isdigit():
+        elif opt.isdecimal() and 1 <= int(opt) <= len(steps):
             try:
-                _run_step_by_number(int(opt), mode, audit, threads)
+                _run_step(steps[int(opt) - 1], mode, audit, threads)
             except KeyboardInterrupt:
                 print("\n  Interrompido.")
         else:
@@ -205,20 +254,91 @@ def _launch_web(host: str, port: int, open_browser: bool = True) -> None:
     serve(host=host, port=port, open_browser=open_browser, announce=print)
 
 
+def _step_name(text: str) -> str:
+    """O nome de um step que existe; senão, erro do argparse (código 2)."""
+    from emupipeline.core.registry import find_step
+
+    try:
+        return find_step(text).meta.id
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _step_names(text: str) -> set[str]:
+    """`--skip convert_webp,optimize_videos` → os nomes. Parte vazia (vírgula sobrando) não conta."""
+    parts = [p for p in (p.strip() for p in text.split(",")) if p]
+    if not parts:
+        raise argparse.ArgumentTypeError("diga o nome de um step (veja emupipeline --list-steps)")
+    return {_step_name(p) for p in parts}
+
+
+def _thread_count(text: str) -> int:
+    """`--threads N`: um número inteiro de 1 para cima; senão, erro do argparse (código 2)."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"'{text}' não serve: use um número de 1 para cima")
+    return value
+
+
+def _check_skip(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """--skip só com --pipeline, e só com steps do pipeline; senão, código 2."""
+    if args.skip is None:
+        return
+    if not args.pipeline:
+        parser.error("--skip só vale com --pipeline")
+    from emupipeline.core.registry import find_step
+
+    for name in sorted(args.skip):
+        if find_step(name).meta.pipeline_order >= 999:
+            parser.error(f"--skip: o step {name} não faz parte do pipeline (veja --list-steps)")
+
+
+_COMMANDS = """\
+sem opções, abre o menu numerado. Outros comandos (cada um tem --help):
+  emupipeline config         ver e mudar a configuração, com histórico
+  emupipeline tools          verificar e instalar os programas externos
+  emupipeline favorites      guardar e listar sequências de steps
+  emupipeline trash          listar, restaurar e apagar os originais guardados
+  emupipeline catalog        catálogo das ROMs de cada dispositivo
+  emupipeline dats           baixar e conferir DATs
+  emupipeline archive        empacotar DATs e conferir o pacote
+  emupipeline upscale-bench  medir os modelos de upscale na sua placa
+
+para começar: emupipeline --web
+"""
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="emupipeline",
-        description="EmuPipeline v5 — Gerenciador de biblioteca de emulação",
+        description="EmuPipeline — Gerenciador de biblioteca de emulação",
+        epilog=_COMMANDS,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument(
-        "--pipeline", action="store_true", help="Executa pipeline completo sem menu"
+    # O que rodar: um só por vez (antes, --step com --pipeline rodava o pipeline inteiro).
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("--pipeline", action="store_true", help="Executa pipeline completo sem menu")
+    what.add_argument(
+        "--step",
+        metavar="STEP",
+        type=_step_name,
+        help="Roda um step pelo nome (ex.: convert_webp; veja --list-steps)",
     )
-    parser.add_argument("--step", metavar="NUM", type=int, help="Executa step pelo número do menu")
-    parser.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
-    parser.add_argument(
+    what.add_argument(
+        "--favorite",
+        metavar="NOME",
+        help="Roda um favorito: os steps, a ordem e as opções salvas (veja: emupipeline favorites list)",
+    )
+    # Simular ou auditar: um só (antes, os dois juntos rodavam só a auditoria, calado).
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--dry-run", action="store_true", help="Simula sem modificar arquivos")
+    how.add_argument(
         "--audit", action="store_true", help="Gera relatório de operações sem modificar disco"
     )
-    parser.add_argument(
+    what.add_argument(
         "--web",
         action="store_true",
         help="Abre o painel web (requer: pip install emupipeline[web])",
@@ -242,18 +362,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--threads",
         metavar="N",
-        type=int,
+        type=_thread_count,
         help="Sobrescreve global.threads do config em tempo de execução",
     )
     parser.add_argument(
         "--reverify",
         action="store_true",
-        help="Só o step 12 (comprimir): confere os CHD/RVZ/CSO que já existem e refaz os que falharem",
+        help="Só o step compress_roms: confere os CHD/RVZ/CSO que já existem e refaz os que falharem",
     )
     parser.add_argument(
         "--skip",
-        metavar="NUM[,NUM...]",
-        help="Números de menu dos steps a pular no pipeline (ex: 3,7)",
+        metavar="STEP[,STEP...]",
+        type=_step_names,
+        help="Com --pipeline: steps a pular (ex.: convert_webp,optimize_videos)",
     )
     err_group = parser.add_mutually_exclusive_group()
     err_group.add_argument(
@@ -268,7 +389,9 @@ def parse_args() -> argparse.Namespace:
         help="Continua o pipeline mesmo após erros em steps",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    return parser.parse_args()
+    args = parser.parse_args()
+    _check_skip(parser, args)
+    return args
 
 
 def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
@@ -295,6 +418,12 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
         raise SystemExit(config_main(sys.argv[2:]))
 
+    # `emupipeline favorites …`: steps, ordem e opções com um nome.
+    if len(sys.argv) > 1 and sys.argv[1] == "favorites":
+        from emupipeline.favorites.cli import main as favorites_main
+
+        raise SystemExit(favorites_main(sys.argv[2:]))
+
     if len(sys.argv) > 1 and sys.argv[1] == "trash":
         from emupipeline.trash.cli import main as trash_main
 
@@ -317,6 +446,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
     # Determina modo de execução
     from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+    from emupipeline.core.favorites import FavoriteError
     from emupipeline.core.runlock import RunInProgress
 
     if args.audit:
@@ -340,25 +470,26 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
 
     # --list-steps: imprime registry e sai
     if args.list_steps:
-        from emupipeline.core.registry import autodiscover, get_all_steps
-
-        autodiscover()
-        steps = sorted(get_all_steps().values(), key=lambda c: c.meta.menu_number)
-        w = 52
-        print(f"\n{'#':>4}  {'ID':<22} {'Grupo':<22} {'Pipeline':>8}  Label")
-        print("─" * (w + 30))
-        for cls in steps:
-            order = str(cls.meta.pipeline_order) if cls.meta.pipeline_order < 999 else "—"
-            print(
-                f"{cls.meta.menu_number:>4}  {cls.meta.id:<22} {cls.meta.group:<22} {order:>8}  {cls.meta.label}"
-            )
+        print(f"\n{'Nome (--step)':<20} {'Grupo':<20} {'Pipeline':<9} O que faz")
+        print("─" * 88)
+        for cls in _menu_steps():
+            auto = "sim" if cls.meta.pipeline_order < 999 else "manual"
+            print(f"{cls.meta.id:<20} {cls.meta.group:<20} {auto:<9} {cls.meta.label}")
         raise SystemExit(0)
 
     # Verifica ambiente e sai
     if hasattr(args, "check_env") and args.check_env:
         from emupipeline.core.config import get_config
+        from emupipeline.core.config_schema import ConfigError
 
-        cfg = get_config()
+        try:
+            cfg = get_config()
+        except NotConfigured as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            raise SystemExit(2) from None
+        except ConfigError as exc:
+            print(exc.code, file=sys.stderr)
+            raise SystemExit(2) from None
         from emupipeline.core.env_checker import EnvironmentChecker
 
         checker = EnvironmentChecker(cfg)
@@ -377,7 +508,7 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
         if args.web:
             _launch_web(args.host, args.port, open_browser=not args.no_browser)
         elif args.pipeline:
-            skip = {int(n) for n in args.skip.split(",") if n.strip()} if args.skip else None
+            skip = args.skip  # nomes já conferidos em parse_args
             stop = not args.continue_on_error
             result = _run_pipeline(
                 mode=mode,
@@ -389,19 +520,32 @@ def main() -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já exist
             )
             _print_result(result)
             raise SystemExit(0 if result.status == "done" else 1)
+        elif args.favorite is not None:
+            result = _run_favorite(args)
+            _print_result(result)
+            raise SystemExit(0 if result.status == "done" else 1)
         elif args.step is not None:
-            step_result = _run_step_by_number(args.step, mode, audit, threads, args.reverify)
-            raise SystemExit(0 if step_result is not None and step_result.status == "done" else 1)
+            from emupipeline.core.registry import find_step
+
+            result = _run_step(find_step(args.step), mode, audit, threads, args.reverify)
+            raise SystemExit(0 if result.status == "done" else 1)
         else:
             interactive_menu(mode, audit, threads)
     except KeyboardInterrupt:
         print("\nSaindo.")
+        sys.exit(130)  # 128 + SIGINT: quem chamou (script, CI) vê que foi interrompido
     except SystemExit:
         raise
-    except (NotConfigured, RunInProgress) as exc:
+    except (NotConfigured, RunInProgress, FavoriteError) as exc:
         print(f"\n{exc}", file=sys.stderr)
         sys.exit(2)
     except Exception as exc:  # noqa: BLE001 — última barreira: mostra o erro e sai com código 1
+        from emupipeline.core.space import disk_full
+
+        full = disk_full(exc)
+        if full:
+            print(f"\nParou: {full}", file=sys.stderr)
+            sys.exit(1)
         print(f"\nErro fatal: {exc}", file=sys.stderr)
         traceback.print_exc()
         sys.exit(1)

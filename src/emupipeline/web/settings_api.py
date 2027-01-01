@@ -8,16 +8,18 @@ o que o terminal recusa, o painel recusa igual, campo a campo.
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 from typing import Any
 
 from emupipeline.core import settings
 from emupipeline.core.config import parse
-from emupipeline.core.config_schema import ConfigError, ConfigSchema
+from emupipeline.core.config_labels import labelled_schema
+from emupipeline.core.config_schema import ConfigError
 
 
 def _schema() -> dict[str, Any]:
-    return ConfigSchema.model_json_schema(by_alias=True)
+    return labelled_schema()
 
 
 def _revision_body(rev: settings.Revision) -> dict[str, Any]:
@@ -99,11 +101,20 @@ def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
     """A pasta absoluta e existente de `raw` (vazio = a home), ou a recusa."""
     if "\x00" in raw:
         return None, (400, {"detail": "caminho inválido"})
-    path = Path(raw).expanduser() if raw else Path.home()
-    if not path.is_absolute():
-        return None, (400, {"detail": "use um caminho absoluto"})
-    path = path.resolve()
-    if not path.is_dir():
+    try:
+        # `~ninguem` (RuntimeError) e nome longo demais (ENAMETOOLONG) são pedido ruim.
+        path = Path(raw).expanduser() if raw else Path.home()
+        if not path.is_absolute():
+            return None, (400, {"detail": "use um caminho absoluto"})
+        path = path.resolve()
+        # stat() e não is_dir(): no Python 3.14 is_dir() engole o ENAMETOOLONG.
+        try:
+            found = stat.S_ISDIR(path.stat().st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            found = False  # pragma: no mutate — só lido como booleano
+    except (OSError, RuntimeError) as exc:
+        return None, (400, {"detail": f"caminho inválido: {exc}"})
+    if not found:
         return None, (404, {"detail": f"pasta não encontrada: {path}"})
     return path, None
 

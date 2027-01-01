@@ -135,7 +135,7 @@ class TestHelpers:
 
     def test_fetch_errors_become_source_errors(self) -> None:
         with (
-            patch.object(src_mod.urllib.request, "urlopen", side_effect=OSError("x")),
+            patch.object(src_mod, "_urlopen", side_effect=OSError("x")),
             pytest.raises(SourceError, match="Falha ao acessar"),
         ):
             src_mod.fetch_text("https://example.org")
@@ -180,14 +180,14 @@ class TestDownloadFile:
 
     def test_writes_the_file_atomically(self, tmp_path: Path) -> None:
         dest = tmp_path / "sub" / "a.bin"
-        with patch.object(src_mod.urllib.request, "urlopen", return_value=_Body(b"x" * 1000)):
+        with patch.object(src_mod, "_urlopen", return_value=_Body(b"x" * 1000)):
             assert src_mod.download_file("https://exemplo/a.bin", dest) == dest
         assert dest.read_bytes() == b"x" * 1000
         assert not dest.with_name("a.bin.part").exists()
 
     def test_progress_ends_with_the_whole_size(self, tmp_path: Path) -> None:
         seen: list[tuple[int, int]] = []
-        with patch.object(src_mod.urllib.request, "urlopen", return_value=_Body(b"y" * 600_000)):
+        with patch.object(src_mod, "_urlopen", return_value=_Body(b"y" * 600_000)):
             src_mod.download_file(
                 "https://exemplo/a", tmp_path / "a", on_progress=lambda d, t: seen.append((d, t))
             )
@@ -196,7 +196,7 @@ class TestDownloadFile:
     def test_size_hint_when_the_server_gives_no_length(self, tmp_path: Path) -> None:
         seen: list[tuple[int, int]] = []
         body = _Body(b"z" * 10, length=False)
-        with patch.object(src_mod.urllib.request, "urlopen", return_value=body):
+        with patch.object(src_mod, "_urlopen", return_value=body):
             src_mod.download_file(
                 "https://exemplo/a",
                 tmp_path / "a",
@@ -208,7 +208,7 @@ class TestDownloadFile:
     def test_failure_leaves_nothing_and_says_why(self, tmp_path: Path) -> None:
         dest = tmp_path / "a.bin"
         with (
-            patch.object(src_mod.urllib.request, "urlopen", side_effect=OSError("rede caiu")),
+            patch.object(src_mod, "_urlopen", side_effect=OSError("rede caiu")),
             pytest.raises(
                 SourceError, match="Falha no download de https://exemplo/a.bin: rede caiu"
             ),
@@ -225,7 +225,7 @@ class TestDownloadFile:
 
         dest = tmp_path / "a.bin"
         with (
-            patch.object(src_mod.urllib.request, "urlopen", return_value=Cut(b"q" * 100)),
+            patch.object(src_mod, "_urlopen", return_value=Cut(b"q" * 100)),
             pytest.raises(SourceError, match="conexão cortada"),
         ):
             src_mod.download_file("https://exemplo/a.bin", dest)
@@ -242,7 +242,7 @@ class TestDownloadFile:
         body.headers = {"Content-Length": str(1024 * 1024)}
         dest = tmp_path / "a.bin"
         with (
-            patch.object(src_mod.urllib.request, "urlopen", return_value=body),
+            patch.object(src_mod, "_urlopen", return_value=body),
             pytest.raises(SourceError, match="maior que o anunciado"),
         ):
             src_mod.download_file("https://exemplo/a.bin", dest)
@@ -251,7 +251,7 @@ class TestDownloadFile:
     def test_a_little_over_the_hint_is_fine(self, tmp_path: Path) -> None:
         """size_hint é estimativa (versão nova pode ser um pouco maior)."""
         body = _Body(b"z" * 1000, length=False)
-        with patch.object(src_mod.urllib.request, "urlopen", return_value=body):
+        with patch.object(src_mod, "_urlopen", return_value=body):
             src_mod.download_file("https://exemplo/a", tmp_path / "a", size_hint=900)
         assert (tmp_path / "a").stat().st_size == 1000
 
@@ -305,3 +305,163 @@ class TestLatestAsset:
 
         with self._patch({"message": "limite"}), pytest.raises(SourceError, match="o/r"):
             src_mod.latest_asset("o/r", re.compile("x"))
+
+
+_REAL_URLOPEN = src_mod.urllib.request.urlopen  # antes do guarda de rede do conftest
+_REAL_OPENER_OPEN = src_mod.urllib.request.OpenerDirector.open
+
+
+class _FakeNet:
+    """Rede simulada dentro do urllib: as rotas respondem, o resto do urllib é o real.
+
+    Cada rota é (código, cabeçalhos, corpo). `seen` guarda (url, Authorization) de
+    cada pedido que chegou à "rede".
+    """
+
+    def __init__(self, routes: dict[str, tuple[int, dict[str, str], bytes]]) -> None:
+        import io
+        import urllib.request
+        import urllib.response
+        from email.message import Message
+
+        self.seen: list[tuple[str, str | None]] = []
+        net = self
+
+        def answer(req: urllib.request.Request) -> Any:
+            net.seen.append((req.full_url, req.get_header("Authorization")))
+            code, headers, body = routes[req.full_url]
+            msg = Message()
+            for k, v in headers.items():
+                msg[k] = v
+            resp = urllib.response.addinfourl(io.BytesIO(body), msg, req.full_url, code)
+            resp.msg = "Found" if code != 200 else "OK"  # type: ignore[attr-defined]  # — o urllib lê .msg
+            return resp
+
+        class FakeHTTPS(urllib.request.HTTPSHandler):
+            def https_open(self, req: urllib.request.Request) -> Any:
+                return answer(req)
+
+        class FakeHTTP(urllib.request.HTTPHandler):
+            def http_open(self, req: urllib.request.Request) -> Any:
+                return answer(req)
+
+        class FakeFTP(urllib.request.FTPHandler):
+            def ftp_open(self, req: urllib.request.Request) -> Any:
+                return answer(req)
+
+        self.handlers = (FakeHTTPS(), FakeHTTP(), FakeFTP())
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import urllib.request
+
+        real_build = urllib.request.build_opener
+        monkeypatch.setattr(urllib.request, "urlopen", _REAL_URLOPEN)
+        monkeypatch.setattr(urllib.request.OpenerDirector, "open", _REAL_OPENER_OPEN)
+        monkeypatch.setattr(urllib.request, "_opener", None)
+        monkeypatch.setattr(
+            urllib.request, "build_opener", lambda *h: real_build(*h, *self.handlers)
+        )
+
+
+class TestRedirects:
+    """Redirecionamento só para HTTPS; o token não vai para outro endereço (D14)."""
+
+    API = "https://api.github.com/repos/x/y/releases"
+
+    def test_a_redirect_to_http_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        net = _FakeNet({self.API: (302, {"Location": "http://evil.example/x"}, b"")})
+        net.install(monkeypatch)
+        with pytest.raises(SourceError, match="HTTPS"):
+            src_mod.fetch_text(self.API)
+        assert [url for url, _ in net.seen] == [self.API]  # o http nunca foi pedido
+
+    def test_a_download_redirected_to_ftp_leaves_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        url = "https://github.com/a/b/releases/download/1/x.tgz"
+        net = _FakeNet({url: (301, {"Location": "ftp://mirror.example/x.tgz"}, b"")})
+        net.install(monkeypatch)
+        with pytest.raises(SourceError, match="HTTPS"):
+            src_mod.download_file(url, tmp_path / "x.tgz")
+        assert list(tmp_path.iterdir()) == []
+        assert [u for u, _ in net.seen] == [url]  # o ftp nunca foi pedido
+
+    def test_the_token_is_not_sent_to_another_host(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("GITHUB_TOKEN", "t0k")
+        other = "https://objects.example/blob"
+        net = _FakeNet(
+            {
+                self.API: (302, {"Location": other}, b""),
+                other: (200, {"Content-Length": "2"}, b"ok"),
+            }
+        )
+        net.install(monkeypatch)
+        assert src_mod.fetch_text(self.API) == "ok"
+        assert net.seen == [(self.API, "Bearer t0k"), (other, None)]
+
+    def test_the_token_stays_on_the_same_host(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("GITHUB_TOKEN", "t0k")
+        same = "https://api.github.com/repositories/1/releases"
+        net = _FakeNet(
+            {
+                self.API: (302, {"Location": same}, b""),
+                same: (200, {}, b"[]"),
+            }
+        )
+        net.install(monkeypatch)
+        assert src_mod.fetch_text(self.API) == "[]"
+        assert net.seen == [(self.API, "Bearer t0k"), (same, "Bearer t0k")]
+
+
+class TestIncompleteDownloads:
+    """Corpo menor que o anunciado, conexão cortada no meio, Ctrl-C: nada fica pela metade."""
+
+    def test_a_short_body_with_a_known_length_is_an_error(self, tmp_path: Path) -> None:
+        body = _Body(b"x" * 500)
+        body.headers = {"Content-Length": "1000"}
+        dest = tmp_path / "a.bin"
+        with (
+            patch.object(src_mod, "_urlopen", return_value=body),
+            pytest.raises(SourceError, match="incompleto: 500 de 1000 bytes"),
+        ):
+            src_mod.download_file("https://exemplo/a.bin", dest)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_short_body_against_the_hint_alone_is_fine(self, tmp_path: Path) -> None:
+        """size_hint é estimativa: só o Content-Length do servidor é exigido."""
+        body = _Body(b"x" * 500, length=False)
+        with patch.object(src_mod, "_urlopen", return_value=body):
+            src_mod.download_file("https://exemplo/a", tmp_path / "a", size_hint=1000)
+        assert (tmp_path / "a").stat().st_size == 500
+
+    def test_a_cut_chunked_response_is_a_source_error(self, tmp_path: Path) -> None:
+        import http.client
+
+        class Cut(_Body):
+            def read(self, n: int = -1) -> bytes:
+                if self._io.tell() > 0:
+                    raise http.client.IncompleteRead(b"q")
+                return super().read(10)
+
+        dest = tmp_path / "a.bin"
+        with (
+            patch.object(src_mod, "_urlopen", return_value=Cut(b"q" * 100, False)),
+            pytest.raises(SourceError, match="Falha no download"),
+        ):
+            src_mod.download_file("https://exemplo/a.bin", dest)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_ctrl_c_removes_the_partial_file(self, tmp_path: Path) -> None:
+        class Interrupted(_Body):
+            def read(self, n: int = -1) -> bytes:
+                if self._io.tell() > 0:
+                    raise KeyboardInterrupt
+                return super().read(10)
+
+        dest = tmp_path / "a.bin"
+        with (
+            patch.object(src_mod, "_urlopen", return_value=Interrupted(b"q" * 100)),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            src_mod.download_file("https://exemplo/a.bin", dest)
+        assert list(tmp_path.iterdir()) == []

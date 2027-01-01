@@ -142,11 +142,13 @@ PINS_X64: dict[str, Pin] = {
         "chdman-linux-x64-0.289.0.tgz",
         "aafad6be5d6fe078de3bcba38d9923273c37e193b83bd5c222974d7900ea41ff",
     ),
+    # 0.2603.4 a 0.2606.2 caem (SIGSEGV) ao converter para RVZ. Antes de subir a versão:
+    # tests/integration/test_compress_real.py::test_dolphin_tool_does_not_crash.
     "dolphin-tool": Pin(
-        "0.2606.2",
-        f"{_NPM}/dolphin-tool-linux-x64/-/dolphin-tool-linux-x64-0.2606.2.tgz",
-        "dolphin-tool-linux-x64-0.2606.2.tgz",
-        "b7b62d146878f2553d7656303857e38ae745ffd496ba854c762fbd83472c9d60",
+        "0.2512.1",
+        f"{_NPM}/dolphin-tool-linux-x64/-/dolphin-tool-linux-x64-0.2512.1.tgz",
+        "dolphin-tool-linux-x64-0.2512.1.tgz",
+        "337b9b57b5f30798c0fd3300da6d03cbeaf834cbb646ecf24a462703f289ac9a",
     ),
     "maxcso": Pin(
         "0.1130.16",
@@ -295,7 +297,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="7zip",
             label="7-Zip",
-            description="Lê o índice de arquivos .7z no catálogo.",
+            description="Lê arquivos .7z (catálogo e conferência das ROMs).",
             binaries=(Binary("7zz", aliases=("7z", "7za")),),
             used_by=("catalog",),
             version_args=(),
@@ -324,6 +326,13 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 "image_normalize",
                 "image_triage",
             ),
+            needed_by=(
+                "convert_webp",
+                "upscale_images",
+                "image_presets",
+                "image_normalize",
+                "image_triage",
+            ),
             version_args=("-version",),
             version_regex=r"ImageMagick (\d+\.\d+\.\d+(?:-\d+)?)",
             min_version="7.0",
@@ -346,6 +355,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
             description="Upscaler único (Vulkan: AMD, Intel, NVIDIA). Modelos no pacote.",
             binaries=(Binary("upscayl-bin"),),
             used_by=("upscale_images",),
+            needed_by=("upscale_images",),
             version_args=(),
             source=Source(
                 kind="github",

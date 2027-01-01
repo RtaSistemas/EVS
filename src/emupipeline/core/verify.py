@@ -7,9 +7,9 @@ Tamanho ou código de saída 0 não bastam: um arquivo truncado passa nos dois.
 | Formato        | Como                                                            |
 |----------------|-----------------------------------------------------------------|
 | PNG/JPEG/WebP  | ImageMagick decodifica tudo, aviso = erro (`core.imaging`)       |
-| Vídeo          | `ffprobe`: duração igual à da origem (± 1 s) e um stream de vídeo |
+| Vídeo          | `ffprobe`: um stream de vídeo; quantos de vídeo/áudio/legenda e a duração (± 1 s) iguais aos da origem |
 | CHD            | `chdman verify -i`                                              |
-| RVZ            | `dolphin-tool verify -i`                                        |
+| RVZ            | `dolphin-tool verify -a sha1`: o mesmo disco que a origem        |
 | CSO/ZSO        | `basic`: cabeçalho CISO/ZISO; `full`: descomprime e compara SHA-256 |
 
 Nunca levanta exceção: qualquer problema vira `Failed`.
@@ -17,16 +17,18 @@ Nunca levanta exceção: qualquer problema vira `Failed`.
 
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from emupipeline.core import limits
 from emupipeline.core.exec import run as run_program
-from emupipeline.core.hashing import file_sha256
+from emupipeline.core.hashing import file_digest, file_sha256
 from emupipeline.tools.locate import binary_or_name
 
-TOOL_TIMEOUT_S = 3600
 DURATION_TOLERANCE_S = 1.0
 
 
@@ -35,6 +37,9 @@ class Verified:
     """O arquivo passou na verificação."""
 
     detail: str = ""
+
+    def __str__(self) -> str:
+        return self.detail  # vai nas mensagens para o usuário
 
     def __bool__(self) -> bool:
         return True
@@ -46,6 +51,9 @@ class Failed:
 
     reason: str
 
+    def __str__(self) -> str:
+        return self.reason  # vai nas mensagens para o usuário
+
     def __bool__(self) -> bool:
         return False
 
@@ -53,7 +61,7 @@ class Failed:
 Result = Verified | Failed
 
 
-def _run(cmd: list[str], timeout: float = TOOL_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
+def _run(cmd: list[str], timeout: float | None) -> subprocess.CompletedProcess[str]:
     return run_program(cmd, timeout=timeout)
 
 
@@ -100,14 +108,18 @@ def _duration(path: Path) -> float | None:
         return None  # "N/A": o container não informa a duração
 
 
-def _has_video_stream(path: Path) -> bool:
+# Tipos de stream que a saída tem de manter, um a um (anexo e dados não entram: o MP4
+# não os guarda e o step optimize_videos nem os mapeia).
+STREAM_TYPES = ("video", "audio", "subtitle")
+
+
+def _stream_counts(path: Path) -> dict[str, int]:
+    """Quantos streams de cada tipo de STREAM_TYPES o arquivo tem."""
     r = _run(
         [
             binary_or_name("ffprobe"),
             "-v",
             "error",
-            "-select_streams",
-            "v:0",
             "-show_entries",
             "stream=codec_type",
             "-of",
@@ -116,14 +128,35 @@ def _has_video_stream(path: Path) -> bool:
         ],
         timeout=120,
     )
-    return r.returncode == 0 and "video" in r.stdout
+    if r.returncode != 0:
+        raise RuntimeError(_tail(r.stderr) or f"ffprobe saiu com {r.returncode}")
+    types = r.stdout.split()
+    return {kind: types.count(kind) for kind in STREAM_TYPES}
+
+
+def _stream_mismatch(path: Path, source: Path | None) -> str | None:
+    """Motivo para reprovar pelos streams (sem vídeo; contagem diferente da origem)."""
+    streams = _stream_counts(path)
+    if not streams["video"]:
+        return "ffprobe não encontrou stream de vídeo"
+    if source is not None:
+        expected = _stream_counts(source)
+        for kind in STREAM_TYPES:
+            if streams[kind] != expected[kind]:
+                return f"{streams[kind]} stream(s) de {kind}; a origem tem {expected[kind]}"
+    return None
 
 
 def video(path: Path, source: Path | None = None) -> Result:
-    """Vídeo legível, com stream de vídeo e (se a origem tiver) a mesma duração."""
+    """
+    Vídeo legível, com stream de vídeo; com a origem: os mesmos números de streams de
+    vídeo, áudio e legenda (uma faixa de áudio ou legenda perdida reprova) e a mesma
+    duração.
+    """
     try:
-        if not _has_video_stream(path):
-            return Failed("ffprobe não encontrou stream de vídeo")
+        mismatch = _stream_mismatch(path, source)
+        if mismatch is not None:
+            return Failed(mismatch)
         new = _duration(path)
         old = _duration(source) if source is not None else None
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -142,9 +175,22 @@ def video(path: Path, source: Path | None = None) -> Result:
 # ---------------------------------------------------------------------------
 
 
+def _limit() -> int:
+    """compress.timeout_min da execução em andamento (minutos; 0 = sem limite)."""
+    from emupipeline.core.run_context import run_config
+
+    return run_config().schema.compress.timeout_min
+
+
+def _too_long() -> str:
+    return limits.exceeded(_limit(), "compress.timeout_min")
+
+
 def _tool_verify(tool: str, path: Path) -> Result:
     try:
-        r = _run([binary_or_name(tool), "verify", "-i", str(path)])
+        r = _run([binary_or_name(tool), "verify", "-i", str(path)], limits.seconds(_limit()))
+    except subprocess.TimeoutExpired:
+        return Failed(f"{tool} verify: {_too_long()}")
     except (OSError, subprocess.SubprocessError) as exc:
         return Failed(f"{tool} verify não rodou: {exc}")
     if r.returncode != 0:
@@ -153,14 +199,109 @@ def _tool_verify(tool: str, path: Path) -> Result:
     return Verified(f"{tool} verify ok")
 
 
-def chd(path: Path) -> Result:
-    """`chdman verify -i` (confere os hashes gravados no próprio CHD)."""
-    return _tool_verify("chdman", path)
+def chd(path: Path, source: Path | None = None) -> Result:
+    """
+    `chdman verify` (confere os hashes gravados no próprio CHD).
+
+    Com a ISO de origem e um CHD de DVD, também prova que é o mesmo disco: o SHA-1 dos
+    dados é o da ISO. No CHD de CD não há o que comparar (o setor é guardado noutro formato).
+    """
+    checked = _tool_verify("chdman", path)
+    if not checked or source is None or source.suffix.lower() != ".iso":
+        return checked
+    return _same_dvd(path, source, checked)
 
 
-def rvz(path: Path) -> Result:
-    """`dolphin-tool verify -i`."""
-    return _tool_verify("dolphin-tool", path)
+def _same_dvd(path: Path, source: Path, checked: Result) -> Result:
+    """O SHA-1 dos dados de um CHD de DVD é o da ISO? `checked` se o CHD é de CD."""
+    try:
+        r = _run([binary_or_name("chdman"), "info", "-i", str(path)], limits.seconds(_limit()))
+        digest = re.search(r"^Data SHA1:\s+([0-9a-f]{40})", r.stdout, re.MULTILINE)
+        if r.returncode != 0 or digest is None:
+            return Failed("chdman info não informou o SHA-1 do disco")
+        if "Tag='DVD" not in r.stdout:
+            return checked
+        ours = file_digest(source, "sha1")  # pragma: no mutate — "SHA1" é o mesmo
+        if ours != digest[1]:
+            return Failed("o disco no CHD é diferente da origem")
+    except subprocess.TimeoutExpired:
+        return Failed(f"chdman info: {_too_long()}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return Failed(f"não consegui comparar com a origem: {exc}")
+    return Verified("mesmo disco que a origem (SHA-1)")
+
+
+def dolphin_user_dir() -> tempfile.TemporaryDirectory[str]:
+    """
+    Pasta de uso do dolphin-tool (`-u`), só para uma chamada.
+
+    Sem ela, ele cria arquivos na pasta do emulador Dolphin do usuário.
+    """
+    return tempfile.TemporaryDirectory(prefix="emupipeline-dolphin-")
+
+
+def _disc_sha1(path: Path) -> str:
+    """
+    SHA-1 do disco inteiro dentro de `path` (ISO, GCZ, WBFS, RVZ), pelo dolphin-tool.
+
+    Raises:
+        RuntimeError: ele não leu o arquivo.
+    """
+    with dolphin_user_dir() as user:
+        r = _run(
+            [binary_or_name("dolphin-tool"), "verify", "-i", str(path), "-a", "sha1", "-u", user],
+            limits.seconds(_limit()),
+        )
+    digest = r.stdout.strip()
+    if re.fullmatch("[0-9a-f]{40}", digest):
+        return digest  # mesmo que ele caia ao encerrar: a comparação decide
+    if r.returncode != 0:
+        raise RuntimeError(_tail(f"{r.stderr}\n{r.stdout}") or str(r.returncode))
+    raise RuntimeError("não informou o SHA-1")
+
+
+def rvz(path: Path, source: Path | None = None) -> Result:
+    """
+    O disco no RVZ é o mesmo da origem (SHA-1 do conteúdo, calculado pelo dolphin-tool).
+
+    O código de saída não serve: o `dolphin-tool verify` sai com 0 até para um RVZ
+    corrompido no meio.
+    """
+    if source is None:
+        return Failed("conferir um RVZ precisa do arquivo de origem")
+    digests = []
+    for file in (path, source):
+        try:
+            digests.append(_disc_sha1(file))
+        except subprocess.TimeoutExpired:
+            return Failed(f"dolphin-tool verify: {_too_long()}")
+        except RuntimeError as exc:
+            return Failed(f"dolphin-tool verify de {file.name}: {exc}")
+        except (OSError, subprocess.SubprocessError) as exc:
+            return Failed(f"dolphin-tool verify não rodou: {exc}")
+    if digests[0] != digests[1]:
+        return Failed("o disco no RVZ é diferente da origem")
+    return Verified("mesmo disco que a origem (SHA-1)")
+
+
+def _same_when_decompressed(path: Path, source: Path) -> Result:
+    """Descomprime o CSO/ZSO num temporário ao lado e compara o SHA-256 com o da origem."""
+    with tempfile.TemporaryDirectory(prefix=".verify_", dir=path.parent) as tmp:
+        raw = Path(tmp) / "raw.iso"
+        try:
+            r = _run(
+                [binary_or_name("maxcso"), "--decompress", str(path), "-o", str(raw)],
+                limits.seconds(_limit()),
+            )
+        except subprocess.TimeoutExpired:
+            return Failed(f"maxcso: {_too_long()}")
+        except (OSError, subprocess.SubprocessError) as exc:
+            return Failed(f"maxcso não rodou: {exc}")
+        if r.returncode != 0 or not raw.exists():
+            return Failed(f"maxcso --decompress: {_tail(r.stderr) or r.returncode}")
+        if file_sha256(raw) != file_sha256(source):
+            return Failed("conteúdo descomprimido diferente da origem")
+    return Verified("descomprimido = origem (SHA-256)")
 
 
 def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
@@ -184,25 +325,48 @@ def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Resu
         return Failed(f"nível de verificação desconhecido: {level!r} (use basic ou full)")
     if source is None:
         return Failed("verificação completa precisa do arquivo de origem")
-    with tempfile.TemporaryDirectory(prefix=".verify_", dir=path.parent) as tmp:
-        raw = Path(tmp) / "raw.iso"
-        try:
-            r = _run([binary_or_name("maxcso"), "--decompress", str(path), "-o", str(raw)])
-        except (OSError, subprocess.SubprocessError) as exc:
-            return Failed(f"maxcso não rodou: {exc}")
-        if r.returncode != 0 or not raw.exists():
-            return Failed(f"maxcso --decompress: {_tail(r.stderr) or r.returncode}")
-        if file_sha256(raw) != file_sha256(source):
-            return Failed("conteúdo descomprimido diferente da origem")
-    return Verified("descomprimido = origem (SHA-256)")
+    return _same_when_decompressed(path, source)
 
 
 def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str = "basic") -> Result:
     """Despacha pelo formato de saída do step de compressão."""
     if fmt == "chd":
-        return chd(path)
+        return chd(path, source)
     if fmt == "rvz":
-        return rvz(path)
+        return rvz(path, source)
     if fmt in ("cso", "zso"):
         return cso(path, source, level=level)
     return Failed(f"formato sem verificação: {fmt}")
+
+
+_TAIL = 64 * 1024  # onde procurar o fim da imagem (alguns programas gravam algo depois dele)
+
+
+def quick_problem(path: Path) -> str | None:
+    """
+    Por que o arquivo não pode ser uma imagem inteira (None: parece uma).
+
+    Só lê o começo e o fim: acha o vazio, a página da internet salva como .png e o
+    download cortado. Um estrago no meio só a leitura inteira acha (`imaging.decode_check`).
+    """
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(12)
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - _TAIL))  # pragma: no mutate — 1: o começo já está em head
+            tail = fh.read()
+    except OSError as exc:
+        return f"não pôde ser lido: {exc}"
+    if not head:
+        return "vazio"
+    if head.startswith(b"\x89PNG"):
+        whole = b"IEND" in tail
+    elif head.startswith(b"\xff\xd8\xff"):
+        whole = b"\xff\xd9" in tail
+    elif head.startswith(b"RIFF") and head.endswith(b"WEBP"):
+        whole = size >= int.from_bytes(head[4:8], "little") + 8
+    else:
+        whole = True
+        if not head.startswith((b"GIF8", b"BM")) and head[4:8] != b"ftyp":
+            return "não é uma imagem"
+    return None if whole else "cortada"

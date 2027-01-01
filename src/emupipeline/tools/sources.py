@@ -8,12 +8,15 @@ Fontes:
                do manifesto quando existe. Com GITHUB_TOKEN no ambiente, o limite sobe.
   npm        — registro npm: versão, URL do .tgz e hash SHA-512 (campo integrity).
 
-Só HTTPS. Os endereços vêm do manifesto, nunca do usuário.
+Só HTTPS, também nos redirecionamentos (um redirecionamento para http/ftp é
+recusado) e o token do GitHub não segue para outro endereço. Os endereços vêm do
+manifesto, nunca do usuário.
 """
 
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -77,13 +80,41 @@ def _request(url: str) -> urllib.request.Request:
     return urllib.request.Request(url, headers=headers)  # noqa: S310 — só https (validado antes do download)
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Segue redirecionamento só para HTTPS; para outro host, sem o Authorization."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        """O pedido para `newurl`, ou SourceError se não for HTTPS."""
+        if not newurl.startswith("https://"):
+            raise SourceError(f"Só HTTPS é aceito: {req.full_url} redirecionou para {newurl}")
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        old_host = urllib.parse.urlparse(req.full_url).hostname
+        if new is not None and urllib.parse.urlparse(newurl).hostname != old_host:
+            new.remove_header("Authorization")
+        return new
+
+
+def _urlopen(req: urllib.request.Request) -> Any:
+    """Abre `req` (o único ponto de rede deste módulo), com o redirecionamento seguro."""
+    opener = urllib.request.build_opener(_HttpsOnlyRedirect())
+    return opener.open(req, timeout=TIMEOUT)
+
+
 def fetch_text(url: str) -> str:
     """Baixa um texto pequeno (JSON, página HTML, lista de checksums)."""
     try:
-        with urllib.request.urlopen(_request(url), timeout=TIMEOUT) as resp:  # noqa: S310 — só URLs https (checado em fetch)
+        with _urlopen(_request(url)) as resp:
             data: bytes = resp.read(8 * 1024 * 1024)
             return data.decode("utf-8", errors="replace")
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         raise SourceError(f"Falha ao acessar {url}: {exc}") from exc
 
 
@@ -106,14 +137,16 @@ def download_file(
     chamado a cada ~0,25 s e no fim com o total igual ao feito.
 
     Raises:
-        SourceError: URL que não é HTTPS, ou falha de rede.
+        SourceError: URL que não é HTTPS (também num redirecionamento), falha de
+            rede, ou corpo menor que o Content-Length anunciado.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".part")
     done = 0
     try:
-        with urllib.request.urlopen(_request(url), timeout=TIMEOUT) as resp:  # noqa: S310 — só https (_request recusa o resto)
-            total = int(resp.headers.get("Content-Length") or 0) or size_hint or 0
+        with _urlopen(_request(url)) as resp:
+            announced = int(resp.headers.get("Content-Length") or 0)
+            total = announced or size_hint or 0
             # Servidor que manda mais do que anunciou (ou sem parar) não enche o disco:
             # 10% de folga sobre o anunciado/estimado, mais 1 MiB.
             limit = int(total * 1.1) + 1024 * 1024 if total else None
@@ -130,12 +163,19 @@ def download_file(
                     if on_progress is not None and now - last > _PROGRESS_EVERY:
                         last = now
                         on_progress(done, total)
+            if announced and done != announced:
+                raise SourceError(
+                    f"Download de {url} incompleto: {done} de {announced} bytes. Tente de novo."
+                )
     except SourceError:
         tmp.unlink(missing_ok=True)
         raise
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         tmp.unlink(missing_ok=True)
         raise SourceError(f"Falha no download de {url}: {exc}") from exc
+    except BaseException:  # Ctrl-C, cancelamento: nada pela metade
+        tmp.unlink(missing_ok=True)
+        raise
     tmp.replace(dest)
     if on_progress is not None:
         on_progress(done, done)

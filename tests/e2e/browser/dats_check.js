@@ -19,6 +19,7 @@ const { chromium } = require("playwright");
   await page.waitForFunction(() => /Nenhum DAT baixado/.test(document.querySelector("#dats-summary").textContent));
   out.summary = await page.textContent("#dats-summary");
 
+  await page.click("#nav-catalog");
   await page.click("#btn-dats-fetch");
   out.fetchTitle = await page.textContent("#cmd-title");
   out.sources = await page.locator("#cmd-source option").allTextContents();

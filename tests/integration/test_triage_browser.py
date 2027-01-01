@@ -26,12 +26,12 @@ def test_triage_thumbnails_load_in_the_panel(config_factory: Any, tmp_project: P
     images = tmp_project / "output" / "images"
     reports = tmp_project / "output" / "reports"
     reports.mkdir(parents=True, exist_ok=True)
-    rows = ["arquivo,classes,grupo_duplicado,largura,altura,cores,desvio,nitidez,dhash"]
+    rows = ["arquivo,classes,grupo_duplicado,largura,altura,cores,desvio,nitidez,motivo"]
     for name, classes, group in (("snes/a.png", "blank", ""), ("snes/b.png", "", "1"),
                                  ("snes/c.png", "", "1")):  # fmt: skip
         (images / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FIXTURES / "valid.png", images / name)
-        rows.append(f"{images / name},{classes},{group},64,64,5,0.01,0.01,00ff")
+        rows.append(f"{images / name},{classes},{group},64,64,5,0.01,0.01,")
     (reports / "triagem-20200101-000000.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
     report = _run_with_panel(SCRIPT)
     assert report["problems"] == [], report

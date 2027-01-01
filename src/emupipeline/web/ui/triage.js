@@ -5,12 +5,12 @@
    ============================================================ */
 "use strict";
 
-const TRIAGE_TITLES = { blank: "Vazias", blurry: "Borradas", small: "Pequenas", pixel_art: "Pixel art" };
+const TRIAGE_TITLES = { broken: "Estragadas", blank: "Vazias", blurry: "Borradas", small: "Pequenas", pixel_art: "Pixel art" };
 
-function thumbCell(item) {
-  const name = item.path.split("/").pop();
+function thumbCell(item, withPicture = true) {
+  const name = item.path; // com a pasta: covers/ e screenshots/ têm o mesmo nome
   return el("figure", { class: "tri-item", title: item.path },
-    el("img", { src: `/api/triage/thumb?path=${encodeURIComponent(item.path)}`, alt: name, loading: "lazy", width: 160, height: 120 }),
+    !withPicture ? null : el("img", { src: `/api/triage/thumb?path=${encodeURIComponent(item.path.toWellFormed())}`, alt: name, loading: "lazy", width: 160, height: 120 }),
     el("figcaption", { class: "mono" }, name, item.size ? el("br") : null, item.size || ""));
 }
 
@@ -19,14 +19,16 @@ async function loadTriage() {
   try { data = await api("/api/triage"); } catch (e) { $("#tri-summary").textContent = e.message; return; }
   const sum = $("#tri-summary");
   if (!data.report) {
-    sum.textContent = "Nenhuma triagem ainda. Rode o step 15 (Triagem de imagens).";
+    sum.textContent = "Nenhuma triagem ainda. Rode o step “Triagem de imagens”.";
     $("#btn-tri-open").disabled = true;
     return;
   }
   const c = data.counts;
+  const outside = data.outside
+    ? `${data.outside} imagem(ns) do relatório são de outra pasta de imagens: rode a triagem de novo.` : "";
   const parts = Object.entries(TRIAGE_TITLES).filter(([k]) => c[k]).map(([k, t]) => `${t.toLowerCase()}: ${c[k]}`);
   if (c.duplicate) parts.push(`duplicadas: ${data.groups_total} grupo(s)`);
-  sum.textContent = parts.length ? parts.join(" · ") : "Nada a apontar.";
+  sum.textContent = [parts.join(" · ") || (outside ? "" : "Nada a apontar."), outside].filter(Boolean).join(" ");
   $("#btn-tri-open").disabled = false;
   cmdState.triage = data;
 }
@@ -46,7 +48,7 @@ function openTriage() {
     const shown = data.groups_total > data.groups.length ? ` — mostrando ${data.groups.length}` : "";
     body.append(el("h3", { class: "tri-h", text: `Duplicadas (${data.groups_total} grupos)${shown}` }));
     for (const g of data.groups) {
-      body.append(el("div", { class: "tri-group" }, ...g.map((p) => thumbCell({ path: p }))));
+      body.append(el("div", { class: "tri-group" }, ...g.map((i) => thumbCell(i))));
     }
   }
   for (const [cls, title] of Object.entries(TRIAGE_TITLES)) {
@@ -54,7 +56,7 @@ function openTriage() {
     if (!items.length) continue;
     const more = data.counts[cls] > items.length ? ` — mostrando ${items.length}` : "";
     body.append(el("h3", { class: "tri-h", text: `${title} (${data.counts[cls]})${more}` }),
-      el("div", { class: "tri-grid" }, ...items.map(thumbCell)));
+      el("div", { class: "tri-grid" }, ...items.map((i) => thumbCell(i, cls !== "broken"))));
   }
   $("#tri-overlay").classList.remove("hidden");
   $("#btn-tri-close").focus();

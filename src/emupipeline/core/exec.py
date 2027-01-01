@@ -9,6 +9,7 @@ Programas externos: o único lugar do projeto que inicia um processo
 - `spawn`: inicia e não espera (ex.: abrir uma pasta no gerenciador de arquivos).
 
 `env` é acrescentado ao ambiente atual, nunca o substitui.
+Nenhum programa herda o stdin (é /dev/null): nada pode parar esperando uma resposta.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import shlex
+import signal
 import subprocess
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -42,7 +44,7 @@ def _show(cmd: Sequence[str]) -> str:
 def run(
     cmd: Sequence[str],
     *,
-    timeout: float,
+    timeout: float | None,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
     text: bool = True,
@@ -52,6 +54,7 @@ def run(
     _log.debug("exec: %s", _show(args))
     return subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
         args,
+        stdin=subprocess.DEVNULL,  # pedido escondido (senha do 7z) lê fim de arquivo, não espera
         capture_output=True,
         text=text,
         errors="replace" if text else None,
@@ -75,6 +78,7 @@ def lines(
     _log.debug("exec (linhas): %s", _show(args))
     proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
         args,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -87,6 +91,14 @@ def lines(
     finally:
         proc.stdout.close()  # type: ignore[union-attr]  # — stdout=PIPE: nunca é None
         proc.wait()
+
+
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+
+def was_stopped(returncode: int) -> bool:
+    """O programa morreu por Ctrl+C ou por um pedido de término (não é defeito do arquivo)?"""
+    return -returncode in STOP_SIGNALS
 
 
 def spawn(cmd: Sequence[str]) -> None:

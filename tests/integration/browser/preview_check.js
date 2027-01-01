@@ -16,6 +16,7 @@ const { chromium } = require("playwright");
   await page.goto(url);
   await page.waitForFunction(() => document.querySelectorAll("#pv-image option").length > 0
     && document.querySelectorAll("#pv-preset option").length > 0);
+  await page.click("#nav-images");
   await page.selectOption("#pv-preset", "nitidez_forte");
   await page.click("#btn-preview");
   await page.waitForFunction(() => {

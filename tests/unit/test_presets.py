@@ -85,6 +85,18 @@ class TestConfig:
             presets.resolve("fantasma")
 
 
+class TestRunConfig:
+    def test_a_save_during_a_run_does_not_change_its_presets(self, config_factory: Any) -> None:
+        """Salvar as Configurações no meio de uma execução mudava os presets dela."""
+        from emupipeline.core.run_context import RunContext, activate
+
+        config_factory({"imaging": {"presets": {"meu": ["strip"]}}})
+        with activate(RunContext.from_current_config()):
+            config_factory({"imaging": {"presets": {"meu": ["srgb"]}}})  # salvo no painel
+            assert presets.resolve("meu").args() == ["-strip"]
+        assert presets.resolve("meu").args() == ["-colorspace", "sRGB"]  # próximas execuções
+
+
 class TestMoreInvalid:
     def test_bool_param_rejects_numbers(self) -> None:
         with pytest.raises(ValueError, match="true ou false"):
@@ -98,6 +110,18 @@ class TestMoreInvalid:
     def test_item_shape(self, item: Any) -> None:
         with pytest.raises(ValueError, match="item de preset inválido"):
             presets.parse([item])
+
+
+def test_transparent_clears_only_what_touches_the_border() -> None:
+    chain = presets.parse([{"transparent": {"color": "black", "fuzz": 7}}, "strip"])
+    assert chain.args() == [
+        "-alpha", "set", "-compose", "Copy", "-bordercolor", "black", "-border", "1",
+        "-fuzz", "7%", "-fill", "none", "-floodfill", "+0+0", "black",
+        "-shave", "1x1", "-compose", "Over", "-strip",
+    ]  # fmt: skip
+    assert chain.args(without="transparent") == ["-strip"]
+    everywhere = presets.parse([{"transparent": {"inside": True}}])
+    assert everywhere.args() == ["-fuzz", "5%", "-transparent", "white"]
 
 
 def test_apply_failure_raises(fake_magick: Any, programs: Any, tmp_path: Any) -> None:

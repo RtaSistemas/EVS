@@ -109,6 +109,7 @@ class TestToolDetection:
         assert "ffmpeg" in required
         assert "igir" not in required  # roms.enable_igir = false no config de teste
         assert "waifu2x" not in required  # upscale é step manual
+        assert "imagemagick" in required  # convert_webp é do pipeline (D13)
 
     def test_igir_required_when_enabled(self, config_factory):
         config_factory({"roms": {"enable_igir": True}})
@@ -120,6 +121,59 @@ class TestToolDetection:
         with patch("emupipeline.tools.locate.locate", self._fake_locate(set())):
             results = {r.name: r for r in checker.check_all()}
         assert results["igir"].required is True
+
+
+class TestNeededByComesFromTheManifest:
+    """A mesma fonte do painel (ToolSpec.needed_by): quem não roda sem a ferramenta."""
+
+    def _missing_everything(self, checker):
+        from emupipeline.core.env_checker import EnvironmentChecker
+
+        fake = TestToolDetection()._fake_locate(set())
+        with patch("emupipeline.tools.locate.locate", fake):
+            results = {r.name: r for r in checker.check_all()}
+        assert isinstance(checker, EnvironmentChecker)
+        return results
+
+    def test_upscayl_is_needed_by_the_upscale(self, checker):
+        from emupipeline.tools.manifest import TOOLS
+
+        results = self._missing_everything(checker)
+        spec = next(t for t in TOOLS if t.id == "upscayl")
+        assert results["upscayl"].needed_by == spec.needed_by == ("upscale_images",)
+        assert results["upscayl"].required is False  # o pipeline automático não precisa
+
+    def test_report_says_which_step_needs_it_not_optional(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if "upscayl" in x)
+        assert "sem ele não roda: Ampliar imagens (upscale)" in line and "opcional" not in line
+
+    def test_tool_no_step_needs_is_optional(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if " wine " in x)
+        assert "opcional" in line and "não roda" not in line
+
+    def test_several_steps_are_all_named(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if "imagemagick" in x)
+        for label in ("Converter imagens → WebP", "Triagem de imagens", "Normalizar imagens"):
+            assert label in line
+        assert "fora do pipeline" not in line  # o step convert_webp é do pipeline: obrigatório
+
+    def test_unregistered_step_id_is_shown_as_is(self) -> None:
+        from emupipeline.core.env_checker import _step_labels
+
+        assert _step_labels(("upscale_images", "plugin_x")) == "Ampliar imagens (upscale), plugin_x"
+        assert _step_labels(()) == ""
+
+    def test_igir_disabled_is_needed_by_nobody(self, checker):
+        results = self._missing_everything(checker)  # roms.enable_igir = false
+        assert results["igir"].needed_by == ()
+
+    def test_required_line_names_the_steps(self, checker):
+        self._missing_everything(checker)
+        line = next(x for x in checker.report().splitlines() if "ffmpeg" in x)
+        assert "❌" in line and "Reduzir vídeos" in line
 
 
 # ---------------------------------------------------------------------------
@@ -206,3 +260,53 @@ class TestFailFast:
             ]
             # Não deve levantar exceção
             checker.fail_fast()
+
+
+# ---------------------------------------------------------------------------
+# Quem precisa de cada ferramenta (manifesto: needed_by)
+# ---------------------------------------------------------------------------
+
+
+class TestNeededBy:
+    """D13: step que não funciona sem a ferramenta a declara em needed_by."""
+
+    IMAGE_STEPS = {
+        "convert_webp", "upscale_images", "image_presets", "image_triage", "image_normalize",
+    }  # fmt: skip
+
+    def test_imagemagick_is_needed_by_every_step_that_uses_it(self):
+        from emupipeline.tools.manifest import get_tool
+
+        assert set(get_tool("imagemagick").needed_by) == self.IMAGE_STEPS
+
+    def test_every_step_module_that_uses_imaging_needs_imagemagick(self):
+        import inspect
+
+        from emupipeline.core.registry import autodiscover, get_all_steps
+        from emupipeline.tools.manifest import get_tool
+
+        autodiscover()
+        users = set()
+        for step_id, cls in get_all_steps().items():
+            source = inspect.getsource(inspect.getmodule(cls))
+            if "imaging" in source.replace('config.get("imaging")', "") or "triage." in source:
+                users.add(step_id)
+        assert users == set(get_tool("imagemagick").needed_by)
+
+    def test_upscayl_is_needed_by_upscale(self):
+        from emupipeline.tools.manifest import get_tool
+
+        assert get_tool("upscayl").needed_by == ("upscale_images",)
+
+    def test_organize_and_metadata_need_no_image_tool(self):
+        from emupipeline.tools.manifest import TOOLS
+
+        for tool in TOOLS:
+            assert "organize_images" not in tool.needed_by, tool.id
+            assert "generate_metadata" not in tool.needed_by, tool.id
+
+    def test_missing_imagemagick_is_required_for_an_image_step(self, checker):
+        with patch("emupipeline.tools.locate.locate", TestToolDetection()._fake_locate(set())):
+            results = {r.name: r for r in checker.check_all(["image_presets"])}
+        assert results["imagemagick"].required is True
+        assert checker.has_critical_failures() is True

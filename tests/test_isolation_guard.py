@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,43 @@ paths:
   output_reports: "out/reports"
   output_logs: "out/logs"
 """
+
+
+def _parts() -> list[list[str]]:
+    """
+    O mesmo conjunto do job de testes do CI, em partes que não dependem uma da outra.
+
+    A integração (ferramentas reais: ImageMagick, upscayl, ffmpeg…) roda no job dela.
+    """
+    tests = ROOT / "tests"
+    files = sorted(str(p) for p in (tests / "unit").rglob("test_*.py"))
+    e2e = tests / "e2e"
+    browser = str(e2e / "test_panel_browser.py")  # o mais demorado: em duas metades, e primeiro
+    slow = "events_closed or wcag"
+    parts = [[browser, "-k", slow], [browser, "-k", f"not ({slow})"]]
+    parts += [files[i::3] for i in range(3)]
+    parts += [[str(p)] for p in sorted(e2e.glob("test_*.py")) if str(p) != browser]
+    parts.append([str(tests / "conventions")])
+    return parts
+
+
+def _pytest(part: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", *part, "-q", "-p", "no:cacheprovider", "-o", "addopts="],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+
+
+def test_the_parts_cover_every_test_file() -> None:
+    """Dividir a suíte não pode deixar um arquivo de fora."""
+    covered = {Path(f) for part in _parts() for f in part if f.endswith(".py")}
+    for folder in ("unit", "e2e"):
+        missing = set((ROOT / "tests" / folder).rglob("test_*.py")) - covered
+        assert not missing
 
 
 @pytest.mark.slow
@@ -70,33 +108,25 @@ def test_suite_never_touches_the_real_config_paths(
     env["XDG_CONFIG_HOME"] = str(tmp_path / "xdg")
     env[INNER] = "1"
     try:
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                # O mesmo conjunto do job de testes do CI. A integração (ferramentas
-                # reais: ImageMagick, upscayl, ffmpeg…) roda no job dela.
-                str(ROOT / "tests" / "unit"),
-                str(ROOT / "tests" / "e2e"),
-                str(ROOT / "tests" / "conventions"),
-                "-q",
-                "-p",
-                "no:cacheprovider",
-                "-o",
-                "addopts=",
-            ],
-            cwd=fake_cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=900,
-        )
+        # Em partes simultâneas: rodar tudo em fila levava 3 min e meio.
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+            results = list(pool.map(lambda part: _pytest(part, fake_cwd, env), _parts()))
     finally:
         if wrote_repo_config:
             repo_config.unlink(missing_ok=True)
 
-    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-2000:]
+    failed = [r.stdout[-3000:] + r.stderr[-2000:] for r in results if r.returncode]
+    assert not failed, "\n".join(failed)
     touched = sorted(str(p.relative_to(sentinel)) for p in sentinel.rglob("*"))
     assert touched == [], f"a suíte gravou nas pastas do config real: {touched}"
     assert real_db.read_bytes() == db_before, "a suíte mexeu no banco de configurações real"
+
+
+def test_the_system_tools_folder_is_not_the_real_one() -> None:
+    """Como root, um teste sobrescreveria o registro das ferramentas em /opt."""
+    from emupipeline.tools import locate
+    from emupipeline.tools.prefix import resolve_prefix
+
+    prefix = resolve_prefix("system")
+    for folder in (prefix.root, prefix.bin_dir, *locate.managed_roots()):
+        assert not folder.is_relative_to("/opt") and not folder.is_relative_to("/usr"), folder

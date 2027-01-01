@@ -48,15 +48,15 @@ _SYSTEMS: dict[str, tuple[str, ...]] = {
     "mastersystem": ("mastersystem", "sms", "segamastersystem"),
     "gamegear": ("gamegear", "gg", "segagamegear"),
     "sega32x": ("sega32x", "32x"),
-    "segacd": ("segacd", "megacd", "segamegacd"),
-    "saturn": ("saturn", "segasaturn"),
+    "segacd": ("segacd", "megacd", "segamegacd", "megacdjp"),
+    "saturn": ("saturn", "segasaturn", "saturnjp"),
     "dreamcast": ("dreamcast", "dc", "segadreamcast"),
     "sg1000": ("sg1000",),
     "pcengine": ("pcengine", "pce", "tg16", "turbografx16", "turbografx"),
-    "pcenginecd": ("pcenginecd", "pcecd", "tg16cd", "turbografxcd", "turbografx16cd"),
+    "pcenginecd": ("pcenginecd", "pcecd", "tgcd", "tg16cd", "turbografxcd", "turbografx16cd"),
     "pcfx": ("pcfx",),
     "neogeo": ("neogeo",),
-    "neogeocd": ("neogeocd", "neocd"),
+    "neogeocd": ("neogeocd", "neocd", "neogeocdjp"),
     "ngp": ("ngp", "neogeopocket"),
     "ngpc": ("ngpc", "neogeopocketcolor"),
     "fbneo": ("fbneo", "fba", "finalburn", "finalburnneo", "finalburnalpha"),
@@ -92,9 +92,28 @@ _ALIASES: dict[str, str] = {alias: sys for sys, names in _SYSTEMS.items() for al
 _STRIP = re.compile(r"[\s\-_.]+")
 
 
+def readable(name: str) -> str:
+    """
+    Nome de pasta com bytes que não são UTF-8 (surrogateescape, como o os.listdir dá) →
+    texto: cp1252, ou Latin-1 se algum byte não existe no cp1252. UTF-8 não muda.
+    """
+    try:
+        raw = name.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return name  # surrogate que não veio de um byte: fica como está
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
 def normalize_key(name: str) -> str:
-    """'Sony - PlayStation' → 'sonyplaystation'."""
-    return _STRIP.sub("", name.strip().lower())
+    """'Sony - PlayStation' → 'sonyplaystation'; 'Jogos Pok\\xe9mon' (Latin-1) → 'jogospokémon'."""
+    return _STRIP.sub("", readable(name).strip().lower())
 
 
 def system_for_folder(folder: str, extra_aliases: dict[str, str] | None = None) -> str:
@@ -124,20 +143,27 @@ def detect_roms_root(path: Path) -> Path:
 
     Se `path` for a raiz de um cartão ou HD com a estrutura do EmuDeck/ES-DE,
     devolve `Emulation/roms` ou `roms`. Se `path` já tiver pastas de sistemas
-    conhecidos, devolve `path` sem mudança.
+    conhecidos, devolve `path` sem mudança. `bios` não conta: no EmuDeck ela fica ao
+    lado de `roms`, e a pasta `Emulation` inteira virava um sistema só.
     """
     if _has_system_folders(path):
         return path
+    return roms_folder_inside(path) or path
+
+
+def roms_folder_inside(path: Path) -> Path | None:
+    """`Emulation/roms` ou `roms` com pastas de sistemas dentro de `path`, se houver."""
     for candidate in (path / "Emulation" / "roms", path / "roms", path / "ROMs"):
         if candidate.is_dir() and _has_system_folders(candidate):
             return candidate
-    return path
+    return None
 
 
 def _has_system_folders(path: Path) -> bool:
     try:
         return any(
-            child.is_dir() and normalize_key(child.name) in _ALIASES for child in path.iterdir()
+            child.is_dir() and _ALIASES.get(normalize_key(child.name), "bios") != "bios"
+            for child in path.iterdir()
         )
     except OSError:
         return False

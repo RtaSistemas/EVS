@@ -15,7 +15,7 @@ output/
   roms/       → destino do igir (não exercitado — requer igir)
   images/     → destino da organização de imagens
   upscaled/   → destino do upscaling (não exercitado)
-reports/      → CSV de KPI, validation_report.txt
+reports/      → validation_report.txt
 dats/         → DATs divididos por driver
 ports/        → scripts .sh/.desktop gerados
 test.dat      → DAT mestre sintético (FBNeo/ClrMamePro format)
@@ -24,7 +24,6 @@ config.yaml   → configuração apontando para os dirs sintéticos
 
 from __future__ import annotations
 
-import csv
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -182,7 +181,7 @@ ports:
 
 
 # ---------------------------------------------------------------------------
-# Step 1 — DatSplitter
+# Step dat_split — DatSplitter
 # ---------------------------------------------------------------------------
 
 
@@ -202,27 +201,23 @@ class TestDatSplitterE2E:
         assert "cps1" in names
         assert "neogeo" in names
 
-    def test_excludes_clones(self, e2e_env):
-        """sf2ce (clone de sf2) não deve aparecer em nenhum DAT."""
+    def test_keeps_clones_for_step_2(self, e2e_env):
+        """sf2ce (clone de sf2) fica: quem escolhe é o step rom_manager, que vê as ROMs (D30)."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         DatSplitter().run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
-        for dat_file in dats_dir.glob("*.dat"):
-            content = dat_file.read_text(encoding="utf-8")
-            assert "sf2ce" not in content, f"{dat_file.name} não deve conter clone sf2ce"
+        assert "sf2ce" in "".join(f.read_text(encoding="utf-8") for f in dats_dir.glob("*.dat"))
 
-    def test_excludes_bios(self, e2e_env):
-        """neobios (isbios=yes) não deve aparecer quando generate_bios_file=false."""
+    def test_keeps_bios(self, e2e_env):
+        """neobios (isbios=yes) fica no DAT do driver quando generate_bios_file=false."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         DatSplitter().run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
-        for dat_file in dats_dir.glob("*.dat"):
-            content = dat_file.read_text(encoding="utf-8")
-            assert "neobios" not in content
+        assert "neobios" in "".join(f.read_text(encoding="utf-8") for f in dats_dir.glob("*.dat"))
 
     def test_dry_run_writes_nothing(self, e2e_env):
         """DRY_RUN não cria nenhum arquivo em dats/."""
@@ -257,102 +252,32 @@ class TestDatSplitterE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 3 — RomValidator
+# Step validate_roms — RomValidator
 # ---------------------------------------------------------------------------
 
 
 class TestRomValidatorE2E:
-    def test_detects_found_and_missing(self, e2e_env):
-        """RomValidator detecta ROMs presentes e ausentes corretamente."""
-        from emupipeline.core.dat_manager import DatMaster
+    def test_names_alone_do_not_count(self, e2e_env):
+        """Os zips têm os nomes certos e outro conteúdo: antes contavam como encontrados."""
         from emupipeline.steps.step_validate import RomValidator
 
-        dat = DatMaster(str(e2e_env["dat_path"]))
         step = RomValidator(mode=ExecutionMode.NORMAL)
-        step.run(dat=dat)
-
+        step.run()
         stats = step.get_stats()
-        # sf2 e mslug estão presentes; sf2ce e neobios podem ou não aparecer no dat_map
-        assert stats["found"] >= 2
-        assert "missing" in stats
-        assert "extras" in stats
+        assert stats["rom_incomplete"] >= 2 and "rom_ok" not in stats
+        report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
+        assert "mslug\tMetal Slug\t\tincompletas" in report.read_text("utf-8")
 
     def test_dry_run_does_not_write_report(self, e2e_env):
         """DRY_RUN não cria validation_report.txt."""
-        from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_validate import RomValidator
 
-        dat = DatMaster(str(e2e_env["dat_path"]))
-        RomValidator(mode=ExecutionMode.DRY_RUN).run(dat=dat)
-
-        report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
-        assert not report.exists()
-
-    def test_normal_mode_writes_report(self, e2e_env):
-        """NORMAL cria validation_report.txt com conteúdo."""
-        from emupipeline.core.dat_manager import DatMaster
-        from emupipeline.steps.step_validate import RomValidator
-
-        dat = DatMaster(str(e2e_env["dat_path"]))
-        RomValidator(mode=ExecutionMode.NORMAL).run(dat=dat)
-
-        report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
-        assert report.exists()
-        content = report.read_text(encoding="utf-8")
-        assert "FALTANTES" in content
-        assert "EXTRAS" in content
+        RomValidator(mode=ExecutionMode.DRY_RUN).run()
+        assert not (e2e_env["dirs"]["output_reports"] / "validation_report.txt").exists()
 
 
 # ---------------------------------------------------------------------------
-# Step 10 — KpiReporter
-# ---------------------------------------------------------------------------
-
-
-class TestKpiReporterE2E:
-    def test_generates_csv_in_normal_mode(self, e2e_env):
-        """KpiReporter cria kpi.csv com colunas corretas em modo NORMAL."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        KpiReporter(mode=ExecutionMode.NORMAL).run()
-
-        csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
-        assert csv_path.exists()
-
-        rows = list(csv.DictReader(csv_path.open(encoding="utf-8")))
-        assert len(rows) >= 1
-        assert "local" in rows[0]
-        assert "arquivos" in rows[0]
-        assert "tamanho_mb" in rows[0]
-
-    def test_dry_run_does_not_write_csv(self, e2e_env):
-        """DRY_RUN não cria kpi.csv."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        KpiReporter(mode=ExecutionMode.DRY_RUN).run()
-
-        csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
-        assert not csv_path.exists()
-
-    def test_audit_does_not_write_csv(self, e2e_env):
-        """AUDIT não cria kpi.csv."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        KpiReporter(mode=ExecutionMode.AUDIT).run()
-
-        csv_path = e2e_env["dirs"]["output_reports"] / "kpi.csv"
-        assert not csv_path.exists()
-
-    def test_stats_count_directories(self, e2e_env):
-        """get_stats() retorna contagem de diretórios analisados."""
-        from emupipeline.steps.step_kpi import KpiReporter
-
-        step = KpiReporter()
-        step.run()
-        assert step.get_stats().get("directories_analyzed", 0) >= 1
-
-
-# ---------------------------------------------------------------------------
-# Step 9 — MetadataGenerator (gamelist.xml)
+# Step generate_metadata — MetadataGenerator (gamelist.xml)
 # ---------------------------------------------------------------------------
 
 
@@ -395,7 +320,7 @@ class TestMetadataWriterE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 5 — ImageOrganizer (cópia + fuzzy match)
+# Step organize_images — ImageOrganizer (cópia + fuzzy match)
 # ---------------------------------------------------------------------------
 
 
@@ -442,7 +367,7 @@ class TestOrganizeImagesE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 6 — WebPConverter (PNG → WebP)
+# Step convert_webp — WebPConverter (PNG → WebP)
 # ---------------------------------------------------------------------------
 
 
@@ -474,7 +399,7 @@ class TestWebPConverterE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 11 — PortsAutomator (launchers .sh)
+# Step ports_launchers — PortsAutomator (launchers .sh)
 # ---------------------------------------------------------------------------
 
 
@@ -508,7 +433,7 @@ class TestFullPipelineDryRun:
     escrita de arquivo ocorre nos diretórios de saída (exceto DAT que precisa
     existir para steps seguintes — validado individualmente acima)."""
 
-    STEPS_NEED_DAT = {"validate_roms", "organize_images", "write_metadata"}
+    STEPS_NEED_DAT = {"compare_folders", "organize_images", "write_metadata"}
 
     def test_no_output_files_created(self, e2e_env):
         """Nenhum step em DRY_RUN deve criar arquivos de saída."""

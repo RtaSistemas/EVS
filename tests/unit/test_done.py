@@ -122,3 +122,100 @@ class TestReadingChangesNothing:
         assert done.is_done(tmp_path, "s", out, "k")
         done.mark_done(tmp_path, "s", out, "k2")
         assert locked == [False, False]
+
+
+class TestAnySettings:
+    """Sem chave: o arquivo é resultado deste step com qualquer configuração (linhagem)."""
+
+    def test_marked_with_any_key_is_done(self, tmp_path: Path) -> None:
+        out = _file(tmp_path / "lib" / "sf2.webp")
+        assert not done.is_done(tmp_path, "upscale_images", out, None)
+        done.mark_done(tmp_path, "upscale_images", out, "k1")
+        assert done.is_done(tmp_path, "upscale_images", out, None)
+
+    def test_other_step_or_content_is_not_done(self, tmp_path: Path) -> None:
+        out = _file(tmp_path / "lib" / "sf2.webp")
+        done.mark_done(tmp_path, "image_presets", out, "k1")
+        assert not done.is_done(tmp_path, "upscale_images", out, None)
+        out.write_bytes(b"outra")
+        assert not done.is_done(tmp_path, "image_presets", out, None)
+
+
+class TestInherit:
+    """Outro step editou o arquivo no lugar: o conteúdo novo herda o que o antigo já tinha."""
+
+    def test_new_content_inherits_every_step_and_key(self, tmp_path: Path) -> None:
+        old = _file(tmp_path / "lib" / "sf2.png", b"ampliada")
+        done.mark_done(tmp_path, "upscale_images", old, "k1")
+        done.mark_done(tmp_path, "image_presets", old, "p1")
+        new = _file(tmp_path / "lib" / ".sf2.tmp", b"com preset")
+        done.inherit(tmp_path, done.file_sha256(old), new)
+        assert done.is_done(tmp_path, "upscale_images", new, "k1")
+        assert done.is_done(tmp_path, "image_presets", new, "p1")
+        assert not done.is_done(tmp_path, "upscale_images", new, "p1")
+
+    def test_only_the_parent_records_are_copied(self, tmp_path: Path) -> None:
+        parent = _file(tmp_path / "a.png", b"pai")
+        other = _file(tmp_path / "b.png", b"outro")
+        done.mark_done(tmp_path, "s", other, "k")
+        new = _file(tmp_path / "c.png", b"filho")
+        done.inherit(tmp_path, done.file_sha256(parent), new)
+        assert not done.is_done(tmp_path, "s", new, None)
+        assert done.is_done(tmp_path, "s", other, "k")  # o outro continua
+
+    def test_inherit_twice_is_harmless(self, tmp_path: Path) -> None:
+        parent = _file(tmp_path / "a.png", b"pai")
+        done.mark_done(tmp_path, "s", parent, "k")
+        new = _file(tmp_path / "c.png", b"filho")
+        done.inherit(tmp_path, done.file_sha256(parent), new)
+        done.inherit(tmp_path, done.file_sha256(parent), new)
+        assert done.is_done(tmp_path, "s", new, "k")
+
+    def test_without_a_database_nothing_is_created(self, tmp_path: Path) -> None:
+        new = _file(tmp_path / "c.png", b"filho")
+        done.inherit(tmp_path, "0" * 64, new)
+        assert not state.state_path(tmp_path).exists()
+
+    def test_tracked_digest_only_when_the_database_exists(self, tmp_path: Path) -> None:
+        """Sem banco, não há o que herdar: nem lê o arquivo (conversões sem registro)."""
+        f = _file(tmp_path / "a.png", b"pai")
+        assert done.tracked_sha256(tmp_path, f) is None
+        done.mark_done(tmp_path, "s", _file(tmp_path / "b.png", b"x"), "k")
+        assert done.tracked_sha256(tmp_path, f) == done.file_sha256(f)
+
+    def test_no_digest_while_nothing_was_ever_recorded(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Banco existe (a lixeira o cria), mas sem nenhum registro: não lê o arquivo
+        (um vídeo de GBs no optimize)."""
+        f = _file(tmp_path / "a.mkv", b"video")
+        with state.connect(tmp_path):
+            pass
+        assert state.state_path(tmp_path).exists()
+        monkeypatch.setattr(done, "file_sha256", lambda p: pytest.fail(f"leu {p}"))
+        assert done.tracked_sha256(tmp_path, f) is None
+
+    def test_an_older_database_gives_no_digest(self, tmp_path: Path) -> None:
+        TestReadingChangesNothing()._old_database(tmp_path, 2)
+        assert done.tracked_sha256(tmp_path, _file(tmp_path / "a.png")) is None
+
+
+class TestHasRecords:
+    """Um conteúdo tem algum registro (de qualquer step)? Sem hashear e sem criar o banco."""
+
+    def test_any_step_counts(self, tmp_path: Path) -> None:
+        f = _file(tmp_path / "a.webp", b"ampliada")
+        done.mark_done(tmp_path, "upscale_images", f, "k")
+        assert done.has_records(tmp_path, done.file_sha256(f)) is True
+
+    def test_other_content_has_none(self, tmp_path: Path) -> None:
+        done.mark_done(tmp_path, "s", _file(tmp_path / "a.webp", b"x"), "k")
+        assert done.has_records(tmp_path, "0" * 64) is False
+
+    def test_without_a_database_nothing_is_created(self, tmp_path: Path) -> None:
+        assert done.has_records(tmp_path, "0" * 64) is False
+        assert not state.state_path(tmp_path).exists()
+
+    def test_an_older_database_has_none(self, tmp_path: Path) -> None:
+        TestReadingChangesNothing()._old_database(tmp_path, 2)
+        assert done.has_records(tmp_path, "0" * 64) is False

@@ -18,6 +18,7 @@ concurrency:
 env:
   UV_VERSION: "0.11.32"
   IGIR_VERSION: "5.8.1"
+  AXE_VERSION: "4.14.1"          # acessibilidade do painel (a11y_check.js)
   PLAYWRIGHT_VERSION: "1.63.0"   # navegador dos testes do painel (tests/*/browser/*.js)
 
 jobs:
@@ -108,7 +109,7 @@ jobs:
           # Fica num step porque o `env` do job não aceita o contexto `runner`.
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/pw-browsers" >> "$GITHUB_ENV"
           export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers"
-          npm install -g "playwright@${PLAYWRIGHT_VERSION}"
+          npm install -g "playwright@${PLAYWRIGHT_VERSION}" "axe-core@${AXE_VERSION}"
           npx playwright install --with-deps chromium
           echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
       - name: Tool versions
@@ -118,9 +119,9 @@ jobs:
           npm ls -g igir playwright --depth=0
       - name: Install (frozen)
         run: uv sync --frozen --extra dev
-      - name: Install ImageMagick (versão fixada no manifesto, pelo próprio instalador)
+      - name: Install ImageMagick, dolphin-tool e maxcso (versões do manifesto, pelo próprio instalador)
         run: |
-          uv run --frozen emupipeline tools install imagemagick --prefix user --yes
+          uv run --frozen emupipeline tools install imagemagick dolphin-tool maxcso --prefix user --yes
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Install upscayl + modelos (versões fixadas no manifesto)
         run: |
@@ -159,7 +160,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Build do executável standalone (PyInstaller — Linux x86_64)
-  # Incluído na release para usuários sem Python instalado (Steam Deck, etc.)
+  # Incluído na release para quem não quer instalar Python (Linux PC, D27).
   # ---------------------------------------------------------------------------
   build-binary:
     name: Build Standalone Binary (Linux x86_64)
@@ -170,7 +171,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: ${{ env.UV_VERSION }}
-          python-version: "3.12"
+          python-version: "3.13"   # D28: a versão mais estável vai dentro do binário
       - name: Install (frozen; PyInstaller vem do extra dev)
         run: uv sync --frozen --extra dev
 
@@ -251,9 +252,11 @@ jobs:
           echo "=== SHA256SUMS.txt ==="
           cat SHA256SUMS.txt
 
-      - name: Extract version from tag
+      - name: A tag é a versão do pacote, e as notas existem
         id: version
-        run: echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+        run: |
+          .github/scripts/release_notes.sh "${GITHUB_REF#refs/tags/}" > notes.md
+          echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release with all assets
         uses: softprops/action-gh-release@v2
@@ -267,59 +270,4 @@ jobs:
             release-assets/*.tar.gz
             release-assets/*.sha256
             release-assets/SHA256SUMS.txt
-          body: |
-            ## EmuPipeline ${{ steps.version.outputs.tag }}
-
-            ### Instalação
-
-            **Via pip (recomendado):**
-            ```bash
-            pip install emupipeline==${{ steps.version.outputs.tag }}
-            pip install emupipeline[web]==${{ steps.version.outputs.tag }}   # com painel web
-            pip install emupipeline[full]==${{ steps.version.outputs.tag }}  # tudo
-            ```
-
-            **Executável standalone Linux (sem Python necessário):**
-            ```bash
-            # Baixe emupipeline-linux-x86_64.tar.gz
-            tar -xzf emupipeline-linux-x86_64.tar.gz
-            chmod +x emupipeline
-            ./emupipeline --version
-
-            # Verificar integridade
-            sha256sum -c SHA256SUMS.txt
-            ```
-
-            > Steam Deck: coloque o binário em `~/Applications/` e adicione ao Game Mode.
-
-            ### Assets incluídos
-            | Arquivo | Descrição |
-            |---|---|
-            | `*.whl` | Python wheel (pip install) |
-            | `*.tar.gz` (sdist) | Source distribution |
-            | `emupipeline-linux-x86_64.tar.gz` | Binário standalone Linux |
-            | `SHA256SUMS.txt` | Checksums de todos os arquivos |
-
-  # ---------------------------------------------------------------------------
-  # Publish to PyPI (apenas em tags v* — depois do GitHub Release)
-  # ---------------------------------------------------------------------------
-  release-pypi:
-    name: Publish to PyPI
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
-    needs: [github-release]
-    if: startsWith(github.ref, 'refs/tags/v')
-    environment: pypi
-
-    permissions:
-      id-token: write   # OIDC para PyPI trusted publishing
-
-    steps:
-      - name: Download dist artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: dist-python
-          path: dist/
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        # Usa OIDC (sem API token necessário quando configurado no PyPI)
+          body_path: notes.md

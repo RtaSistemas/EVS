@@ -116,28 +116,46 @@ def _config_value(tool: ToolSpec) -> str | None:
     return override.path if override is not None else None
 
 
+def _configured(binary: Binary, tool: ToolSpec) -> Located | None:
+    """
+    O que tools.<id>.path escolhe, ou None (não há, ou é o nome de sempre).
+
+    Sem fallback (D13): o que o usuário escolheu e não existe é "não achado", com o motivo.
+    O campo é do executável principal. Os outros da ferramenta (ffprobe) são procurados ao
+    lado dele; se não estão lá, como sempre.
+    """
+    value = _config_value(tool)
+    if not value:
+        return None
+    main = binary.name == tool.primary.name
+    if "/" in value or value.startswith("~"):
+        path = Path(value).expanduser()
+        if not main:
+            path = path.with_name(binary.name)
+        found = path if _is_exec(path) else None
+        why = f"aponta para {path}, que não existe ou não é executável"
+    elif value in (binary.name, *binary.aliases):
+        return None
+    else:
+        which = shutil.which(value) if main else None
+        found = Path(which) if which else None
+        why = f"é {value}, que não está no PATH"
+    if found is not None:
+        return Located(binary.name, found, "config")
+    if not main:
+        return None
+    return Located(binary.name, None, "config", note=f"tools.{tool.id}.path {why}")
+
+
 def locate(binary: Binary, tool: ToolSpec | None) -> Located:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
     """Procura um executável na ordem config → gerenciada → manual → PATH."""
     names = [binary.name, *binary.aliases]
     note = ""
 
     if tool is not None:
-        configured = _config_value(tool)
-        if configured:
-            if "/" in configured or configured.startswith("~"):
-                path = Path(configured).expanduser()
-                if _is_exec(path):
-                    return Located(binary.name, path, "config")
-                # Sem fallback (D13): o caminho escolhido não serve → não achado.
-                return Located(
-                    binary.name,
-                    None,
-                    "config",
-                    note=f"tools.{tool.id}.path aponta para {path}, que não existe "
-                    "ou não é executável",
-                )
-            elif configured not in names:
-                names.insert(0, configured)  # nome alternativo vindo do config
+        configured = _configured(binary, tool)
+        if configured is not None:
+            return configured
 
         for root in managed_roots():
             entry = read_installed(root)["tools"].get(tool.id)
@@ -194,15 +212,21 @@ def binary_or_name(name: str) -> str:
 # Versão
 # ---------------------------------------------------------------------------
 
-_version_cache: dict[tuple[str, int], str | None] = {}
+_version_cache: dict[tuple[str, int, int, int], str | None] = {}
 _version_lock = threading.Lock()
 
 
 def read_version(tool: ToolSpec, path: Path) -> str | None:
-    """Versão lida do próprio executável (com cache por caminho e data). Nunca levanta."""
+    """
+    Versão lida do próprio executável. Nunca levanta.
+
+    Cache pelo arquivo de verdade: caminho resolvido (`current` muda de versão sem
+    mudar o caminho), data em ns, inode e tamanho (o npm dá a todos a mesma data).
+    """
     try:
-        key = (str(path), path.stat().st_mtime_ns)
-    except OSError:
+        st = path.stat()
+        key = (str(path.resolve()), st.st_mtime_ns, st.st_ino, st.st_size)
+    except (OSError, RuntimeError):
         return None
     with _version_lock:
         if key in _version_cache:
@@ -245,6 +269,28 @@ def tool_status(tool_id: str, *, with_version: bool = True) -> ToolStatus:
         if status.version and tool.min_version:
             status.version_ok = version_ge(status.version, tool.min_version)
     return status
+
+
+def missing_tool(tool_id: str) -> str | None:
+    """
+    Por que a ferramenta não pode ser usada, com a instrução de instalação (D13); None se achada.
+
+    Ex.: "ImageMagick 7 (magick) não encontrado. Instale com: emupipeline tools install
+    imagemagick". Ferramenta que o programa não instala: o comando do pacote do sistema.
+    """
+    status = tool_status(tool_id, with_version=False)
+    if status.found:
+        return None
+    tool = status.tool
+    missing = ", ".join(name for name, found in status.binaries.items() if found.path is None)
+    notes = [f"{found.note.rstrip('.')}." for found in status.binaries.values() if found.note]
+    if tool.installable:
+        hint = f"Instale com: emupipeline tools install {tool.id}"
+    else:
+        hint = "Instale pelo sistema: " + "; ".join(tool.packages.values())
+    # "chdman (chdman)" repetiria o nome: o binário só entre parênteses quando é outro.
+    name = tool.label if missing == tool.label else f"{tool.label} ({missing})"
+    return " ".join([f"{name} não encontrado.", *notes, hint])
 
 
 def all_status(*, with_version: bool = True) -> list[ToolStatus]:

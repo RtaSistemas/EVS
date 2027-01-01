@@ -132,6 +132,9 @@ def _cmd_status(dats: store.DatStore) -> int:
         print(
             f"  {r.source:<9} {r.state:<9} {r.games:>7}  {r.dat_version:<14} {r.fetched_at:<21} {r.name}"
         )
+    for r in rows:
+        if r.detail:
+            print(f"  ! {r.name}: {r.detail}")
     return 0 if all(r.state == "ok" for r in rows) else 1
 
 

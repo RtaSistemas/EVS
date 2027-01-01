@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from emupipeline.catalog.db import path_from_db
+
 if TYPE_CHECKING:
     import sqlite3
 
@@ -75,7 +77,8 @@ def volumes(conn: sqlite3.Connection) -> list[VolumeRow]:
          ORDER BY d.name, v.root
         """
     ).fetchall()
-    return [VolumeRow(**dict(r)) for r in rows]
+    # Pasta com nome que não é UTF-8 está como BLOB (db.path_to_db): volta como nome.
+    return [VolumeRow(**{**dict(r), "root": path_from_db(r["root"])}) for r in rows]
 
 
 def system_summary(conn: sqlite3.Connection, device: str | None = None) -> list[SystemSummary]:

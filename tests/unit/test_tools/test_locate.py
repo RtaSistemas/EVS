@@ -148,6 +148,41 @@ class TestVersionAndStatus:
             assert loc.read_version(get_tool("ffmpeg"), exe) == "8.1"
         assert run.call_count == 1
 
+    def test_a_new_version_behind_the_same_link_is_read_again(self, tmp_path: Path) -> None:
+        """npm dá a todos os arquivos a mesma data; `current` muda, o caminho não."""
+        import os
+
+        old = _exe(tmp_path / "1.0" / "ffmpeg")
+        new = _exe(tmp_path / "2.0" / "ffmpeg")
+        new.write_text("#!/bin/sh\necho ok  # 2.0\n", encoding="utf-8")
+        os.utime(new, ns=(old.stat().st_atime_ns, old.stat().st_mtime_ns))
+        current = tmp_path / "current"
+        current.symlink_to("1.0")
+        out = {str(old): "ffmpeg version n7.1", str(new): "ffmpeg version n8.1"}
+        run = MagicMock(
+            side_effect=lambda cmd, **k: MagicMock(stdout=out[os.path.realpath(cmd[0])], stderr="")
+        )
+        tool = get_tool("ffmpeg")
+        with patch("emupipeline.core.exec.subprocess.run", run):
+            assert loc.read_version(tool, current / "ffmpeg") == "7.1"
+            current.unlink()
+            current.symlink_to("2.0")
+            assert loc.read_version(tool, current / "ffmpeg") == "8.1"
+
+    def test_the_same_file_rewritten_with_the_same_date_is_read_again(self, tmp_path: Path) -> None:
+        import os
+
+        exe = _exe(tmp_path / "ffmpeg")
+        stamp = exe.stat().st_mtime_ns
+        answers = iter(["ffmpeg version n7.1", "ffmpeg version n8.1"])
+        run = MagicMock(side_effect=lambda cmd, **k: MagicMock(stdout=next(answers), stderr=""))
+        tool = get_tool("ffmpeg")
+        with patch("emupipeline.core.exec.subprocess.run", run):
+            assert loc.read_version(tool, exe) == "7.1"
+            exe.write_text("#!/bin/sh\necho ok, mas maior\n", encoding="utf-8")
+            os.utime(exe, ns=(stamp, stamp))
+            assert loc.read_version(tool, exe) == "8.1"
+
     def test_read_version_failures(self, tmp_path: Path) -> None:
         assert loc.read_version(get_tool("igir"), tmp_path / "missing") is None
         exe = _exe(tmp_path / "igir")
@@ -200,3 +235,83 @@ class TestInstalledDataDir:
         _managed(root, "upscayl", {"upscayl-bin": "u/upscayl-bin"})
         (root / "upscayl" / "current").mkdir(parents=True, exist_ok=True)
         assert loc.installed_data_dir("upscayl", "models") is None
+
+
+class TestMissingTool:
+    """A mensagem de ferramenta que falta: o que falta, o motivo e como instalar (D13)."""
+
+    def test_found_tool_has_no_message(self, root: Path) -> None:
+        with patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}"):
+            assert loc.missing_tool("ffmpeg") is None
+
+    def test_missing_installable_tool_names_the_install_command(self, root: Path) -> None:
+        with patch("shutil.which", return_value=None):
+            msg = loc.missing_tool("imagemagick")
+        assert msg == (
+            "ImageMagick 7 (magick) não encontrado. "
+            "Instale com: emupipeline tools install imagemagick"
+        )
+
+    def test_label_equal_to_the_binary_is_not_repeated(self, root: Path) -> None:
+        """Antes: "chdman (chdman) não encontrado"."""
+        with patch("shutil.which", return_value=None):
+            msg = loc.missing_tool("chdman")
+        assert msg is not None and msg.startswith("chdman não encontrado. ")
+
+    def test_only_the_missing_binaries_are_named(self, root: Path) -> None:
+        with patch(
+            "shutil.which", side_effect=lambda n: "/usr/bin/ffmpeg" if n == "ffmpeg" else None
+        ):
+            msg = loc.missing_tool("ffmpeg")
+        assert msg is not None and msg.startswith("FFmpeg (ffprobe) não encontrado. ")
+
+    def test_config_note_comes_before_the_hint(self, config_factory: Any, root: Path) -> None:
+        config_factory({"tools": {"upscayl": {"path": "/nao/existe/upscayl-bin"}}})
+        msg = loc.missing_tool("upscayl")
+        assert msg is not None
+        assert "  " not in msg
+        assert msg.index("tools.upscayl.path") < msg.index("emupipeline tools install upscayl")
+        assert "executável. Instale com" in msg
+
+    def test_tool_the_program_cannot_install_names_the_system_package(self, root: Path) -> None:
+        with patch("shutil.which", return_value=None):
+            msg = loc.missing_tool("wine")
+        assert msg is not None
+        assert "emupipeline tools install" not in msg
+        assert "sudo dnf install wine" in msg
+
+
+class TestConfiguredName:
+    """tools.<id>.path com um nome: só ele serve (D13)."""
+
+    def test_missing_name_is_reported_not_replaced(self, config_factory: Any, root: Path) -> None:
+        """Antes: um nome errado era ignorado e outro chdman era usado, sem aviso."""
+        _managed(root, "chdman", {"chdman": "chdman"})
+        config_factory({"tools": {"chdman": {"path": "chdman-errado"}}})
+        with patch(
+            "shutil.which", side_effect=lambda n: "/usr/bin/chdman" if n == "chdman" else None
+        ):
+            found = loc.locate(get_tool("chdman").primary, get_tool("chdman"))
+        assert (found.path, found.origin) == (None, "config")
+        assert "tools.chdman.path" in found.note and "chdman-errado" in found.note
+
+    def test_the_name_wins_over_the_managed_one(self, config_factory: Any, root: Path) -> None:
+        _managed(root, "chdman", {"chdman": "chdman"})
+        config_factory({"tools": {"chdman": {"path": "chdman-mame"}}})
+        with patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}"):
+            found = loc.locate(get_tool("chdman").primary, get_tool("chdman"))
+        assert (str(found.path), found.origin) == ("/usr/bin/chdman-mame", "config")
+
+    @pytest.mark.parametrize("folder", ["", "/opt/x/"])
+    def test_the_second_program_is_not_the_first(
+        self, config_factory: Any, root: Path, tmp_path: Path, folder: str
+    ) -> None:
+        """tools.ffmpeg.path vale para o ffmpeg; o ffprobe é o do lado (ou o do sistema)."""
+        value = "ffmpeg7"
+        if folder:
+            value = str(_exe(tmp_path / "x" / "ffmpeg"))
+            _exe(tmp_path / "x" / "ffprobe")
+        config_factory({"tools": {"ffmpeg": {"path": value}}})
+        with patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}"):
+            found = loc.binary_path("ffprobe")
+        assert found == (str(tmp_path / "x" / "ffprobe") if folder else "/usr/bin/ffprobe")

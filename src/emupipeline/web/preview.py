@@ -5,7 +5,7 @@ Prévia de preset para o painel (EVS-WO-003 T11). Sem FastAPI aqui: só a lógic
   (core.paths.ensure_within): nada de "..", caminho absoluto ou link para fora.
 - "Antes" e "depois" vão para `<base_dir>/.cache/previews/`, com nome gerado; o
   painel só pede por esse nome. Nada é escrito fora do cache.
-- O cache guarda no máximo CACHE_FILES arquivos (os mais velhos saem).
+- O cache guarda no máximo CACHE_FILES arquivos (os pares mais velhos saem inteiros).
 """
 
 from __future__ import annotations
@@ -52,13 +52,15 @@ def folder_for(cfg: Any, key: str) -> Path:
     return folder.resolve()
 
 
-def list_images(cfg: Any, key: str) -> list[str]:
-    """Imagens da pasta, como caminhos relativos (até LIST_LIMIT)."""
+def list_images(cfg: Any, key: str, text: str = "") -> tuple[list[str], int]:
+    """Até LIST_LIMIT imagens da pasta com `text` no caminho (relativo), e o total delas."""
+    wanted = text.strip().casefold()
     folder = folder_for(cfg, key)
     found = sorted(
         p.relative_to(folder).as_posix() for p in walk_files(folder) if p.suffix.lower() in EXTS
     )
-    return found[:LIST_LIMIT]
+    found = [rel for rel in found if wanted in rel.casefold()]
+    return found[:LIST_LIMIT], len(found)
 
 
 def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
@@ -86,9 +88,14 @@ def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
     ident = text_sha256(key_text)[:16]
     ext = src.suffix.lower().lstrip(".")
     before, after = cache / f"{ident}-before.{ext}", cache / f"{ident}-after.png"
-    if not after.is_file():
+    # Só serve do cache um par inteiro: um lado que falta faz gerar os dois de novo.
+    if not (before.is_file() and after.is_file()):
         shutil.copyfile(src, before)
-        render_into_cache(src, after, chain, fmt="png")
+        try:
+            render_into_cache(src, after, chain, fmt="png")
+        except PreviewError:
+            before.unlink(missing_ok=True)  # sem "depois", o "antes" não serve para nada
+            raise
     _prune(cache)
     return {"before": before.name, "after": after.name}
 
@@ -104,6 +111,10 @@ def render_into_cache(src: Path, dest: Path, chain: Any, *, fmt: str) -> None:
     try:
         imaging.apply(src, tmp, chain, fmt=fmt)
         tmp.replace(dest)
+    except imaging.NothingLeftError as exc:
+        raise PreviewError(
+            f"Nada para mostrar: {exc}. “Aplicar preset” pula esta imagem."
+        ) from None
     except imaging.ImagingError as exc:
         raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
     finally:
@@ -111,14 +122,22 @@ def render_into_cache(src: Path, dest: Path, chain: Any, *, fmt: str) -> None:
 
 
 def _prune(cache: Path) -> None:
-    """Deixa no cache só os CACHE_FILES arquivos mais novos (arquivos do próprio cache)."""
-    files = sorted(
-        (p for p in cache.iterdir() if _NAME.match(p.name)),
-        key=lambda p: p.stat().st_mtime_ns,
-        reverse=True,
+    """
+    Deixa no cache só os pares mais novos, até CACHE_FILES arquivos (só nomes de prévia).
+
+    Sai o par inteiro: o "antes" é gravado primeiro e é sempre o mais velho; cortar
+    arquivo por arquivo deixaria um "depois" cujo "antes" já não existe.
+    """
+    pairs: dict[str, list[Path]] = {}
+    for p in cache.iterdir():
+        if _NAME.match(p.name):
+            pairs.setdefault(p.name[:16], []).append(p)
+    newest_first = sorted(
+        pairs.values(), key=lambda files: max(f.stat().st_mtime_ns for f in files), reverse=True
     )
-    for old in files[CACHE_FILES:]:
-        old.unlink(missing_ok=True)
+    for old in newest_first[CACHE_FILES // 2 :]:
+        for f in old:
+            f.unlink(missing_ok=True)
 
 
 def cached_file(cfg: Any, name: str) -> Path | None:

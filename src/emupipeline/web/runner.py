@@ -26,8 +26,9 @@ from emupipeline.core.pipeline import StepRun, sort_steps
 # Quantos eventos ficam em memória. Um cliente que reconecta depois disso
 # recebe o estado atual por /api/status, não o histórico completo.
 MAX_EVENTS = 5000
-
-# Palavra que o usuário deve digitar para liberar o step de limpeza.
+# O log do painel fala com o usuário: nada de "dry-run" e "failed".
+_MODE_WORDS = {"dry-run": "Simulação", "audit": "Auditoria", "normal": "Execução"}
+_STATUS_WORDS = {"done": "concluída", "failed": "terminou com erro", "cancelled": "cancelada"}
 
 MODES: dict[str, ExecutionMode] = {
     "normal": ExecutionMode.NORMAL,
@@ -213,7 +214,7 @@ class JobManager:
 
     # ── controle ───────────────────────────────────────────────────────────
 
-    def start(
+    def start(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         step_ids: list[str],
         mode: str = "normal",
@@ -221,6 +222,7 @@ class JobManager:
         stop_on_error: bool = True,
         threads: int | None = None,
         reverify: bool = False,
+        keep_order: bool = False,
         wait: bool = False,
     ) -> Job:
         """
@@ -244,7 +246,9 @@ class JobManager:
         if unknown:
             raise JobRequestError(f"Step desconhecido: {', '.join(unknown)}.")
 
-        classes = sort_steps([registry[s] for s in step_ids])
+        classes: list[type] = [registry[s] for s in dict.fromkeys(step_ids)]
+        if not keep_order:
+            classes = sort_steps(classes)
         job = Job(
             id=uuid.uuid4().hex[:12],
             mode=mode,
@@ -252,7 +256,7 @@ class JobManager:
             threads=threads,
             reverify=reverify,
             steps=[
-                StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+                StepRun(c.meta.id, c.meta.label)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
                 for c in classes
             ],
         )
@@ -275,7 +279,7 @@ class JobManager:
         return job
 
     def cancel(self) -> bool:
-        """Pede o cancelamento. O step atual termina; os seguintes não começam."""
+        """Pede o cancelamento: o step atual não começa arquivos novos; os seguintes não começam."""
         if not self.running:
             return False
         self._cancel.set()
@@ -284,7 +288,7 @@ class JobManager:
             job=self._job.id if self._job else None,
             level="WARNING",
             logger="Web",
-            msg="Cancelamento pedido. O step atual vai terminar antes.",
+            msg="Cancelamento pedido. Os arquivos em andamento terminam; nenhum outro começa.",
         )
         return True
 
@@ -317,6 +321,7 @@ class JobManager:
             stop_on_error=job.stop_on_error,
             threads=job.threads,
             reverify=job.reverify,
+            keep_order=True,  # `classes` já está na ordem certa
             cancel=self._cancel,
             on_step=lambda step: self._publish_step(job, step),
             on_progress=lambda step: self._publish_progress(job, step),
@@ -325,7 +330,7 @@ class JobManager:
         job.status = "running"
         job.started = time.time()
         self._publish_job(job)
-        log.info(f"Execução {job.id} iniciada no modo {job.mode} com {len(classes)} step(s).")
+        log.info(f"{_MODE_WORDS[job.mode]} iniciada: {len(classes)} step(s).")
         try:
             result = pipeline.run()
             job.status = result.status
@@ -338,6 +343,6 @@ class JobManager:
             log.error(f"Falha geral na execução: {job.error}")
         finally:
             job.finished = time.time()
-            log.info(f"Execução {job.id} terminou: {job.status}.")
+            log.info(f"{_MODE_WORDS[job.mode]} {_STATUS_WORDS.get(job.status, job.status)}.")
             self._publish_job(job)
             remove_global_handler(handler)

@@ -15,13 +15,19 @@ const { chromium } = require("playwright");
       console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   });
   await page.goto(url);
-  await page.waitForSelector('.step-list input[value="kpi_report"]');
+  await page.waitForSelector('.step-list input[value="compare_folders"]');
   await page.click("#btn-preset-none");
-  await page.check('.step-list input[value="kpi_report"]');
+  await page.check('.step-list input[value="compare_folders"]');
   await page.click("#btn-run");
-  await page.waitForFunction(() => /CONCLU|ERRO/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
   const badge = await page.textContent("#job-badge");
-  const fontsOk = await page.evaluate(() => document.fonts.check('16px "Exo 2"'));
+  // load() espera o arquivo chegar; devolve vazio se a fonte não está no style.css.
+  const fontsOk = await page.evaluate(async () => {
+    const wanted = ["400 16px Inter", '700 25px "Barlow Condensed"', '16px "Share Tech Mono"'];
+    const faces = await Promise.all(wanted.map((f) => document.fonts.load(f)));
+    await document.querySelector(".logo img").decode();
+    return faces.every((list) => list.length > 0);
+  }).catch(() => false);
   await browser.close();
   console.log(JSON.stringify({ badge, fontsOk, problems }));
   process.exit(problems.length ? 1 : 0);

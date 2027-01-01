@@ -10,7 +10,7 @@ import difflib
 import os
 import re
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import (
     BaseModel,
@@ -21,6 +21,8 @@ from pydantic import (
     model_validator,
 )
 from pydantic.functional_validators import AfterValidator, BeforeValidator
+
+_REGION = re.compile(r"[A-Z]{2,5}")
 
 
 def _refuse_blank(v: Any) -> Any:
@@ -50,6 +52,16 @@ RENAMED_V5: dict[tuple[str, ...], str] = {
     ("paths", "input_imgs"): "paths.images_inbox",
     ("paths", "videos_dir"): "paths.videos",
 }
+REMOVED_V8: dict[tuple[str, ...], str] = {
+    ("ports", "rename_plus_folders"): "nunca fez nada",
+}
+REMOVED_V7: dict[tuple[str, ...], str] = {
+    ("safety", "delete_mode"): "o que um step substitui sempre fica em .emupipeline-original",
+    ("compare", "copy_common"): "“Comparar duas pastas” só compara",
+    ("compare", "output_dir"): "“Comparar duas pastas” só compara",
+    ("imaging", "normalize", "device"): "há um tamanho só, o de 1920x1080",
+}
+
 REMOVED_V5: dict[tuple[str, ...], str] = {
     ("paths", "upscale_input"): "o upscale trabalha em paths.images",
     ("paths", "upscale_output"): "o upscale grava no lugar (original em .emupipeline-original)",
@@ -71,15 +83,16 @@ def _dig(data: Any, keys: tuple[str, ...]) -> Any:
     return data if isinstance(data, dict) else None
 
 
-def _refuse_v4_keys(data: Any) -> Any:
+def _refuse_old_keys(data: Any) -> Any:
     for keys, new in RENAMED_V5.items():
         holder = _dig(data, keys)
         if holder is not None and keys[-1] in holder:
-            raise ValueError(f"{'.'.join(keys)} não existe mais; use {new} (EVS-WO-005)")
-    for keys, why in REMOVED_V5.items():
-        holder = _dig(data, keys)
-        if holder is not None and keys[-1] in holder:
-            raise ValueError(f"{'.'.join(keys)} não existe mais: {why} (EVS-WO-005)")
+            raise ValueError(f"{'.'.join(keys)} não existe mais; use {new}")
+    for removed in (REMOVED_V5, REMOVED_V7, REMOVED_V8):
+        for keys, why in removed.items():
+            holder = _dig(data, keys)
+            if holder is not None and keys[-1] in holder:
+                raise ValueError(f"{'.'.join(keys)} não existe mais: {why}")
     return data
 
 
@@ -87,9 +100,7 @@ def _refuse_moved(data: Any, section: str) -> Any:
     if isinstance(data, dict):
         for (sec, key), tool in MOVED_BINARY_KEYS.items():
             if sec == section and key in data:
-                raise ValueError(
-                    f"{section}.{key} não existe mais; use tools.{tool}.path (EVS-WO-003)"
-                )
+                raise ValueError(f"{section}.{key} não existe mais; use tools.{tool}.path")
     return data
 
 
@@ -101,6 +112,7 @@ CrfValue = Annotated[int, Field(ge=0, le=51)]
 FuzzyThresh = Annotated[float, Field(ge=0.0, le=1.0)]
 Quality = Annotated[int, Field(ge=1, le=100)]
 ThreadCount = Annotated[int, Field(ge=1, le=64)]
+Minutes = Annotated[int, Field(ge=0)]  # limite de tempo; 0 = sem limite (core.limits)
 
 
 class Section(BaseModel):
@@ -111,6 +123,11 @@ class Section(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True, extra="forbid")
 
 
+def default_threads() -> int:
+    """Um arquivo por núcleo, até 8: cada ImageMagick pode usar 1 GB (imaging.limits.memory)."""
+    return min(8, os.cpu_count() or 4)
+
+
 class GlobalConfig(Section):
     """Geral: pasta base, log e quantas tarefas ao mesmo tempo."""
 
@@ -118,43 +135,48 @@ class GlobalConfig(Section):
     """Pasta raiz. Caminhos relativos da seção Pastas partem daqui."""
     logging_level: str = Field(default="INFO", pattern="^(DEBUG|INFO|WARNING|ERROR|CRITICAL)$")
     """Detalhe do log: DEBUG, INFO, WARNING, ERROR ou CRITICAL."""
-    threads: ThreadCount = 4
-    """Arquivos processados ao mesmo tempo. Bom valor: o número de núcleos da CPU."""
+    threads: ThreadCount = Field(default_factory=default_threads)
+    """Arquivos processados ao mesmo tempo. Vazio: um por núcleo da CPU, até 8."""
     structured_logging: bool = False
     """Log em JSON (para ELK/Grafana) em vez de texto."""
 
 
 class PathsConfig(Section):
     """Pastas e arquivos. Imagens e vídeos mudam no lugar; o anterior fica em
-    .emupipeline-original/ na mesma pasta (EVS-WO-005)."""
+    .emupipeline-original/ na mesma pasta."""
 
     @model_validator(mode="before")
     @classmethod
     def _moved_binary_keys(cls, data: Any) -> Any:
         return _refuse_moved(data, "paths")
 
-    dat_file: ExpandedPath = Field(json_schema_extra={"kind": "file"})
+    dat_file: ExpandedPath = Field(
+        default=Path("dats/arcade.dat"), json_schema_extra={"kind": "file"}
+    )
     """DAT mestre no formato ClrMame Pro XML (FinalBurn Neo, MAME…)."""
     catver_ini: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
     """catver.ini com os gêneros (opcional; enriquece o gamelist.xml)."""
-    input_roms: ExpandedPath
+    input_roms: ExpandedPath = Path("roms")
     """Seus ROMs como estão (entrada do IGIR)."""
-    output_roms: ExpandedPath
-    """Onde o IGIR grava os ROMs organizados."""
-    images: ExpandedPath
+    output_roms: ExpandedPath = Path("output/roms")
+    """Onde o IGIR grava os ROMs organizados. No ES-DE: a pasta do sistema (ROMs/arcade)."""
+    images: ExpandedPath = Path("media")
     """Biblioteca de imagens: a pasta downloaded_media do ES-DE."""
     images_inbox: ExpandedPath | None = None
-    """Caixa de entrada: imagens soltas que o step 5 organiza para dentro da biblioteca.
-    Vazio: o step 5 não roda."""
+    """Caixa de entrada: imagens soltas que “Organizar imagens” põe dentro da biblioteca.
+    Vazio: esse step não roda."""
     videos: ExpandedPath | None = None
     """Pasta dos vídeos (pode ficar fora da pasta base)."""
-    output_xml: ExpandedPath = Field(json_schema_extra={"kind": "file"})
-    """gamelist.xml gerado para o ES-DE."""
-    output_dats: ExpandedPath
+    output_xml: ExpandedPath = Field(
+        default=Path("output/gamelist.xml"), json_schema_extra={"kind": "file"}
+    )
+    """Lista de jogos (gamelist.xml). No ES-DE: ~/ES-DE/gamelists/<sistema>/gamelist.xml, com o
+    ES-DE fechado (aberto, ele só lê a lista nova ao reabrir). Na pasta das ROMs ele a ignora."""
+    output_dats: ExpandedPath = Path("output/dats")
     """Onde ficam os DATs gerados (um por driver)."""
-    output_reports: ExpandedPath
-    """Relatórios (CSV por arquivo, auditoria, triagem, KPIs)."""
-    output_logs: ExpandedPath
+    output_reports: ExpandedPath = Path("output/reports")
+    """Relatórios (CSV por arquivo, auditoria, triagem)."""
+    output_logs: ExpandedPath = Path("output/logs")
     """Arquivos de log."""
     catalog_db: ExpandedPath | None = Field(default=None, json_schema_extra={"kind": "file"})
     """Banco do catálogo de ROMs (emupipeline catalog). Vazio: <base>/output/catalog.db."""
@@ -163,38 +185,60 @@ class PathsConfig(Section):
 
 
 class RomsConfig(Section):
-    """ROMs: dividir o DAT (step 1) e organizar com o IGIR (step 2)."""
+    """ROMs: dividir o DAT e organizar com o IGIR."""
 
     enable_igir: bool = True
-    """Roda o IGIR no step 2."""
+    """Roda o IGIR em “Organizar ROMs”."""
     split_by_driver: bool = True
     """Um DAT por driver (cps1.dat, neogeo.dat…). Desligado: um DAT só com todos os jogos."""
     combined_filename: str = "FBNeo_Optimized.dat"
     """Nome do DAT único (quando não divide por driver)."""
-    organize_subfolders: bool = True
-    """Uma subpasta por driver: output/roms/cps1/sf2.zip."""
+    organize_subfolders: bool = False
+    """Uma subpasta por driver: output/roms/cps1/sf2.zip. Desligado: todos na mesma pasta,
+    como o EmuDeck espera."""
     merge_mode: str = Field(default="nonmerged", pattern="^(nonmerged|split|merged)$")
     """nonmerged: cada ZIP completo (recomendado para EmuDeck); split: clones apontam para o
     pai; merged: clones e pai no mesmo ZIP."""
     filter_regions: str = "WORLD,USA"
-    """Ordem de preferência das regiões no desempate (ex.: WORLD,BRA,USA,EUR,JPN)."""
+    """Sem o jogo principal, qual clone fica: ordem das regiões (ex.: WORLD,BRA,USA,EUR,JPN).
+    Só vale com exclude_clones ligado. Entre duas capas do mesmo jogo, vale a mesma ordem."""
     threads_io: int = Field(default=4, ge=1, le=16)
     """Leituras e gravações do IGIR ao mesmo tempo (2–4 em HD, até 8 em SSD NVMe)."""
     generate_bios_file: bool = False
-    """Grava as BIOS num DAT separado."""
+    """Grava as BIOS num DAT separado. Desligado: vão no DAT do driver. São sempre copiadas."""
     bios_filename: str = "00_BIOS_Global.dat"
     """Nome do DAT de BIOS."""
     exclude_clones: bool = True
-    """Tira do DAT gerado os jogos que são clones."""
+    """Um jogo por família: não copia o clone de um jogo que você tem. Sem o principal, fica o
+    melhor clone. Desligado: copia todos."""
+    igir_timeout_min: Minutes = 120
+    """Minutos que o IGIR pode levar; passou disso, é parado. 0: sem limite."""
     blacklist: list[str] = Field(default_factory=list)
-    """Palavras no título que excluem o jogo (sem diferenciar maiúsculas): mahjong, quiz…"""
+    """Palavras no título que excluem o jogo: mahjong, quiz… Vale o começo da palavra, sem
+    diferenciar maiúsculas: hack tira "Hacks", não "Shackled"."""
+
+    @field_validator("filter_regions")
+    @classmethod
+    def _regions(cls, v: str) -> str:
+        # A lista vai para o igir: nada que pareça opção ("--output") passa.
+        codes = [c.strip().upper() for c in v.split(",") if c.strip()]
+        if not codes or not all(_REGION.fullmatch(c) for c in codes):
+            raise ValueError(
+                "regiões separadas por vírgula, cada uma com 2 a 5 letras (ex.: WORLD,USA,EUR,JPN)"
+            )
+        return ",".join(codes)
 
 
 class ImagesConfig(Section):
-    """Organizar imagens (step 5): da caixa de entrada para a biblioteca."""
+    """Organizar imagens: da caixa de entrada para a biblioteca."""
 
-    organization_mode: str = Field(default="subfolders", pattern="^(subfolders|flat)$")
-    """subfolders: uma pasta por driver (cps1/sf2.png); flat: tudo na mesma pasta."""
+    organization_mode: str = Field(default="es-de", pattern="^(es-de|subfolders|flat)$")
+    """es-de: onde o ES-DE procura (Imagens/arcade/covers), com o mesmo nome e a mesma
+    subpasta da ROM; subfolders: uma pasta por driver (cps1/sf2.png); flat: tudo na mesma pasta."""
+    media_folder: str = "arcade/covers"
+    """Com es-de: a pasta do sistema e o tipo de imagem, dentro de Imagens. O sistema tem o
+    nome da pasta das ROMs (arcade, fbneo, mame, neogeo…); o tipo: covers, screenshots,
+    marquees, titlescreens…"""
     mode: str = Field(default="symlink", pattern="^(symlink|copy)$")
     """symlink: link (não ocupa espaço); copy: cópia (para discos externos)."""
     overwrite: bool = False
@@ -207,6 +251,14 @@ class ImagesConfig(Section):
     """place: coloca os acertos aproximados (o exato sempre vence, e o aproximado nunca
     substitui arquivo que não fomos nós que pusemos); report_only: só relata."""
 
+    @field_validator("media_folder")
+    @classmethod
+    def _relative_folder(cls, v: str) -> str:
+        """Só pastas dentro de `paths.images`, e nenhuma oculta (os steps não leem)."""
+        if any(not part.strip() or part.startswith(".") for part in v.split("/")):
+            raise ValueError("use sistema/tipo, por exemplo arcade/covers (sem / no começo)")
+        return v
+
     @field_validator("valid_extensions")
     @classmethod
     def normalize_extensions(cls, v: list[str]) -> list[str]:
@@ -214,7 +266,7 @@ class ImagesConfig(Section):
 
 
 class WebpConfig(Section):
-    """Converter para WebP (step 6). O PNG/JPG vai para .emupipeline-original."""
+    """Converter para WebP. O PNG/JPG vai para .emupipeline-original."""
 
     quality: Quality = 85
     """Qualidade (1–100). 85: igual ao PNG a olho, com cerca de 70% menos espaço."""
@@ -223,7 +275,7 @@ class WebpConfig(Section):
 
 
 class VideosConfig(Section):
-    """Otimizar vídeos (step 8). O original vai para .emupipeline-original depois da conferência."""
+    """Otimizar vídeos. O original vai para .emupipeline-original depois da conferência."""
 
     codec: str = Field(default="libx265", pattern="^(libx265|libx264)$")
     """libx265: H.265, cerca de metade do tamanho; libx264: H.264, toca em tudo."""
@@ -236,16 +288,18 @@ class VideosConfig(Section):
     )
     """Velocidade × eficiência: mais lento dá arquivo menor."""
     smart_skip: bool = True
-    """Pula vídeos que já estão no codec escolhido."""
+    """Pula vídeos que já estão no codec escolhido (e, para H.265, os em AV1, que é melhor)."""
     extensions: list[str] = Field(default=[".mp4", ".avi", ".mkv", ".mov", ".webm"])
     """Extensões de vídeo lidas."""
+    timeout_min: Minutes = 60
+    """Minutos por vídeo; passou disso, o ffmpeg é parado e o original fica. 0: sem limite."""
 
 
 _OLD_UPSCALE_KEYS = ("engine", "workers", "noise", "recursive", "post_process", "unsharp")
 
 
 class UpscaleConfig(Section):
-    """Ampliar imagens (step 7) com o upscayl-bin (Real-ESRGAN na GPU, via Vulkan)."""
+    """Ampliar imagens com o upscayl-bin (Real-ESRGAN na GPU, via Vulkan)."""
 
     @model_validator(mode="before")
     @classmethod
@@ -277,11 +331,16 @@ class UpscaleConfig(Section):
     """Threads de carga:processamento:gravação (emupipeline upscale-bench mede)."""
     parallel: int = Field(default=1, ge=1, le=4)
     """Imagens ao mesmo tempo (uma GPU trabalha melhor com 1)."""
-    post_preset: str | None = "nitidez_upscale"
-    """Preset aplicado depois da ampliação. Vazio: nenhum."""
+    post_preset: str | None = None
+    """Preset aplicado depois da ampliação. Vazio: nenhum (a rede já entrega contorno nítido;
+    nitidez a mais cria halos)."""
+    max_long_side: int = Field(default=3840, ge=0)
+    """Não amplia imagem com o lado maior acima disto, em pixels (3840 = 4K). 0: sem limite."""
     route: bool = True
-    """Mede cada imagem antes: pula vazias e já grandes, e amplia pixel art por vizinho mais
-    próximo (a rede neural borra sprites). Desligado: tudo pela rede neural."""
+    """Mede cada imagem antes: pixel art é ampliada por vizinho mais próximo (a rede neural
+    borra sprites). Desligado: tudo pela rede neural."""
+    timeout_min: Minutes = 30
+    """Minutos por imagem; passou disso, o upscayl-bin é parado. 0: sem limite."""
 
     @field_validator("tile")
     @classmethod
@@ -292,21 +351,16 @@ class UpscaleConfig(Section):
 
 
 class CompareConfig(Section):
-    """Comparar duas pastas de ROMs (step 9)."""
+    """Comparar duas pastas de ROMs."""
 
     source_a: str = Field(default="", json_schema_extra={"format": "path"})
     """Primeira pasta."""
     source_b: str = Field(default="", json_schema_extra={"format": "path"})
     """Segunda pasta."""
-    output_dir: str = Field(default="output/common_files", json_schema_extra={"format": "path"})
-    """Para onde vão os arquivos em comum. ATENÇÃO: apagada e recriada a cada execução;
-    fica dentro da pasta base."""
-    copy_common: bool = True
-    """Copia os arquivos em comum. Desligado: só lista."""
 
 
 class CompressConfig(Section):
-    """Comprimir jogos de disco (step 12): CHD, RVZ, CSO/ZSO."""
+    """Comprimir jogos de disco: CHD, RVZ, CSO/ZSO."""
 
     @model_validator(mode="before")
     @classmethod
@@ -324,12 +378,20 @@ class CompressConfig(Section):
     """Compressão do RVZ (GameCube/Wii)."""
     rvz_level: int = Field(default=5, ge=1, le=9)
     """Nível da compressão do RVZ (1–9)."""
-    psp_format: str = Field(default="cso", pattern="^(cso|zso)$")
-    """Formato dos jogos de PSP."""
+    psp_format: str = Field(default="cso", pattern="^(cso|zso|chd)$")
+    """Formato dos jogos de PSP. O ES-DE lista .cso e .chd na pasta psp; .zso não. chd: mais
+    rápido de fazer e de ler que o cso, no mesmo tamanho; pede um PPSSPP recente (1.17)."""
+    dvd_codec: str = Field(default="zstd", pattern="^(zstd|chdman)$")
+    """Compressão do CHD de DVD (ISO de PS2, e de PSP em chd). zstd: umas 4 vezes mais rápido
+    para fazer e para ler, cerca de 2% maior; pede PCSX2 2.0. chdman: o padrão dele, para
+    emuladores antigos."""
     verify_level: str = Field(default="basic", pattern="^(basic|full)$")
     """basic: CHD/RVZ pela própria ferramenta, CSO/ZSO pelo cabeçalho; full: CSO/ZSO também
     descomprimidos e comparados com a origem (lento). Com delete_original, CSO/ZSO é
     sempre conferido por inteiro: a ISO só sai depois disso."""
+    timeout_min: Minutes = 60
+    """Minutos por jogo, para comprimir e para conferir; passou disso, é parado e o original
+    fica. 0: sem limite."""
 
 
 class CatalogConfig(Section):
@@ -342,9 +404,10 @@ class CatalogConfig(Section):
     """Nome da sua pasta → sistema (ex.: "Jogos PS1": psx). Os nomes do ES-DE já são
     conhecidos."""
     ignore_dirs: list[str] = Field(default_factory=list)
-    """Pastas a pular, além das padrão (media, saves…). Aceita * e ? (ex.: "Hacks*")."""
+    """Pastas a pular, além das padrão (media, saves…). Aceita * e ? (ex.: "Hacks*").
+    "!titles" faz o contrário: lê uma pasta da lista padrão."""
     ignore_extensions: list[str] = Field(default_factory=list)
-    """Extensões a pular, além das padrão."""
+    """Extensões a pular, além das padrão. "!ogg" faz o contrário: lê uma da lista padrão."""
     ignore_files: list[str] = Field(default_factory=list)
     """Nomes de arquivo a pular, com * e ? (ex.: "*(Beta)*", "*[BIOS]*"). Colchetes são
     texto, não curinga. Maiúsculas não importam."""
@@ -352,7 +415,25 @@ class CatalogConfig(Section):
     @field_validator("ignore_extensions")
     @classmethod
     def normalize_extensions(cls, v: list[str]) -> list[str]:
-        return [(e if e.startswith(".") else f".{e}").lower() for e in v]
+        """ ".bak" e "bak" valem o mesmo; "!ogg" vira "!.ogg"."""
+        out = []
+        for ext in v:
+            sign, name = ("!", ext[1:]) if ext.startswith("!") else ("", ext)
+            out.append(f"{sign}{name if name.startswith('.') else f'.{name}'}".lower())
+        return out
+
+
+class BreakerOverride(Section):
+    """safety.breaker.steps.<id>: o disjuntor de um step; vazio = o valor geral."""
+
+    enabled: bool | None = None
+    """Liga o disjuntor deste step."""
+    max_consecutive_errors: int | None = Field(default=None, ge=1)
+    """Erros seguidos que param o lote."""
+    max_error_ratio: float | None = Field(default=None, gt=0.0, le=1.0)
+    """Fração de erros que para o lote."""
+    min_errors: int | None = Field(default=None, ge=1)
+    """Mínimo de erros para a fração valer."""
 
 
 class BreakerConfig(Section):
@@ -366,35 +447,49 @@ class BreakerConfig(Section):
     """Fração de erros entre os arquivos tentados que para o lote…"""
     min_errors: int = Field(default=3, ge=1)
     """…desde que haja pelo menos estes erros."""
-    steps: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    """Ajuste por step, pelo id: {"optimize_videos": {"max_consecutive_errors": 5}}."""
+    steps: dict[str, BreakerOverride] = Field(default_factory=dict)
+    """Ajuste por step, pelo id: {"optimize_videos": {"max_consecutive_errors": 5}}. Só as
+    chaves acima; o que ficar de fora vem do disjuntor geral."""
+
+    @field_validator("steps")
+    @classmethod
+    def _known_steps(cls, v: dict[str, BreakerOverride]) -> dict[str, BreakerOverride]:
+        if not v:
+            return v
+        # Importado aqui: o registro importa os steps, que importam o config.
+        from emupipeline.core.registry import get_all_steps
+
+        known = sorted(get_all_steps())
+        unknown = sorted(set(v) - set(known))
+        if unknown:
+            raise ValueError(
+                f"step desconhecido: {', '.join(unknown)}. Conhecidos: {', '.join(known)}"
+            )
+        return v
 
 
 class SafetyConfig(Section):
-    """O que acontece com os arquivos que os steps descartam."""
+    """Quando um step para sozinho. O que ele substitui fica sempre em .emupipeline-original."""
 
-    delete_mode: str = Field(default="trash", pattern="^(trash|permanent)$")
-    """trash: vão para .emupipeline-original (restauráveis; o espaço só volta com
-    emupipeline trash purge); permanent: apagados de vez (o manifesto registra)."""
     breaker: BreakerConfig = Field(default_factory=BreakerConfig)
     """Disjuntor."""
 
 
 class PortsConfig(Section):
-    """Ports (step 10): gera lançadores .desktop."""
+    """Ports: gera lançadores .desktop."""
 
     source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))
     """Pasta com uma pasta por port."""
     output_dir: ExpandedPath = Field(default=Path("~/Emulation/tools/ports_launchers"))
-    """Onde gravar os .desktop."""
-    rename_plus_folders: bool = False
-    """Tira ".plus" do nome das pastas (EmuDeck)."""
+    """Onde gravar os .desktop (outra pasta que não a dos jogos). Para aparecerem no ES-DE: a
+    pasta ports das ROMs."""
     windows_runner: str = "wine"
-    """Programa para executáveis Windows (wine, ou o caminho do WineGE/Proton)."""
+    """Programa para executáveis Windows (wine, umu-run, ou o caminho de um WineGE).
+    O Proton não abre um .exe sozinho: use o umu-run."""
     enable_gamemode: bool = False
-    """Roda com gamemoderun (precisa do GameMode)."""
+    """Roda com gamemoderun, também no Wine (precisa do GameMode)."""
     enable_mangohud: bool = False
-    """Roda com mangohud (precisa do MangoHud)."""
+    """Roda com mangohud, também no Wine (precisa do MangoHud)."""
     windows_extensions: list[str] = Field(default=[".exe"])
     """Extensões de executável Windows."""
     windows_environment: dict[str, str] = Field(default_factory=dict)
@@ -405,7 +500,7 @@ _SIZE = r"^\d+(\.\d+)?(B|KiB|MiB|GiB|TiB|KP|MP|GP)?$"
 
 
 class ScanConfig(Section):
-    """Como os steps leem as pastas (EVS-WO-005 T0)."""
+    """Como os steps leem as pastas."""
 
     model_config = {"extra": "forbid"}
     recursive: bool = True
@@ -424,8 +519,8 @@ class ImagingLimits(Section):
     """Memória mapeada."""
     disk: str = Field(default="4GiB", pattern=_SIZE)
     """Disco temporário."""
-    time: int = Field(default=300, ge=1)
-    """Segundos por chamada."""
+    time: int = Field(default=300, ge=0)
+    """Segundos por chamada. 0: sem limite."""
     width: int = Field(default=32000, ge=1)
     """Largura máxima (pixels)."""
     height: int = Field(default=32000, ge=1)
@@ -435,35 +530,33 @@ class ImagingLimits(Section):
 
 
 class TriageConfig(Section):
-    """Triagem (step 15): só relata, nunca muda imagem. Padrões medidos (D12)."""
+    """Triagem: só relata, nunca muda imagem. Padrões medidos."""
 
     min_long_side: int = Field(default=640, ge=1)
-    """Lado maior abaixo disto: "small"."""
+    """Lado maior abaixo disto: "small" (só no relatório; o limite do upscale é outro)."""
     blank_stddev: float = Field(default=0.02, ge=0)
     """Variação abaixo disto: "blank" (vazia)."""
-    blur_sharpness: float = Field(default=0.005, ge=0)
-    """Nitidez abaixo disto: "blurry"."""
-    pixel_art_max_colors: int = Field(default=256, ge=2)
-    """Pixel art tem no máximo estas cores…"""
-    pixel_art_min_sharpness: float = Field(default=0.05, ge=0)
-    """…e pelo menos esta nitidez."""
+    blur_detail: float = Field(default=0.45, ge=0, le=1)
+    """Detalhe fino ÷ detalhe médio abaixo disto: "blurry" (uma capa nítida mede 0,55 ou mais)."""
+    pixel_art_max_colors: int = Field(default=256, ge=2, le=4096)
+    """Pixel art tem no máximo estas cores (e contornos duros, sem meio-tom)."""
     dhash_distance: int = Field(default=6, ge=0, le=64)
-    """Duplicatas: até esta distância (de 64)."""
+    """Duplicatas: candidatas até esta distância (de 64); depois os pixels são comparados."""
 
 
 class ApplyConfig(Section):
-    """Aplicar preset (step 13) em todas as imagens da biblioteca, no lugar."""
+    """Aplicar preset em todas as imagens da biblioteca, no lugar."""
 
     preset: str = "nitidez_suave"
     """Preset aplicado (embutido ou dos seus presets)."""
+    folders: list[str] = Field(default_factory=list)
+    """Só nestas pastas de mídia (ex.: marquees, covers). Vazio: todas as imagens."""
 
 
 class NormalizeConfig(Section):
-    """Normalizar para o ES-DE (step 16): capas, logos e telas no tamanho do aparelho."""
+    """Normalizar para o ES-DE: capas, logos e telas no tamanho da tela (1920x1080)."""
 
     model_config = {"extra": "forbid"}
-    device: Literal["deck", "tv"] = "deck"
-    """deck (1280x800) ou tv (1920x1080)."""
     profiles: dict[str, str] = Field(
         default_factory=lambda: {
             # Pastas de imagem do ES-DE (docs/DECISIONS.md D16). miximages fica de
@@ -477,24 +570,23 @@ class NormalizeConfig(Section):
             "titlescreens": "normalizar_tela",
         }
     )
-    """Pasta de mídia → preset (usa <preset>_<aparelho> quando existe). Pasta fora do mapa
-    não é tocada; miximages fica de fora (o ES-DE gera)."""
+    """Pasta de mídia → preset. Pasta fora do mapa não é tocada; miximages fica de fora (o ES-DE gera)."""
 
 
 class ImagingConfig(Section):
-    """ImageMagick, o único motor de imagem (D7)."""
+    """ImageMagick, o único motor de imagem."""
 
     limits: ImagingLimits = Field(default_factory=ImagingLimits)
     """Limites de cada chamada."""
     triage: TriageConfig = Field(default_factory=TriageConfig)
     """Triagem."""
     presets: dict[str, list[str | dict[str, dict[str, Any]]]] = Field(default_factory=dict)
-    """Seus presets, além dos embutidos (README 7.15). Ex.: {"minha_capa":
+    """Seus presets, além dos embutidos (docs/steps-images.md). Ex.: {"minha_capa":
     [{"unsharp": {"sigma": 0.8}}, "strip"]}."""
     apply: ApplyConfig = Field(default_factory=ApplyConfig)
-    """Aplicar preset (step 13)."""
+    """Aplicar preset."""
     normalize: NormalizeConfig = Field(default_factory=NormalizeConfig)
-    """Normalizar (step 16)."""
+    """Normalizar."""
 
     @field_validator("presets")
     @classmethod
@@ -517,11 +609,9 @@ class ImagingConfig(Section):
         if self.apply.preset not in {*BUILTIN, *self.presets}:
             known = ", ".join(sorted({*BUILTIN, *self.presets}))
             raise ValueError(f"imaging.apply.preset {self.apply.preset!r} não existe ({known})")
-        from emupipeline.core.presets import for_device
-
         names = {*BUILTIN, *self.presets}
         for folder, preset in self.normalize.profiles.items():
-            if for_device(preset, self.normalize.device, names) is None:
+            if preset not in names:
                 raise ValueError(
                     f"imaging.normalize.profiles.{folder}: preset {preset!r} não existe"
                 )
@@ -538,32 +628,32 @@ class ToolOverride(Section):
 
 
 class ConfigSchema(Section):
-    """A configuração inteira (EVS-WO-006: mora no banco; a tela é gerada daqui)."""
+    """A configuração inteira (mora no banco; a tela é gerada daqui)."""
 
     global_: GlobalConfig = Field(alias="global", default_factory=GlobalConfig)
     """Geral."""
-    paths: PathsConfig
+    paths: PathsConfig = Field(default_factory=PathsConfig)
     """Pastas."""
     scan: ScanConfig = Field(default_factory=ScanConfig)
     """Leitura das pastas."""
     roms: RomsConfig = Field(default_factory=RomsConfig)
-    """ROMs (steps 1 e 2)."""
+    """ROMs: dividir o DAT e IGIR."""
     images: ImagesConfig = Field(default_factory=ImagesConfig)
-    """Organizar imagens (step 5)."""
+    """Organizar imagens."""
     webp: WebpConfig = Field(default_factory=WebpConfig)
-    """WebP (step 6)."""
+    """WebP."""
     upscale: UpscaleConfig = Field(default_factory=UpscaleConfig)
-    """Upscale (step 7)."""
+    """Upscale."""
     videos: VideosConfig = Field(default_factory=VideosConfig)
-    """Vídeos (step 8)."""
+    """Vídeos."""
     imaging: ImagingConfig = Field(default_factory=ImagingConfig)
     """Imagem (ImageMagick): presets, triagem, normalizar."""
     compare: CompareConfig = Field(default_factory=CompareConfig)
-    """Comparar (step 9)."""
+    """Comparar."""
     ports: PortsConfig = Field(default_factory=PortsConfig)
-    """Ports (step 10)."""
+    """Ports."""
     compress: CompressConfig = Field(default_factory=CompressConfig)
-    """Comprimir (step 12)."""
+    """Comprimir."""
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
     """Catálogo."""
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
@@ -577,7 +667,7 @@ class ConfigSchema(Section):
     @model_validator(mode="before")
     @classmethod
     def _v4_keys(cls, data: Any) -> Any:
-        return _refuse_v4_keys(data)
+        return _refuse_old_keys(data)
 
     @model_validator(mode="after")
     def _known_post_preset(self) -> ConfigSchema:

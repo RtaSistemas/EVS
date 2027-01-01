@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -197,3 +199,32 @@ class TestEstimateDetails:
             [png, jpg], lambda p: 4.0 if p.suffix == ".png" else 1.0
         ).items()
         assert need == 410
+
+
+class TestDiskFull:
+    """D33: disco cheio é dito com essas palavras, e não como "disk I/O error"."""
+
+    @staticmethod
+    def _sqlite(code: int) -> sqlite3.OperationalError:
+        exc = sqlite3.OperationalError("disk I/O error")
+        exc.sqlite_errorcode = code
+        return exc
+
+    @pytest.mark.parametrize("code", [errno.ENOSPC, errno.EDQUOT])
+    def test_from_the_system(self, code: int) -> None:
+        said = space.disk_full(OSError(code, "No space left on device"))
+        assert said is not None
+        assert "disco cheio" in said and said.endswith(" emupipeline trash purge")
+
+    @pytest.mark.parametrize(
+        "code", [sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_IOERR_WRITE]
+    )
+    def test_from_the_state_database(self, code: int) -> None:
+        said = space.disk_full(self._sqlite(code))
+        assert said is not None and "disco cheio" in said
+
+    def test_other_errors_are_not(self) -> None:
+        assert space.disk_full(OSError(errno.EACCES, "x")) is None
+        assert space.disk_full(self._sqlite(sqlite3.SQLITE_BUSY)) is None
+        assert space.disk_full(sqlite3.OperationalError("sem código")) is None
+        assert space.disk_full(ValueError("x")) is None

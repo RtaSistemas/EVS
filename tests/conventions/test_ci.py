@@ -86,3 +86,10 @@ def test_every_job_runs_on_a_fixed_system_version() -> None:
             if image.endswith("-latest"):
                 loose.append(f"{wf.name}:{name} ({image})")
     assert loose == [], f"fixe a versão do sistema (ex.: ubuntu-24.04): {loose}"
+
+
+def test_the_binary_is_built_with_the_stable_python() -> None:
+    """D28: o binário (e o futuro AppImage) sai do Python 3.13, a versão mais madura."""
+    steps = _jobs()["build-binary"]["steps"]
+    versions = [s["with"]["python-version"] for s in steps if "python-version" in s.get("with", {})]
+    assert versions == ["3.13"]

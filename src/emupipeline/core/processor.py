@@ -11,11 +11,15 @@ Mudanças em relação à v4:
 
 from __future__ import annotations
 
+import contextvars
+import itertools
+import logging
 import os
 import subprocess
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections import Counter
 from concurrent.futures import (
     FIRST_COMPLETED,
     Executor,
@@ -24,6 +28,7 @@ from concurrent.futures import (
     ThreadPoolExecutor,
     wait,
 )
+from contextlib import contextmanager
 from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -31,10 +36,12 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from emupipeline.core import done, hashing, space
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
+from emupipeline.core.limits import exceeded
 from emupipeline.core.logger import setup_logger
 from emupipeline.core.metrics import StepMetrics
 from emupipeline.core.paths import walk_files
 from emupipeline.core.progress import (
+    NOTHING_TO_DO,
     SIZE_AFTER,
     SIZE_BEFORE,
     SIZE_KEYS,
@@ -48,10 +55,11 @@ from emupipeline.core.progress import (
     stat_label,
     write_file_report,
 )
-from emupipeline.core.transaction import atomic_write
+from emupipeline.core.transaction import atomic_write, remove_stale_partials
+from emupipeline.core.trash import RUN_PARENTS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from emupipeline.core.dat_manager import DatMaster
     from emupipeline.core.run_context import RunContext
@@ -64,6 +72,29 @@ _file_note = threading.local()
 
 # Resultados que não contam como arquivo processado nas métricas.
 _NOT_PROCESSED = frozenset({"error", "dry_run", "audit_recorded", "not_applicable"})
+# Pulados porque o resultado que o step daria já existe: não é motivo de aviso.
+_ALREADY_FINE = NOTHING_TO_DO | {"skipped_exists", "skipped_codec"}
+_MAX_FOLDERS = 10  # pastas não lidas citadas no resumo
+_MAX_NAMES = 15  # nomes citados no resumo (o relatório tem todos)
+# Resultado interno de run_parallel: o arquivo nem começou (cancelamento); não é contado.
+# Arquivos na fila do executor por worker: nenhum worker espera, e a fila fica curta.
+_QUEUE_PER_WORKER = 4
+_NOT_STARTED = "_not_started"
+
+
+def _kind_order(item: tuple[str, int]) -> tuple[bool, str]:
+    """Extensões em ordem; "sem extensão" por último."""
+    return not item[0].startswith("."), item[0]
+
+
+@contextmanager
+def _drops_the_queue(executor: Executor) -> Iterator[None]:
+    """Ctrl+C: espera só os arquivos em andamento; os que estão na fila nem começam."""
+    try:
+        yield
+    except KeyboardInterrupt:
+        executor.shutdown(wait=False, cancel_futures=True)
+        raise
 
 
 class ExecutorType(Enum):
@@ -84,6 +115,8 @@ class BaseProcessor(ABC):
     # Os gerais ficam em core.progress.STAT_LABELS. Cada instância copia para
     # `self.stat_labels`, que o step pode completar no __init__.
     default_stat_labels: ClassVar[dict[str, str]] = {}
+    # Resultado pulado → por que e qual opção muda isso (vai no resumo do log).
+    default_skip_hints: ClassVar[dict[str, str]] = {}
 
     def __init__(
         self,
@@ -108,6 +141,9 @@ class BaseProcessor(ABC):
         self._metrics: StepMetrics | None = None
         self._dat: DatMaster | None = None
         self.stat_labels: dict[str, str] = dict(type(self).default_stat_labels)
+        self.skip_hints: dict[str, str] = dict(type(self).default_skip_hints)
+        # O que a varredura viu e não leu (formatos, pastas): sai no resumo.
+        self.notes: list[str] = []
         self._context: RunContext | None = context
         # Bytes que este step guardou na pasta de originais (o espaço ainda está ocupado).
         self.trashed_bytes = 0
@@ -115,6 +151,8 @@ class BaseProcessor(ABC):
         self.aborted_by_breaker: str | None = None
         # Motivo, se faltou espaço e o lote parou (relatório de falhas, item 3).
         self.aborted_no_space: str | None = None
+        # True se um cancelamento (painel) parou o último lote antes do fim.
+        self.stopped_by_cancel = False
         self._tracker: ProgressTracker | None = None
         self._records: list[FileRecord] = []
         self._records_lock = threading.Lock()
@@ -188,15 +226,26 @@ class BaseProcessor(ABC):
             self._context = RunContext.from_current_config()
         return self._context
 
-    def discard(self, path: Path, reason: str) -> Path | None:
+    def discard(
+        self,
+        path: Path,
+        reason: str,
+        *,
+        replaced_by: Path | None = None,
+        written: Path | None = None,
+    ) -> Path | None:
         """
         Descarta um arquivo do usuário: vai para a pasta de originais (WO-001 T2, WO-004).
 
         Único jeito de um step apagar ou substituir um arquivo do usuário.
         Arquivos temporários criados pelo próprio step não passam por aqui.
+        `replaced_by`: a saída com outro nome que tomou o lugar; `written`: o temporário
+        que toma o lugar com o mesmo nome (ver `Trash.discard`).
         """
         size = Path(path).lstat().st_size
-        held = self.context.trash.discard(path, step=self.name, reason=reason)
+        held = self.context.trash.discard(
+            path, step=self.name, reason=reason, replaced_by=replaced_by, written=written
+        )
         if held is not None:
             with self._stats_lock:
                 self.trashed_bytes += size
@@ -207,7 +256,13 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     def replace_in_place(
-        self, src: Path, dest: Path, write: Callable[[Path], object], *, reason: str
+        self,
+        src: Path,
+        dest: Path,
+        write: Callable[[Path], object],
+        *,
+        reason: str,
+        done_key: str | None = None,
     ) -> None:
         """
         Grava `dest` por `write(tmp)` e guarda o anterior na pasta de originais.
@@ -216,25 +271,46 @@ class BaseProcessor(ABC):
         sf2.webp); nesse caso `src` também é guardado. Se `write` levantar, nada
         muda. Conferir a saída (decodificar) é dentro de `write`.
 
+        Registro do que já foi feito (core.done), antes de a saída tomar o lugar:
+        o conteúdo novo herda os registros do anterior (o upscale não amplia de
+        novo uma imagem só porque um preset a mudou) e, com `done_key`, vira um
+        resultado deste step. Um kill entre gravar e registrar fazia a próxima
+        execução processar a saída de novo (2× virava 4×); agora, ou o registro
+        falha e nada muda, ou o arquivo antigo continua no lugar (e é refeito).
+
         Antes de gravar, confere o espaço (`core.space`): o anterior fica guardado ao
         lado, então o novo arquivo é espaço a mais. Sem espaço (com a reserva), levanta
         `NotEnoughSpace` e o lote para.
         """
         need = int(src.stat().st_size * self.space_factor(src))
+        base = Path(self.config.base_dir)
+        parent = done.tracked_sha256(base, src)
+        # Linhagem só quando o conteúdo anterior tem registros: hashear a saída custa
+        # uma leitura inteira (um vídeo de GBs no optimize, que não usa core.done).
+        if parent is not None and not done.has_records(base, parent):
+            parent = None
         try:
             # Reservado enquanto grava: os outros arquivos do lote descontam (core.space).
+            # O anterior sai com a identidade da saída nova (tamanho e data do temporário,
+            # que o rename mantém): restaurar reconhece a saída intocada da execução.
             with (
                 atomic_write(
-                    dest, discard_existing=lambda old: self.discard(old, reason=reason)
+                    dest,
+                    discard_existing=lambda old: self.discard(old, reason=reason, written=tmp),
                 ) as tmp,
                 space.reserve(dest.parent, need, writing=tmp),
             ):
                 write(tmp)
+                if parent is not None:
+                    done.inherit(base, parent, tmp)
+                if done_key is not None:
+                    done.mark_done(base, self._step_id(), tmp, done_key)
         except space.NotEnoughSpace as exc:
             self._stop_for_space(str(exc))
             raise
         if dest != src and (src.exists() or src.is_symlink()):
-            self.discard(src, reason=reason)
+            # Restaurar precisa saber que `dest` tomou o lugar (senão ficam os dois).
+            self.discard(src, reason=reason, replaced_by=dest)
 
     def space_factor(self, src: Path) -> float:
         """Quantas vezes o tamanho de `src` o resultado pode ocupar (estimativa conservadora)."""
@@ -247,6 +323,20 @@ class BaseProcessor(ABC):
                 self.aborted_no_space = reason
         if self._tracker is not None:
             self._tracker.stop(reason)
+
+    def remove_leftovers(self, files: list[Path], *, dests: Iterable[Path] = ()) -> None:
+        """
+        Apaga, nas pastas de `files`, os restos ocultos de uma execução morta (kill, queda).
+
+        Só na execução real, só nomes deste programa e com mais de 1 h. `dests`: as saídas
+        do step, para achar também os restos com o nome da versão anterior.
+        """
+        if self._mode != ExecutionMode.NORMAL:
+            return
+        outs = list(dests)
+        folders = sorted({f.parent for f in files})
+        if n := sum(remove_stale_partials(d, legacy_dests=outs) for d in folders):
+            self.logger.info(f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s).")
 
     def announce_space(self, files: list[Path]) -> None:
         """
@@ -271,12 +361,40 @@ class BaseProcessor(ABC):
             else:
                 self.logger.info(line)
 
+    def require_tools(self) -> bool:
+        """
+        As ferramentas sem as quais o step não funciona (`needed_by` no manifesto) existem?
+
+        D13: chamado no início do `run()`, em todo modo e antes de qualquer arquivo.
+        Faltou uma: uma linha ERROR com a instrução de instalação (o step termina com
+        erro) e False; nunca uma tentativa por arquivo até o disjuntor.
+        """
+        from emupipeline.tools.locate import missing_tool
+        from emupipeline.tools.manifest import TOOLS
+
+        step_id = self._step_id()
+        problems = [msg for t in TOOLS if step_id in t.needed_by if (msg := missing_tool(t.id))]
+        for msg in problems:
+            self.logger.error(msg)
+        return not problems
+
+    @property
+    def cancelled(self) -> bool:
+        """
+        A execução pediu para parar (botão Cancelar do painel)?
+
+        Laços próprios (`begin_files`/`record_file`) conferem entre um arquivo e outro;
+        `run_parallel` já confere. Num processo filho é sempre False (quem cancela é o pai).
+        """
+        context = self._context
+        return context is not None and context.cancel.is_set()
+
     def _step_id(self) -> str:
         meta = getattr(type(self), "meta", None)
         return getattr(meta, "id", None) or self.name.lower()
 
-    def already_done(self, path: Path, key: str) -> bool:
-        """`path` já é um resultado deste step com estas configurações (core.done)?"""
+    def already_done(self, path: Path, key: str | None = None) -> bool:
+        """`path` já é um resultado deste step com estas configurações (sem `key`: com qualquer)?"""
         return done.is_done(Path(self.config.base_dir), self._step_id(), path, key)
 
     def mark_done(self, path: Path, key: str) -> None:
@@ -288,23 +406,35 @@ class BaseProcessor(ABC):
     # ------------------------------------------------------------------
 
     # Atributos que não atravessam processos: locks, andamento, contexto (com a
-    # pasta de originais) e a auditoria. São refeitos no processo filho.
+    # pasta de originais) e a auditoria. São refeitos no processo filho; o contexto,
+    # com o mesmo run_id e config (`_CONTEXT_SEED`).
     _NOT_PICKLED = ("_stats_lock", "_records_lock", "_tracker", "_context", "_audit")
+    _CONTEXT_SEED = "_context_seed"
 
     def __getstate__(self) -> dict[str, Any]:
         """Estado enviado ao processo filho, sem os objetos que não serializam."""
         state = self.__dict__.copy()
         for key in self._NOT_PICKLED:
             state.pop(key, None)
+        context = self._context
+        if context is not None:
+            # Sem isto, cada arquivo do filho criava uma execução nova (outro run_id e o
+            # config lido de novo): `trash restore <run_id>` não achava os originais.
+            state[self._CONTEXT_SEED] = (
+                context.run_id,
+                context.app,
+                context.base_dir,
+            )
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Refaz no processo filho o que __getstate__ deixou de fora."""
+        seed = state.pop(self._CONTEXT_SEED, None)
         self.__dict__.update(state)
         self._stats_lock = threading.Lock()
         self._records_lock = threading.Lock()
         self._tracker = None
-        self._context = None
+        self._context = None if seed is None else _rebuild_context(*seed)
         self._audit = None
 
     def stat_label(self, key: str) -> str:
@@ -320,13 +450,26 @@ class BaseProcessor(ABC):
     # Varredura de diretório
     # ------------------------------------------------------------------
 
-    def walk(self, directory: Path, *, recursive: bool = True) -> Iterator[Path]:
-        """Arquivos de uma pasta do usuário, conforme scan.recursive e scan.max_depth."""
+    def walk(
+        self,
+        directory: Path,
+        *,
+        recursive: bool = True,
+        include_links: bool = False,
+        on_skip: Callable[[Path], None] | None = None,
+    ) -> Iterator[Path]:
+        """
+        Arquivos de uma pasta do usuário, conforme scan.recursive e scan.max_depth.
+
+        `include_links` e `on_skip` (as pastas em que a varredura não entra): ver `walk_files`.
+        """
         cfg = self.config.get("scan")
         return walk_files(
             Path(directory),
             recursive=recursive and bool(getattr(cfg, "recursive", True)),
             max_depth=getattr(cfg, "max_depth", None),
+            include_links=include_links,
+            on_skip=on_skip,
         )
 
     def scan(
@@ -342,12 +485,59 @@ class BaseProcessor(ABC):
 
         self.logger.info(f"Escaneando: {directory}")
         files: list[Path] = []
-        for p in self.walk(directory, recursive=recursive):
-            if extensions is None or p.suffix.lower() in extensions:
+        ignored: Counter[str] = Counter()
+        folders: list[Path] = []
+        broken: list[str] = []
+        for p in self.walk(
+            directory, recursive=recursive, include_links=True, on_skip=folders.append
+        ):
+            if p.is_symlink() and not p.is_file():
+                if not p.exists():
+                    broken.append(p.name)
+            elif extensions is None or p.suffix.lower() in extensions:
                 files.append(p)
+            else:
+                ignored[p.suffix.lower() or "sem extensão"] += 1
 
         self.logger.info(f"Encontrados {len(files)} arquivo(s).")
+        self._note_ignored(directory, ignored, folders)
+        self._note_names("Links quebrados, não lidos", broken)
+        if not files:  # sem arquivos não há resumo: diz já
+            self._log_notes(logging.WARNING)
         return files
+
+    def _note_ignored(self, root: Path, ignored: Counter[str], folders: list[Path]) -> None:
+        """Guarda para o resumo os formatos e as pastas que a varredura deixou de fora."""
+        if ignored:
+            kinds = ", ".join(f"{n} {ext}" for ext, n in sorted(ignored.items(), key=_kind_order))
+            self.notes.append(f"Não lidos por este step: {kinds}")
+        told = []
+        for folder in folders:
+            if folder.name in RUN_PARENTS:  # originais guardados: não são da biblioteca
+                continue
+            if folder.name.startswith("."):
+                why = "oculta"
+            elif folder.is_symlink():
+                why = "link"
+            elif not os.access(folder, os.R_OK | os.X_OK):
+                why = "sem permissão de leitura"
+            else:
+                why = "abaixo de scan.max_depth"
+            told.append(f"{folder.relative_to(root)} ({why})")
+        if told:
+            more = f" e mais {len(told) - _MAX_FOLDERS}" if len(told) > _MAX_FOLDERS else ""
+            self.notes.append(f"Pastas não lidas: {', '.join(sorted(told)[:_MAX_FOLDERS])}{more}")
+
+    def _note_names(self, what: str, names: list[str]) -> None:
+        """Guarda para o resumo os primeiros nomes de uma lista (vazia: nada)."""
+        if names:
+            more = f" e mais {len(names) - _MAX_NAMES}" if len(names) > _MAX_NAMES else ""
+            self.notes.append(f"{what}: {'; '.join(names[:_MAX_NAMES])}{more}")
+
+    def _log_notes(self, level: int = logging.INFO) -> None:
+        for note in self.notes:
+            self.logger.log(level, note)
+        self.notes.clear()
 
     def unique_outputs(self, files: list[Path], dest_of: Callable[[Path], Path]) -> list[Path]:
         """
@@ -402,24 +592,29 @@ class BaseProcessor(ABC):
         self._metrics = StepMetrics(step_name=self.name, files_total=total)
         tracker = self.begin_files(total)
 
-        with self._make_executor(n_threads) as executor:
-            future_map: dict[Future[tuple[str, float, dict[str, Any]]], Path] = {
-                executor.submit(self._safe_process, f): f for f in files
-            }
-            pending = set(future_map)
-            while pending:
+        with self._make_executor(n_threads) as executor, _drops_the_queue(executor):
+            future_map: dict[Future[tuple[str, float, dict[str, Any]]], Path] = {}
+            queue = iter(files)
+            pending: set[Future[tuple[str, float, dict[str, Any]]]] = set()
+            while True:
+                # Poucos na fila por vez: esperar por todos revisitaria a lista inteira a
+                # cada arquivo (10 mil arquivos: 50 milhões de visitas).
+                if tracker.tripped is None and not self.cancelled:
+                    room = _QUEUE_PER_WORKER * n_threads - len(pending)
+                    new = {self._submit(executor, f): f for f in itertools.islice(queue, room)}
+                    future_map |= new
+                    pending |= new.keys()
+                if not pending:
+                    break
                 done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
                 for fut in pending:
                     if fut.running():
                         tracker.start(str(future_map[fut]))
                 for fut in done:
-                    if fut.cancelled():
-                        continue
-                    status, seconds, info = fut.result()
-                    self._finish_file(future_map[fut], status, seconds, info)
-                if tracker.tripped is not None:
-                    # Disjuntor: os que não começaram são cancelados; os que estão
-                    # rodando terminam e são contados normalmente.
+                    self._finish_future(future_map.pop(fut), fut)
+                if tracker.tripped is not None or self.cancelled:
+                    # Disjuntor ou cancelamento: os que não começaram são cancelados; os
+                    # que estão rodando terminam e são contados normalmente.
                     for fut in pending:
                         fut.cancel()
                     pending = {f for f in pending if not f.cancelled()}
@@ -427,10 +622,38 @@ class BaseProcessor(ABC):
 
         self.end_files()
 
+    def _finish_future(
+        self, file_path: Path, future: Future[tuple[str, float, dict[str, Any]]]
+    ) -> None:
+        """Conta o resultado de uma tarefa (a que nem começou fica fora das contagens)."""
+        if future.cancelled():
+            return
+        status, seconds, info = future.result()
+        if status != _NOT_STARTED:
+            self._finish_file(file_path, status, seconds, info)
+
+    def _submit(
+        self, executor: Executor, file_path: Path
+    ) -> Future[tuple[str, float, dict[str, Any]]]:
+        """
+        Põe um arquivo na fila do executor.
+
+        Threads não herdam ContextVars: cada tarefa roda numa cópia do contexto de quem
+        chamou (a execução ativa: config, run_id). Num processo filho o contexto vem pelo
+        pickle do step (__setstate__).
+        """
+        if isinstance(executor, ThreadPoolExecutor):
+            return executor.submit(contextvars.copy_context().run, self._safe_process, file_path)
+        return executor.submit(self._safe_process, file_path)
+
     def _safe_process(self, file_path: Path) -> tuple[str, float, dict[str, Any]]:
         """Roda `process_file` e devolve (resultado, segundos, detalhes de `note()`)."""
         _file_note.info = {}
         start = time.monotonic()
+        if self.cancelled:
+            # Pediram para parar depois que este foi enfileirado: nem começa.
+            _file_note.info = None
+            return _NOT_STARTED, 0.0, {}
         if self.aborted_no_space is not None:
             # Já faltou espaço neste lote: o que ainda não começou nem tenta (sem ruído no log).
             _file_note.info = None
@@ -441,7 +664,10 @@ class BaseProcessor(ABC):
             with hashing.remember():
                 status = self.process_file(file_path)
         except Exception as exc:
-            self.logger.error(f"Erro em {file_path.name}: {exc}", exc_info=True)
+            full = space.disk_full(exc)
+            if full:  # o próximo falharia igual: o lote para
+                self._stop_for_space(full)
+            self.logger.error(f"Erro em {file_path.name}: {full or exc}", exc_info=not full)
             _file_note.info.setdefault("detail", f"{type(exc).__name__}: {exc}")
             status = "error"
         info: dict[str, Any] = _file_note.info
@@ -477,6 +703,7 @@ class BaseProcessor(ABC):
             self._records = []
         self.last_file_report = None
         self.aborted_no_space = None
+        self.stopped_by_cancel = False
         self._files_started = time.monotonic()
         self._tracker = ProgressTracker(
             self.name,
@@ -501,13 +728,10 @@ class BaseProcessor(ABC):
             "min_errors": cfg.min_errors,
         }
         meta = getattr(type(self), "meta", None)
-        values.update(cfg.steps.get(getattr(meta, "id", ""), {}))
-        return BreakerLimits(
-            max_consecutive_errors=int(values["max_consecutive_errors"]),
-            max_error_ratio=float(values["max_error_ratio"]),
-            min_errors=int(values["min_errors"]),
-            enabled=bool(values["enabled"]),
-        )
+        override = cfg.steps.get(getattr(meta, "id", ""))
+        if override is not None:
+            values.update(override.model_dump(exclude_none=True))
+        return BreakerLimits(**values)
 
     @property
     def breaker_tripped(self) -> bool:
@@ -554,6 +778,8 @@ class BaseProcessor(ABC):
     def end_files(self) -> None:
         """Fecha a contagem: métricas, resumo no log e relatório por arquivo."""
         elapsed = time.monotonic() - self._files_started
+        if self._tracker is not None:
+            self._tracker.close()  # o painel fica com as contagens do resumo
         tripped = self._tracker.tripped if self._tracker is not None else None
         if tripped is not None:
             done = self._tracker.snapshot()["done"] if self._tracker is not None else 0
@@ -568,18 +794,40 @@ class BaseProcessor(ABC):
                     self._metrics.extra["aborted_no_space"] = True
             else:
                 self.aborted_by_breaker = tripped
+                # Contagens do fim: os que estavam em andamento no disparo terminam depois.
+                tracker = self._tracker
+                errors = tracker.errors if tracker is not None else 0
+                attempted = tracker.attempted if tracker is not None else 0
+                not_started = (
+                    f"{left} arquivo(s) não começaram"
+                    if left
+                    else "nenhum arquivo ficou sem começar"
+                )
                 self.logger.error(
-                    f"aborted_by_breaker: {tripped}. {left} arquivo(s) não foram processados "
-                    "(ajuste em safety.breaker)."
+                    f"aborted_by_breaker: parou depois de {tripped}. No fim: {errors} erro(s) em "
+                    f"{attempted} arquivo(s) tentados; {not_started} (ajuste em safety.breaker)."
                 )
                 if self._metrics is not None:
                     self._metrics.extra["aborted_by_breaker"] = True
+        elif self.cancelled and self._tracker is not None:
+            done = self._tracker.snapshot()["done"]
+            left = self._tracker.total - done
+            if left > 0:
+                self.stopped_by_cancel = True
+                self.logger.warning(
+                    f"Cancelado: {done} de {self._tracker.total} arquivo(s) terminaram; "
+                    f"{left} arquivo(s) não começaram (os prontos ficam como estão)."
+                )
+                if self._metrics is not None:
+                    self._metrics.extra["cancelled"] = True
         stats = self.get_stats()
         if self._metrics:
+            with self._records_lock:
+                statuses = [r.status for r in self._records]
+            # Processados: pelo resultado de cada arquivo, não pelas estatísticas (onde
+            # um step também conta classes, como a triagem: small, blurry…).
             self._metrics.files_processed = sum(
-                v
-                for k, v in stats.items()
-                if k not in _NOT_PROCESSED and k not in SIZE_KEYS and not is_skip(k)
+                1 for st in statuses if st not in _NOT_PROCESSED and not is_skip(st)
             )
             self._metrics.files_skipped = sum(v for k, v in stats.items() if is_skip(k))
             self._metrics.files_error = stats.get("error", 0)
@@ -608,6 +856,22 @@ class BaseProcessor(ABC):
         except OSError as exc:
             self.logger.warning(f"Não foi possível gravar o relatório {path}: {exc}")
 
+    def _log_skips(self, stats: dict[str, int]) -> None:
+        """Por que arquivos foram pulados e o que muda isso; avisa se nada foi feito."""
+        for key in sorted(k for k in stats if is_skip(k) and k in self.skip_hints):
+            self.logger.info(f"  → {stats[key]} {self.stat_label(key)}: {self.skip_hints[key]}")
+        with self._records_lock:
+            statuses = {r.status for r in self._records}
+            total = len(self._records)
+        if not statuses or not all(map(is_skip, statuses)):
+            return
+        if statuses <= _ALREADY_FINE:
+            self.logger.info(f"Nada a fazer: os {total} arquivo(s) já estavam prontos.")
+        elif "skipped_no_space" not in statuses:  # a falta de espaço já foi dita como erro
+            self.logger.warning(
+                f"Nada foi feito: os {total} arquivo(s) foram pulados (motivos acima)."
+            )
+
     def _log_summary(self, elapsed: float) -> None:
         stats = self.get_stats()
         self.logger.info(f"--- {self.name} concluído em {human_duration(elapsed)} ---")
@@ -615,6 +879,8 @@ class BaseProcessor(ABC):
         width = max((len(label) for label, _ in rows), default=0)
         for label, v in rows:
             self.logger.info(f"  {label:<{width}} : {v}")
+        self._log_skips(stats)
+        self._log_notes()
         saved = savings_line(stats)
         if saved:
             self.logger.info(f"  {saved}")
@@ -690,11 +956,12 @@ class BaseProcessor(ABC):
             return False
         return True
 
-    def run_subprocess(
+    def run_subprocess(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
         self,
         cmd: list[str],
         *,
-        timeout: int = 3600,
+        timeout: float | None = 3600,
+        limit_key: str = "",
         src_name: str = "",
         dest: Path | None = None,
         stderr_tail: int = 400,
@@ -704,6 +971,7 @@ class BaseProcessor(ABC):
 
         retries=0 (padrão): comportamento original sem retry.
         retries=N: tenta até N+1 vezes com back-off exponencial (2^attempt s).
+        `limit_key`: o campo do config que define `timeout` (vai na mensagem).
         FileNotFoundError nunca é retentado (binário ausente = falha permanente).
         Retorna True em sucesso; False se todas as tentativas falharem.
         """
@@ -712,14 +980,20 @@ class BaseProcessor(ABC):
                 result = run_program(cmd, timeout=timeout)
                 if result.returncode == 0:
                     return True
+                # Há programa que escreve o erro na saída normal (igir).
+                reason = result.stderr if result.stderr.strip() else result.stdout or ""
                 self.logger.error(
                     f"Comando falhou (código {result.returncode}) em {src_name}:\n"
-                    f"{result.stderr[-stderr_tail:]}"
+                    f"{reason.rstrip()[-stderr_tail:]}"
                 )
                 if dest and dest.exists():
                     dest.unlink()
             except subprocess.TimeoutExpired:
-                self.logger.error(f"Timeout ao processar: {src_name}")
+                self.logger.error(
+                    f"{src_name}: {exceeded(round((timeout or 0) / 60), limit_key)}"
+                    if limit_key
+                    else f"Timeout ao processar: {src_name}"
+                )
                 if dest and dest.exists():
                     dest.unlink()
             except FileNotFoundError as exc:
@@ -757,6 +1031,20 @@ class BaseProcessor(ABC):
         self._metrics.files_skipped = sum(v for k, v in stats.items() if "skip" in k)
         self._metrics.files_error = stats.get("error", 0)
         self._metrics.finish()
+
+
+def _rebuild_context(run_id: str, app: Any, base_dir: Path) -> RunContext:
+    """O mesmo contexto da execução, num processo filho (ExecutorType.PROCESS)."""
+    from emupipeline.core.run_context import RunContext
+    from emupipeline.core.trash import Trash
+
+    return RunContext(
+        run_id=run_id,
+        config=app.schema,
+        base_dir=base_dir,
+        trash=Trash(base_dir, run_id),
+        app=app,
+    )
 
 
 class WholeRunStep(BaseProcessor):

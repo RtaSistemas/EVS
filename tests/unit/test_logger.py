@@ -161,6 +161,18 @@ class TestSetupLogger:
         # Apenas o console handler deve estar presente
         assert all(not isinstance(h, RotatingFileHandler) for h in logger.handlers)
 
+    def test_unwritable_log_is_told_once(self, config_factory, capsys):
+        """Antes: o programa seguia sem arquivo de log, sem dizer."""
+        from emupipeline.core.logger import setup_logger
+
+        config_factory()
+        with patch("emupipeline.core.logger.RotatingFileHandler", side_effect=OSError("cheio")):
+            setup_logger(self._unique_name("a"))
+            setup_logger(self._unique_name("b"))
+        out = capsys.readouterr().out
+        assert out.count("não consigo gravar o arquivo de log") == 1
+        assert "pipeline.log" in out and "cheio" in out and "paths.output_logs" in out
+
     def test_structured_logging_uses_json_formatter(self, config_factory):
         """structured_logging=True deve usar JsonFormatter no handler de arquivo."""
         config_factory({"global": {"structured_logging": True}})
@@ -177,6 +189,64 @@ class TestSetupLogger:
             if isinstance(h, RotatingFileHandler) and isinstance(h.formatter, JsonFormatter)
         ]
         assert len(json_handlers) >= 1
+
+
+class TestNonUtf8Names:
+    """Nome latin-1 (surrogate) dava "--- Logging error ---" e a linha se perdia."""
+
+    NAME = b"caf\xe9.png".decode("utf-8", "surrogateescape")
+
+    def _logger(self, monkeypatch, config_factory, overrides=None):
+        import io
+        import random
+
+        config_factory(overrides or {})
+        from emupipeline.core.logger import setup_logger
+
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
+        err = io.StringIO()
+        monkeypatch.setattr(sys, "stdout", out)
+        monkeypatch.setattr(sys, "stderr", err)
+        name = f"_test_latin1_{random.randint(100000, 999999)}"  # noqa: S311 — nome de teste
+        logger = setup_logger(name)
+        return logger, out, err
+
+    @staticmethod
+    def _file(logger):
+        (fh,) = [h for h in logger.handlers if isinstance(h, RotatingFileHandler)]
+        fh.flush()
+        return fh
+
+    def test_console_and_text_file(self, monkeypatch, config_factory):
+        logger, out, err = self._logger(monkeypatch, config_factory)
+        logger.info("Processando " + self.NAME)
+        out.flush()
+        assert err.getvalue() == ""  # sem "--- Logging error ---"
+        assert out.buffer.getvalue().decode("utf-8").endswith("Processando caf\\xe9.png\n")
+        fh = self._file(logger)
+        assert fh.errors == "backslashreplace"
+        from pathlib import Path
+
+        data = Path(fh.baseFilename).read_bytes()
+        assert data.endswith(b"Processando caf\\xe9.png\n")
+
+    def test_json_file(self, monkeypatch, config_factory):
+        logger, _out, err = self._logger(
+            monkeypatch, config_factory, {"global": {"structured_logging": True}}
+        )
+        logger.info("Processando " + self.NAME)
+        fh = self._file(logger)
+        from pathlib import Path
+
+        line = Path(fh.baseFilename).read_text(encoding="utf-8").splitlines()[-1]
+        assert json.loads(line)["msg"] == "Processando caf\\xe9.png"
+        assert err.getvalue() == ""
+
+    def test_utf8_text_is_unchanged(self, monkeypatch, config_factory):
+        logger, out, _err = self._logger(monkeypatch, config_factory)
+        logger.info("ação ok")
+        out.flush()
+        assert out.buffer.getvalue().decode("utf-8").endswith("| ação ok\n")
 
 
 # ---------------------------------------------------------------------------

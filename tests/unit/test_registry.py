@@ -2,7 +2,7 @@
 Testes para emupipeline.core.registry.
 
 Cobertura: register() com/sem meta e com ID duplicado, autodiscover()
-idempotência e falha de import, get_step() KeyError, get_by_menu_number(),
+idempotência e falha de import, get_step() KeyError, find_step(),
 get_all_steps(), get_pipeline_steps().
 """
 
@@ -16,6 +16,16 @@ import pytest
 
 import emupipeline.core.registry as registry_module
 from emupipeline.core.step_interface import StepMeta
+
+
+@pytest.fixture(autouse=True)
+def _every_step_already_imported() -> None:
+    """
+    Os testes trocam o registro por um temporário. Se um deles fosse o primeiro a importar os
+    steps, eles ficariam só no temporário, e sumiriam para os testes dos outros arquivos.
+    """
+    registry_module.autodiscover()
+
 
 # ---------------------------------------------------------------------------
 # register() decorator
@@ -36,14 +46,10 @@ class TestRegister:
         """Dois steps com mesmo ID mas classes diferentes devem gerar ValueError."""
 
         class StepA:
-            meta = StepMeta(
-                id="__dup_test__", menu_number=990, label="A", group="G", description="A"
-            )
+            meta = StepMeta(id="__dup_test__", label="A", group="G", description="A")
 
         class StepB:
-            meta = StepMeta(
-                id="__dup_test__", menu_number=991, label="B", group="G", description="B"
-            )
+            meta = StepMeta(id="__dup_test__", label="B", group="G", description="B")
 
         monkeypatch.setitem(registry_module._REGISTRY, "__dup_test__", StepA)
 
@@ -54,9 +60,7 @@ class TestRegister:
         """Registrar a mesma classe duas vezes não deve levantar exceção."""
 
         class StepSame:
-            meta = StepMeta(
-                id="__same_test__", menu_number=992, label="S", group="G", description="S"
-            )
+            meta = StepMeta(id="__same_test__", label="S", group="G", description="S")
 
         monkeypatch.setitem(registry_module._REGISTRY, "__same_test__", StepSame)
         result = registry_module.register(StepSame)
@@ -66,9 +70,7 @@ class TestRegister:
         """@register deve retornar a própria classe (sem modificação)."""
 
         class StepNew:
-            meta = StepMeta(
-                id="__new_test__", menu_number=993, label="N", group="G", description="N"
-            )
+            meta = StepMeta(id="__new_test__", label="N", group="G", description="N")
 
         monkeypatch.setitem(registry_module._REGISTRY, "__new_test__", StepNew)
         returned = registry_module.register(StepNew)
@@ -185,34 +187,35 @@ class TestGetStep:
 
 
 # ---------------------------------------------------------------------------
-# get_by_menu_number()
+# find_step() e steps_by_group()
 # ---------------------------------------------------------------------------
 
 
-class TestGetByMenuNumber:
-    def test_existing_menu_number_returns_class(self):
-        cls = registry_module.get_by_menu_number(6)  # WebPConverter
-        assert cls is not None
-        assert cls.__name__ == "WebPConverter"
+class TestFindStep:
+    def test_a_name_gives_the_step(self):
+        assert registry_module.find_step(" convert_webp ").__name__ == "WebPConverter"
 
-    def test_menu_number_1_returns_dat_splitter(self):
-        cls = registry_module.get_by_menu_number(1)
-        assert cls is not None
-        assert cls.__name__ == "DatSplitter"
+    def test_an_old_number_says_the_name(self):
+        with pytest.raises(ValueError, match="agora se chama compress_roms"):
+            registry_module.find_step("12")
 
-    def test_nonexistent_menu_number_returns_none(self):
-        result = registry_module.get_by_menu_number(99_999)
-        assert result is None
+    @pytest.mark.parametrize("name", ["10", "nada", ""])
+    def test_what_does_not_exist_points_to_the_list(self, name):
+        with pytest.raises(ValueError, match="--list-steps"):
+            registry_module.find_step(name)
 
-    def test_calls_autodiscover_when_registry_empty(self, monkeypatch):
-        """get_by_menu_number() chama autodiscover() quando _REGISTRY está vazio (linha 94)."""
-        monkeypatch.setattr(registry_module, "_REGISTRY", {})
+    def test_every_old_number_points_to_a_step_that_exists(self):
+        assert set(registry_module._OLD_NUMBERS.values()) <= set(registry_module.get_all_steps())
 
-        with patch.object(registry_module, "autodiscover") as mock_auto:
-            result = registry_module.get_by_menu_number(9999)
 
-        mock_auto.assert_called_once()
-        assert result is None
+def test_groups_and_steps_come_in_the_recommended_order():
+    groups = registry_module.steps_by_group()
+    for steps in groups.values():
+        places = [c.meta.place for c in steps]
+        assert places == sorted(places)
+    first = [steps[0].meta.place for steps in groups.values()]
+    assert first == sorted(first)
+    assert sum(map(len, groups.values())) == len(registry_module.get_all_steps())
 
 
 # ---------------------------------------------------------------------------

@@ -27,6 +27,7 @@ def _run(info: trash.RunInfo) -> dict[str, Any]:
         "permanent": info.permanent,
         "folders": [str(d) for d in info.trash_dirs],
         "missing": [str(d) for d in info.missing_dirs],
+        "damaged_lines": info.damaged_lines,
     }
 
 
@@ -47,7 +48,12 @@ def listing(base_dir: Path) -> dict[str, Any]:
 def restore(
     base_dir: Path, run_id: str, *, dry_run: bool, replace_existing: bool
 ) -> tuple[int, dict[str, Any]]:
-    """Devolve os arquivos de uma execução aos lugares de origem."""
+    """Devolve os arquivos de uma execução aos lugares de origem.
+
+    O que não voltou por erro vem em `failed` (`source`, `reason`), com status 200: os
+    outros arquivos voltaram. Erro de disco fora de um arquivo (ex.: o banco de estado
+    sem permissão) vira 500 com a mensagem, não um erro genérico.
+    """
     try:
         result = trash.restore(base_dir, run_id, dry_run=dry_run, replace_existing=replace_existing)
     except trash.TrashError as exc:
@@ -57,6 +63,8 @@ def restore(
         return 409, {"detail": str(exc)}
     except StateError as exc:
         return 500, {"detail": str(exc)}
+    except OSError as exc:
+        return 500, {"detail": f"Erro de disco ao restaurar: {exc}"}
     return 200, {**asdict(result), "dry_run": dry_run}
 
 

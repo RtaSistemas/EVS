@@ -36,6 +36,15 @@ async function syncCommandState() {
 
 function openCommand(kind) {
   rememberOpener("cmd");
+  // Um comando rodando: reabrir mostra ele (log e formulário como estão), mesmo que
+  // o botão seja de outro comando; refazer o formulário apagaria a saída dele.
+  if ((cmdState.running || cmdState.starting) && cmdState.kind) {
+    $("#cmd-overlay").classList.remove("hidden");
+    refreshCommandButton();
+    $("#btn-cmd-close").focus();
+    if (kind !== cmdState.kind) toast(`${CMD_TITLE[cmdState.kind]} ainda está rodando.`);
+    return;
+  }
   cmdState.kind = kind;
   $("#cmd-title").textContent = CMD_TITLE[kind];
   const form = $("#cmd-form");
@@ -97,6 +106,7 @@ function refreshCommandButton() {
   $("#btn-cmd-run").disabled = busy;
   $("#btn-cmd-run").textContent = busy ? "Rodando…" : "Executar";
   $("#btn-cmd-cancel").classList.toggle("hidden", !cmdState.running);
+  refreshRunButton();  // a execução de steps espera o comando terminar
 }
 
 async function cancelCommand() {
@@ -196,13 +206,16 @@ async function loadCatalog() {
   const units = data.systems.reduce((n, s) => n + s.units, 0);
   const known = data.systems.reduce((n, s) => n + s.identified, 0);
   summary.textContent = `${data.volumes.length} volume(s) · ${data.dats.length} DAT(s) · ${units ? Math.round(100 * known / units) : 0}% identificado`;
+  const partial = data.volumes.filter((v) => v.last_status !== "done").map((v) => v.device);
+  if (partial.length) summary.textContent += ` · ⚠ a última varredura não terminou: ${partial.join(", ")}`;
   const rows = data.systems.map((s) => el("tr", {},
     el("td", { text: s.device }), el("td", { text: s.system }),
     el("td", { class: "num", text: s.files }), el("td", { class: "num", text: fmtSize(s.bytes) }),
     el("td", { class: "num", text: s.units ? `${Math.round(100 * s.identified / s.units)}%` : "—" }),
+    el("td", { class: "num", text: s.quick_only || "" }),
     el("td", { class: "num", text: s.errors || "" })));
   $("#cat-table").replaceChildren(
-    el("thead", {}, el("tr", {}, ...["Dispositivo", "Sistema", "Arquivos", "Tamanho", "Identif.", "Erros"].map((h) => el("th", { text: h })))),
+    el("thead", {}, el("tr", {}, ...["Dispositivo", "Sistema", "Arquivos", "Tamanho", "Identif.", "Só rápido", "Erros"].map((h) => el("th", { text: h, title: h === "Só rápido" ? "Arquivos grandes lidos só no início e no fim: não casam com DAT" : null })))),
     el("tbody", {}, ...rows));
 }
 
@@ -214,12 +227,12 @@ async function loadDats() {
   datsSources = data.sources;
   const bad = data.downloaded.filter((d) => d.state !== "ok").length;
   $("#dats-summary").textContent = data.downloaded.length
-    ? `${data.downloaded.length} DAT(s) em ${shortPath(data.root)}${bad ? ` · ${bad} com problema` : ""}`
+    ? `${data.downloaded.length} DAT(s) em ${shortPath(data.root)}${bad ? ` · ${bad} com problema` : ""}${data.downloaded.filter((d) => d.detail).map((d) => ` · ${d.detail}`).join("")}`
     : `Nenhum DAT baixado. Pasta: ${shortPath(data.root)}`;
   const rows = data.downloaded.map((d) => el("tr", {},
     el("td", { text: d.source }), el("td", { text: d.name }), el("td", { text: d.dat_version }),
     el("td", { class: "num", text: d.games }), el("td", { text: d.fetched_at.slice(0, 10) }),
-    el("td", { text: d.state === "ok" ? "ok" : d.state === "alterado" ? "⚠ alterado" : "⚠ ausente" })));
+    el("td", { text: d.state === "ok" ? "ok" : `⚠ ${d.state}`, title: d.detail || "" })));
   $("#dats-table").replaceChildren(
     el("thead", {}, el("tr", {}, ...["Fonte", "Arquivo", "Versão", "Jogos", "Baixado", "Estado"].map((h) => el("th", { text: h })))),
     el("tbody", {}, ...rows));

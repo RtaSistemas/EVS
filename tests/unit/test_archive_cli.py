@@ -42,6 +42,25 @@ class TestPack:
         assert "sem registro" in out  # a ferramenta não tem tools.lock.json no teste
         assert not (downloaded / "archive").exists()
 
+    def test_an_unreadable_registry_is_reported(self, downloaded: Path, capsys: Any) -> None:
+        lock = downloaded / "dats" / "dats.lock.json"
+        lock.write_text("{quebrado", encoding="utf-8")
+        code, out, _ = _run(capsys, "pack", "--dry-run")
+        assert code == 0
+        assert f"registro ilegível: {lock}" in out and "sem a origem" in out
+
+    def test_skipped_links_are_reported(
+        self, downloaded: Path, tmp_path: Path, capsys: Any
+    ) -> None:
+        (tmp_path / "secret").write_text("x", encoding="utf-8")
+        (downloaded / "dats" / "fbneo" / "notes.dat").symlink_to(tmp_path / "secret")
+        code, out, _ = _run(capsys, "pack", "--dry-run")
+        assert code == 0 and "2 arquivo(s)" in out
+        assert "pulado: dats/fbneo/notes.dat (link simbólico)" in out
+        code, out, _ = _run(capsys, "pack", "--out", str(tmp_path / "b"))
+        assert code == 0 and "pulado: dats/fbneo/notes.dat (link simbólico)" in out
+        assert not (tmp_path / "b" / "dats" / "fbneo" / "notes.dat").exists()
+
     def test_pack_to_a_folder(self, downloaded: Path, tmp_path: Path, capsys: Any) -> None:
         dest = tmp_path / "meu-backup"
         code, out, _ = _run(capsys, "pack", "--out", str(dest))

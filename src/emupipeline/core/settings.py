@@ -79,7 +79,8 @@ def _check_version(conn: sqlite3.Connection, path: Path) -> None:
 
 
 @contextmanager
-def _reading() -> Iterator[sqlite3.Connection | None]:
+def reading() -> Iterator[sqlite3.Connection | None]:
+    """Conexão só de leitura, ou None se o banco não existe (também usada pelos favoritos)."""
     path = settings_path()
     if not path.exists():
         yield None
@@ -93,7 +94,8 @@ def _reading() -> Iterator[sqlite3.Connection | None]:
 
 
 @contextmanager
-def _writing() -> Iterator[sqlite3.Connection]:
+def writing() -> Iterator[sqlite3.Connection]:
+    """Conexão numa transação: grava tudo ou nada, um de cada vez."""
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None)
@@ -112,7 +114,9 @@ def _writing() -> Iterator[sqlite3.Connection]:
         yield conn
         conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        # Se o próprio BEGIN falhou não há transação: ROLLBACK esconderia a causa.
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
     finally:
         conn.close()
@@ -134,7 +138,7 @@ def _has_table(conn: sqlite3.Connection) -> bool:
 
 def current() -> Revision | None:
     """A versão mais nova, ou None se nada foi gravado."""
-    with _reading() as conn:
+    with reading() as conn:
         if conn is None or not _has_table(conn):
             return None
         row = conn.execute(f"{_COLUMNS} ORDER BY id DESC LIMIT 1").fetchone()
@@ -143,7 +147,7 @@ def current() -> Revision | None:
 
 def get(revision_id: int) -> Revision:
     """Uma versão pelo número; KeyError se não existe."""
-    with _reading() as conn:
+    with reading() as conn:
         row = None
         if conn is not None and _has_table(conn):
             row = conn.execute(f"{_COLUMNS} WHERE id = ?", (revision_id,)).fetchone()
@@ -154,7 +158,7 @@ def get(revision_id: int) -> Revision:
 
 def history(limit: int = 50) -> list[Revision]:
     """As versões, da mais nova para a mais antiga."""
-    with _reading() as conn:
+    with reading() as conn:
         if conn is None or not _has_table(conn):
             return []
         rows = conn.execute(f"{_COLUMNS} ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
@@ -184,7 +188,7 @@ def _store(
     data: dict[str, Any], *, source: str, notes: list[str], expected: int | None
 ) -> Revision:
     saved_at = datetime.now(UTC).isoformat(timespec="seconds")
-    with _writing() as conn:
+    with writing() as conn:
         if expected is not None:
             row = conn.execute("SELECT MAX(id) FROM revision").fetchone()
             latest = row[0] or 0

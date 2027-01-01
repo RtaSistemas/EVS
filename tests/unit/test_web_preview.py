@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ pytest.importorskip("httpx", reason="httpx não instalado")
 from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
 from emupipeline.core.hashing import file_sha256  # noqa: E402 — importorskip antes do import
+from emupipeline.web import preview  # noqa: E402 — importorskip antes do import
 from emupipeline.web.runner import JobManager  # noqa: E402 — importorskip antes do import
 from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
 
@@ -45,6 +47,20 @@ class TestLists:
     def test_unknown_folder_key(self, setup: Any) -> None:
         client, _, _ = setup
         assert client.get("/api/imaging/images", params={"folder": "/etc"}).status_code == 400
+
+
+def test_a_latin1_name_does_not_break_the_list(setup: Any) -> None:
+    """Um nome de um HD antigo (não UTF-8) derrubava a lista inteira: "Erro interno do painel"."""
+    client, folder, _ = setup
+    (folder / os.fsdecode(b"lat\xe7.png")).write_bytes(b"x")
+    (folder / "sf2.png").write_bytes(b"x")
+    answer = client.get("/api/imaging/images", params={"folder": "images"})
+    assert answer.status_code == 200 and "sf2.png" in answer.json()["images"]
+    body = b'{"folder": "images", "image": "lat\\udce7.png", "preset": "nitidez_suave"}'
+    answer = client.post(
+        "/api/imaging/preview", content=body, headers={"content-type": "application/json"}
+    )
+    assert answer.status_code == 422 and "UTF-8" in answer.json()["detail"]
 
 
 class TestPreview:
@@ -123,6 +139,53 @@ class TestCacheIsSafe:
         cache = tmp_project / ".cache" / "previews"
         assert [p.name for p in cache.iterdir() if "after" in p.name or "tmp" in p.name] == []
 
+    def test_failed_render_leaves_no_orphan_before(
+        self, setup: Any, programs: Any, fake_magick: Any
+    ) -> None:
+        """Um "antes" sem "depois" ficava no cache para sempre (e contava no limite)."""
+        client, _, tmp_project = setup
+        programs.on("magick", lambda cmd: (1, "", "magick morreu"))
+        assert _preview(client).status_code == 500
+        assert list((tmp_project / ".cache" / "previews").iterdir()) == []
+
+    def test_a_pair_missing_its_before_is_made_again(self, setup: Any) -> None:
+        """Cache com só o "depois": devolvia um "antes" que dava 404."""
+        client, _, tmp_project = setup
+        first = _preview(client).json()
+        (tmp_project / ".cache" / "previews" / first["before"]).unlink()
+        second = _preview(client).json()
+        assert second == first
+        assert client.get(f"/api/imaging/preview/{second['before']}").status_code == 200
+
+    def test_a_pair_missing_its_after_is_made_again(self, setup: Any) -> None:
+        client, _, tmp_project = setup
+        first = _preview(client).json()
+        (tmp_project / ".cache" / "previews" / first["after"]).unlink()
+        assert _preview(client).json() == first
+        assert client.get(f"/api/imaging/preview/{first['after']}").status_code == 200
+
+    def test_pruning_keeps_or_drops_whole_pairs(self, tmp_path: Path) -> None:
+        """Pelo mtime de cada arquivo, o "antes" (mais velho) saía e o "depois" ficava."""
+        import os
+
+        from emupipeline.web import preview
+
+        pairs = preview.CACHE_FILES // 2 + 1
+        for i in range(pairs):
+            ident = f"{i:016x}"
+            for side, mtime in (("before", 1000 + i), ("after", 2000 + i)):
+                f = tmp_path / f"{ident}-{side}.png"
+                f.write_bytes(b"x")
+                os.utime(f, ns=(mtime * 10**9, mtime * 10**9))
+        # O par 0 tem o "antes" mais velho de todos e o "depois" mais novo de todos.
+        newest = 10**6 * 10**9
+        os.utime(tmp_path / f"{0:016x}-after.png", ns=(newest, newest))
+        preview._prune(tmp_path)
+        left = sorted(p.name for p in tmp_path.iterdir())
+        idents = {name[:16] for name in left}
+        assert len(left) == 2 * len(idents) == preview.CACHE_FILES
+        assert f"{0:016x}" in idents and f"{1:016x}" not in idents  # sai o par mais velho
+
     def test_magick_timeout_is_a_clean_error(self, setup: Any, programs: Any) -> None:
         import subprocess
 
@@ -137,3 +200,31 @@ class TestCacheIsSafe:
     def test_nul_byte_is_refused(self, setup: Any) -> None:
         client, _, _ = setup
         assert _preview(client, image="arcade/sf2\x00.png").status_code == 400
+
+
+class TestLongList:
+    def test_the_total_is_told_and_the_filter_reaches_the_rest(
+        self, config_factory, monkeypatch
+    ) -> None:
+        cfg = config_factory()
+        folder = Path(str(cfg.get("paths", "images")))
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("a.png", "b.png", "Zelda.png"):
+            (folder / name).write_bytes(b"x")
+        monkeypatch.setattr(preview, "LIST_LIMIT", 2)
+        assert preview.list_images(cfg, "images") == (["Zelda.png", "a.png"], 3)
+        assert preview.list_images(cfg, "images", " ZEL ") == (["Zelda.png"], 1)
+
+
+def test_a_preset_that_would_clear_everything_says_so(setup: Any, monkeypatch: Any) -> None:
+    """Não é uma falha do ImageMagick: a imagem é de uma cor só."""
+    from emupipeline.core import imaging
+    from emupipeline.core.config import get_config
+
+    def clears(*_args: Any, **_kw: Any) -> None:
+        raise imaging.NothingLeftError("o preset apagaria a imagem inteira")
+
+    monkeypatch.setattr(imaging, "apply", clears)
+    with pytest.raises(preview.PreviewError, match="^Nada para mostrar: o preset") as caught:
+        preview.make_preview(get_config(), "images", "arcade/sf2.png", "logo_transparente")
+    assert caught.value.status == 400

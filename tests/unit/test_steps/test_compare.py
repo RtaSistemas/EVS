@@ -1,7 +1,7 @@
 """
 Testes para FolderComparator (step_compare.py).
 
-Foco em: comparação correta de diretórios, stats, cópia de comuns.
+Foco em: comparação correta de diretórios, stats, e o step só lê (D34).
 """
 
 from __future__ import annotations
@@ -14,12 +14,27 @@ from emupipeline.core.execution_mode import ExecutionMode
 class TestFolderComparatorBasic:
     def test_no_dirs_returns_early(self, config_factory, tmp_project):
         """Sem dir_a/dir_b e sem config, retorna sem crash."""
-        config_factory()
+        config_factory({"compare": {"source_a": "", "source_b": ""}})
         from emupipeline.steps.step_compare import FolderComparator
 
         comparator = FolderComparator()
         comparator.run()  # não deve levantar exceção
         assert comparator.get_stats() == {}
+
+    def test_no_dirs_says_where_to_configure(self, config_factory, tmp_project):
+        """Só o config passa as pastas (painel e terminal): a mensagem não fala em parâmetros."""
+        from unittest.mock import patch
+
+        config_factory({"compare": {"source_a": "", "source_b": ""}})
+        from emupipeline.steps.step_compare import FolderComparator
+
+        comparator = FolderComparator()
+        with patch.object(comparator.logger, "error") as error:
+            comparator.run()
+        msg = error.call_args.args[0]
+        assert "dir_a" not in msg and "parâmetro" not in msg
+        assert "compare.source_a" in msg and "compare.source_b" in msg
+        assert "Configurações" in msg and "emupipeline config set compare.source_a=" in msg
 
     def test_nonexistent_dirs_returns_early(self, config_factory, tmp_project):
         """Diretórios inexistentes retornam sem crash."""
@@ -32,7 +47,7 @@ class TestFolderComparatorBasic:
 
     def test_identical_dirs_all_common(self, config_factory, tmp_project):
         """Dois diretórios com os mesmos arquivos → tudo em common."""
-        config_factory({"compare": {"copy_common": False, "output_dir": "output/common"}})
+        config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
         dir_a = tmp_project / "dir_a"
@@ -52,7 +67,7 @@ class TestFolderComparatorBasic:
 
     def test_exclusive_files_counted(self, config_factory, tmp_project):
         """Arquivos exclusivos de cada diretório são contados corretamente."""
-        config_factory({"compare": {"copy_common": False, "output_dir": "output/common"}})
+        config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
         dir_a = tmp_project / "dir_a2"
@@ -68,77 +83,14 @@ class TestFolderComparatorBasic:
         comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
 
         stats = comparator.get_stats()
-        assert stats["common"] == 1  # sf2.png
+        assert stats["common"] == 0
+        assert stats["different"] == 1  # sf2.png: mesmo nome, conteúdo diferente
         assert stats["only_a"] == 1  # kof97.png
         assert stats["only_b"] == 1  # tekken.png
 
-    def test_copy_common_creates_output_files(self, config_factory, tmp_project):
-        """Com copy_common=True, arquivos comuns são copiados para output_dir."""
-        out_dir = tmp_project / "output" / "common_files"
-        config_factory({"compare": {"copy_common": True, "output_dir": "output/common_files"}})
-        from emupipeline.steps.step_compare import FolderComparator
-
-        dir_a = tmp_project / "dir_copy_a"
-        dir_b = tmp_project / "dir_copy_b"
-        dir_a.mkdir()
-        dir_b.mkdir()
-        (dir_a / "sf2.png").write_bytes(b"common_content")
-        (dir_b / "sf2.png").write_bytes(b"common_content")
-        (dir_a / "kof97.png").write_bytes(b"only_in_a")
-
-        comparator = FolderComparator(mode=ExecutionMode.NORMAL)
-        comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
-
-        assert out_dir.exists()
-        assert (out_dir / "sf2.png").exists()
-        assert (out_dir / "sf2.png").read_bytes() == b"common_content"
-        assert not (out_dir / "kof97.png").exists()
-
-    def test_copy_common_dry_run_does_not_copy(self, config_factory, tmp_project):
-        """Em DRY_RUN, nenhum arquivo é copiado mesmo com copy_common=True."""
-        config_factory({"compare": {"copy_common": True, "output_dir": "output/common_dry"}})
-        from emupipeline.steps.step_compare import FolderComparator
-
-        dir_a = tmp_project / "dir_dry_a"
-        dir_b = tmp_project / "dir_dry_b"
-        dir_a.mkdir()
-        dir_b.mkdir()
-        (dir_a / "sf2.png").write_bytes(b"data")
-        (dir_b / "sf2.png").write_bytes(b"data")
-
-        comparator = FolderComparator(mode=ExecutionMode.DRY_RUN)
-        comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
-
-        out = tmp_project / "output" / "common_dry"
-        assert not out.exists()
-
-    def test_copy_common_removes_existing_output_dir(self, config_factory, tmp_project):
-        """Se output_dir já existe, deve ser removido antes de recriar."""
-        config_factory({"compare": {"copy_common": True, "output_dir": "output/common_existing"}})
-        from emupipeline.steps.step_compare import FolderComparator
-
-        dir_a = tmp_project / "dir_exist_a"
-        dir_b = tmp_project / "dir_exist_b"
-        dir_a.mkdir()
-        dir_b.mkdir()
-        (dir_a / "sf2.png").write_bytes(b"fresh")
-        (dir_b / "sf2.png").write_bytes(b"fresh")
-
-        # Cria o output_dir com arquivo antigo antes de rodar
-        out_dir = tmp_project / "output" / "common_existing"
-        out_dir.mkdir(parents=True)
-        (out_dir / "old_file.txt").write_bytes(b"old")
-
-        comparator = FolderComparator(mode=ExecutionMode.NORMAL)
-        comparator.run(dir_a=str(dir_a), dir_b=str(dir_b))
-
-        # Arquivo antigo deve ter sido removido, novo copiado
-        assert not (out_dir / "old_file.txt").exists()
-        assert (out_dir / "sf2.png").exists()
-
     def test_stats_reset_on_each_run(self, config_factory, tmp_project):
         """Cada chamada a run() produz stats independentes."""
-        config_factory({"compare": {"copy_common": False, "output_dir": "output/common"}})
+        config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
         dir_a = tmp_project / "dir_reset_a"
@@ -154,72 +106,46 @@ class TestFolderComparatorBasic:
         assert comparator.get_stats()["common"] == 0
 
 
-class TestSafeOutputDir:
-    """compare.output_dir é apagada e recriada: só dentro do base_dir (WO-001 T1)."""
+class TestOnlyReads:
+    """D34: o step só compara. Não copia, não cria pasta e não apaga nada, em nenhum modo."""
 
-    def _dirs(self, tmp_project):
-        a = tmp_project / "a"
-        b = tmp_project / "b"
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_nothing_is_written_but_the_report_and_the_log(self, config_factory, tmp_project, mode):
+        from emupipeline.core.execution_mode import AuditReport
+        from emupipeline.steps.step_compare import FolderComparator
+
+        cfg = config_factory()
+        a, b = tmp_project / "a", tmp_project / "b"
         (a / "sub").mkdir(parents=True)
         b.mkdir()
         (a / "sub" / "deep.bin").write_bytes(b"deep")
         (b / "deep.bin").write_bytes(b"deep")
-        return a, b
+        ours = {cfg.schema.paths.output_reports, cfg.schema.paths.output_logs}
 
-    def test_file_in_subfolder_is_copied(self, config_factory, tmp_project):
-        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
-        from emupipeline.steps.step_compare import FolderComparator
+        def seen():
+            files = {p: p.read_bytes() if p.is_file() else None for p in tmp_project.rglob("*")}
+            return {p: d for p, d in files.items() if not ours & {p, *p.parents}}
 
-        a, b = self._dirs(tmp_project)
-        FolderComparator().run(dir_a=str(a), dir_b=str(b))
-        assert (tmp_project / "output" / "common" / "deep.bin").read_bytes() == b"deep"
-
-    def test_failed_copy_keeps_old_output(self, config_factory, tmp_project):
-        from unittest.mock import patch
-
-        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
-        from emupipeline.steps.step_compare import FolderComparator
-
-        a, b = self._dirs(tmp_project)
-        out = tmp_project / "output" / "common"
-        out.mkdir(parents=True)
-        (out / "old.txt").write_text("antigo", encoding="utf-8")
-        with (
-            patch("emupipeline.steps.step_compare.shutil.copy2", side_effect=OSError("disco")),
-            pytest.raises(OSError),
-        ):
-            FolderComparator().run(dir_a=str(a), dir_b=str(b))
-        assert (out / "old.txt").read_text(encoding="utf-8") == "antigo"
-        assert not [p for p in out.parent.iterdir() if p.name.startswith((".txn_", ".old_"))]
+        before = seen()
+        step = FolderComparator(mode=mode, audit=AuditReport())
+        step.run(dir_a=str(a), dir_b=str(b))
+        assert step.get_stats()["common"] == 1
+        now = seen()
+        assert {p for p in {*now, *before} if now.get(p, 0) != before.get(p, 0)} == set()
+        assert step.meta.destructive is False
 
     def test_second_run_does_not_accumulate_stats(self, config_factory, tmp_project):
-        config_factory({"compare": {"copy_common": False}})
+        config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
-        a, b = self._dirs(tmp_project)
+        a, b = tmp_project / "a", tmp_project / "b"
+        for folder in (a, b):
+            folder.mkdir()
+            (folder / "x.bin").write_bytes(b"1")
         comparator = FolderComparator()
         comparator.run(dir_a=str(a), dir_b=str(b))
         comparator.run(dir_a=str(a), dir_b=str(b))
         assert comparator.get_stats()["common"] == 1
-
-
-class TestAuditMode:
-    def test_audit_records_dir_replacement_and_writes_nothing(self, config_factory, tmp_project):
-        from emupipeline.core.execution_mode import AuditReport
-        from emupipeline.steps.step_compare import FolderComparator
-
-        config_factory({"compare": {"copy_common": True, "output_dir": "output/common"}})
-        a = tmp_project / "a"
-        b = tmp_project / "b"
-        a.mkdir()
-        b.mkdir()
-        (a / "x.bin").write_bytes(b"1")
-        (b / "x.bin").write_bytes(b"1")
-        report = AuditReport()
-        FolderComparator(mode=ExecutionMode.AUDIT, audit=report).run(dir_a=str(a), dir_b=str(b))
-        (entry,) = report.entries()
-        assert entry.action == "replace_dir"
-        assert not (tmp_project / "output" / "common").exists()
 
 
 def test_kept_originals_are_not_compared(config_factory, tmp_project):
@@ -236,3 +162,191 @@ def test_kept_originals_are_not_compared(config_factory, tmp_project):
     step = FolderComparator()
     step.run(dir_a=str(a), dir_b=str(b))
     assert step.get_stats()["common"] == 1
+
+
+class TestContent:
+    """O nome igual não basta: o conteúdo decide."""
+
+    def _tree(self, root, files):
+        for name, data in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
+        return str(root)
+
+    def _run(self, config_factory, tmp_project, a, b, mode=ExecutionMode.NORMAL):
+        config_factory()
+        from unittest.mock import patch
+
+        from emupipeline.steps.step_compare import FolderComparator
+
+        step = FolderComparator(mode=mode)
+        dirs = self._tree(tmp_project / "a", a), self._tree(tmp_project / "b", b)
+        with (
+            patch.object(step.logger, "warning") as warning,
+            patch.object(step.logger, "info") as info,
+            patch.object(step.logger, "log") as log,
+        ):
+            step.run(*dirs)
+        said = [str(c.args[0]) for c in (*warning.call_args_list, *info.call_args_list)]
+        said += [str(c.args[1]) for c in log.call_args_list]
+        return step, "\n".join(said)
+
+    @pytest.mark.parametrize("other", [b"AB", b"outro tamanho"])
+    def test_same_name_other_content_is_not_common(self, config_factory, tmp_project, other):
+        step, said = self._run(config_factory, tmp_project, {"j.rom": b"AA"}, {"j.rom": other})
+        stats = step.get_stats()
+        assert (stats["common"], stats["different"]) == (0, 1)
+        assert "conteúdo diferente" in said and "j.rom" in said
+
+    def test_repeated_names_are_all_compared(self, config_factory, tmp_project):
+        """Antes: só o primeiro j.rom de A contava."""
+        step, _ = self._run(
+            config_factory,
+            tmp_project,
+            {"1/j.rom": b"velho", "2/j.rom": b"igual", "3/j.rom": b"mais1"},
+            {"j.rom": b"igual", "x/j.rom": b"mais1", "y/j.rom": b"nada!"},
+        )
+        stats = step.get_stats()
+        assert (stats["common"], stats["different"]) == (2, 1)
+
+    def test_the_same_file_twice_counts_twice(self, config_factory, tmp_project):
+        step, _ = self._run(
+            config_factory, tmp_project, {"1/j.rom": b"x", "2/j.rom": b"x"}, {"j.rom": b"x"}
+        )
+        assert step.get_stats()["common"] == 2
+
+    def test_only_the_other_side_differs(self, config_factory, tmp_project):
+        step, _ = self._run(
+            config_factory, tmp_project, {"j.rom": b"x"}, {"j.rom": b"x", "2/j.rom": b"y"}
+        )
+        stats = step.get_stats()
+        assert (stats["common"], stats["different"]) == (1, 1)
+
+    def test_exclusive_files_are_named(self, config_factory, tmp_project):
+        a = {f"a{n:02}.rom": b"1" for n in range(17)}
+        step, said = self._run(config_factory, tmp_project, a, {"b.rom": b"2"})
+        assert "a00.rom" in said and "a14.rom" in said and "e mais 2" in said and "b.rom" in said
+        assert "a15.rom" not in said
+        text = step.last_file_report.read_text(encoding="utf-8-sig")
+        assert "a16.rom" in text and "b.rom" in text  # todos no relatório
+
+    def test_unreadable_file_is_an_error_not_a_difference(
+        self, config_factory, tmp_project, monkeypatch
+    ):
+        from emupipeline.steps import step_compare
+
+        def fail(path):
+            raise OSError("disco")
+
+        monkeypatch.setattr(step_compare, "file_sha256", fail)
+        step, _ = self._run(config_factory, tmp_project, {"j.rom": b"x"}, {"j.rom": b"y"})
+        stats = step.get_stats()
+        assert stats["error"] == 1 and stats["different"] == 0
+
+    def test_same_content_with_another_name(self, config_factory, tmp_project):
+        """Aparecia como "só em A" e "só em B": quem apagasse B achava que perdia o jogo."""
+        nfc, nfd = "a\u00e7\u00e3o.zip", "ac\u0327a\u0303o.zip"  # o mesmo texto na tela
+        step, said = self._run(
+            config_factory,
+            tmp_project,
+            {"um.zip": b"jogo", nfc: b"acento", "igual.zip": b"igual", "so.zip": b"aaaa"},
+            {"dois.zip": b"jogo", nfd: b"acento", "igual.zip": b"igual", "copia.zip": b"igual"},
+        )
+        stats = step.get_stats()
+        assert (stats["common"], stats["renamed"]) == (1, 3)
+        assert (stats["only_a"], stats["only_b"]) == (1, 0)
+        assert "Mesmo conteúdo, outro nome (3)" in said and "um.zip = dois.zip" in said
+        assert "copia.zip = igual.zip" in said
+        text = step.last_file_report.read_text(encoding="utf-8-sig")
+        assert f"em B: {tmp_project / 'b' / 'dois.zip'}" in text
+
+    def test_the_different_one_says_where_the_other_is(self, config_factory, tmp_project):
+        step, _ = self._run(
+            config_factory,
+            tmp_project,
+            {"1/j.rom": b"velho", "2/j.rom": b"igual"},
+            {"j.rom": b"igual"},
+        )
+        text = step.last_file_report.read_text(encoding="utf-8-sig")
+        assert f"em B, com outro conteúdo: {tmp_project / 'b' / 'j.rom'}" in text
+
+    def test_verdict_when_nothing_differs(self, config_factory, tmp_project):
+        _, said = self._run(config_factory, tmp_project, {"j.rom": b"x"}, {"2/j.rom": b"x"})
+        assert "As duas pastas têm os mesmos arquivos." in said
+
+    def test_what_is_not_read_is_told(self, config_factory, tmp_project):
+        (tmp_project / "a").mkdir()
+        (tmp_project / "a" / "quebrado.zip").symlink_to("nada")
+        _, said = self._run(config_factory, tmp_project, {".oculta/x": b"1"}, {"j.rom": b"x"})
+        assert "Pastas não lidas: .oculta (oculta)" in said
+        assert "Links quebrados, não comparados: quebrado.zip" in said
+
+    def test_unreadable_when_looking_for_another_name(
+        self, config_factory, tmp_project, monkeypatch
+    ):
+        from emupipeline.steps import step_compare
+
+        def fail(path):
+            raise OSError("disco")
+
+        monkeypatch.setattr(step_compare, "file_sha256", fail)
+        step, _ = self._run(config_factory, tmp_project, {"a.rom": b"x"}, {"b.rom": b"y"})
+        assert step.get_stats()["error"] == 2
+
+
+class TestWrongFolders:
+    """Terminavam com ✓ e uma conta sem sentido."""
+
+    def _error(self, config_factory, a, b):
+        from unittest.mock import patch
+
+        from emupipeline.steps.step_compare import FolderComparator
+
+        config_factory()
+        step = FolderComparator()
+        with patch.object(step.logger, "error") as error:
+            step.run(str(a), str(b))
+        assert step.get_stats() == {}
+        return error.call_args.args[0]
+
+    def test_same_folder(self, config_factory, tmp_path):
+        (tmp_path / "a").mkdir()
+        (tmp_path / "link").symlink_to(tmp_path / "a")
+        assert "a mesma pasta" in self._error(config_factory, tmp_path / "a", tmp_path / "link")
+
+    def test_one_inside_the_other(self, config_factory, tmp_path):
+        (tmp_path / "a").mkdir()
+        assert "dentro da outra" in self._error(config_factory, tmp_path, tmp_path / "a")
+        assert "dentro da outra" in self._error(config_factory, tmp_path / "a", tmp_path)
+
+    def test_says_which_is_not_a_folder(self, config_factory, tmp_path):
+        (tmp_path / "f").write_text("x")
+        told = self._error(config_factory, tmp_path / "f", tmp_path)
+        assert str(tmp_path / "f") in told and "compare.source_a" in told
+        told = self._error(config_factory, tmp_path, tmp_path / "nada")
+        assert str(tmp_path / "nada") in told and "compare.source_b" in told
+
+    def test_both_empty(self, config_factory, tmp_path, caplog):
+        from unittest.mock import patch
+
+        from emupipeline.steps.step_compare import FolderComparator
+
+        config_factory()
+        (tmp_path / "a").mkdir()
+        (tmp_path / "b").mkdir()
+        step = FolderComparator()
+        with patch.object(step.logger, "warning") as warning:
+            step.run(str(tmp_path / "a"), str(tmp_path / "b"))
+        assert "As duas pastas estão vazias." in warning.call_args.args[0]
+
+    def test_cancelled_says_nothing_about_the_rest(self, config_factory, tmp_path, monkeypatch):
+        from emupipeline.steps.step_compare import FolderComparator
+
+        config_factory()
+        for side in "ab":
+            (tmp_path / side).mkdir()
+            (tmp_path / side / f"{side}.rom").write_bytes(b"x")
+        monkeypatch.setattr(FolderComparator, "cancelled", property(lambda self: True))
+        step = FolderComparator()
+        step.run(str(tmp_path / "a"), str(tmp_path / "b"))
+        assert set(step.get_stats().values()) == {0}

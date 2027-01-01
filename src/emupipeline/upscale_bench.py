@@ -20,14 +20,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from emupipeline.core import imaging
+from emupipeline.core import imaging, limits
 from emupipeline.core.exec import run as run_program
 from emupipeline.core.paths import walk_files
 from emupipeline.steps.step_upscale import (
     IMAGE_EXTS,
     INSTALL_HINT,
     available_models,
+    device_options,
     model_problem,
+    models_folder,
     upscayl_command,
 )
 from emupipeline.tools.locate import binary_path, installed_data_dir
@@ -48,6 +50,8 @@ class _Bench:
     models_dir: Path
     scale: int
     work: Path
+    timeout: float | None  # segundos por imagem (upscale.timeout_min)
+    device: dict[str, str]  # gpu e jobs de upscale (os mesmos do step)
 
 
 def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]:
@@ -56,22 +60,28 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
     info = imaging.identify(img)
     run_dir = Path(tempfile.mkdtemp(prefix=f"{model}-{tile}-", dir=work))  # nomes únicos
     small = run_dir / "small.png"
-    imaging.run_magick(
-        [imaging.file_arg(img) + "[0]", "-resize", f"{100 / scale:.4f}%", f"png:{small}"]
-    )
+    imaging.resize(img.resolve(), small, f"{100 / scale:.4f}%")
     out = run_dir / "up.png"
     cmd = upscayl_command(
-        binary, small, out, model=model, models_dir=models_dir, scale=scale, fmt="png", tile=tile
+        binary,
+        small,
+        out,
+        model=model,
+        models_dir=models_dir,
+        scale=scale,
+        fmt="png",
+        tile=tile,
+        **bench.device,
     )
     started = time.monotonic()
-    result = run_program(cmd, timeout=1800)
+    result = run_program(cmd, timeout=bench.timeout)
     seconds = time.monotonic() - started
     if result.returncode != 0 or not out.is_file():
-        raise imaging.ImagingError(f"upscayl-bin falhou em {img.name}: {result.stdout[-200:]}")
+        # O upscayl-bin escreve o erro no stderr (o stdout é só o andamento).
+        why = (result.stderr or "").strip() or (result.stdout or "").strip()
+        raise imaging.ImagingError(f"upscayl-bin falhou em {img.name}: {why[-200:]}")
     same = run_dir / "same.png"
-    imaging.run_magick(
-        [imaging.file_arg(out), "-resize", f"{info.width}x{info.height}!", f"png:{same}"]
-    )
+    imaging.resize(out, same, f"{info.width}x{info.height}!")
     return seconds, imaging.rmse(same, img.resolve())
 
 
@@ -95,7 +105,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
             print(problem, file=sys.stderr)
             return 1
     src = Path(str(cfg.get("paths", "images") or ""))
-    images = [p for p in walk_files(src) if p.suffix.lower() in IMAGE_EXTS][: args.images]
+    found = [p for p in walk_files(src) if p.suffix.lower() in IMAGE_EXTS]
+    images = found[: args.images]
     if not images:
         print(f"Nenhuma imagem em {src} (paths.images).", file=sys.stderr)
         return 1
@@ -103,9 +114,18 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
     tiles = [int(t) for t in args.tiles.split(",")]
 
     rows: list[dict[str, str]] = []
+    print(
+        f"{len(images)} de {len(found)} imagem(ns): {', '.join(p.name for p in images)}  "
+        "(--images muda quantas)"
+    )
     print(f"\n{'Modelo':<30} {'tile':>5} {'s/imagem':>9} {'RMSE':>8}")
-    with tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp:
-        bench = _Bench(binary, models_dir, scale, Path(tmp))
+    with (
+        tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp,
+        models_folder(models_dir) as usable,
+    ):
+        bench = _Bench(
+            binary, usable, scale, Path(tmp), limits.seconds(up.timeout_min), device_options(up)
+        )
         for model in models:
             for tile in tiles:
                 try:
@@ -124,6 +144,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
                         "rmse": f"{err:.5f}",
                     }
                 )
+    if not rows:
+        print("Nenhum modelo funcionou (motivos acima); sem relatório.", file=sys.stderr)
+        return 1
     reports = Path(str(cfg.get("paths", "output_reports")))
     reports.mkdir(parents=True, exist_ok=True)
     report = reports / f"upscale-bench-{datetime.now():%Y%m%d-%H%M%S}.csv"

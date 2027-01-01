@@ -41,7 +41,7 @@ class TestContext:
 
     def test_step_threads_property(self, config_factory: Any) -> None:
         config_factory()
-        step = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
+        step = make_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, None)
         assert step.threads == 2
         with run_overrides(threads=5):
             assert step.threads == 5
@@ -50,12 +50,12 @@ class TestContext:
 class TestHelpers:
     def test_sort_and_dedupe(self, config_factory: Any) -> None:
         config_factory()
-        order = sort_steps([_cls("kpi_report"), _cls("dat_split"), _cls("kpi_report")])
-        assert [c.meta.id for c in order] == ["dat_split", "kpi_report"]
+        order = sort_steps([_cls("compare_folders"), _cls("dat_split"), _cls("compare_folders")])
+        assert [c.meta.id for c in order] == ["dat_split", "compare_folders"]
 
     def test_make_step_passes_only_accepted_args(self, config_factory: Any) -> None:
         config_factory()
-        kpi = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
+        kpi = make_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, None)
         assert kpi._mode == ExecutionMode.DRY_RUN
 
 
@@ -64,7 +64,7 @@ class TestPipeline:
         config_factory()
         seen: list[str] = []
         p = Pipeline(
-            [_cls("kpi_report")], ExecutionMode.DRY_RUN, on_step=lambda s: seen.append(s.state)
+            [_cls("compare_folders")], ExecutionMode.DRY_RUN, on_step=lambda s: seen.append(s.state)
         )
         result = p.run()
         assert result.status == "done"
@@ -78,7 +78,9 @@ class TestPipeline:
             self.logger.error("igir não encontrado")
 
         with patch.object(_cls("dat_split"), "run", boom):
-            result = Pipeline([_cls("dat_split"), _cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+            result = Pipeline(
+                [_cls("dat_split"), _cls("compare_folders")], ExecutionMode.DRY_RUN
+            ).run()
         assert [s.state for s in result.steps] == ["error", "cancelled"]
         assert result.steps[0].error == "igir não encontrado"
         assert result.status == "failed"
@@ -93,7 +95,9 @@ class TestPipeline:
 
         with patch.object(_cls("dat_split"), "run", side_effect=RuntimeError("x")):
             result = Pipeline(
-                [_cls("dat_split"), _cls("kpi_report")], ExecutionMode.DRY_RUN, decide_continue=ask
+                [_cls("dat_split"), _cls("compare_folders")],
+                ExecutionMode.DRY_RUN,
+                decide_continue=ask,
             ).run()
         assert asked == ["dat_split"]
         assert result.steps[1].state == "done"
@@ -102,7 +106,7 @@ class TestPipeline:
         config_factory()
         cancel = threading.Event()
         cancel.set()
-        result = Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN, cancel=cancel).run()
+        result = Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN, cancel=cancel).run()
         assert result.status == "cancelled"
         assert result.steps[0].state == "cancelled"
 
@@ -110,19 +114,22 @@ class TestPipeline:
         self, config_factory: Any, tmp_project: Any
     ) -> None:
         config_factory()
-        p = Pipeline([_cls("kpi_report")], ExecutionMode.AUDIT)
+        p = Pipeline([_cls("compare_folders")], ExecutionMode.AUDIT)
         assert isinstance(p.audit, AuditReport)
         result = p.run()
         assert "audit_report.html" in result.reports
 
-    def test_given_dat_is_used(self, config_factory: Any, sample_dat: Any) -> None:
+    def test_given_dat_is_used(
+        self, config_factory: Any, sample_dat: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         config_factory()
         from emupipeline.core.dat_manager import DatMaster
 
-        result = Pipeline(
-            [_cls("validate_roms")], ExecutionMode.DRY_RUN, dat=DatMaster(sample_dat)
-        ).run()
-        assert result.steps[0].stats.get("dat_total") == 4
+        step, seen = _cls("generate_metadata"), []
+        monkeypatch.setattr(step, "run", lambda self, dat=None, **kw: seen.append(dat))
+        dat = DatMaster(sample_dat)
+        Pipeline([step], ExecutionMode.DRY_RUN, dat=dat).run()
+        assert seen == [dat]
 
     def test_no_reports_folder(self, config_factory: Any) -> None:
         config_factory()
@@ -140,6 +147,51 @@ class TestPipeline:
         p = Pipeline([], ExecutionMode.DRY_RUN)
         assert p._export(Broken()) == []
 
+    def test_report_value_error_is_logged_not_raised(self, config_factory: Any) -> None:
+        config_factory()
+
+        class Broken:
+            def export_json(self, path: Any) -> None:
+                raise UnicodeEncodeError("utf-8", "\udce9", 0, 1, "surrogates not allowed")
+
+        p = Pipeline([], ExecutionMode.DRY_RUN)
+        with patch.object(p.log, "warning") as warn:
+            assert p._export(Broken()) == []
+        (msg,) = warn.call_args.args
+        assert msg.startswith("Não foi possível gravar relatórios em ")
+        assert "surrogates not allowed" in msg
+
+    def test_audit_with_a_non_utf8_name_finishes(
+        self, config_factory: Any, tmp_project: Any
+    ) -> None:
+        """Um nome latin-1 no relatório de auditoria fazia Pipeline.run() levantar."""
+        import json
+        import os
+
+        from emupipeline.core.step_interface import StepMeta
+
+        config_factory()
+
+        class Dummy:
+            meta = StepMeta("d", "D", "g", "d", pipeline_order=1)
+
+            def __init__(self, mode: Any = None, audit: Any = None) -> None:
+                self.audit = audit
+
+            def run(self) -> None:
+                self.audit.record(step="d", action="x", source=os.fsdecode(b"/x/caf\xe9.png"))
+
+            def get_stats(self) -> dict[str, int]:
+                return {}
+
+        result = Pipeline([Dummy], ExecutionMode.AUDIT).run()
+        assert result.status == "done"
+        assert {"audit_report.json", "audit_report.html"} <= set(result.reports)
+        data = json.loads(
+            (tmp_project / "output" / "reports" / "audit_report.json").read_text(encoding="utf-8")
+        )
+        assert data["operations"][0]["source"] == "/x/caf\\xe9.png"
+
 
 class TestCliFunctions:
     def test_run_pipeline_returns_result(self, config_factory: Any) -> None:
@@ -147,19 +199,27 @@ class TestCliFunctions:
         from emupipeline.cli import _run_pipeline
 
         result = _run_pipeline(
-            mode=ExecutionMode.DRY_RUN, stop_on_error=False, skip_steps={1, 2, 5, 6, 8, 9, 12}
+            mode=ExecutionMode.DRY_RUN,
+            stop_on_error=False,
+            skip_steps={
+                "dat_split",
+                "rom_manager",
+                "organize_images",
+                "convert_webp",
+                "optimize_videos",
+                "compress_roms",
+            },
         )
-        assert [s.id for s in result.steps] == ["kpi_report"]
+        assert [s.id for s in result.steps] == ["generate_metadata"]
 
-    def test_step_by_number_prints_summary(self, config_factory: Any, capsys: Any) -> None:
+    def test_one_step_prints_summary(self, config_factory: Any, capsys: Any) -> None:
         config_factory()
-        from emupipeline.cli import _run_step_by_number
+        from emupipeline.cli import _run_step
 
-        result = _run_step_by_number(10, ExecutionMode.DRY_RUN, threads=3)
-        assert result is not None and result.status == "done"
+        result = _run_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, threads=3)
+        assert result.status == "done"
         out = capsys.readouterr().out
-        assert "Relatório KPI" in out and "concluída" in out
-        assert _run_step_by_number(999, ExecutionMode.DRY_RUN) is None
+        assert "Comparar duas pastas" in out and "concluída" in out
 
     def test_full_pipeline_aborts_on_missing_tools(self, config_factory: Any) -> None:
         config_factory()
@@ -188,7 +248,7 @@ class TestCliFunctions:
         ):
             result = run_full_pipeline(ExecutionMode.DRY_RUN, AuditReport())
         ask.assert_called_once()
-        assert result is not None and result.status == "failed"
+        assert result.status == "failed"
 
 
 def _fake_file_run(self: Any, **kw: Any) -> None:
@@ -201,13 +261,51 @@ def _fake_file_run(self: Any, **kw: Any) -> None:
     self.end_files()
 
 
+def _cancel_midway(self: Any, **kw: Any) -> None:
+    """run() que recebe o cancelamento depois do primeiro arquivo (como o botão do painel)."""
+    from pathlib import Path
+
+    self.begin_files(3)
+    for name in ("a", "b", "c"):
+        if self.cancelled:
+            break
+        self.record_file(Path(f"/x/{name}.mkv"), "processed")
+        self.context.cancel.set()
+    self.end_files()
+
+
+class TestCancelDuringAStep:
+    def test_the_step_sees_the_pipeline_cancel_and_ends_cancelled(
+        self, config_factory: Any
+    ) -> None:
+        config_factory()
+        cancel = threading.Event()
+        with patch.object(_cls("compare_folders"), "run", _cancel_midway):
+            p = Pipeline(
+                [_cls("compare_folders"), _cls("image_triage")], ExecutionMode.DRY_RUN,
+                cancel=cancel,
+            )  # fmt: skip
+            result = p.run()
+        assert cancel.is_set()
+        assert result.status == "cancelled"
+        assert [s.state for s in result.steps] == ["cancelled", "cancelled"]
+        assert result.steps[0].stats == {"processed": 1}
+        assert result.steps[0].error is None
+
+    def test_a_step_that_finished_before_the_cancel_is_done(self, config_factory: Any) -> None:
+        config_factory()
+        with patch.object(_cls("compare_folders"), "run", _fake_file_run):
+            result = Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN).run()
+        assert result.steps[0].state == "done"
+
+
 class TestProgress:
     def test_progress_labels_savings_and_report(self, config_factory: Any) -> None:
         config_factory()
         progress: list[dict[str, Any]] = []
-        with patch.object(_cls("kpi_report"), "run", _fake_file_run):
+        with patch.object(_cls("compare_folders"), "run", _fake_file_run):
             p = Pipeline(
-                [_cls("kpi_report")],
+                [_cls("compare_folders")],
                 ExecutionMode.NORMAL,
                 on_progress=lambda s: progress.append(dict(s.progress or {})),
             )
@@ -236,9 +334,9 @@ class TestRunContext:
     def test_each_run_has_its_own_id(self, config_factory: Any) -> None:
         config_factory()
         seen: list[Any] = []
-        with patch.object(_cls("kpi_report"), "run", self._spy(seen)):
-            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
-            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+        with patch.object(_cls("compare_folders"), "run", self._spy(seen)):
+            Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN).run()
+            Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN).run()
         assert seen[0][0] != seen[1][0]
 
     def test_steps_of_one_run_share_id_and_config(self, config_factory: Any) -> None:
@@ -246,10 +344,10 @@ class TestRunContext:
         seen: list[Any] = []
         spy = self._spy(seen)
         with (
-            patch.object(_cls("kpi_report"), "run", spy),
+            patch.object(_cls("compare_folders"), "run", spy),
             patch.object(_cls("optimize_videos"), "run", spy),
         ):
-            p = Pipeline([_cls("kpi_report"), _cls("optimize_videos")], ExecutionMode.DRY_RUN)
+            p = Pipeline([_cls("compare_folders"), _cls("optimize_videos")], ExecutionMode.DRY_RUN)
             p.run()
         assert len(seen) == 2
         assert seen[0][0] == seen[1][0] == p.context.run_id
@@ -270,9 +368,11 @@ class TestRunContext:
 
         with (
             patch.object(_cls("optimize_videos"), "run", first),
-            patch.object(_cls("kpi_report"), "run", second),
+            patch.object(_cls("compare_folders"), "run", second),
         ):
-            Pipeline([_cls("optimize_videos"), _cls("kpi_report")], ExecutionMode.DRY_RUN).run()
+            Pipeline(
+                [_cls("optimize_videos"), _cls("compare_folders")], ExecutionMode.DRY_RUN
+            ).run()
         assert seen[0] is seen[1]
         assert seen[0] is not cfg_module.get_config().schema  # o reload criou outro schema
 
@@ -285,7 +385,7 @@ class TestRunContext:
 
     def test_step_outside_pipeline_gets_a_context(self, config_factory: Any) -> None:
         config_factory()
-        step = make_step(_cls("kpi_report"), ExecutionMode.DRY_RUN, None)
+        step = make_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, None)
         assert step.context.base_dir == step.config.base_dir
         assert step.context.section("global").threads == 2
 
@@ -303,8 +403,8 @@ class TestStepConfigComesFromRun:
             cfg_module.reload_config()  # outro objeto para as próximas execuções
             seen.append(self.config)
 
-        with patch.object(_cls("kpi_report"), "run", spy):
-            Pipeline([_cls("kpi_report")], ExecutionMode.DRY_RUN, config=run_cfg).run()
+        with patch.object(_cls("compare_folders"), "run", spy):
+            Pipeline([_cls("compare_folders")], ExecutionMode.DRY_RUN, config=run_cfg).run()
         assert seen == [run_cfg]
         assert cfg_module.get_config() is not run_cfg
 
@@ -344,7 +444,7 @@ class TestStepConfigComesFromRun:
 
         app = config_factory()
         assert active_context() is None
-        assert _cls("kpi_report")().config is app
+        assert _cls("compare_folders")().config is app
 
 
 class TestRunLock:
@@ -357,7 +457,7 @@ class TestRunLock:
         from emupipeline.core.registry import get_all_steps
 
         cfg = config_factory()
-        step_cls = get_all_steps()["kpi_report"]
+        step_cls = get_all_steps()["compare_folders"]
         ran: list[bool] = []
         original = step_cls.run
 
@@ -382,7 +482,7 @@ class TestRunLock:
 
         cfg = config_factory()
         with runlock.hold(cfg.base_dir, "outro terminal"):
-            result = Pipeline([get_all_steps()["kpi_report"]], ExecutionMode[mode]).run()
+            result = Pipeline([get_all_steps()["compare_folders"]], ExecutionMode[mode]).run()
         assert result.status == "done"
 
     def test_the_lock_is_released_after_the_run(self, config_factory) -> None:
@@ -392,6 +492,47 @@ class TestRunLock:
         from emupipeline.core.registry import get_all_steps
 
         cfg = config_factory()
-        Pipeline([get_all_steps()["kpi_report"]], ExecutionMode.NORMAL).run()
+        Pipeline([get_all_steps()["compare_folders"]], ExecutionMode.NORMAL).run()
         with runlock.hold(cfg.base_dir, "depois"):
             pass
+
+
+class TestSequence:
+    """A ordem de execução: a recomendada, ou a que a pessoa escolheu."""
+
+    def test_every_step_has_a_place_that_follows_the_hints(self, config_factory: Any) -> None:
+        """A ordem recomendada nunca gera aviso de ordem."""
+        from emupipeline.core.pipeline import order_warnings
+        from emupipeline.core.registry import autodiscover, get_all_steps
+
+        config_factory()
+        autodiscover()
+        steps = get_all_steps()
+        order = sort_steps(list(steps.values()))
+        assert order_warnings(order) == []
+        assert len({c.meta.place for c in order}) == len(order)  # sem empate
+        for cls in order:
+            assert {h.step for h in cls.meta.after} <= set(steps)
+
+    def test_manual_steps_go_where_they_belong(self, config_factory: Any) -> None:
+        """Antes, ampliar (manual) ia para o fim: depois do WebP e do gamelist."""
+        config_factory()
+        ids = ["generate_metadata", "convert_webp", "upscale_images", "organize_images"]
+        order = [c.meta.id for c in sort_steps([_cls(i) for i in ids])]
+        assert order == ["organize_images", "upscale_images", "convert_webp", "generate_metadata"]
+
+    def test_a_step_without_a_place_uses_the_pipeline_order(self) -> None:
+        from emupipeline.core.step_interface import StepMeta
+
+        assert StepMeta("x", "X", "g", "d", pipeline_order=35).place == 35
+        assert StepMeta("x", "X", "g", "d", pipeline_order=35, position=7).place == 7
+
+    def test_chosen_order_is_kept_and_a_bad_one_is_told(self, config_factory: Any) -> None:
+        config_factory()
+        classes = [_cls("generate_metadata"), _cls("organize_images"), _cls("generate_metadata")]
+        pipe = Pipeline(classes, ExecutionMode.DRY_RUN, keep_order=True)
+        assert [s.id for s in pipe.steps] == ["generate_metadata", "organize_images"]
+        with patch.object(pipe.log, "warning") as warning:
+            pipe.run()
+        (said,) = [c.args[0] for c in warning.call_args_list if "deve vir antes" in c.args[0]]
+        assert said.startswith("Ordem: “Organizar imagens pelo DAT” deve vir antes de “Gerar")

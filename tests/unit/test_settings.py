@@ -137,6 +137,25 @@ class TestDatabase:
             settings.current()
 
 
+class TestWriteFailures:
+    """Falha ao abrir a transação não vira "cannot rollback" e esconde a causa."""
+
+    def test_a_file_that_is_not_a_database_shows_the_real_error(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        db.parent.mkdir(parents=True)
+        db.write_bytes(b"isto nao e um banco sqlite" * 100)
+        with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+            settings.save(_valid(tmp_path), source="cli")
+
+    def test_an_error_inside_the_transaction_rolls_back(self, db: Path, tmp_path: Path) -> None:
+        settings.save(_valid(tmp_path), source="cli")
+        with pytest.raises(settings.Conflict):
+            settings.save(_valid(tmp_path), source="cli", expected=0)
+        with closing(sqlite3.connect(db)) as conn:
+            assert conn.execute("SELECT count(*) FROM revision").fetchone()[0] == 1
+
+
 class TestDetails:
     """O que a mutação mostrou que faltava provar (mutation_gate.sh)."""
 

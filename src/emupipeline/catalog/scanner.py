@@ -8,30 +8,46 @@ modificação da última vez não é lido de novo. Na segunda varredura de um
 disco grande, quase nada é relido.
 
 Arquivos que sumiram desde a última varredura completa saem do catálogo.
-Uma varredura interrompida (Ctrl+C) não remove nada.
+Uma varredura interrompida (Ctrl+C) não remove nada, nem uma que não achou
+arquivo nenhum num volume que já tinha (pasta de rede desmontada).
+
+Uma varredura por catálogo de cada vez (`flock` em `<catalog.db>.lock`): duas ao
+mesmo tempo, do terminal e do painel, apagavam as linhas uma da outra.
 """
 
 from __future__ import annotations
 
+import fcntl
 import os
 import posixpath
 import re
+import stat
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
+from emupipeline.catalog.db import path_from_db, path_to_db
 from emupipeline.catalog.identify import (
     DEFAULT_IGNORE_DIRS,
     DEFAULT_IGNORE_EXTS,
+    INDEX_EXTS,
     FileReport,
     identify,
+    is_cartridge_image,
     kind_of,
+    read_index_refs,
 )
-from emupipeline.catalog.systems import detect_roms_root, system_for_folder
-from emupipeline.catalog.volume import volume_info
+from emupipeline.catalog.systems import (
+    detect_roms_root,
+    roms_folder_inside,
+    system_for_folder,
+)
+from emupipeline.catalog.volume import VolumeInfo, volume_info
+from emupipeline.core.progress import printable
 
 if TYPE_CHECKING:
     import logging
@@ -46,8 +62,49 @@ PROGRESS_EVERY = 500
 PROGRESS_EVERY_S = 60.0
 
 
+BROKEN_LINK = "o destino não existe"
+
+
+def _inside_any(path: Path, trees: list[Path]) -> bool:
+    return any(path.is_relative_to(t) for t in trees)
+
+
 class ScanError(RuntimeError):
     """A varredura não pode começar (pasta inexistente, nome de dispositivo vazio…)."""
+
+
+def _db_file(conn: sqlite3.Connection) -> str:
+    """Caminho do arquivo do banco principal ("" para um banco em memória)."""
+    for row in conn.execute("PRAGMA database_list"):
+        if row[1] == "main":
+            return str(row[2] or "")
+    return ""  # pragma: no mutate — sqlite sempre lista "main"
+
+
+@contextmanager
+def scan_lock(conn: sqlite3.Connection) -> Iterator[None]:
+    """
+    Segura `<catalog.db>.lock` durante a varredura (banco em memória: nada a travar).
+
+    Raises:
+        ScanError: outra varredura deste catálogo está rodando.
+    """
+    db = _db_file(conn)
+    if not db:
+        yield
+        return
+    fd = os.open(f"{db}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ScanError(
+                "Já há outra varredura deste catálogo em andamento (no terminal ou no "
+                "painel). Espere ela terminar e tente de novo."
+            ) from None
+        yield
+    finally:
+        os.close(fd)  # fechar libera o flock
 
 
 def name_matcher(patterns: Iterable[str]) -> Callable[[str], bool]:
@@ -102,7 +159,7 @@ class ScanReport:
     changed: int = 0
     unchanged: int = 0
     removed: int = 0
-    ignored: int = 0
+    retried: int = 0  # tinham dado erro na varredura anterior
     errors: int = 0
     hashed_bytes: int = 0
     total_bytes: int = 0
@@ -110,6 +167,14 @@ class ScanReport:
     by_kind: Counter[str] = field(default_factory=Counter)
     error_samples: list[str] = field(default_factory=list)
     walk_errors: int = 0  # pastas que não deu para ler
+    ignored_by: Counter[str] = field(default_factory=Counter)  # extensão ou motivo → arquivos
+    skipped_dirs: Counter[str] = field(default_factory=Counter)  # nome da pasta → quantas
+    unfollowed: list[tuple[str, str]] = field(default_factory=list)  # link → motivo
+
+    @property
+    def ignored(self) -> int:
+        """Arquivos que a varredura não leu, por qualquer motivo."""
+        return sum(self.ignored_by.values())
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,13 +206,24 @@ class Scanner:
     # ── percurso ──────────────────────────────────────────────────────────
 
     def _system_for(self, relpath: str) -> str | None:
+        """Sistema da pasta; nome que não é UTF-8 é lido como cp1252/Latin-1 (systems)."""
         if self.opts.system:
-            return system_for_folder(self.opts.system, self.opts.aliases)
-        parts = relpath.split("/")
-        return system_for_folder(parts[0], self.opts.aliases) if len(parts) > 1 else None
+            system = system_for_folder(self.opts.system, self.opts.aliases)
+        else:
+            parts = relpath.split("/")
+            if len(parts) < 2:
+                return None
+            system = system_for_folder(parts[0], self.opts.aliases)
+        return printable(system)
 
     def walk(self, root: Path, report: ScanReport) -> Iterator[_Entry]:
-        """Arquivos candidatos dentro de `root`, pulando pastas e extensões ignoradas."""
+        """
+        Arquivos candidatos dentro de `root`, pulando pastas e extensões ignoradas.
+
+        O que fica de fora vai para o relatório. Links são seguidos (jogos no SD), menos
+        os que dão numa pasta que esta varredura já lê: laço, ou o mesmo jogo duas vezes.
+        """
+        trees = [root.resolve()]
         skip_dir = name_matcher(self.opts.ignore_dirs)
         skip_file = name_matcher(self.opts.ignore_files)
 
@@ -157,34 +233,83 @@ class Scanner:
             report.walk_errors += 1
             self._note_error(report, f"{exc.filename}: {exc.strerror or exc}")
 
-        for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable, followlinks=False):
-            dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and not skip_dir(d))
+        for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable, followlinks=True):
+            here = Path(dirpath)
+            entered = []
+            for name in sorted(dirnames):
+                if name.startswith(".") or skip_dir(name):
+                    report.skipped_dirs[printable(name)] += 1
+                elif self._follow(here / name, trees, root, report):
+                    entered.append(name)
+            dirnames[:] = entered
+            tracks = self._cue_tracks(here, filenames)
             for name in sorted(filenames):
-                path = Path(dirpath) / name
-                if (
-                    name.startswith(".")
-                    or path.suffix.lower() in self.opts.ignore_exts
-                    or skip_file(name)
-                ):
-                    report.ignored += 1
+                path = here / name
+                if reason := self._ignored(name, tracks, skip_file):
+                    report.ignored_by[reason] += 1
                     continue
-                try:
-                    st = path.lstat()
-                except OSError as exc:
-                    self._note_error(report, f"{path}: {exc}")
+                st = self._stat(path, trees, root, report)
+                if st is None:
                     continue
-                if path.is_symlink():
-                    report.ignored += 1
-                    continue
+                # Nome em Latin-1 de uma cópia antiga entra também (db.path_to_db).
                 relpath = path.relative_to(root).as_posix()
-                try:
-                    relpath.encode("utf-8")
-                except UnicodeEncodeError:
-                    # Nome gravado em Latin-1 numa cópia antiga: o catálogo guarda UTF-8.
-                    shown = os.fsencode(path).decode("utf-8", "replace")
-                    self._note_error(report, f"{shown}: nome não é UTF-8 válido; renomeie")
-                    continue
                 yield _Entry(path, relpath, st.st_size, st.st_mtime_ns, self._system_for(relpath))
+
+    def _stat(
+        self, path: Path, trees: list[Path], root: Path, report: ScanReport
+    ) -> os.stat_result | None:
+        """O stat de um arquivo a ler; None (e o motivo no relatório) se ele fica de fora."""
+        try:
+            st = path.stat()
+        except OSError as exc:
+            if path.is_symlink():
+                report.unfollowed.append((path.relative_to(root).as_posix(), BROKEN_LINK))
+            else:
+                self._note_error(report, f"{path}: {exc}")
+            return None
+        if not stat.S_ISREG(st.st_mode):
+            # FIFO, soquete, dispositivo: ler um FIFO travaria para sempre.
+            report.ignored_by["especiais"] += 1
+            return None
+        if path.is_symlink() and _inside_any(path.resolve(), trees):
+            report.ignored_by["links repetidos"] += 1
+            return None
+        return st
+
+    def _ignored(self, name: str, tracks: set[str], skip_file: Callable[[str], bool]) -> str | None:
+        """Por que o arquivo fica de fora (extensão ou regra); None: é lido."""
+        if name.startswith("."):
+            return "ocultos"
+        if skip_file(name):
+            return "catalog.ignore_files"
+        ext = PurePath(name).suffix.lower()
+        if ext not in self.opts.ignore_exts or is_cartridge_image(name):
+            return None
+        return None if name.casefold() in tracks else ext
+
+    @staticmethod
+    def _cue_tracks(folder: Path, filenames: list[str]) -> set[str]:
+        """Faixas citadas pelos CUE/GDI da pasta: um .ogg ou .wav delas é parte do jogo."""
+        tracks: set[str] = set()
+        for name in filenames:
+            if PurePath(name).suffix.lower() in INDEX_EXTS and (folder / name).is_file():
+                with suppress(OSError):  # o próprio CUE sai como erro ao ser identificado
+                    refs = read_index_refs(folder / name)
+                    tracks.update(PurePath(r).name.casefold() for r in refs)
+        return tracks
+
+    @staticmethod
+    def _follow(path: Path, trees: list[Path], root: Path, report: ScanReport) -> bool:
+        """Entrar nesta pasta? Num link, só se ele não dá no que já é lido."""
+        if not path.is_symlink():
+            return True
+        target = path.resolve()
+        if _inside_any(target, trees) or any(t.is_relative_to(target) for t in trees):
+            why = f"dá numa pasta que esta varredura já lê: {target}"
+            report.unfollowed.append((path.relative_to(root).as_posix(), why))
+            return False
+        trees.append(target)
+        return True
 
     # ── execução ──────────────────────────────────────────────────────────
 
@@ -198,11 +323,9 @@ class Scanner:
         root = self.opts.root.expanduser().resolve()
         if not root.is_dir():
             raise ScanError(f"Pasta não encontrada: {root}")
+        asked = root
         if self.opts.detect_root and not self.opts.system:
-            found = detect_roms_root(root)
-            if found != root:
-                self.log.info(f"Pasta de ROMs encontrada: {found}")
-            root = found
+            root = self._detect(asked)
 
         report = ScanReport(device=self.opts.device, root=root, dry_run=self.opts.dry_run)
         if self.opts.dry_run:
@@ -212,19 +335,22 @@ class Scanner:
 
         if self.conn is None:
             raise RuntimeError("estado interno inválido: self.conn é None")
-        volume_id = self._prepare_volume(root, report)
-        try:
-            self._scan(root, volume_id, report)
-        except KeyboardInterrupt:
-            report.status = "cancelled"
-            self.conn.commit()
-            self.log.warning("Varredura interrompida. Nada foi removido do catálogo.")
-        except Exception:
-            report.status = "failed"
-            self.conn.commit()
-            raise
-        finally:
-            self._finish(volume_id, report)
+        with scan_lock(self.conn):
+            volume_id = self._prepare_volume(root, report)
+            if root != asked:
+                self._forget_parent(self.conn, asked)
+            try:
+                self._scan(root, volume_id, report)
+            except KeyboardInterrupt:
+                report.status = "cancelled"
+                self.conn.commit()
+                self.log.warning("Varredura interrompida. Nada foi removido do catálogo.")
+            except Exception:
+                report.status = "failed"
+                self.conn.commit()
+                raise
+            finally:
+                self._finish(volume_id, report)
         return report
 
     def _count(self, report: ScanReport, entry: _Entry) -> None:
@@ -255,16 +381,26 @@ class Scanner:
             device_id = conn.execute(
                 "SELECT id FROM device WHERE name = ?", (self.opts.device,)
             ).fetchone()[0]
+            self._migrate_volume_key(conn, device_id, info, root, key)
             conn.execute(
                 "INSERT INTO volume (device_id, key, uuid, label, fs_type, root, system_forced)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(device_id, key) DO UPDATE SET uuid = excluded.uuid,"
                 " label = excluded.label, fs_type = excluded.fs_type, root = excluded.root,"
                 " system_forced = excluded.system_forced",
-                (device_id, key, info.uuid, info.label, info.fs_type, str(root), self.opts.system),
+                (
+                    device_id,
+                    path_to_db(key),
+                    info.uuid,
+                    info.label,
+                    info.fs_type,
+                    path_to_db(str(root)),
+                    self.opts.system,
+                ),
             )
             volume_id: int = conn.execute(
-                "SELECT id FROM volume WHERE device_id = ? AND key = ?", (device_id, key)
+                "SELECT id FROM volume WHERE device_id = ? AND key = ?",
+                (device_id, path_to_db(key)),
             ).fetchone()[0]
             report.scan_id = conn.execute(
                 "INSERT INTO scan (volume_id, started_at, status) VALUES (?, ?, 'running')",
@@ -272,16 +408,73 @@ class Scanner:
             ).lastrowid
         return volume_id
 
-    def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912 — função longa já existente; dividir pede testes por ramo (pendente)
+    def _detect(self, asked: Path) -> Path:
+        """A pasta de ROMs dentro de `asked`, e o aviso de qual foi."""
+        root = detect_roms_root(asked)
+        if root != asked:
+            self.log.info(f"Pasta de ROMs encontrada: {root}")
+        elif other := roms_folder_inside(asked):
+            self.log.warning(
+                f"Há outra pasta de ROMs em {other}, mas {asked} também tem pastas de "
+                f"sistemas, então a varredura é de {asked}. Se os jogos estão só na outra, "
+                "varra a outra."
+            )
+        return root
+
+    def _forget_parent(self, conn: sqlite3.Connection, asked: Path) -> None:
+        """
+        Tira do catálogo uma varredura antiga da pasta de cima.
+
+        Ela tem os mesmos arquivos com o sistema errado ("roms"), e o diff os contaria de
+        novo. Só linhas do catálogo: nenhum arquivo do usuário é tocado.
+        """
+        with conn:
+            gone = conn.execute(
+                "DELETE FROM volume WHERE key = ?"
+                " AND device_id = (SELECT id FROM device WHERE name = ?)",
+                (path_to_db(volume_info(asked).key_for(asked)), self.opts.device),
+            ).rowcount
+        if gone:
+            self.log.info(f"A varredura antiga de {asked} saiu do catálogo (esta a substitui).")
+
+    @staticmethod
+    def _migrate_volume_key(
+        conn: sqlite3.Connection, device_id: int, info: VolumeInfo, root: Path, key: str
+    ) -> None:
+        """
+        Volume gravado com a chave antiga (sem FSROOT) passa para a nova, com as linhas.
+
+        Só quando a chave antiga é desta pasta: montagem na raiz do sistema de arquivos
+        (o caso comum) ou a mesma pasta da última varredura. A chave antiga de um bind
+        mount ou de outro subvolume pode ser de outra pasta: fica como está.
+        """
+        legacy = info.legacy_key_for(root)
+        if legacy is None:
+            return
+        conn.execute(
+            "UPDATE volume SET key = ? WHERE device_id = ? AND key = ? AND (? OR root = ?)"
+            " AND NOT EXISTS (SELECT 1 FROM volume WHERE device_id = ? AND key = ?)",
+            (
+                path_to_db(key),
+                device_id,
+                path_to_db(legacy),
+                info.whole_fs,
+                path_to_db(str(root)),
+                device_id,
+                path_to_db(key),
+            ),
+        )
+
+    def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         conn = self.conn
         if conn is None:
             raise RuntimeError("estado interno inválido: conn é None")
         if report.scan_id is None:
             raise RuntimeError("estado interno inválido: report.scan_id é None")
         existing: dict[str, sqlite3.Row] = {
-            row["relpath"]: row
+            path_from_db(row["relpath"]): row
             for row in conn.execute(
-                "SELECT id, relpath, size, mtime_ns, hash_quality, system FROM file"
+                "SELECT id, relpath, size, mtime_ns, hash_quality, system, error FROM file"
                 " WHERE volume_id = ?",
                 (volume_id,),
             )
@@ -289,15 +482,18 @@ class Scanner:
 
         work: list[tuple[_Entry, int | None]] = []
         unchanged: list[int] = []
+        retried: set[int] = set()
         for entry in self.walk(root, report):
             self._count(report, entry)
             row = existing.get(entry.relpath)
             if row is None:
                 work.append((entry, None))
                 continue
+            # Deu erro da outra vez: tenta de novo (o 7-Zip pode ter sido instalado).
+            failed = bool(row["error"])
             same = row["size"] == entry.size and row["mtime_ns"] == entry.mtime_ns
             upgrade = self.opts.force_full and row["hash_quality"] == "quick"
-            if same and not upgrade and not self.opts.rescan:
+            if same and not upgrade and not self.opts.rescan and not failed:
                 unchanged.append(row["id"])
                 if row["system"] != entry.system:
                     conn.execute(
@@ -305,6 +501,8 @@ class Scanner:
                     )
             else:
                 work.append((entry, row["id"]))
+                if same and failed:
+                    retried.add(row["id"])
 
         report.unchanged = len(unchanged)
         for i in range(0, len(unchanged), 500):
@@ -331,6 +529,8 @@ class Scanner:
                 self._store(volume_id, report.scan_id, entry, result)
                 if old_id is None:
                     report.new += 1
+                elif old_id in retried:
+                    report.retried += 1
                 else:
                     report.changed += 1
                 report.hashed_bytes += result.hashed_bytes
@@ -347,16 +547,39 @@ class Scanner:
                     )
         conn.commit()
 
-        self._prune_and_link(conn, volume_id, report)
+        self._prune_and_link(conn, volume_id, report, existing)
 
-    def _prune_and_link(self, conn: sqlite3.Connection, volume_id: int, report: ScanReport) -> None:
+    def _prune_and_link(
+        self,
+        conn: sqlite3.Connection,
+        volume_id: int,
+        report: ScanReport,
+        existing: dict[str, sqlite3.Row],
+    ) -> None:
         """Tira o que sumiu do volume (se toda pasta foi lida) e liga faixas ao CUE/GDI/M3U."""
+        offline = [
+            link
+            for link, why in report.unfollowed
+            if why == BROKEN_LINK and any(PurePath(r).is_relative_to(link) for r in existing)
+        ]
         with conn:
-            if report.walk_errors:
+            if offline:
+                self.log.warning(
+                    f"Link sem destino: {', '.join(printable(x) for x in offline)}. Se o "
+                    "disco está desligado, monte e varra de novo; se não existe mais, apague o "
+                    "link. Nada foi removido do catálogo nesta varredura."
+                )
+            elif report.walk_errors:
                 # Uma pasta não pôde ser lida: o que "sumiu" pode estar só nela.
                 self.log.warning(
                     f"{report.walk_errors} pasta(s) não puderam ser lidas; nada foi removido "
                     "do catálogo nesta varredura."
+                )
+            elif report.seen == 0 and existing:
+                # Pasta de rede desmontada ou disco fora: a raiz existe, mas está vazia.
+                self.log.warning(
+                    f"A pasta {report.root} está vazia, mas o catálogo tinha arquivos dela; "
+                    "nada foi removido. Confira se o disco ou a pasta de rede está montado."
                 )
             else:
                 report.removed = conn.execute(
@@ -377,7 +600,7 @@ class Scanner:
             raise RuntimeError("estado interno inválido: conn é None")
         values: dict[str, Any] = {
             "volume_id": volume_id,
-            "relpath": entry.relpath,
+            "relpath": path_to_db(entry.relpath),
             "system": entry.system,
             "size": entry.size,
             "mtime_ns": entry.mtime_ns,
@@ -387,7 +610,7 @@ class Scanner:
             "fingerprint": result.fingerprint,
             "hash_quality": result.hash_quality,
             "scan": scan_id,
-            "error": result.error,
+            "error": printable(result.error) if result.error else None,
         }
         conn.execute(
             "INSERT INTO file (volume_id, relpath, system, size, mtime_ns, kind, crc32, sha1,"
@@ -402,20 +625,24 @@ class Scanner:
             values,
         )
         file_id = conn.execute(
-            "SELECT id FROM file WHERE volume_id = ? AND relpath = ?", (volume_id, entry.relpath)
+            "SELECT id FROM file WHERE volume_id = ? AND relpath = ?",
+            (volume_id, path_to_db(entry.relpath)),
         ).fetchone()[0]
         conn.execute("DELETE FROM member WHERE file_id = ?", (file_id,))
         conn.execute("DELETE FROM file_ref WHERE file_id = ?", (file_id,))
         if result.members:
             conn.executemany(
                 "INSERT INTO member (file_id, name, size, crc32, sha1) VALUES (?, ?, ?, ?, ?)",
-                [(file_id, m.name, m.size, m.crc32, m.sha1) for m in result.members],
+                [(file_id, path_to_db(m.name), m.size, m.crc32, m.sha1) for m in result.members],
             )
         if result.refs:
             base = posixpath.dirname(entry.relpath)
             conn.executemany(
                 "INSERT INTO file_ref (file_id, ref_relpath) VALUES (?, ?)",
-                [(file_id, posixpath.normpath(posixpath.join(base, ref))) for ref in result.refs],
+                [
+                    (file_id, path_to_db(posixpath.normpath(posixpath.join(base, ref))))
+                    for ref in result.refs
+                ],
             )
 
     def _finish(self, volume_id: int, report: ScanReport) -> None:

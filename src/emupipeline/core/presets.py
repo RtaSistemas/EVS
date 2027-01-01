@@ -74,6 +74,21 @@ def _per_channel(args: list[str], on: bool) -> list[str]:
     return ["-channel", "RGB", *args, "+channel"] if on else args
 
 
+def _transparent(v: dict[str, Any]) -> list[str]:
+    """
+    Fundo `color` → transparente, só o que encosta na borda da imagem.
+
+    O branco de dentro (letras, olhos de um desenho) é do logo e fica; `inside` tira a
+    cor da imagem inteira. Um contorno de 1 pixel liga os cantos: um ponto de partida basta.
+    """
+    fuzz = ["-fuzz", f"{_g(v['fuzz'])}%"]
+    if v["inside"]:
+        return [*fuzz, "-transparent", v["color"]]
+    ring = ["-alpha", "set", "-compose", "Copy", "-bordercolor", v["color"], "-border", "1"]
+    clear = ["-fill", "none", "-floodfill", "+0+0", v["color"]]
+    return [*ring, *fuzz, *clear, "-shave", "1x1", "-compose", "Over"]
+
+
 _FIT = {"inside": ">", "cover": "^", "exact": "!"}
 
 OPERATIONS: dict[str, Operation] = {
@@ -147,10 +162,11 @@ OPERATIONS: dict[str, Operation] = {
         ),
         Operation(
             "transparent",
-            lambda v: ["-fuzz", f"{_g(v['fuzz'])}%", "-transparent", v["color"]],
+            _transparent,
             (
                 Param("color", str, "white", choices=("white", "black")),
                 Param("fuzz", float, 5, 0, 50),
+                Param("inside", bool, False),
             ),
         ),
         Operation(
@@ -196,11 +212,16 @@ class Chain:
 
     steps: tuple[tuple[str, tuple[tuple[str, Any], ...]], ...] = field(default=())
 
-    def args(self) -> list[str]:
-        """Argumentos do `magick`, na ordem das operações."""
+    def has(self, *names: str) -> bool:
+        """A cadeia tem alguma destas operações?"""
+        return any(name in names for name, _ in self.steps)
+
+    def args(self, *, without: str | None = None) -> list[str]:
+        """Argumentos do `magick`, na ordem das operações (menos a operação `without`)."""
         out: list[str] = []
         for name, values in self.steps:
-            out += OPERATIONS[name].build(dict(values))
+            if name != without:
+                out += OPERATIONS[name].build(dict(values))
         return out
 
 
@@ -243,51 +264,34 @@ BUILTIN: dict[str, list[Any]] = {
     "nitidez_upscale": [{"unsharp": {"sigma": 1.0, "amount": 1.0, "threshold": 0.02}}],
     "pixel_art": [{"nearest_scale": {"factor": 2}}],
     "logo_transparente": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}}, "strip"],
-    # Restauração (T12): cadeias escolhidas medindo o erro (RMSE) contra a imagem
-    # limpa em imagens estragadas de propósito (tests/integration/test_presets_real.py).
+    # Restauração: escolhidas pelo erro contra a imagem limpa, em arte real estragada de
+    # propósito (docs/EVIDENCE.md, step image_presets) e em desenhos (test_presets_real.py).
     # Contraste POR CANAL tira a dominante amarela; white-balance e wavelet pioravam.
-    # deskew saiu do scan_antigo: numa imagem reta ele gira ~0,2° e aumenta a tela
+    # despeckle, não mediana: ela apagava o detalhe e piorava um JPEG comum.
+    # deskew fica de fora do scan_antigo: numa imagem reta ele gira ~0,2° e aumenta a tela
     # (medido: piora). Quem tem scan torto acrescenta `deskew` num preset próprio.
     "scan_antigo": [
-        {"trim": {"fuzz": 5}}, {"median": {"size": 3}},
-        {"contrast_stretch": {"per_channel": True}}, "srgb", "strip",
+        {"trim": {"fuzz": 5}}, "despeckle",
+        {"contrast_stretch": {"black": 0.1, "white": 0.1, "per_channel": True}}, "srgb", "strip",
     ],
     "capa_desbotada": [
-        {"contrast_stretch": {"per_channel": True}}, {"modulate": {"saturation": 105}},
-        "srgb", "strip",
+        {"contrast_stretch": {"black": 0.1, "white": 0.1, "per_channel": True}}, "srgb", "strip",
     ],
-    "jpeg_ruim": [{"median": {"size": 3}}, "strip"],
-    # Normalizar para o frontend (step image_normalize): variante por aparelho no
-    # sufixo (_deck: tela 1280x800; _tv: 1920x1080). Logo: corta a margem e deixa
-    # o fundo branco transparente (sai em PNG).
-    **{
-        f"normalizar_{kind}_{device}": chain
-        for device, scale in (("deck", 1), ("tv", 2))
-        for kind, chain in (
-            ("capa", [{"resize": {"width": 512 * scale, "height": 512 * scale}}, "srgb",
-                      "strip"]),
-            ("logo", [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}},
-                      {"resize": {"width": 400 * scale, "height": 160 * scale}}, "strip"]),
-            ("tela", [{"resize": {"width": 640 * scale, "height": 480 * scale}}, "srgb",
-                      "strip"]),
-        )
-    },
+    "jpeg_ruim": ["despeckle", "strip"],
+    # Normalizar para o frontend (step image_normalize), para uma tela de 1920x1080.
+    # Logo: corta a margem e deixa o fundo branco transparente (sai em PNG).
+    "normalizar_capa": [{"resize": {"width": 1024, "height": 1024}}, "srgb", "strip"],
+    "normalizar_logo": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}},
+                        {"resize": {"width": 800, "height": 320}}, "strip"],
+    "normalizar_tela": [{"resize": {"width": 1280, "height": 960}}, "srgb", "strip"],
 }  # fmt: skip
 
 
-def for_device(name: str, device: str, known: set[str] | dict[str, Any]) -> str | None:
-    """O preset `name_device` se existir; senão `name`; None se nenhum existir."""
-    for candidate in (f"{name}_{device}", name):
-        if candidate in known:
-            return candidate
-    return None
-
-
 def resolve(name: str) -> Chain:
-    """O preset `name`: do config (imaging.presets) ou embutido."""
-    from emupipeline.core.config import get_config
+    """O preset `name`: do config da execução (imaging.presets) ou embutido."""
+    from emupipeline.core.run_context import run_config
 
-    user = get_config().schema.imaging.presets
+    user = run_config().schema.imaging.presets
     spec = user.get(name) or BUILTIN.get(name)
     if spec is None:
         known = sorted({*BUILTIN, *user})

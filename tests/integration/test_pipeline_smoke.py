@@ -125,10 +125,8 @@ class TestDatSplitterIntegration:
         assert "mjmahjng" not in all_content
         assert "hackgame" not in all_content
 
-    def test_dat_split_excludes_clones_when_configured(
-        self, full_project, sample_dat, config_factory
-    ):
-        """Com exclude_clones=True, sf2ce e sf2hf não devem aparecer."""
+    def test_dat_split_keeps_clones_for_step_2(self, full_project, sample_dat, config_factory):
+        """Mesmo com exclude_clones=True: quem escolhe é o step rom_manager, que vê as ROMs (D30)."""
         config_factory(
             {
                 "roms": {
@@ -154,8 +152,7 @@ class TestDatSplitterIntegration:
 
         out_dir = full_project / "output" / "dats"
         all_content = " ".join(f.read_text(errors="replace") for f in out_dir.glob("*.dat"))
-        assert "sf2ce" not in all_content
-        assert "sf2hf" not in all_content
+        assert "sf2ce" in all_content
         assert "sf2" in all_content  # parent permanece
 
 
@@ -256,8 +253,10 @@ class TestFullPipelineSmoke:
         # IGIR mock
         mock_igir_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
+        from tests.conftest import probed
+
         # ffprobe: todos os vídeos já estão em hevc → smart-skip
-        mock_opt_run.return_value = MagicMock(stdout="hevc\n", returncode=0)
+        mock_opt_run.return_value = MagicMock(stdout=probed("hevc"), returncode=0)
 
         from emupipeline.cli import _run_pipeline
         from emupipeline.core.dat_manager import DatMaster

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 
 class UnsafePathError(ValueError):
@@ -66,7 +66,13 @@ def ensure_within(base: Path, target: Path, *, key: str = "caminho") -> Path:
 
 
 def walk_files(
-    root: Path, *, recursive: bool = True, max_depth: int | None = None
+    root: Path,
+    *,
+    recursive: bool = True,
+    max_depth: int | None = None,
+    include_hidden: bool = False,
+    include_links: bool = False,
+    on_skip: Callable[[Path], None] | None = None,
 ) -> Iterator[Path]:
     """
     Arquivos de uma pasta do usuário, em ordem (o varredor único, EVS-WO-004 T0).
@@ -77,14 +83,35 @@ def walk_files(
 
     `max_depth`: quantos níveis de subpasta abaixo de `root` (0 = só a pasta;
     None = sem limite). `recursive=False` é o mesmo que 0.
+
+    Para conferir uma pasta inteira (ex.: um pacote): `include_hidden=True` não
+    pula os nomes com `.`; `include_links=True` devolve também todo link simbólico
+    (para arquivo, para pasta ou quebrado), sem segui-lo, para quem vai recusá-lo.
+
+    `on_skip` recebe cada pasta em que a varredura não entra (oculta, link, abaixo de
+    `max_depth` ou que não se consegue ler), para quem quer dizer ao usuário o que ficou de fora.
     """
     limit = 0 if not recursive else max_depth
     base_depth = len(Path(root).parts)
-    for dirpath, dirnames, filenames in os.walk(root):
-        depth = len(Path(dirpath).parts) - base_depth
+
+    def unreadable(exc: OSError) -> None:
+        if on_skip is not None:
+            on_skip(Path(exc.filename))
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
+        here = Path(dirpath)
+        depth = len(here.parts) - base_depth
         keep = limit is None or depth < limit
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".")) if keep else []
-        for name in sorted(filenames):
-            path = Path(dirpath) / name
-            if not name.startswith(".") and path.is_file():
+        names = sorted([*filenames, *dirnames])  # link para pasta vem em dirnames
+        shown = [d for d in dirnames if include_hidden or not d.startswith(".")]
+        entered = sorted(shown) if keep else []
+        if on_skip is not None:
+            for name in sorted(dirnames):
+                if name not in entered or (here / name).is_symlink():
+                    on_skip(here / name)
+        dirnames[:] = entered
+        for name in names:
+            path = here / name
+            visible = include_hidden or not name.startswith(".")
+            if visible and (path.is_file() or (include_links and path.is_symlink())):
                 yield path

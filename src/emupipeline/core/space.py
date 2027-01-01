@@ -14,8 +14,10 @@ não passam todos pela conferência e enchem o disco juntos.
 
 from __future__ import annotations
 
+import errno
 import itertools
 import shutil
+import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,6 +41,22 @@ _tokens = itertools.count()
 
 class NotEnoughSpace(OSError):
     """Não há espaço para gravar com a reserva. Os steps tratam como erro do arquivo."""
+
+
+def disk_full(exc: BaseException) -> str | None:
+    """A frase para o usuário se `exc` é disco cheio (do sistema ou do SQLite); senão None."""
+    if isinstance(exc, sqlite3.Error):
+        # Sem espaço para os arquivos auxiliares, o SQLite diz só "disk I/O error" (10).
+        code = getattr(exc, "sqlite_errorcode", 0) & 0xFF  # pragma: no mutate — 0 ou 1: não é disco
+        full = code in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR)
+    else:
+        full = isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+    if not full:
+        return None
+    return (
+        f"disco cheio (ou com defeito): {exc}. Libere espaço; os originais antigos saem com "
+        "emupipeline trash purge"
+    )
 
 
 def _nearest_existing(path: Path) -> Path:

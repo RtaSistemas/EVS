@@ -1,5 +1,5 @@
 """
-Step 7 — Upscale de imagens com o upscayl-bin (EVS-WO-003 T6, D13).
+Step upscale_images — Upscale de imagens com o upscayl-bin (EVS-WO-003 T6, D13).
 
 Um upscaler só: o upscayl-bin (fork mantido do Real-ESRGAN-ncnn-vulkan; Vulkan,
 roda em AMD/Intel/NVIDIA). O modelo é escolha de config (`upscale.model`), não
@@ -12,29 +12,36 @@ inexistente ou entrada ilegível ele sai com 0 (conferido no binário real).
 
 No lugar (EVS-WO-005): lê e grava em `paths.images`; a imagem anterior vai para
 `.emupipeline-original/`. O registro `core.done` evita ampliar de novo o que já
-foi ampliado com as mesmas configurações (2× não vira 4× na próxima execução).
+foi ampliado (2× não vira 4× na próxima execução): com qualquer configuração, e
+também depois de outro step (preset, normalize, convert) mudar a imagem no lugar.
+Para ampliar com outro modelo, restaure o original (emupipeline trash restore).
 """
 
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from emupipeline.core import done, imaging, presets, triage
+from emupipeline.core import done, imaging, limits, presets, triage, verify
 from emupipeline.core.exec import run as run_program
+from emupipeline.core.exec import was_stopped
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 from emupipeline.core.processor import BaseProcessor
+from emupipeline.core.progress import freed_size
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 from emupipeline.tools.locate import binary_path, installed_data_dir
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 INSTALL_HINT = "Instale com: emupipeline tools install upscayl"
 NCNN_MAGIC = "7767517"  # primeira linha de todo .param do NCNN
-TIMEOUT_S = 1800  # por imagem
 
 
 def upscayl_command(  # noqa: PLR0913 — cada opção do upscayl-bin, nomeada
@@ -78,6 +85,11 @@ def upscayl_command(  # noqa: PLR0913 — cada opção do upscayl-bin, nomeada
     return cmd
 
 
+def device_options(up: Any) -> dict[str, str]:
+    """`gpu` e `jobs` do upscayl_command a partir de `upscale` (step e benchmark)."""
+    return {"gpu": str(getattr(up, "gpu_id", "auto")), "jobs": str(getattr(up, "threads", "1:2:2"))}
+
+
 def available_models(folder: Path) -> list[str]:
     """Modelos NCNN completos (.param + .bin) numa pasta."""
     return sorted(p.stem for p in folder.glob("*.param") if p.with_suffix(".bin").is_file())
@@ -96,23 +108,46 @@ def model_problem(folder: Path, model: str) -> str | None:
     return None
 
 
+@contextmanager
+def models_folder(folder: Path) -> Iterator[Path]:
+    """
+    `folder` com um caminho que o upscayl-bin aceita (ele exige "models" no caminho).
+
+    Uma pasta do usuário com outro nome é usada por um atalho temporário `models`.
+    """
+    if "models" in str(folder):
+        yield folder
+        return
+    with tempfile.TemporaryDirectory(prefix="emupipeline-") as tmp:
+        link = Path(tmp) / "models"
+        link.symlink_to(folder.resolve(), target_is_directory=True)
+        yield link
+
+
 @register
 class Upscaler(BaseProcessor):
     meta = StepMeta(
         id="upscale_images",
-        menu_number=7,
-        label="Upscaling de imagens (upscayl / Real-ESRGAN)",
+        label="Ampliar imagens (upscale)",
         group="Imagens",
         description="Aumenta a resolução das imagens com redes neurais (GPU com Vulkan).",
         pipeline_order=999,
         destructive=True,
+        needs=("paths.images",),
+        position=54,
+        after=(After("organize_images", "as imagens novas só entram na biblioteca nesse step"),),
     )
     default_stat_labels = {
         "upscaled": "ampliadas (rede neural)",
         "nearest_scaled": "pixel art (vizinho mais próximo)",
-        "skipped_blank": "puladas — vazias",
         "skipped_large_enough": "puladas — já grandes",
+        "skipped_too_large": "puladas — ampliadas não caberiam no formato",
         "already_done": "já ampliadas antes",
+        "dry_run_pixel_art": "  destas, pixel art (vizinho mais próximo)",
+    }
+    default_skip_hints = {
+        "already_done": "ampliar de novo somaria. Para outro modelo ou escala, restaure o "
+        "original antes (emupipeline trash restore)",
     }
 
     def __init__(
@@ -126,10 +161,19 @@ class Upscaler(BaseProcessor):
         self._scale = int(getattr(up, "scale", 2))
         self._fmt = str(getattr(up, "output_format", "webp"))
         self._tile = int(getattr(up, "tile", 0))
-        self._gpu = str(getattr(up, "gpu_id", "auto"))
-        self._jobs = str(getattr(up, "threads", "1:2:2"))
+        self._device = device_options(up)
         self._post_name = getattr(up, "post_preset", None)
         self._route = bool(getattr(up, "route", False))
+        self._limit = int(getattr(up, "timeout_min", 0))
+        self._max_side = int(getattr(up, "max_long_side", 0))
+        self.skip_hints["skipped_large_enough"] = (
+            f"lado maior acima de {self._max_side} px. Muda em upscale.max_long_side (0 = sem limite)"
+        )
+        self._largest = imaging.max_side(self._fmt) // self._scale
+        self.skip_hints["skipped_too_large"] = (
+            f"com x{self._scale} em {self._fmt}, o lado maior vai até {self._largest} px. "
+            "Muda em upscale.scale ou upscale.output_format"
+        )
         self._post: presets.Chain | None = None
         self._pixel = presets.parse([{"nearest_scale": {"factor": self._scale}}])
         self._thresholds = triage.Thresholds.from_config(self.config.get("imaging").triage)
@@ -142,8 +186,17 @@ class Upscaler(BaseProcessor):
 
     @property
     def threads(self) -> int:
-        """Imagens ao mesmo tempo: `upscale.parallel` (uma GPU trabalha melhor com 1)."""
-        return self._parallel
+        """
+        Imagens ao mesmo tempo: `upscale.parallel` (uma GPU trabalha melhor com 1).
+
+        Simular e auditar só medem as imagens, na CPU: usam os workers normais.
+        """
+        return self._parallel if self._mode == ExecutionMode.NORMAL else super().threads
+
+    @property
+    def _many(self) -> bool:
+        """Várias imagens ao mesmo tempo: o ImageMagick usa um núcleo só em cada uma."""
+        return self.threads > 1
 
     # ------------------------------------------------------------------
     # Preparação
@@ -178,6 +231,8 @@ class Upscaler(BaseProcessor):
         return float(self._scale**2)
 
     def run(self, **kwargs: Any) -> None:
+        if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
+            return
         src = self._resolve_dir(
             self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
         )
@@ -192,6 +247,7 @@ class Upscaler(BaseProcessor):
         )  # fmt: skip
         files = self.scan(src.resolve(), extensions=IMAGE_EXTS)
         files = self.unique_outputs(files, lambda p: p.with_suffix(f".{self._fmt}"))
+        self.remove_leftovers(files)
         self.announce_space(files)
         if not files:
             self.logger.info(f"Nenhuma imagem em {src}.")
@@ -202,7 +258,8 @@ class Upscaler(BaseProcessor):
             + (f", depois {self._post_name}" if self._post else "")
             + (", rota pela triagem" if self._route else "")
         )
-        self.run_parallel(files)
+        with models_folder(Path(str(self._models_dir))) as self._models_dir:
+            self.run_parallel(files)
 
     # ------------------------------------------------------------------
     # Uma imagem
@@ -216,60 +273,92 @@ class Upscaler(BaseProcessor):
             model=self._model,
             models_dir=Path(str(self._models_dir)),
             scale=self._scale,
-            fmt=self._fmt,
+            fmt="png",  # sem perda até o fim: a única compressão é a do arquivo final
             tile=self._tile,
-            gpu=self._gpu,
-            jobs=self._jobs,
+            **self._device,
         )
 
-    def _route_for(self, file_path: Path) -> str:
-        """neural | nearest | skipped_blank | skipped_large_enough (pela triagem, com cache)."""
-        stats, _, _ = triage.facts(file_path, Path(self.config.base_dir), parallel=True)
-        classes = triage.classify(stats, self._thresholds)
-        if "blank" in classes:
-            return "skipped_blank"
-        if max(stats.width, stats.height) >= self._thresholds.min_long_side:
+    def _route_for(self, file_path: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
+        """neural | nearest | skipped_… (o motivo de não ampliar)."""
+        if problem := verify.quick_problem(file_path):
+            self.logger.warning(f"{file_path.name}: {problem}; não ampliada.")
+            self.note(detail=problem)
+            return "skipped_bad_picture"
+        if imaging.is_animated(file_path):  # viraria o primeiro quadro
+            return "skipped_animated"
+        # Pelo cabeçalho: medir ou ampliar uma imagem enorme só para pular é caro.
+        info = imaging.identify(file_path.absolute(), parallel=self._many)
+        side = max(info.width, info.height)
+        if self._max_side and side > self._max_side:
             return "skipped_large_enough"
+        if side > self._largest:
+            self.note(detail=f"{info.width}x{info.height}")
+            return "skipped_too_large"
+        if min(info.width, info.height) < 2:  # 1 pixel: a rede inventa a cor
+            return "nearest"
+        if not self._route:
+            return "neural"
+        store = self._mode == ExecutionMode.NORMAL  # simular e auditar só leem o cache
+        base = Path(self.config.base_dir)
+        stats, _ = triage.facts(file_path, base, parallel=self._many, store=store)
+        classes = triage.classify(stats, self._thresholds)
         return "nearest" if "pixel_art" in classes else "neural"
 
     def _nearest(self, file_path: Path, dest: Path) -> str:
         """Pixel art: ampliação inteira por vizinho mais próximo (a rede neural borra sprites)."""
-        before = file_path.stat().st_size
+        before = freed_size(file_path)
 
         def write(tmp: Path) -> None:
             imaging.apply(
-                file_path.absolute(), tmp.absolute(), self._pixel, fmt=self._fmt, parallel=True
+                file_path.absolute(),
+                tmp.absolute(),
+                self._pixel,
+                fmt=self._fmt,
+                parallel=self._many,
+                lossless=True,
             )
-            _must_decode(tmp)
+            _must_decode(tmp, parallel=self._many)
 
         try:
-            self.replace_in_place(file_path, dest, write, reason=f"upscale x{self._scale}")
+            self.replace_in_place(
+                file_path, dest, write, reason=f"upscale x{self._scale}", done_key=self._key
+            )
         except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             return "error"
-        self.mark_done(dest, self._key)
         self.note(before=before, after=dest.stat().st_size, detail=f"vizinho x{self._scale}")
         return "nearest_scaled"
 
-    def process_file(self, file_path: Path) -> str:
-        if self.already_done(file_path, self._key):
+    def process_file(self, file_path: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
+        # Sem chave: o que o upscale já ampliou não é ampliado de novo, nem com outra
+        # escala ou modelo (a ampliação somaria).
+        if self.already_done(file_path):
             return "already_done"
         dest = file_path.with_suffix(f".{self._fmt}")
+
+        # Só leitura e em todo modo: a simulação conta o que a execução real vai fazer.
+        try:
+            route = self._route_for(file_path)
+        except (imaging.ImagingError, OSError) as exc:  # ilegível: não vira imagem ampliada
+            self.logger.error(f"{file_path.name}: {exc}")
+            self.note(detail=str(exc)[:200])
+            return "error"
+        if route.startswith("skipped"):
+            return route
+        how = "vizinho mais próximo" if route == "nearest" else self._model
 
         if self._mode == ExecutionMode.AUDIT:
             return self._audit_record(
                 action="upscale",
                 source=str(file_path),
                 dest=str(dest),
-                reason=f"{self._model} x{self._scale} → {self._fmt}",
+                reason=f"{how} x{self._scale} → {self._fmt}",
             )
         if self._mode == ExecutionMode.DRY_RUN:
-            self.logger.debug(f"[DRY] Ampliaria: {file_path.name}")
+            self.logger.debug(f"[DRY] Ampliaria: {file_path.name} ({how})")
+            if route == "nearest":
+                self.update_stat("dry_run_pixel_art")
             return "dry_run"
-
-        route = self._route_for(file_path) if self._route else "neural"
-        if route.startswith("skipped"):
-            return route
 
         if route == "nearest":
             return self._nearest(file_path, dest)
@@ -277,11 +366,19 @@ class Upscaler(BaseProcessor):
 
     def _neural(self, file_path: Path, dest: Path) -> str:  # noqa: PLR0911 — cada saída é um estado do relatório
         """upscayl-bin → preset (opcional) → decodifica → no lugar (o anterior é guardado)."""
-        before = file_path.stat().st_size
-        raw = dest.with_name(f".{dest.stem}.raw.{self._fmt}")
+        before = freed_size(file_path)
+        raw = dest.with_name(f".{dest.stem}.raw.png")
+        # O upscayl-bin não lê a marca de rotação nem CMYK: recebe a imagem já pronta.
+        ready = dest.with_name(f".{dest.stem}.src.png")
         try:
-            result = run_program(self._command(file_path, raw), timeout=TIMEOUT_S)
+            imaging.apply(
+                file_path.absolute(), ready.absolute(), _AS_IS, fmt="png", parallel=self._many
+            )
+            result = run_program(self._command(ready, raw), timeout=limits.seconds(self._limit))
             said = " ".join(f"{result.stdout or ''} {result.stderr or ''}".split())[-200:]
+            if was_stopped(result.returncode):
+                self.logger.warning(f"{file_path.name}: interrompido (Ctrl+C); o original ficou")
+                return "interrupted"
             if result.returncode != 0:
                 self.logger.error(
                     f"{file_path.name}: upscayl-bin saiu com {result.returncode}: {said}"
@@ -291,29 +388,49 @@ class Upscaler(BaseProcessor):
                 self.logger.error(f"{file_path.name}: upscayl-bin não gravou a saída ({said})")
                 return "error"
 
-            def write(tmp: Path) -> None:
-                if self._post is not None:
-                    imaging.apply(raw, tmp.absolute(), self._post, fmt=self._fmt, parallel=True)
-                else:
-                    shutil.copyfile(raw, tmp)
-                _must_decode(tmp)
+            _must_decode(raw, parallel=self._many)
+            checked = imaging.same_picture(
+                ready.absolute(), raw.absolute(), scale=self._scale, parallel=self._many
+            )
+            if not checked:
+                raise imaging.ImagingError(
+                    f"{checked}. O original ficou. Pode ser a memória ou o driver da GPU: "
+                    "tente um upscale.tile menor (ex.: 128)"
+                )
 
-            self.replace_in_place(file_path, dest, write, reason=f"upscale {self._model}")
-        except (imaging.ImagingError, OSError, subprocess.TimeoutExpired) as exc:
+            def write(tmp: Path) -> None:
+                post = self._post if self._post is not None else _AS_IS
+                imaging.apply(
+                    raw.absolute(), tmp.absolute(), post, fmt=self._fmt, parallel=self._many
+                )
+                _must_decode(tmp, parallel=self._many)
+
+            self.replace_in_place(
+                file_path, dest, write, reason=f"upscale {self._model}", done_key=self._key
+            )
+        except subprocess.TimeoutExpired:
+            why = limits.exceeded(self._limit, "upscale.timeout_min")
+            self.logger.error(f"{file_path.name}: {why}")
+            self.note(detail=why)
+            return "error"
+        except (imaging.ImagingError, OSError) as exc:
             self.logger.error(f"{file_path.name}: {exc}")
             self.note(detail=str(exc)[:200])
             return "error"
         finally:
             raw.unlink(missing_ok=True)
+            ready.unlink(missing_ok=True)
 
-        self.mark_done(dest, self._key)
         self.note(before=before, after=dest.stat().st_size, detail=f"{self._model} x{self._scale}")
         self.logger.info(f"{file_path.name} → {dest.name} (ampliada no lugar)")
         return "upscaled"
 
 
-def _must_decode(tmp: Path) -> None:
+_AS_IS = presets.Chain()  # nenhuma operação: só troca o formato
+
+
+def _must_decode(tmp: Path, *, parallel: bool) -> None:
     """Levanta se a saída não decodifica inteira (o original fica como está)."""
-    checked = imaging.decode_check(tmp.absolute(), parallel=True)
+    checked = imaging.decode_check(tmp.absolute(), parallel=parallel)
     if not checked:
         raise imaging.ImagingError(f"saída não decodifica: {checked}")

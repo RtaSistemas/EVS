@@ -9,6 +9,7 @@ Design:
 
 from __future__ import annotations
 
+import json
 import os
 import textwrap
 from pathlib import Path
@@ -81,7 +82,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         base = tmp_project
 
         config: dict = {
-            "schema_version": 5,
+            "schema_version": 7,
             "global": {
                 "base_dir": str(base),
                 "logging_level": "DEBUG",
@@ -136,7 +137,11 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
                 "output_format": "webp",
                 "post_preset": None,
             },
-            "compare": {"output_dir": "output/common_files", "copy_common": False},
+            # Duas pastas que existem: compare_folders é o step que os testes do executor rodam.
+            "compare": {
+                "source_a": str(base / "source" / "roms"),
+                "source_b": str(base / "output" / "roms"),
+            },
             "compress": {
                 "delete_original": False,
                 "output_dir": "",
@@ -252,6 +257,24 @@ def programs(monkeypatch: pytest.MonkeyPatch) -> FakePrograms:
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
+LOOK = bytes(range(256)) * 3  # 16x16: um degradê
+
+
+def measured(  # noqa: PLR0913 — as medidas que o magick simulado responde
+    cmd: list[str], *, size: tuple[int, int] = (10, 10), colors: int = 5000, spread: float = 0.2,
+    contrast: float = 0.9, sharpness: float = 0.6, hard: bool = False, look: bytes = LOOK,
+) -> tuple[int, bytes, bytes] | None:  # fmt: skip
+    """Resposta das duas chamadas de `imaging.measure` (None: `cmd` não é uma delas)."""
+    if cmd[-1] != "gray:-":
+        return None
+    if "-separate" in cmd:
+        text = f"PNG {size[0]} {size[1]} {colors} {spread} {contrast} {sharpness} 1.0 "
+        return (0, text.encode() + look, b"")
+    total = size[0] * min(size[1], 128)
+    line = (b"\x00\x00\xc8" if hard else b"\x00\x64\xc8\x64") * total
+    return (0, line[:total], b"")
+
+
 class FakeMagick:
     """
     ImageMagick simulado (testes de unidade; o real fica em tests/integration).
@@ -260,23 +283,45 @@ class FakeMagick:
       fixtures/truncated.webp, ou se o nome está em `bad`;
     - conversão (`… webp:/destino`): grava fixtures/valid.webp no destino;
     - outras saídas com formato (`png:/destino`): copia a origem;
-    - `identify`: responde "PNG 10 10".
+    - `identify`: responde "PNG 10 10" (e a saída do upscayl-bin, 2× isso); 1 quadro, sRGB;
+    - comparar duas imagens: iguais (`difference`), numa original de variação 0,2.
     """
 
     def __init__(self) -> None:
         self.bad: set[str] = set()
+        self.scale = 2
+        self.seen = "4000 4000 TopLeft sRGB"
+        self.difference = 0.0
         self._truncated = (_FIXTURES / "truncated.webp").read_bytes()
 
-    def __call__(self, cmd: list[str]) -> tuple[int, str, str] | None:
+    def __call__(  # noqa: C901, PLR0911 — uma resposta por tipo de comando
+        self, cmd: list[str]
+    ) -> tuple[int, Any, Any] | None:
         files = [Path(a.split("[")[0]) for a in cmd[1:] if a.startswith("/")]
+        if answer := measured(cmd):
+            return answer
+        if cmd[-1] == "info:" and "%[fx:standard_deviation]" in cmd:
+            return (0, "0.2", "")
+        if cmd[-1] == "info:" and "-compare" in cmd and "-blur" not in cmd:
+            return (0, str(self.difference), "")
+        if cmd[1] == "identify" and any("%[orientation]" in c for c in cmd):
+            return (0, f"{self.seen}\n", "")  # grande: o step image_normalize tem o que fazer
+        if cmd[1] == "identify" and "%[colorspace]\n" in cmd:
+            return (0, "sRGB\n", "")
+        if cmd[1] == "identify" and any("%[opaque]" in c for c in cmd):
+            return (0, "True\n", "")
+        if cmd[1] == "identify" and "%n\n" in cmd:
+            return (0, "1\n", "")
         if cmd[1] == "identify":
+            if files and ".raw." in files[0].name:
+                return (0, f"PNG {10 * self.scale} {10 * self.scale}\n", "")
             return (0, "PNG 10 10\n", "")
         if cmd[-1] == "null:":
             f = files[0]
             if not f.exists() or f.name in self.bad or f.read_bytes() == self._truncated:
                 return (1, "", f"magick: corrupt image `{f.name}'")
             return (0, "WEBP 10 10\n", "")
-        out = cmd[-1]
+        out = cmd[cmd.index("-write") + 1] if "-write" in cmd else cmd[-1]
         if ":" in out and out.split(":", 1)[1].startswith("/"):
             fmt, dest = out.split(":", 1)
             data = (
@@ -290,9 +335,42 @@ class FakeMagick:
 def fake_magick(programs: FakePrograms, monkeypatch: pytest.MonkeyPatch) -> FakeMagick:
     """ImageMagick simulado no core.exec (ver FakeMagick)."""
     monkeypatch.setattr("emupipeline.core.imaging._binary", lambda: "/usr/bin/magick")
+    from emupipeline.tools import locate as _locate
+
+    real_locate = _locate.locate
+
+    def locate(binary: Any, tool: Any) -> Any:
+        # O step confere o magick no início (D13, BaseProcessor.require_tools).
+        if binary.name == "magick":
+            return _locate.Located("magick", Path("/usr/bin/magick"), "path")
+        return real_locate(binary, tool)
+
+    monkeypatch.setattr(_locate, "locate", locate)
     fake = FakeMagick()
     programs.on("magick", fake)
     return fake
+
+
+def probed(codec: str, *more: dict[str, Any], duration: str = "10.0") -> str:
+    """A resposta do ffprobe (core.media.probe) para um vídeo em `codec`, com outras faixas."""
+    video = {"codec_type": "video", "codec_name": codec, "width": 320, "height": 240}
+    return json.dumps({"streams": [video, *more], "format": {"duration": duration}})
+
+
+@pytest.fixture
+def fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ffmpeg e ffprobe "achados" (o step optimize_videos confere no início, D13); rodar continua
+    simulado pelo fixture `programs`. O CI de unidade não tem ffmpeg."""
+    from emupipeline.tools import locate as _locate
+
+    real_locate = _locate.locate
+
+    def locate(binary: Any, tool: Any) -> Any:
+        if binary.name in ("ffmpeg", "ffprobe") and _locate._config_value(tool) is None:
+            return _locate.Located(binary.name, Path(f"/usr/bin/{binary.name}"), "path")
+        return real_locate(binary, tool)
+
+    monkeypatch.setattr(_locate, "locate", locate)
 
 
 def _fake_machine(root: Path) -> dict[str, str]:
@@ -357,7 +435,7 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     - HOME e XDG_* apontam para pastas temporárias;
     - a pasta atual é temporária (um ./config.yaml antigo seria importado);
     - o singleton do config e os handlers de log são refeitos antes e depois;
-    - ferramentas gerenciadas da máquina não são encontradas.
+    - ferramentas gerenciadas da máquina não são encontradas nem alteradas.
     """
     root = tmp_path_factory.mktemp("machine")
     for key, value in _fake_machine(root).items():
@@ -365,6 +443,10 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
     _seed_settings(root)
     monkeypatch.chdir(root / "cwd")
+    # /opt e /usr/local/bin: como root, um teste escreveria nas ferramentas de verdade.
+    for module in ("locate", "prefix"):
+        monkeypatch.setattr(f"emupipeline.tools.{module}.SYSTEM_ROOT", root / "opt" / "tools")
+        monkeypatch.setattr(f"emupipeline.tools.{module}.SYSTEM_BIN", root / "opt" / "bin")
 
     # Sem rede nos testes: quem precisa de download simula o urlopen no próprio teste.
     import urllib.request
@@ -372,7 +454,12 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     def _no_network(*args: object, **kwargs: object) -> None:
         raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
 
+    def _no_network_opener(self: object, *args: object, **kwargs: object) -> None:
+        raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
+
     monkeypatch.setattr(urllib.request, "urlopen", _no_network)
+    # tools.sources abre por um opener próprio (redirecionamento só HTTPS).
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _no_network_opener)
 
     from emupipeline.core.config import reset_config
     from emupipeline.core.logger import reset_loggers
@@ -388,7 +475,7 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
 
 
 def node_playwright() -> bool:
-    """Node com o pacote "playwright" (e o Chromium) disponível?"""
+    """Node com os pacotes "playwright" (e o Chromium) e "axe-core" disponíveis?"""
     import shutil
     import subprocess
 
@@ -396,7 +483,10 @@ def node_playwright() -> bool:
     if node is None:
         return False
     probe = subprocess.run(  # noqa: S603 — argumentos fixos, sem shell
-        [node, "-e", "require('playwright')"], capture_output=True, timeout=30, check=False
+        [node, "-e", "require('playwright'); require('axe-core')"],
+        capture_output=True,
+        timeout=30,
+        check=False,
     )
     return probe.returncode == 0
 
@@ -412,8 +502,39 @@ def browser_ready() -> None:
     if node_playwright():
         return
     reason = (
-        "Node + playwright não instalados (npm i -g playwright && npx playwright install chromium)"
+        "Node + playwright + axe-core não instalados "
+        "(npm i -g playwright axe-core && npx playwright install chromium)"
     )
     if os.environ.get("EMUPIPELINE_REQUIRE_BROWSER") == "1":
         pytest.fail(f"{reason}; EMUPIPELINE_REQUIRE_BROWSER=1 exige o navegador")
     pytest.skip(reason)
+
+
+@pytest.fixture
+def strict_stdio() -> Any:
+    """
+    stdout e stderr em UTF-8 estrito (terminal com locale UTF-8): surrogate levanta.
+
+    Uso (o pytest troca sys.stdout entre o preparo e o teste: por isso um `with`):
+        with strict_stdio() as read:
+            main([...])
+        out, err = read()
+    """
+    import contextlib
+    import io
+
+    @contextlib.contextmanager
+    def strict() -> Any:
+        raw = (io.BytesIO(), io.BytesIO())
+        out, err = (io.TextIOWrapper(b, encoding="utf-8", errors="strict") for b in raw)
+
+        def read() -> tuple[str, str]:
+            out.flush()
+            err.flush()
+            return raw[0].getvalue().decode("utf-8"), raw[1].getvalue().decode("utf-8")
+
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            yield read
+        read()
+
+    return strict

@@ -26,7 +26,7 @@ from emupipeline.core.dat_parser import DatRom
 if TYPE_CHECKING:
     from pathlib import Path
 
-CACHE_SCHEMA = 1
+CACHE_SCHEMA = 2  # 2: ano, fabricante e BIOS
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS dat (
@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS dat_game (
     description  TEXT NOT NULL,
     driver       TEXT NOT NULL,
     roms         TEXT NOT NULL,   -- JSON: lista de DatRom
+    year         TEXT NOT NULL,
+    manufacturer TEXT NOT NULL,
+    is_bios      INTEGER NOT NULL,
     PRIMARY KEY (dat_sha256, name)
 );
 """
@@ -72,7 +75,11 @@ def load(db: Path, sha256: str) -> list[dict[str, Any]] | None:
             if conn.execute("SELECT 1 FROM dat WHERE sha256 = ?", (sha256,)).fetchone() is None:
                 return None
             rows = conn.execute(
-                "SELECT name, parent, description, driver, roms FROM dat_game WHERE dat_sha256 = ?",
+                # Na ordem em que foram gravados (a do XML): quem vence um título
+                # repetido depende da ordem, e o cache dá o mesmo que ler o XML.
+                "SELECT name, parent, description, driver, roms, year, manufacturer, is_bios "
+                "FROM dat_game "
+                "WHERE dat_sha256 = ? ORDER BY rowid",
                 (sha256,),
             ).fetchall()
     except sqlite3.Error:
@@ -84,8 +91,11 @@ def load(db: Path, sha256: str) -> list[dict[str, Any]] | None:
             "description": description,
             "driver": driver,
             "roms": tuple(DatRom(**r) for r in json.loads(roms)),
+            "year": year,
+            "manufacturer": manufacturer,
+            "is_bios": bool(is_bios),
         }
-        for name, parent, description, driver, roms in rows
+        for name, parent, description, driver, roms, year, manufacturer, is_bios in rows
     ]
 
 
@@ -99,8 +109,8 @@ def save(db: Path, sha256: str, *, file_name: str, header_version: str, games: l
             (sha256, file_name, header_version, time.strftime("%Y-%m-%dT%H:%M:%S"), len(games)),
         )
         conn.executemany(
-            "INSERT INTO dat_game (dat_sha256, name, parent, description, driver, roms) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO dat_game (dat_sha256, name, parent, description, driver, roms, "
+            "year, manufacturer, is_bios) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     sha256,
@@ -109,6 +119,9 @@ def save(db: Path, sha256: str, *, file_name: str, header_version: str, games: l
                     g.description,
                     g.driver,
                     json.dumps([{f: getattr(r, f) for f in _ROM_FIELDS} for r in g.roms]),
+                    g.year,
+                    g.manufacturer,
+                    int(g.is_bios),
                 )
                 for g in games
             ],

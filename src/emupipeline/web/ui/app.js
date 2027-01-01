@@ -8,12 +8,15 @@ const $ = (sel) => document.querySelector(sel);
 
 const state = {
   steps: [],            // metadados vindos de /api/steps
+  sequence: [],         // ids dos steps escolhidos, na ordem em que rodam
   job: null,            // última execução conhecida
   running: false,
   lastSeq: 0,
   instance: "",          // id do processo do servidor (muda quando ele reinicia)
   source: null,         // EventSource
   logLines: 0,
+  logJob: null,         // execução dona das linhas do log (uma nova limpa o log)
+  logDir: "",           // paths.output_logs, para dizer onde está o log inteiro
   timer: null,
 };
 
@@ -23,11 +26,11 @@ const STATE_ICON = { pending: "○", running: "►", done: "✓", error: "✗", 
 const STATE_TEXT = { pending: "aguardando", running: "rodando", done: "concluído", error: "erro",
                      skipped: "pulado", cancelled: "cancelado" };
 const JOB_BADGE = {
-  queued:    ["badge-run",   "NA FILA"],
-  running:   ["badge-run",   "RODANDO"],
-  done:      ["badge-ok",    "CONCLUÍDO"],
-  failed:    ["badge-error", "COM ERRO"],
-  cancelled: ["badge-warn",  "CANCELADO"],
+  queued:    ["badge-run",   "Na fila"],
+  running:   ["badge-run",   "Rodando"],
+  done:      ["badge-ok",    "Concluído"],
+  failed:    ["badge-error", "Com erro"],
+  cancelled: ["badge-warn",  "Cancelado"],
 };
 const MODE_INFO = {
   "dry-run": { button: "▶ Simular",  help: "Simulação: os steps só registram no log o que fariam. Nenhum arquivo muda." },
@@ -76,7 +79,7 @@ async function api(path, options = {}) {
     if (!detail && data && Array.isArray(data.errors)) {
       detail = data.errors.map((e) => `${e.field}: ${e.message}`).join("; ");
     }
-    throw new Error(detail || `Erro ${res.status}`);
+    throw Object.assign(new Error(detail || `Erro ${res.status}`), { status: res.status });
   }
   return data;
 }
@@ -92,14 +95,55 @@ function restoreFocus(overlay) {
   if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
 }
 
+// Diálogos abertos, do mais de cima para o de baixo (a mesma ordem do Esc).
+const DIALOG_ORDER = ["picker", "settings", "fav", "favdel", "confirm", "missing", "tools", "cmd", "tri"];
+const FOCUSABLE_IN_DIALOG = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+
+function topDialog() {
+  for (const name of DIALOG_ORDER) {
+    const overlay = document.getElementById(`${name}-overlay`);
+    if (overlay && !overlay.classList.contains("hidden")) return overlay.querySelector(".modal");
+  }
+  return null;
+}
+
+/* Tab e Shift+Tab ficam dentro do diálogo de cima (o fundo não recebe o foco). */
+function trapTab(e) {
+  const modal = topDialog();
+  if (!modal) return;
+  const items = [...modal.querySelectorAll(FOCUSABLE_IN_DIALOG)]
+    .filter((n) => !n.disabled && n.getClientRects().length > 0);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const inside = modal.contains(document.activeElement);
+  if (!inside) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
 let toastTimer = null;
 function toast(message, isError = false) {
   const t = $("#toast");
-  t.textContent = message;
+  $("#toast-text").textContent = message;
   t.classList.toggle("error", isError);
   t.classList.remove("hidden");
+  $("#btn-toast-close").classList.toggle("hidden", !isError);
+  announce(message, isError);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add("hidden"), isError ? 7000 : 3500);
+  // Um erro fica até ser fechado; um aviso, o tempo de ler (15 letras por segundo).
+  if (!isError) toastTimer = setTimeout(hideToast, Math.max(4000, message.length * 67));
+}
+
+function hideToast() {
+  $("#toast").classList.add("hidden");
+}
+
+/* Fala com o leitor de tela (a região existe desde o começo: só assim a mudança é lida). */
+function announce(message, isError = false) {
+  const box = $(isError ? "#announce-error" : "#announce");
+  box.textContent = "";
+  setTimeout(() => { box.textContent = message; }, 50);
 }
 
 function fmtTime(ts) {
@@ -156,7 +200,8 @@ function loadPrefs() {
 function savePrefs() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      selected: selectedSteps(),
+      sequence: selectedSteps(),
+      favorite: favState.current,
       mode: currentMode(),
       threads: $("#opt-threads").value,
       errors: $("#opt-errors").value,
@@ -186,6 +231,8 @@ async function loadInfo() {
   base.title = info.base_dir || "";
   $("#opt-threads").placeholder = info.threads ? `config: ${info.threads}` : "config";
 
+  state.logDir = (info.paths.find((p) => p.key === "output_logs") || {}).path || "";
+
   const list = $("#path-list");
   list.replaceChildren();
   if (!info.paths.length) {
@@ -195,7 +242,7 @@ async function loadInfo() {
   const statusText = { ok: "existe", missing: "não existe", pending: "será criado", unset: "não configurado" };
   for (const p of info.paths) {
     const row = el("li", { class: "path-row", title: `${p.path || "—"} (${statusText[p.status]})` },
-      el("span", { class: `dot dot-${p.status}`, "aria-label": statusText[p.status] }),
+      el("span", { class: `dot dot-${p.status}`, role: "img", "aria-label": statusText[p.status] }),
       el("span", { class: "path-text" },
         el("span", { class: "path-label", text: p.label }),
         el("span", { class: "path-value", text: p.path ? shortPath(p.path) : "não configurado" })),
@@ -217,13 +264,31 @@ async function openFolder(key) {
 
 /* ── steps ──────────────────────────────────────────────────────── */
 
+/* Step automático que tem a pasta e o programa de que precisa. */
+function stepReady(s) {
+  return s.in_pipeline && !s.missing_paths.length && !s.missing_tools.length;
+}
+
+/* Marca os prontos e diz o que ficou de fora e por quê. */
+function selectReady() {
+  setSelection(state.steps.filter(stepReady).map((s) => s.id));
+  const left = state.steps.filter((s) => s.in_pipeline && !stepReady(s));
+  if (left.length) {
+    toast(`Ficaram de fora: ${left.map((s) => `${s.label} (falta ${
+      [...s.missing_paths, ...s.missing_tools].map((m) => m.label).join(", ")})`).join("; ")}.`);
+  }
+}
+
 async function loadSteps() {
   const data = await api("/api/steps");
   state.steps = data.steps;
   const prefs = loadPrefs();
-  const selected = new Set(prefs.selected || state.steps.filter((s) => s.in_pipeline).map((s) => s.id));
+  // `selected`: o que uma versão anterior guardava, sem a ordem.
+  state.sequence = prefs.sequence ? prefs.sequence.filter(stepById)
+    : byPlace(prefs.selected || state.steps.filter(stepReady).map((s) => s.id));
+  const selected = new Set(state.sequence);
 
-  // Grupos na ordem do menor número de menu de cada grupo.
+  // Grupos e steps na ordem recomendada, como o servidor mandou.
   const groups = new Map();
   for (const s of state.steps) {
     if (!groups.has(s.group)) groups.set(s.group, []);
@@ -232,38 +297,37 @@ async function loadSteps() {
   const box = $("#step-list");
   box.replaceChildren();
   for (const [name, items] of groups) {
-    const g = el("div", { class: "step-group" }, el("div", { class: "step-group-title", text: name }));
+    const g = el("div", { class: "step-group" }, el("h3", { class: "step-group-title", text: name }));
     for (const s of items) {
       const tags = [];
-      if (!s.in_pipeline) tags.push(el("span", { class: "tag tag-manual", text: "manual" }));
-      if (s.requires_dat) tags.push(el("span", { class: "tag tag-dat", text: "precisa do DAT" }));
-      if (s.warnings.length) tags.push(el("span", { class: "tag tag-danger", title: s.warnings.join("\n"), text: "apaga arquivos" }));
+      if (!s.in_pipeline) tags.push(el("span", { class: "tag", title: "Não entra no --pipeline do terminal: você escolhe quando rodar", text: "manual" }));
+      if (s.warnings.length) tags.push(el("span", { class: "tag", title: s.warnings.join("\n"), text: "muda arquivos" }));
+      for (const m of s.missing_paths) {
+        tags.push(el("span", { class: "tag tag-missing", title: `${m.key} não está configurado ou não existe`, text: `falta: ${m.label}` }));
+      }
       for (const t of s.missing_tools || []) {
         tags.push(el("span", { class: "tag tag-missing", title: `${t.label} não foi encontrado`, text: `falta ${t.id}` }));
       }
       const input = el("input", { type: "checkbox", value: s.id, checked: selected.has(s.id),
-                                  onchange: () => { savePrefs(); refreshRunButton(); } });
+                                  onchange: (e) => toggleStep(s.id, e.target.checked) });
       g.append(el("label", { class: "step-item", title: s.description },
         input,
-        el("span", { class: "step-num", text: s.menu_number }),
         el("span", { class: "step-body" },
           el("span", { class: "step-label", text: s.label }),
           tags.length ? el("span", { class: "step-tags" }, tags) : null)));
     }
     box.append(g);
   }
+  renderSequence();
   refreshRunButton();
 }
 
 function selectedSteps() {
-  return [...document.querySelectorAll("#step-list input:checked")].map((i) => i.value);
+  return [...state.sequence];
 }
 
 function setSelection(ids) {
-  const wanted = new Set(ids);
-  for (const i of document.querySelectorAll("#step-list input")) i.checked = wanted.has(i.value);
-  savePrefs();
-  refreshRunButton();
+  setSequence(byPlace(ids));
 }
 
 function currentMode() {
@@ -277,17 +341,23 @@ function refreshRunButton() {
   btn.classList.toggle("danger", mode === "normal");
   btn.classList.toggle("running", state.running);
   if (state.running) {
-    btn.textContent = "⏳ Rodando…";
+    btn.textContent = "Rodando…";
     btn.disabled = true;
+    btn.title = "";
   } else {
     const n = selectedSteps().length;
+    // Instalação ou comando rodando: o servidor recusaria (409); espere terminar.
+    const busy = toolsState.busy ? "Espere a instalação de ferramentas terminar."
+      : cmdState.running || cmdState.starting ? "Espere o comando em andamento terminar." : "";
     btn.textContent = n ? `${MODE_INFO[mode].button} (${n})` : MODE_INFO[mode].button;
-    btn.disabled = n === 0;
+    btn.disabled = n === 0 || busy !== "";
+    btn.title = busy;
   }
   $("#btn-cancel").classList.toggle("hidden", !state.running);
   for (const i of document.querySelectorAll("#step-list input, input[name=mode], #opt-threads, #opt-errors, #btn-reload, #btn-preset-pipeline, #btn-preset-none")) {
     i.disabled = state.running;
   }
+  $("#btn-seq-reset").disabled = state.running;
 }
 
 /* ── execução ───────────────────────────────────────────────────── */
@@ -296,6 +366,7 @@ function buildPayload() {
   const threads = parseInt($("#opt-threads").value, 10);
   return {
     steps: selectedSteps(),
+    keep_order: true,
     mode: currentMode(),
     stop_on_error: $("#opt-errors").value === "stop",
     threads: Number.isFinite(threads) ? threads : null,
@@ -309,7 +380,7 @@ async function onRunClick() {
   if (!payload.steps.length) return;
   state.preparing = true;
   try {
-    // Avisos ("apaga arquivos") e ferramentas que faltam vêm da config de AGORA:
+    // Avisos ("muda arquivos") e ferramentas que faltam vêm da config de AGORA:
     // ela pode ter mudado depois que a página abriu (Configurações, outra aba, terminal).
     await loadSteps();
   } catch (e) {
@@ -337,15 +408,18 @@ function proceedRun(payload) {
 function openConfirm(payload) {
   const list = $("#confirm-list");
   list.replaceChildren();
-  const chosen = state.steps.filter((s) => payload.steps.includes(s.id));
+  const chosen = payload.steps.map(stepById).filter(Boolean);
   const risky = chosen.filter((s) => s.warnings.length);
   if (!risky.length) {
-    list.append(el("li", {}, "Nenhum step escolhido apaga arquivos com a config atual. Ainda assim, ROMs, imagens e vídeos podem ser criados ou alterados."));
+    list.append(el("li", {}, "Os steps escolhidos gravam o resultado nas pastas de saída. Os arquivos de entrada não mudam."));
   }
   for (const s of risky) {
     for (const w of s.warnings) {
-      list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), w));
+      list.append(el("li", { class: "danger" }, el("b", { text: `${s.label}: ` }), w));
     }
+  }
+  for (const text of orderWarnings(payload.steps.filter(stepById))) {
+    list.append(el("li", {}, el("b", { text: "Ordem: " }), text));
   }
   const ok = $("#btn-confirm-ok");
   ok.onclick = () => {
@@ -363,7 +437,8 @@ function closeConfirm() {
 
 async function startRun(payload) {
   try {
-    clearLog();
+    // O log não é limpo aqui: uma recusa (409) apagaria o da execução anterior.
+    // A primeira linha da execução nova limpa o log (appendLog).
     const r = await api("/api/run", { method: "POST", body: payload });
     savePrefs();
     // Um job curto pode terminar antes desta resposta chegar. Se o SSE já
@@ -377,7 +452,7 @@ async function startRun(payload) {
 async function cancelRun() {
   try {
     const r = await api("/api/cancel", { method: "POST" });
-    if (r.cancelled) toast("Cancelamento pedido. O step atual vai terminar antes.");
+    if (r.cancelled) toast("Cancelamento pedido. Os arquivos em andamento terminam; nenhum outro começa.");
   } catch (e) { toast(e.message, true); }
 }
 
@@ -389,13 +464,27 @@ function applyJob(job) {
   state.running = job && (job.status === "running" || job.status === "queued");
   renderJob();
   refreshRunButton();
+  if (wasRunning !== state.running && state.steps.length) renderSequence();
   if (wasRunning && !state.running && job) {
     const msg = { done: "Execução concluída.", failed: "Execução terminou com erro.", cancelled: "Execução cancelada." }[job.status];
     if (msg) toast(msg, job.status === "failed");
     loadReports();
     loadOriginals();
     loadTriage();
+    refreshAfterRun();
   }
+}
+
+/** A execução criou pastas: os pontos e os "falta: …" mudam; a seleção e o foco ficam. */
+async function refreshAfterRun() {
+  savePrefs();
+  const active = document.activeElement;
+  const focused = active && active.closest("#step-list") ? active.value : null;
+  try {
+    await Promise.all([loadInfo(), loadSteps()]);
+  } catch (e) { toast(e.message, true); }
+  if (focused) $(`#step-list input[value="${focused}"]`)?.focus();
+  loadPreviewLists();  // as imagens podem ter mudado de formato e de nome
 }
 
 function applyStep(step) {
@@ -410,7 +499,8 @@ function renderJob() {
   const badge = $("#job-badge");
   if (!job) {
     badge.className = "badge badge-dim";
-    badge.textContent = "SEM EXECUÇÃO";
+    badge.textContent = "Sem execução";
+    $("#nav-run-state").textContent = "";
     $("#idle-msg").classList.remove("hidden");
     $("#job-view").classList.add("hidden");
     return;
@@ -418,7 +508,7 @@ function renderJob() {
   $("#idle-msg").classList.add("hidden");
   $("#job-view").classList.remove("hidden");
   const [cls, text] = JOB_BADGE[job.status] || ["badge-dim", job.status];
-  const modeLabel = { "dry-run": "SIMULAÇÃO", audit: "AUDITORIA", normal: "REAL" }[job.mode] || job.mode;
+  const modeLabel = { "dry-run": "simulação", audit: "auditoria", normal: "de verdade" }[job.mode] || job.mode;
   badge.className = `badge ${cls}`;
   badge.textContent = `${text} · ${modeLabel}`;
 
@@ -428,7 +518,14 @@ function renderJob() {
   const cp = current && current.progress;
   // Dentro do step atual, a barra avança por arquivo.
   const frac = cp && cp.total ? cp.done / cp.total : 0;
-  $("#progress-fill").style.width = `${total ? Math.round(((finished + frac) / total) * 100) : 0}%`;
+  const percent = total ? Math.round(((finished + frac) / total) * 100) : 0;
+  $("#progress-fill").style.width = `${percent}%`;
+  $("#progress-bar").setAttribute("aria-valuenow", percent);
+  $("#nav-run-state").textContent = state.running ? `${percent}%` : "";
+  // Cada step que começa é anunciado; os arquivos, não (seriam milhares).
+  const speaking = current ? `${job.id}:${current.id}` : "";
+  if (current && state.spoken !== speaking) announce(`Step ${finished + 1} de ${total}: ${current.label}`);
+  state.spoken = speaking;
   let ptext = `${finished}/${total} steps`;
   if (current) {
     ptext = `[${finished + 1}/${total}] ${current.label}`;
@@ -440,14 +537,16 @@ function renderJob() {
   tl.replaceChildren();
   for (const s of job.steps) {
     tl.append(el("li", { class: `tl-item st-${s.state}${s.state === "running" ? " running" : ""}` },
-      el("span", { class: "tl-icon", title: STATE_TEXT[s.state], "aria-label": STATE_TEXT[s.state], text: STATE_ICON[s.state] || "?" }),
-      el("span", { class: "tl-num", text: s.menu_number }),
+      el("span", { class: "tl-icon", role: "img", title: STATE_TEXT[s.state], "aria-label": STATE_TEXT[s.state], text: STATE_ICON[s.state] || "?" }),
       el("div", { class: "tl-body" },
         el("div", { class: "tl-label", text: s.label }),
         stepDetails(s),
         s.error ? el("div", { class: "tl-error", text: s.error }) : null),
       el("span", { class: "tl-time", text: fmtDuration(s.state === "running" && s.progress ? s.progress.elapsed_s : s.duration_s) })));
   }
+  const error = $("#job-error");  // falha geral (ex.: outra execução segura a biblioteca)
+  error.textContent = job.error ? `Falha geral: ${job.error}` : "";
+  error.classList.toggle("hidden", !job.error);
   renderTrash(job);
   updateElapsed();
   clearInterval(state.timer);
@@ -458,18 +557,21 @@ function renderJob() {
 function renderTrash(job) {
   const box = $("#job-trash");
   const t = job.trash || {};
-  const kept = (t.files || 0) - (t.permanent || 0);
-  if (!kept && !t.permanent) { box.classList.add("hidden"); return; }
-  const parts = [];
-  if (kept) {
-    parts.push(`${kept} arquivo(s) na pasta de originais (${fmtSize(t.bytes || 0)}), ` +
-      "em .emupipeline-original ao lado de cada arquivo. O espaço só é liberado com " +
-      "emupipeline trash purge. " +
-      `Para desfazer: emupipeline trash restore ${job.run_id}`);
-  }
-  if (t.permanent) parts.push(`${t.permanent} arquivo(s) apagado(s) de vez (safety.delete_mode: permanent).`);
-  box.textContent = `🗑 ${parts.join(" ")}`;
+  if (!t.files) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
+  if (state.undone === job.run_id) {
+    box.textContent = "↩ Desfeito: os originais voltaram ao lugar.";
+    return;
+  }
+  box.replaceChildren(
+    el("span", { text: `Os ${t.files} arquivo(s) de antes estão guardados (${fmtSize(t.bytes || 0)}). ` +
+      "Para liberar o espaço, apague-os em Resultados. " }),
+    el("button", { id: "btn-job-undo", type: "button", class: "btn-chip",
+                   onclick: async () => {
+                     if (!await restoreOriginals({ run_id: job.run_id })) return;
+                     state.undone = job.run_id;
+                     renderTrash(job);
+                   } }, "↩ Desfazer"));
 }
 
 /** Andamento (step rodando) ou resultado (step terminado) de um step. */
@@ -521,6 +623,7 @@ function updateElapsed() {
 function clearLog() {
   logPending.length = 0;
   $("#log-output").replaceChildren();
+  $("#log-trimmed").classList.add("hidden");
   state.logLines = 0;
 }
 
@@ -530,15 +633,28 @@ const logPending = [];
 let logFlush = 0;
 
 function appendLog(ev) {
+  if (ev.job && ev.job !== state.logJob) {
+    if (state.logJob) clearLog();  // linhas de uma execução nova: começa limpo
+    state.logJob = ev.job;
+  }
   logPending.push(ev);
   if (!logFlush) logFlush = requestAnimationFrame(flushLog);
+}
+
+// A tela guarda só o fim do log: diz isso, e onde está o resto.
+function showLogTrimmed() {
+  const note = $("#log-trimmed");
+  note.textContent = `Há linhas mais antigas que não estão na tela. Elas estão em pipeline.log${state.logDir ? `, em ${state.logDir}` : ""}.`;
+  note.classList.remove("hidden");
 }
 
 function flushLog() {
   logFlush = 0;
   const out = $("#log-output");
   const minLevel = LEVELS[$("#log-level").value];
-  const batch = logPending.splice(0).slice(-MAX_LOG_LINES);
+  const all = logPending.splice(0);
+  const batch = all.slice(-MAX_LOG_LINES);
+  if (state.logLines + all.length > MAX_LOG_LINES) showLogTrimmed();
   const frag = document.createDocumentFragment();
   for (const ev of batch) frag.append(logLine(ev, minLevel));
   out.append(frag);
@@ -572,10 +688,35 @@ function filterLog() {
 
 /* ── eventos do servidor ────────────────────────────────────────── */
 
-function setServerStatus(online) {
+function setServerStatus(online, text = null) {
   const b = $("#server-status");
   b.className = `badge ${online ? "badge-ok" : "badge-error"}`;
-  b.textContent = online ? "● SERVIDOR ONLINE" : "● SERVIDOR OFFLINE";
+  b.textContent = text || (online ? "Conectado" : "Sem conexão");
+}
+
+// Uma resposta de erro (401, 5xx) fecha o EventSource de vez: o navegador não tenta de
+// novo. A página tenta, com espera crescente, e diz o que fazer quando o token mudou.
+const RECONNECT_FIRST_MS = 1000;
+const RECONNECT_MAX_MS = 30000;
+let reconnectDelay = RECONNECT_FIRST_MS;
+let reconnectTimer = null;
+
+function showSessionAlert(show) {
+  $("#session-alert").classList.toggle("hidden", !show);
+}
+
+async function onEventsClosed(src) {
+  let status = 0;
+  try {
+    status = (await fetch("/api/info", { cache: "no-store" })).status;
+  } catch { /* sem resposta: servidor fora do ar */ }
+  if (src !== state.source || reconnectTimer) return;  // já reconectou ou já agendou
+  const lostToken = status === 401;
+  showSessionAlert(lostToken);
+  setServerStatus(false, lostToken ? "Sem acesso" : null);
+  // Mesmo sem token, tenta de novo: o endereço novo aberto noutra aba vale para esta.
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; connectEvents(); }, reconnectDelay);
+  reconnectDelay = Math.min(reconnectDelay * 2, RECONNECT_MAX_MS);
 }
 
 function connectEvents() {
@@ -583,8 +724,18 @@ function connectEvents() {
   const src = new EventSource(
     `/api/events?since=${state.lastSeq}&instance=${encodeURIComponent(state.instance)}`);
   state.source = src;
-  src.onopen = () => setServerStatus(true);
-  src.onerror = () => setServerStatus(false);
+  src.onopen = () => {
+    reconnectDelay = RECONNECT_FIRST_MS;
+    showSessionAlert(false);
+    setServerStatus(true);
+  };
+  src.onerror = () => {
+    if (src.readyState === EventSource.CLOSED) {
+      onEventsClosed(src);
+    } else {
+      setServerStatus(false);  // CONNECTING: o próprio navegador tenta de novo
+    }
+  };
   const track = (handler) => (msg) => {
     const ev = JSON.parse(msg.data);
     state.lastSeq = Math.max(state.lastSeq, ev.seq);
@@ -611,10 +762,12 @@ async function onHello(hello) {
   state.running = false;
   state.job = null;
   clearLog();
+  state.logJob = null;
   renderJob();
   refreshRunButton();
   toast("O servidor reiniciou. A tela foi atualizada.");
   toolsState.busy = false;
+  refreshRunButton();
   syncCommandState();
   try {
     await Promise.all([loadInfo(), loadSteps()]);
@@ -637,11 +790,13 @@ async function loadEnv() {
     const data = await api("/api/env");
     list.replaceChildren();
     let missing = 0;
+    let neededMissing = 0;  // faltando e algum step não roda sem ela (ToolSpec.needed_by)
     for (const t of data.tools) {
       const ok = t.found && t.version_ok;
       if (!ok) missing += 1;
+      if (!ok && t.needed_for) neededMissing += 1;
       const status = ok ? "ok" : (t.required ? "missing" : "pending");
-      const note = !t.found ? (t.required ? "obrigatório" : "opcional")
+      const note = !t.found ? (t.required ? "obrigatório" : (t.needed_for ? `precisa: ${t.needed_for}` : "opcional"))
         : (!t.version_ok ? `v${t.version} < v${t.min_version}` : (t.version ? `v${t.version}` : "ok"));
       list.append(el("li", { class: "tool-row" },
         el("span", { class: `dot dot-${status}` }),
@@ -650,20 +805,25 @@ async function loadEnv() {
           !ok && t.hint ? el("div", { class: "tool-hint", text: t.hint }) : null),
         el("span", { class: "tool-ver", text: note })));
     }
+    // No menu, só o que impede algum step: a falta de uma opcional não pede ação.
+    $("#nav-tools-state").textContent = data.critical || neededMissing ? "falta algo" : "";
     if (data.critical) {
       badge.className = "badge badge-error";
-      badge.textContent = "● FERRAMENTA OBRIGATÓRIA FALTANDO";
+      badge.textContent = "Falta uma ferramenta obrigatória";
+    } else if (neededMissing) {
+      badge.className = "badge badge-warn";
+      badge.textContent = neededMissing === 1 ? "Falta 1 ferramenta de um step manual" : `Faltam ${neededMissing} ferramentas de steps manuais`;
     } else if (missing) {
       badge.className = "badge badge-warn";
-      badge.textContent = `● ${missing} FERRAMENTA(S) OPCIONAL(IS) FALTANDO`;
+      badge.textContent = missing === 1 ? "Falta 1 ferramenta opcional" : `Faltam ${missing} ferramentas opcionais`;
     } else {
       badge.className = "badge badge-ok";
-      badge.textContent = "● FERRAMENTAS OK";
+      badge.textContent = "Todas as ferramentas prontas";
     }
   } catch (e) {
     list.replaceChildren(el("li", { class: "muted", text: e.message }));
     badge.className = "badge badge-dim";
-    badge.textContent = "● FERRAMENTAS ?";
+    badge.textContent = "Não consegui verificar";
   } finally {
     btn.disabled = false;
   }
@@ -698,11 +858,13 @@ async function loadPreviewLists() {
   try {
     const folder = $("#pv-folder").value;
     const [imgs, pres] = await Promise.all([
-      api(`/api/imaging/images?folder=${encodeURIComponent(folder)}`),
+      api(`/api/imaging/images?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent($("#pv-filter").value)}`),
       api("/api/imaging/presets"),
     ]);
     if (mine !== previewListRequest) return;  // trocaram de pasta enquanto carregava
     $("#pv-image").replaceChildren(...imgs.images.map((i) => el("option", { value: i, text: i })));
+    $("#pv-count").textContent = imgs.total > imgs.images.length
+      ? `Mostrando ${imgs.images.length} de ${imgs.total}: filtre pelo nome para achar as outras.` : "";
     const current = $("#pv-preset").value;
     $("#pv-preset").replaceChildren(...pres.presets.map((p) => el("option", { value: p, text: p })));
     if (current) $("#pv-preset").value = current;
@@ -714,6 +876,8 @@ async function loadPreviewLists() {
 async function showPreview() {
   const btn = $("#btn-preview");
   btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "Preparando…";
   const asked = { folder: $("#pv-folder").value, image: $("#pv-image").value, preset: $("#pv-preset").value };
   try {
     const data = await api("/api/imaging/preview", { method: "POST", body: asked });
@@ -727,6 +891,7 @@ async function showPreview() {
   } catch (e) {
     toast(`Prévia: ${e.message}`, true);
   } finally {
+    btn.textContent = label;
     btn.disabled = false;
   }
 }
@@ -756,17 +921,19 @@ function openMissing(payload, steps) {
   for (const s of steps) {
     for (const t of s.missing_tools) {
       ids.add(t.id);
-      list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), `falta ${t.label}`));
+      list.append(el("li", { class: "danger" }, el("b", { text: `${s.label}: ` }), `falta ${t.label}`));
     }
   }
   $("#btn-missing-run").onclick = () => { closeMissing(); proceedRun(payload); };
   $("#btn-missing-install").onclick = () => { closeMissing(); openTools([...ids]); };
+  rememberOpener("missing");
   $("#missing-overlay").classList.remove("hidden");
   $("#btn-missing-install").focus();
 }
 
 function closeMissing() {
   $("#missing-overlay").classList.add("hidden");
+  restoreFocus("missing");
 }
 
 /* ── tela de ferramentas ────────────────────────────────────────── */
@@ -807,6 +974,7 @@ async function loadTools() {
     const data = await api("/api/tools");
     toolsState.data = data;
     toolsState.busy = data.running;
+    refreshRunButton();
     $("#tools-os").textContent = `${data.os.name}${data.os.atomic ? " (sistema imutável)" : ""}`;
     const opts = data.prefix.options;
     $("#prefix-user-path").textContent = shortPath(opts.user.root, 40);
@@ -832,7 +1000,7 @@ async function loadTools() {
 
 function stepLabel(id) {
   const s = state.steps.find((x) => x.id === id);
-  return s ? `${s.menu_number}. ${s.label}` : (id === "catalog" ? "Catálogo" : id);
+  return s ? s.label : (id === "catalog" ? "Catálogo" : id);
 }
 
 function renderTools() {
@@ -939,7 +1107,7 @@ async function requestPlan(action) {
     const needsPassword = data.prefix.needs_root && !toolsState.data.prefix.is_root;
     // O destino e a versão do plano são os que serão instalados (não os da tela na hora do clique).
     toolsState.plan = { action, plans: data.plans, needsPassword, prefix, latest };
-    box.replaceChildren(el("div", { class: "card-title", text: "▸ Plano — confira antes de instalar" }));
+    box.replaceChildren(el("h3", { class: "card-title", text: "Plano: confira antes de instalar" }));
     for (const p of data.plans) {
       const state = p.up_to_date ? "já está na versão mais nova" : (p.installed_version ? `atualiza de ${p.installed_version}` : "nova instalação");
       box.append(el("div", { class: "plan-item" },
@@ -970,18 +1138,24 @@ async function removeTool(t) {
 
 async function runTools(action, tools, prefix = currentPrefix(), latest = $("#tools-latest").checked) {
   if (!tools.length || toolsState.busy) return;
+  // Ocupado ANTES do pedido: um clique duplo mandava dois e o segundo limpava o
+  // andamento do primeiro.
+  toolsState.busy = true;
+  $("#tools-bars").replaceChildren();
+  $("#tools-log").replaceChildren();
+  toolsState.bars.clear();
+  renderTools();
+  refreshRunButton();
   try {
-    $("#tools-bars").replaceChildren();
-    $("#tools-log").replaceChildren();
-    toolsState.bars.clear();
     await api("/api/tools/run", { method: "POST", body: { action, tools, prefix, latest } });
     $("#tools-progress").classList.remove("hidden");
-    toolsState.busy = true;
     resetPlan();
-    renderTools();
   } catch (e) {
+    toolsState.busy = false;
     toast(e.message, true);
   }
+  renderTools();
+  refreshRunButton();
 }
 
 function toolBar(tool) {
@@ -1033,6 +1207,7 @@ function applyToolEvent(ev) {
 
 async function applyToolsJob(job) {
   toolsState.busy = job.status === "running";
+  refreshRunButton();
   if (job.status === "running") return;
   if (job.status === "done") toolsState.selected.clear();
   if (job.status === "cancelled") toast("Instalação cancelada.");
@@ -1067,6 +1242,7 @@ function restorePrefs() {
   }
   if (prefs.threads) $("#opt-threads").value = prefs.threads;
   if (prefs.errors) $("#opt-errors").value = prefs.errors;
+  favState.current = prefs.favorite || "";
 }
 
 function bindEvents() {
@@ -1079,7 +1255,6 @@ function bindEvents() {
   }
   $("#btn-reload").addEventListener("click", reloadConfig);
   $("#btn-env").addEventListener("click", loadEnv);
-  $("#env-badge").addEventListener("click", () => openTools());
   $("#btn-tools-open").addEventListener("click", () => openTools());
   $("#btn-tools-close").addEventListener("click", closeTools);
   $("#btn-tools-missing").addEventListener("click", selectMissingTools);
@@ -1089,20 +1264,28 @@ function bindEvents() {
   $("#missing-overlay").addEventListener("click", (e) => { if (e.target.id === "missing-overlay") closeMissing(); });
   $("#btn-reports").addEventListener("click", loadReports);
   $("#pv-folder").addEventListener("change", loadPreviewLists);
+  let filterWait = 0;
+  $("#pv-filter").addEventListener("input", () => {
+    clearTimeout(filterWait);
+    filterWait = setTimeout(loadPreviewLists, 250);  // espera parar de digitar
+  });
   $("#btn-preview").addEventListener("click", showPreview);
   $("#pv-slider").addEventListener("input", syncPreviewWidth);
   $("#btn-open-reports").addEventListener("click", () => openFolder("output_reports"));
-  $("#btn-preset-pipeline").addEventListener("click",
-    () => setSelection(state.steps.filter((s) => s.in_pipeline).map((s) => s.id)));
+  $("#btn-toast-close").addEventListener("click", hideToast);
+  $("#btn-preset-pipeline").addEventListener("click", selectReady);
   $("#btn-preset-none").addEventListener("click", () => setSelection([]));
   $("#btn-clear-log").addEventListener("click", clearLog);
   $("#log-level").addEventListener("change", filterLog);
   $("#btn-confirm-cancel").addEventListener("click", closeConfirm);
   $("#confirm-overlay").addEventListener("click", (e) => { if (e.target.id === "confirm-overlay") closeConfirm(); });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") { trapTab(e); return; }
     if (e.key !== "Escape") return;
     if (!$("#picker-overlay").classList.contains("hidden")) closePicker();
     else if (!$("#settings-overlay").classList.contains("hidden")) closeSettings();
+    else if (!$("#fav-overlay").classList.contains("hidden")) closeFavorite();
+    else if (!$("#favdel-overlay").classList.contains("hidden")) closeDeleteFavorite();
     else if (!$("#confirm-overlay").classList.contains("hidden")) closeConfirm();
     else if (!$("#missing-overlay").classList.contains("hidden")) closeMissing();
     else if (!$("#tools-overlay").classList.contains("hidden")) closeTools();
@@ -1110,32 +1293,39 @@ function bindEvents() {
     else if (!$("#tri-overlay").classList.contains("hidden")) closeTriage();
   });
   for (const r of document.querySelectorAll('input[name="mode"]')) {
-    r.addEventListener("change", () => { savePrefs(); refreshRunButton(); });
+    r.addEventListener("change", () => { savePrefs(); refreshRunButton(); renderFavorites(); });
   }
   $("#opt-threads").addEventListener("change", savePrefs);
-  $("#opt-errors").addEventListener("change", savePrefs);
+  $("#opt-errors").addEventListener("change", () => { savePrefs(); renderFavorites(); });
 }
 
 async function init() {
   restorePrefs();
+  bindAreas();
   bindEvents();
+  bindSequence();
   bindSettings();
   bindOriginals();
   bindCommands();
   bindTriage();
   let info = null;
   try {
+    await loadFavorites();  // antes dos steps: desenhar a lista apagaria o favorito atual
     [info] = await Promise.all([loadInfo(), loadSteps()]);
   } catch (e) {
     toast(`Falha ao carregar: ${e.message}`, true);
   }
   // Sem configuração: abre direto nas Configurações (EVS-WO-006).
-  if (info && info.configured === false) openSettings("paths").catch((e) => toast(e.message, true));
+  if (info && info.configured === false) openSettings(ESSENTIALS).catch((e) => toast(e.message, true));
   try {
     const snap = await api("/api/status");
     state.lastSeq = snap.last_seq;
     state.instance = snap.instance || "";
-    if (snap.job) applyJob(snap.job);
+    if (snap.job) {
+      applyJob(snap.job);
+      state.logJob = snap.job.id;  // o começo do log dele saiu antes de esta página abrir
+      showLogTrimmed();
+    }
   } catch { /* servidor fora do ar: o SSE mostra o estado */ }
   connectEvents();
   syncCommandState();

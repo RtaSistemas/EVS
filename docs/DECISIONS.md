@@ -130,7 +130,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D10. Medidas de imagem ficam em cache no `state.db`
 
-- **Decisão.** A triagem guarda as medidas (`image_facts`) pela chave SHA-256 do conteúdo **e** versão do ImageMagick. Arquivo mudado é medido de novo; arquivo movido, não; ImageMagick novo mede tudo de novo.
+- **Decisão.** A triagem guarda as medidas (`image_measures`) pela chave SHA-256 do conteúdo **e** versão do ImageMagick. Arquivo mudado é medido de novo; arquivo movido, não; ImageMagick novo mede tudo de novo.
 - **Data.** 2026-12.
 - **Testes.** `tests/unit/test_triage.py::TestStep::test_second_run_uses_the_cache`, `::test_changed_file_is_measured_again`.
 
@@ -146,14 +146,15 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
   | Chave | Padrão | Classe |
   |---|---|---|
-  | `min_long_side` | 640 | `small` abaixo |
+  | `min_long_side` | 640 | `small` abaixo (só no relatório; o upscale usa `upscale.max_long_side`, D29) |
   | `blank_stddev` | 0,02 | `blank` abaixo (desvio do brilho) |
-  | `blur_sharpness` | 0,005 | `blurry` abaixo |
-  | `pixel_art_max_colors` / `pixel_art_min_sharpness` | 256 / 0,05 | `pixel_art`: poucas cores **e** bordas duras |
-  | `dhash_distance` | 6 | duplicatas até esta distância (de 64 bits) |
+  | `blur_detail` | 0,45 | `blurry` abaixo (detalhe fino ÷ detalhe médio) |
+  | `pixel_art_max_colors` | 256 | `pixel_art`: poucas cores **e** contornos sem meio-tom |
+  | `dhash_distance` | 6 | candidatas a duplicata; quem decide é a comparação dos pixels (16x16) |
 
 - **Como foi medido.** Conjunto sintético gerado na hora pelo próprio teste (nada de arte de jogo no repositório), cada imagem com a classe esperada. Nitidez = RMSE entre a imagem (cinza, até 512 px) e ela mesma borrada `0x2`. A primeira tentativa (variância do Laplaciano no build HDRI) deu valores sem sentido e foi descartada.
 - **Data.** 2026-12.
+- **Refeito em 2027-01-01** com as artes do box3d: a nitidez antiga (um valor absoluto) deixava passar capas borradas; foto em cinza e PNG de 256 cores saíam como pixel art; 64 moldes transparentes formavam um grupo de duplicadas. Nitidez agora = RMSE do borrão `0x1` ÷ RMSE do borrão `0x2`, que não depende do contraste. Números em `docs/EVIDENCE.md`, step 15.
 - **Reabrir se.** Imagens reais caírem na classe errada: acrescente o caso ao conjunto e ajuste.
 - **Testes.** `tests/integration/test_triage_real.py::test_calibration_set`.
 
@@ -187,7 +188,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
   - Pastas ocultas: `ShowHiddenFiles` vem **ligado** por padrão (`mBoolMap["ShowHiddenFiles"] = {true, true};` em [`es-core/src/Settings.cpp`](https://gitlab.com/es-de/emulationstation-de/-/blob/master/es-core/src/Settings.cpp)); só com ele desligado `populateFolder()` pula nomes com ponto ([`es-app/src/SystemData.cpp`](https://gitlab.com/es-de/emulationstation-de/-/blob/master/es-app/src/SystemData.cpp)).
   - Pastas de mídia por sistema: 3dboxes, backcovers, covers, custom, fanart, manuals, marquees, miximages, physicalmedia, screenshots, titlescreens, videos. Nenhum limite de resolução documentado.
 - **Decisão.**
-  - **Sem saída AVIF**: o frontend não lê. Saída de imagem: WebP (conversão) e PNG quando há transparência (normalizar logo).
+  - **Sem saída AVIF**: o frontend não lê. Saída de imagem: WebP (conversão) e PNG para logo que vem de JPEG, BMP ou GIF. Um logo em WebP fica em WebP, que também guarda transparência. O que já está no tamanho não é regravado (step 16, 2027-01-01).
   - **Sem step de composição (miximage)**: o especialista já existe e é o próprio ES-DE (D13). O EmuPipeline entrega as peças limpas (`image_normalize`) e o ES-DE compõe.
   - **Pasta oculta não esconde nada no ES-DE padrão.** Uma pasta `.emupipeline-*` dentro da pasta de ROMs aparece no frontend se tiver arquivos com extensão de jogo. Por isso a lixeira não deve ficar dentro da árvore de ROMs quando há alternativa (raiz do volume ou `base_dir`); o último recurso da lixeira (pasta do próprio arquivo) e a ideia de `.emupipeline-original` ao lado das ROMs ficam com o dono decidir (pendente da WO-002).
 - **Data.** 2026-12.
@@ -229,7 +230,7 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 ## D20. Restauração: presets escolhidos pelo erro medido (T12)
 
-- **Decisão.** Os presets `scan_antigo`, `capa_desbotada` e `jpeg_ruim` usam contraste **por canal** (`contrast_stretch` com `per_channel`) e mediana 3x3. White-balance, auto-level conjunto, wavelet e deskew saíram deles.
+- **Decisão.** Os presets `scan_antigo`, `capa_desbotada` e `jpeg_ruim` usam contraste **por canal** (`contrast_stretch` com `per_channel`) e `despeckle` (até 2027-01-01, mediana 3x3: com arte real ela apagava detalhe e piorava um JPEG comum; números em `docs/EVIDENCE.md`, step 13). White-balance, auto-level conjunto, wavelet e deskew saíram deles.
 - **Evidência.** Erro RMSE contra a imagem limpa, em imagens estragadas de propósito:
 
   | Preset | Estrago | Sem nada | Preset antigo | Preset novo |
@@ -314,6 +315,131 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Na prática.** Checagens de layout no navegador usam tamanhos de janela de PC (ex.: 1920×1080 e uma janela estreita de PC). O que já existe para outros aparelhos (perfil `deck` do normalize, destino `user` no SteamOS) fica como está até o dono decidir.
 - **Data.** 2026-12.
 
+## D28. O binário leva o Python 3.13
+
+- **Decisão (dono, 2026-12-18: "escolha a versão de python mais estável").** O binário da release (PyInstaller) e o futuro AppImage são feitos com o Python 3.13. O pacote continua aceitando 3.11–3.14, e o CI testa as quatro.
+- **Por quê.** O 3.13 já tem mais de dois anos de correções e nenhuma mudança de comportamento pendente; o 3.14 ainda muda coisas que o programa usa (ex.: o filtro padrão do `tarfile.extractall`, que quebrou um teste). Quem usa o binário não escolhe o Python: ele deve ser o mais previsível.
+- **Reabrir.** Quando o 3.14 tiver o mesmo tempo de correções (fim de 2027), ou se uma dependência deixar de suportar o 3.13.
+- **Teste.** `tests/conventions/test_ci.py::test_the_binary_is_built_with_the_stable_python`.
+
+## D29. Nada é pulado em silêncio; grande para o upscale é acima de 4K
+
+- **Decisão (dono, 2026-12-30: "Imagem grande para mim é maior que 4k").** O upscale só recusa por tamanho a imagem com lado maior acima de 3840 px (`upscale.max_long_side`; 0 = sem limite); imagem quase de uma cor só também é ampliada (dono, 2026-12-31). Antes usava o limite da triagem (640 px), que pulava quase toda capa. E todo step diz no resumo quantos arquivos pulou, por quê e qual opção muda isso; se pulou todos, é um aviso. Formatos e pastas não lidos também aparecem.
+- **Simulação igual à execução.** Simular e auditar medem as imagens (só leitura, sem gravar no cache) e contam o que a execução real faria.
+- **Custo.** Medir era lento em imagem grande (contar as cores de 12 MP: 32 s). O tamanho vem do cabeçalho e as cores, de uma amostra; a imagem inteira só é contada se a amostra tem até 4096 cores.
+- **Data.** 2026-12.
+- **Testes.** `test_upscale.py::TestRoute`, `::TestSimulationMatchesTheRealRun`; `test_processor.py::TestSkipsAreExplained`; `test_imaging.py::TestColorsOfALargePicture`.
+
+## D30. ROMs: a BIOS vai sempre, o clone fica quando falta o principal, e o que não vai é dito
+
+- **Decisão (dono, 2026-12-31).** A BIOS nunca é filtrada. Um jogo por família, mas pelo que o usuário tem: o principal; sem ele, o melhor clone (oficial antes de hack e bootleg, depois a região). Todo arquivo que não vai sai no log e no relatório, com o motivo.
+- **Por que não o `--single` do igir.** Ele escolhe o principal antes de ver o que há na pasta: quem só tinha o clone ficava sem os dois. O step roda `igir report` (só lê), escolhe em `core.romset` e passa ao igir um DAT com os escolhidos.
+- **O que sai do DAT antes do igir.** ROMs da BIOS repetidas nos jogos e as `nodump` (ninguém as tem): por falta delas o igir recusava zips completos (6% numa amostra de 2.004 jogos do FBNeo). `--allow-excess-sets`: arquivo a mais no zip não o recusa. Pastas ocultas (originais guardados) não são lidas.
+- **`roms.organize_subfolders`** não fazia nada. Agora funciona, desligada por padrão (o EmuDeck quer os zips na pasta do sistema); o schema 6 desliga quem a tinha ligada.
+- **Data.** 2026-12.
+- **Testes.** `test_igir_real.py` (igir real), `test_rom_manager.py`, `test_romset.py`.
+
+## D31. Catálogo e painel: nada some nem é dado como diferente sem aviso
+
+- **Decisão (dono, 2026-12-31).** Corrigir as 11 travas silenciosas achadas no catálogo e no painel.
+- **Comparar.** "Outra versão" só quando os dois foram lidos e há uma leitura em comum; senão, "não deu para comparar". O hash completo de arquivo grande guarda também a impressão rápida, que é o que o outro dispositivo pode ter.
+- **`Emulation` do EmuDeck.** `bios` não prova que a pasta é a de ROMs. A varredura antiga da pasta de cima sai do catálogo (só linhas do banco).
+- **Links.** São seguidos, menos os que dão no que a varredura já lê. Link sem destino (SD desligado) impede a remoção, como uma pasta ilegível.
+- **Listas padrão.** Continuam (mídia, saves), mas a varredura diz o que pulou, e `!nome` lê um nome da lista.
+- **Data.** 2026-12.
+- **Testes.** `test_scanner.py` (`TestLinks`, `TestWhatIsSkippedIsTold`, `TestErrorsAreRetried`, `TestEmulationFolder`), `test_diff.py`, `test_panel_browser.py::test_catalog_scan_from_the_panel`.
+
+## D32. Steps e comandos: o texto do usuário vence, e todo limite é dito e configurável
+
+- **Decisão (dono, 2026-12-31).** Corrigir as 14 travas silenciosas achadas no resto do sistema.
+- **gamelist.xml.** O que já está no arquivo vence o do DAT. O step não sabe quem escreveu o texto (usuário, scraper ou ele mesmo), então só troca o vazio, a descrição `Driver: …` e a imagem que não existe mais. Custo: um gênero novo do catver.ini não substitui o antigo; apague o campo.
+- **Comparar.** Igual é mesmo nome e mesmo conteúdo. Só lê os de tamanho igual; pastas grandes demoram mais.
+- **Limites de tempo.** Continuam os mesmos (60 min por vídeo e por jogo, 30 por imagem no upscale, 120 no igir), mas são campos do config, em minutos, com 0 = sem limite, e a mensagem diz qual foi. O ImageMagick usa `imaging.limits.time` (em segundos); nele, sem limite é `0`: com `unlimited` ele aborta na hora.
+- **`tools.<id>.path`** vale para o executável principal; um nome que não existe é erro (D13).
+- **Pasta que não abre** passa pelo `on_skip` do `walk_files`, e o step a cita.
+- **Data.** 2026-12.
+- **Testes.** `test_metadata.py::TestTheUserTextWins`, `test_ports.py::TestEditedLaunchers`, `test_compare.py::TestContent`, `test_compress.py::TestWhatIsNotCompressedIsTold`, `::TestTwoDiscsOneName`, `test_optimize.py::TestWhatTheMp4CannotHold`, `::TestTimeLimit`, `test_locate.py::TestConfiguredName`, `test_imaging.py::TestTimeLimit`.
+
+## D33. Nenhum arquivo se perde: provado por simulação, e a imagem continua a mesma imagem
+
+- **Decisão (dono, 2026-12-31).** Simular todos os fluxos, garantir que nada se perde, sem trava silenciosa.
+- **A prova.** Uma coleção com arquivos do usuário em toda pasta que algum step toca; o programa roda como no terminal, com as ferramentas reais. Depois de cada step, o SHA-256 de cada arquivo tem de estar em algum lugar do disco; no fim, restaurar devolve tudo. O mesmo com o processo morto antes da N-ésima operação de arquivo (audit hook do Python). Ler o código não tinha achado as duas perdas (steps 1 e 4).
+- **Pasta recriada (step 4).** A marca lista o que o programa gravou, com tamanho e data. O resto é do usuário: recusa. Marca antiga, sem a lista: só passam os nomes que serão gravados de novo.
+- **Animação.** Fica de fora de todo step de imagem: os steps gravam uma imagem só.
+- **Metadados.** `strip` tira tudo menos o perfil de cor; a rotação é aplicada antes. Os argumentos do preset não mudaram, então nada já feito é refeito.
+- **Upscale.** A saída tem de ter o tamanho exato e parecer a original: diferença de até 60% da variação da original (uma imagem de uma cor só erra pelo menos 100%), com piso de 0,05.
+- **Vídeo.** O step existe para diminuir. O que não diminui fica, e a tentativa é lembrada.
+- **RVZ.** `dolphin-tool verify` sai com 0 para um arquivo corrompido; vale o SHA-1 do disco (`-a sha1`), igual ao da origem. Versão fixada: 0.2512.1 (0.2603.4 a 0.2606.2 caem com SIGSEGV ao converter). O CI roda `dolphin-tool` e `maxcso` de verdade: com o programa simulado, ninguém viu que a compressão para RVZ não funcionava.
+- **Data.** 2026-12.
+- **Testes.** `test_no_file_loss.py`, `test_image_safety_real.py`, `test_transaction.py::TestReplaceDirectoryKeepsTheUsersFiles`, `test_compress.py::TestSheetWithMissingTracks`, `test_space.py::TestDiskFull`, `test_imaging.py::TestSamePicture`.
+
+## D34. Sai o que apaga sem volta e o que não é da função do programa
+
+- **Decisão (dono, 2026-12-31).** De sete sugestões, cinco saíram. Ficaram o step 3 (validar romset) e o step 11 (Ports).
+- **`safety.delete_mode: permanent`.** Era a única opção que apagava arquivo do usuário sem volta (muda a D1). O espaço só volta com `emupipeline trash purge`. Execuções antigas com arquivos apagados de vez ainda aparecem em `trash list`.
+- **Cópia do step 4.** Apagava e recriava uma pasta; foi uma das perdas da D33. O step só lê. `replace_directory` e a marca `.emupipeline-folder` saíram junto.
+- **Step 10 (KPI).** Cada step já mostra o que economizou. O número 10 não é reaproveitado.
+- **Tamanho `deck` do step 16.** Só PC (D27). Os presets perderam o sufixo (`normalizar_capa_tv` → `normalizar_capa`).
+- **PyPI.** O dono prefere o binário; a tag cria só o GitHub Release.
+- **Config.** O esquema 7 tira os campos de quem já os tinha (a nota fica no log de depuração); um preset seu `<nome>_tv` continua em uso.
+- **Data.** 2026-12.
+- **Testes.** `test_config.py::TestRemovedInSchema7`, `test_compare.py::TestOnlyReads`.
+
+## D35. A pessoa preenche só o que usa
+
+- **Decisão.** Nenhum caminho é obrigatório: `paths.*` tem padrão dentro de `global.base_dir`. Cada step declara as entradas de que precisa (`StepMeta.needs`); o painel mostra o que falta e não marca o step.
+- **Motivo.** Eram 8 campos obrigatórios em duas abas para converter capas, e 7 steps vinham marcados mesmo sem ter como rodar.
+- **Sem trava silenciosa.** O step que fica de fora diz por quê, e continua podendo ser marcado à mão (ele para com o próprio erro).
+- **Fila curta no executor.** `run_parallel` mantém até 4 arquivos por worker na fila. Enviar todos fazia o laço revisitar a lista inteira a cada arquivo.
+- **Arquivos ao mesmo tempo.** Um por núcleo, até 8: cada ImageMagick pode usar 1 GB.
+- **Data.** 2026-12.
+- **Testes.** `test_config.py::TestDescriptions`, `::TestRefusalInPortuguese`, `test_processor.py::TestLargeBatch`, `test_web_server.py::TestInfo`, `test_panel_browser.py::test_first_run_from_settings_to_undo`.
+
+## D40. Uma identidade para box3d, ESTh e EmuPipeline
+
+- **Decisão (dono, 2027-01-01).** Os três projetos usam as mesmas cores, fontes e forma de marca (EVS-WO-009). A tabela de cores é a que este painel já tinha.
+- **Papel das cores.** Ciano: ação, seleção, foco, link e andamento. Vermelho: muda ou apaga arquivos, erro. Amarelo: falta algo. Verde: terminou bem. Magenta: só a marca.
+- **Fontes.** Barlow Condensed na marca, Inter na interface, Share Tech Mono em caminhos, valores e log. Servidas pelo programa, com a licença OFL ao lado.
+- **Testes.** `test_web_server.py::test_brand_color_only_in_the_brand_and_accent_not_in_titles`, `::test_every_font_of_the_style_is_in_the_package_with_its_license`, `::test_the_icon_is_in_the_tab_and_in_the_header`.
+
+## D39. Um step tem nome, não número
+
+- **Decisão (dono, 2027-01-01).** O número do step sai da tela, do terminal, das mensagens e dos guias.
+- **Motivo.** O número não dizia a ordem (o 12 rodava antes do 5), tinha buracos (10 e 14) e, com a sequência configurável, a tela mostrava dois números diferentes para o mesmo step.
+- **Por que não renumerar.** Um comando antigo passaria a rodar outro step, calado. Com nome, `--step 7` é recusado e a mensagem diz `upscale_images` (`core/registry._OLD_NUMBERS`).
+- **Registros antigos.** Este arquivo, `EVIDENCE.md`, o CHANGELOG e as ordens de serviço mantêm os números da época; a correspondência está no topo do `EVIDENCE.md`.
+- **Testes.** `test_cli.py::TestArgumentValidation::test_an_old_number_is_refused_with_the_name`, `test_registry.py::TestFindStep`, `test_rules.py::test_no_step_is_called_by_a_number`.
+
+## D38. O painel mostra uma área por vez
+
+- **Decisão (dono, 2027-01-01).** Rever estética e facilidade de uso com base em padrões internacionais, mantendo o visual escuro com ciano e magenta.
+- **Referência.** WCAG 2.2 AA (contraste, foco, teclado, alvo de clique, zoom de 400%) e ISO 9241-110 (uma tarefa por tela, nomes claros, estado sempre visível). É um alvo testado por programa, não uma certificação.
+- **Áreas.** Cada uma tem endereço próprio (`#imagens`), então "voltar" e favoritos do navegador funcionam. Configurações continua uma janela, aberta de qualquer área.
+- **Cores.** Só por variáveis em `:root`; o tema claro troca as variáveis. Cor fixa numa regra quebra um dos temas.
+- **Testes.** `test_panel_browser.py::test_areas_theme_and_readable_text`, `::test_every_screen_meets_wcag_22_aa` (os dois temas), `::test_everything_works_from_the_keyboard_and_zoomed`.
+
+## D37. A pessoa escolhe a ordem; o programa avisa
+
+- **Decisão (dono, 2027-01-01).** Steps e sequência configuráveis, com favoritos.
+- **Ordem.** Cada step declara o lugar recomendado (`StepMeta.place`) e de quais outros depende (`StepMeta.after`, com o motivo). Uma ordem ao contrário gera aviso, na tela e no log; nunca recusa. O pipeline automático continua igual.
+- **Favoritos.** Tabela própria em `settings.db`: salvar um não cria versão da configuração, e voltar a uma versão antiga não apaga favoritos. `config export` não os leva. Opções de cada step (qualidade, tamanhos) continuam na configuração, para todos.
+- **Modo salvo.** Um favorito em modo Executar ainda pede a confirmação do painel. No terminal, `--dry-run` e `--audit` valem mais que o modo salvo.
+- **Testes.** `test_favorites.py`, `test_pipeline.py::TestSequence`, `test_web_server.py::TestFavorites`, `test_panel_browser.py::test_sequence_and_favorites`.
+
+## D36. O resultado tem que aparecer no ES-DE, no jogo certo
+
+- **Decisão.** O padrão segue o que o ES-DE lê, conferido no código dele: imagem em `<mídia>/<sistema>/<tipo>/<nome da ROM>`, `<path>` relativo à pasta de ROMs do sistema. Configuração anterior ao schema 8 continua em `subfolders`.
+- **Motivo.** Os steps terminavam verdes, e o ES-DE não mostrava nem os jogos nem as capas.
+- **Título (`core/titles.py`).** Uma capa no jogo errado é pior que nenhuma. No aproximado, um erro de digitação passa; número ou palavra diferente, não. O título vale também sem o subtítulo, se só um jogo o tiver, e pelo outro nome (depois de ` / `).
+- **`gamelist.xml` ilegível não é tocado.** Ele pode ter favoritos e contagem de partidas que não existem em outro lugar.
+- **Pipeline no terminal.** Entrada nunca configurada: o step fica fora, com aviso. Configurada e ausente: erro (`core/needs.py`, a mesma regra da etiqueta do painel).
+- **Acessibilidade é teste.** `tests/e2e/browser/keyboard_check.js` percorre o painel só com o teclado, e com zoom.
+- **O lugar da ROM manda.** Se a ROM já está na biblioteca, a capa segue a subpasta e o nome do arquivo dela, não o `roms.organize_subfolders`.
+- **Conferido no ES-DE 3.5.0** (compilado do código oficial, tela virtual, 2026-12-31): jogos, nomes, capas, clone, ROM em subpasta, Ports com um item só, pastas de originais invisíveis. Um favorito marcado no ES-DE continua depois do step 9. As ROMs e as capas eram de teste, e nenhum jogo foi aberto.
+- **Não verificado.** Um leitor de tela real.
+- **Data.** 2026-12.
+- **Testes.** `test_titles.py`, `test_organize.py::TestEsDeLayout`, `test_metadata.py`, `test_config.py::TestSchema8`, `test_cli.py::TestModesAndOptions`, `test_panel_browser.py::test_everything_works_from_the_keyboard_and_zoomed`.
+
 ## Outras escolhas de especialista (EVS-WO-003, seção 2)
 
 | Função | Especialista | Saiu | Teste |
@@ -338,5 +464,6 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 |---|---|---|---|
 | `images.fuzzy_threshold: 0.80` | config, `step_organize` | Abaixo disso os falsos positivos crescem rápido nos DATs de arcade (nomes curtos e parecidos). Acima, perde variações de pontuação e região. | Houver um conjunto de teste rotulado que mostre outro ponto melhor. |
 | ~~`MIN_WEBP_BYTES = 50`~~ (removido na WO-005) | ~~`core/utils.py`~~ | Só um filtro barato contra arquivo vazio. A garantia de verdade é a decodificação (D2). | Nunca isoladamente: o tamanho não prova nada sobre o conteúdo. |
-| `compress.verify_level: basic` | config, `step_compress` | `chdman`/`dolphin-tool verify` já leem tudo. Para CSO/ZSO, `full` descomprime o jogo inteiro (lento, pede espaço). | `maxcso` ganhar um `verify` próprio. |
+| `compress.verify_level: basic` | config, `step_compress` | `chdman verify` já lê tudo; o RVZ é comparado com a origem (D33). Para CSO/ZSO, `full` descomprime o jogo inteiro (lento, pede espaço). | `maxcso` ganhar um `verify` próprio. |
+| `compress.dvd_codec: zstd` | config, `step_compress` | Medido em 532 MB: 40 s contra 150 s para comprimir, 2,5 s contra 10,9 s para extrair num núcleo, 281 MB contra 276 MB. É o que o EmuDeck usa; PCSX2 2.0 e PPSSPP 1.17 trazem o zstd. CD continua no padrão do `chdman`. | Emulador em uso que não leia zstd: `chdman`. |
 | Disjuntor: 10 erros seguidos, ou 20% dos tentados com pelo menos 3 erros | `safety.breaker`, `core/progress.BreakerLimits` | Um codec ausente ou binário errado faz todo arquivo falhar; parar cedo evita horas de erros iguais. Pulados não contam. Ajuste por step em `safety.breaker.steps`. | Um step legítimo tiver taxa de erro alta por natureza. |

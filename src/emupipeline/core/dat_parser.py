@@ -60,6 +60,8 @@ class DatGame:
     romof: str | None = None
     is_bios: bool = False
     sourcefile: str = ""
+    year: str = ""  # como está no DAT: "1991", "199?"…
+    manufacturer: str = ""  # "Capcom", "Capcom (Romstar license)"…
     roms: list[DatRom] = field(default_factory=list)
 
 
@@ -129,6 +131,8 @@ def _game_from_element(elem: ET.Element) -> DatGame | None:
         romof=elem.get("romof") or None,
         is_bios=elem.get("isbios", "no") == "yes",
         sourcefile=elem.get("sourcefile", ""),
+        year=(elem.findtext("year") or "").strip(),
+        manufacturer=(elem.findtext("manufacturer") or "").strip(),
     )
     for child in elem:
         if child.tag not in ("rom", "disk"):
@@ -149,6 +153,32 @@ def _game_from_element(elem: ET.Element) -> DatGame | None:
             )
         )
     return game
+
+
+NO_GAMES = "não tem nenhum jogo"
+_ARCHIVE_MAGIC = (b"PK\x03\x04", b"7z\xbc\xaf\x27\x1c", b"Rar!", b"\x1f\x8b")
+
+
+def why_not_a_dat(path: Path, detail: object) -> str:
+    """Por que o arquivo não é um DAT em XML e o que fazer (`detail`: o erro do leitor)."""
+    with path.open("rb") as fh:
+        raw = fh.read(512)
+    head = raw.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    if raw.startswith(_ARCHIVE_MAGIC):
+        problem = "está compactado. Extraia o DAT de dentro dele"
+    elif not head:
+        problem = "está vazio. Baixe de novo"
+    elif head.startswith((b"<html", b"<!doctype html")):
+        problem = "é uma página da internet, não um DAT. Baixe o arquivo de novo"
+    elif head.startswith((b"clrmamepro", b"game (")):
+        problem = "está no formato antigo do ClrMamePro (texto). Baixe a versão em XML"
+    elif "no element found" in str(detail) or "unclosed token" in str(detail):
+        problem = f"está cortado no meio ({detail}). Baixe de novo"
+    elif str(detail) == NO_GAMES:
+        problem = "não tem nenhum jogo. Confira se é o DAT certo"
+    else:
+        problem = f"não é um DAT em XML ({detail})"
+    return f"{path.name} {problem}."
 
 
 def iter_dat(path: str | Path) -> Iterator[DatGame]:
@@ -179,7 +209,7 @@ def iter_dat(path: str | Path) -> Iterator[DatGame]:
                     if game is not None:
                         yield game
     except ET.ParseError as exc:
-        raise DatParseError(f"{path.name}: XML inválido ({exc})") from exc
+        raise DatParseError(why_not_a_dat(path, exc)) from exc
 
 
 def read_header(path: str | Path) -> DatHeader:
@@ -194,7 +224,7 @@ def read_header(path: str | Path) -> DatHeader:
         with path.open("rb") as fh:
             _scan_header(fh, state)
     except ET.ParseError as exc:
-        raise DatParseError(f"{path.name}: XML inválido ({exc})") from exc
+        raise DatParseError(why_not_a_dat(path, exc)) from exc
 
     name, version = state["name"], state["version"]
     if not name and state["build"]:

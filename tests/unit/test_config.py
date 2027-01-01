@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -131,24 +132,22 @@ class TestLegacyFile:
         target.write_bytes(path.read_bytes())
         return target
 
-    def test_cwd_config_is_imported_once_and_left_alone(
-        self, config_factory, tmp_path, monkeypatch
-    ):
+    def test_cwd_config_is_not_imported_by_itself(self, config_factory, tmp_path, monkeypatch):
+        """
+        Um config.yaml na pasta atual (um pacote de ROMs baixado, por exemplo) não vira a
+        configuração sem ninguém pedir: ele poderia apontar tools.<id>.path para um
+        programa qualquer. Só `emupipeline config import` (ou EMUPIPELINE_CONFIG) importa.
+        """
         import emupipeline.core.config as m
         from emupipeline.core import settings
 
         legacy = self._yaml(config_factory, tmp_path / "proj")
         self._empty(tmp_path, monkeypatch)
-        before = legacy.read_bytes()
+        monkeypatch.delenv("EMUPIPELINE_CONFIG", raising=False)
         monkeypatch.chdir(legacy.parent)
-        loaded = m.load_config()
-        assert loaded.get("global", "threads") == 3
-        assert [r.source for r in settings.history()] == [f"importada de {legacy}"]
-        assert loaded.notes[0].startswith(m.LEGACY_NOTE) and "importado" in loaded.notes[0]
-        assert legacy.read_bytes() == before
-        again = m.load_config()  # segunda vez: o banco vale, o arquivo é ignorado
-        assert len(settings.history()) == 1
-        assert "ignorado" in again.notes[0]
+        with pytest.raises(m.NotConfigured, match="config import config.yaml"):
+            m.load_config()
+        assert settings.current() is None
 
     def test_env_variable_points_to_the_old_file(self, config_factory, tmp_path, monkeypatch):
         import emupipeline.core.config as m
@@ -189,7 +188,7 @@ class TestLegacyFile:
         import emupipeline.core.config as m
 
         legacy = self._yaml(config_factory, tmp_path / "proj")
-        monkeypatch.chdir(legacy.parent)
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(legacy))
         m.reset_config()
         warned: list[str] = []
         import logging
@@ -509,14 +508,13 @@ class TestOneFolderPerMedia:
             imaging={
                 "apply": {"preset": "nitidez_suave", "folder": "/a", "output_dir": "/b",
                           "replace_source": True},
-                "normalize": {"device": "tv", "folder": "/c", "output_dir": "/d"},
+                "normalize": {"folder": "/c", "output_dir": "/d"},
                 "triage": {"folder": "/e"},
             },
             webp={"delete_original": False},
             videos={"delete_original": False},
         )  # fmt: skip
         loaded = m.load_config(path)
-        assert loaded.schema.imaging.normalize.device == "tv"
         notes = " ".join(loaded.notes)
         for old in ("imaging.apply.output_dir", "imaging.normalize.output_dir",
                     "imaging.triage.folder", "webp.delete_original",
@@ -544,6 +542,61 @@ class TestOneFolderPerMedia:
 class TestDescriptions:
     """A tela de Configurações explica cada campo pelo próprio schema (EVS-WO-006 T4)."""
 
+    def test_no_internal_reference_reaches_the_screen(self) -> None:
+        """ "(EVS-WO-005)" e "(D12)" são nossos; para quem usa o programa não dizem nada."""
+        import json
+        import re
+
+        from emupipeline.core.config_schema import ConfigSchema
+
+        text = json.dumps(ConfigSchema.model_json_schema(by_alias=True), ensure_ascii=False)
+        assert re.findall(r"EVS-WO-\d+|\(D\d+\)", text) == []
+
+    def test_every_field_has_a_readable_name(self) -> None:
+        """`crf`, `smart_skip`: a tela mostra um nome; a chave fica ao lado."""
+        from emupipeline.core.config_labels import LABELS, labelled_schema
+
+        def fields(spec: dict[str, Any], prefix: str = "") -> dict[str, str | None]:
+            found: dict[str, str | None] = {}
+            for key, prop in spec.get("properties", {}).items():
+                ref = prop.get("$ref")
+                if ref:
+                    found |= fields(schema["$defs"][ref.rsplit("/", 1)[1]], f"{prefix}{key}.")
+                else:
+                    found[prefix + key] = prop.get("label")
+            return found
+
+        schema = labelled_schema()
+        shown = fields(schema)
+        assert [k for k, label in shown.items() if not label] == []
+        assert sorted(LABELS) == sorted(shown)  # nem falta, nem sobra
+
+    def test_every_setting_does_something(self) -> None:
+        """`ports.rename_plus_folders` aparecia na tela e nenhum step a lia."""
+        import re
+
+        import emupipeline
+        from emupipeline.core.config_labels import LABELS
+
+        root = Path(emupipeline.__file__).parent
+        schema_only = {"config_schema.py", "config_labels.py", "config.py"}
+        code = "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in root.rglob("*.py")
+            if p.name not in schema_only or p.parent.name != "core"
+        )
+        words = set(re.findall(r"\w+", code))
+        assert [key for key in LABELS if key.rsplit(".", 1)[-1] not in words] == []
+
+    def test_threads_follow_the_machine(self) -> None:
+        from unittest.mock import patch
+
+        from emupipeline.core.config_schema import GlobalConfig
+
+        for cores, threads in ((1, 1), (6, 6), (16, 8), (None, 4)):
+            with patch("os.cpu_count", return_value=cores):
+                assert GlobalConfig().threads == threads
+
     def test_every_field_and_section_has_a_description(self) -> None:
         from emupipeline.core.config_schema import ConfigSchema
 
@@ -569,7 +622,6 @@ class TestRefusalInPortuguese:
             ("videos", {"crf": "alto"}, "videos.crf", "número inteiro"),
             ("images", {"fuzzy_threshold": "x"}, "images.fuzzy_threshold", "número"),
             ("videos", {"codec": "vp9"}, "videos.codec", "libx265, libx264"),
-            ("imaging", {"normalize": {"device": "pc"}}, "imaging.normalize.device", "deck, tv"),
             ("scan", {"profundo": True}, "scan.profundo", "chave desconhecida"),
             ("videos", {"smart_skip": "talvez"}, "videos.smart_skip", "verdadeiro ou falso"),
         ],
@@ -583,13 +635,99 @@ class TestRefusalInPortuguese:
         assert error.field == field
         assert message in error.message
 
-    def test_missing_required_path(self, tmp_path) -> None:
+    @pytest.mark.parametrize("paths", [None, {}, {"images": "/srv/fotos"}])
+    def test_only_what_the_user_needs_has_to_be_filled(self, tmp_path, paths) -> None:
+        """Quem só quer ampliar capas não preenche DAT, ROMs e pastas de saída."""
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": m.SCHEMA_VERSION, "global": {"base_dir": str(tmp_path)}}
+        if paths is not None:
+            raw["paths"] = paths
+        schema, saved, _ = m.parse(raw, "teste")
+        assert schema.paths.images == Path((paths or {}).get("images", tmp_path / "media"))
+        assert schema.paths.input_roms == tmp_path / "roms"
+        assert schema.paths.dat_file == tmp_path / "dats" / "arcade.dat"
+        assert schema.paths.output_xml == tmp_path / "output" / "gamelist.xml"
+        assert schema.paths.output_logs == tmp_path / "output" / "logs"
+        assert schema.paths.videos is None  # opcional continua desligado
+        assert saved.get("paths") == paths  # o que se guarda é só o que a pessoa escreveu
+
+
+class TestBreakerStepOverrides:
+    """safety.breaker.steps: só ids de step conhecidos, só as chaves do disjuntor, nos limites."""
+
+    @pytest.mark.parametrize(
+        ("steps", "field", "message"),
+        [
+            ({"nao_existe": {"min_errors": 2}}, "safety.breaker.steps", "nao_existe"),
+            (
+                {"optimize_videos": {"max_consecutive": 2}},
+                "safety.breaker.steps.optimize_videos.max_consecutive",
+                "chave desconhecida",
+            ),
+            (
+                {"optimize_videos": {"max_consecutive_errors": "muitos"}},
+                "safety.breaker.steps.optimize_videos.max_consecutive_errors",
+                "número inteiro",
+            ),
+            (
+                {"optimize_videos": {"max_consecutive_errors": 0}},
+                "safety.breaker.steps.optimize_videos.max_consecutive_errors",
+                "no mínimo 1",
+            ),
+            (
+                {"optimize_videos": {"min_errors": 0}},
+                "safety.breaker.steps.optimize_videos.min_errors",
+                "no mínimo 1",
+            ),
+            (
+                {"optimize_videos": {"max_error_ratio": 0}},
+                "safety.breaker.steps.optimize_videos.max_error_ratio",
+                "maior que 0",
+            ),
+            (
+                {"optimize_videos": {"max_error_ratio": 1.5}},
+                "safety.breaker.steps.optimize_videos.max_error_ratio",
+                "no máximo 1",
+            ),
+            (
+                {"optimize_videos": {"enabled": "talvez"}},
+                "safety.breaker.steps.optimize_videos.enabled",
+                "verdadeiro ou falso",
+            ),
+            ({"optimize_videos": 5}, "safety.breaker.steps.optimize_videos", "dicionário"),
+        ],
+    )
+    def test_refused_field_by_field(self, config_factory, steps, field, message) -> None:
         import emupipeline.core.config as m
 
         with pytest.raises(m.ConfigError) as info:
-            m.parse({"schema_version": m.SCHEMA_VERSION, "paths": {}}, "teste")
-        missing = {e.field: e.message for e in info.value.errors}
-        assert missing["paths.images"] == "obrigatório"
+            config_factory({"safety": {"breaker": {"steps": steps}}})
+        (error,) = info.value.errors
+        assert error.field == field
+        assert message in error.message
+
+    def test_unknown_step_lists_the_known_ones(self, config_factory) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"safety": {"breaker": {"steps": {"x": {}}}}})
+        assert "optimize_videos" in info.value.errors[0].message
+
+    def test_ids_come_from_the_registry(self, config_factory, monkeypatch) -> None:
+        from emupipeline.core import registry
+
+        monkeypatch.setitem(registry._REGISTRY, "plugin_step", object)  # type: ignore[arg-type]  # — um plugin
+        cfg = config_factory({"safety": {"breaker": {"steps": {"plugin_step": {"min_errors": 4}}}}})
+        assert cfg.schema.safety.breaker.steps["plugin_step"].min_errors == 4
+
+    def test_partial_override_keeps_the_rest_unset(self, config_factory) -> None:
+        cfg = config_factory(
+            {"safety": {"breaker": {"steps": {"optimize_videos": {"max_error_ratio": 0.5}}}}}
+        )
+        override = cfg.schema.safety.breaker.steps["optimize_videos"]
+        assert override.max_error_ratio == 0.5
+        assert override.max_consecutive_errors is None and override.enabled is None
 
 
 @pytest.fixture
@@ -627,7 +765,7 @@ class TestUnknownKeys:
             ("roms", "blaklist", "blacklist"),
             ("webp", "qualitty", "quality"),
             ("upscale", "modell", "model"),
-            ("safety", "delete_mod", "delete_mode"),
+            ("safety", "breaked", "breaker"),
             ("images", "mod", "mode"),
         ],
     )
@@ -724,5 +862,273 @@ class TestPickerKinds:
             "global.base_dir", "paths.input_roms", "paths.output_roms", "paths.images",
             "paths.images_inbox", "paths.videos", "paths.output_dats", "paths.output_reports",
             "paths.output_logs", "paths.dats_dir", "upscale.models_dir", "ports.source_dir", "ports.output_dir",
-            "compare.source_a", "compare.source_b", "compare.output_dir", "compress.output_dir",
+            "compare.source_a", "compare.source_b", "compress.output_dir",
         }  # fmt: skip
+
+
+class TestParseRobustness:
+    """Entrada malformada vira ConfigError campo a campo, nunca um traceback."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            {"schema_version": 5, "global": 5},
+            {"schema_version": 5, "paths": [1, 2]},
+            {"schema_version": 5, "paths": "x"},
+            {"schema_version": 3, "upscale": {"unsharp": "abc"}},
+            {"schema_version": 3, "upscale": {"unsharp": "5"}},
+        ],
+    )
+    def test_wrong_types_are_refused_field_by_field(self, raw):
+        from emupipeline.core.config import parse
+        from emupipeline.core.config_schema import ConfigError
+
+        with pytest.raises(ConfigError):
+            parse(raw, "teste")
+
+    def test_base_dir_with_a_variable_is_expanded_before_relative_paths(
+        self, tmp_path, monkeypatch
+    ):
+        from emupipeline.core.config import parse
+
+        base = tmp_path / "base"
+        monkeypatch.setenv("EMUBASE_TEST", str(base))
+        monkeypatch.chdir(tmp_path)
+        raw = {
+            "schema_version": 5,
+            "global": {"base_dir": "$EMUBASE_TEST"},
+            "paths": {
+                "dat_file": "dats/a.dat",
+                "input_roms": "roms",
+                "output_roms": "out/roms",
+                "images": "media",
+                "output_xml": "out/gamelist.xml",
+                "output_dats": "out/dats",
+                "output_reports": "out/reports",
+                "output_logs": "out/logs",
+            },
+        }
+        schema, _data, _notes = parse(raw, "teste")
+        assert Path(schema.paths.images) == base.resolve() / "media"
+
+
+class TestFilterRegions:
+    """roms.filter_regions virava argumentos do igir: "USA,--output,/" passava."""
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "USA,--threads,1,clean,--output,/",
+            "USA,-x",
+            "U",  # 1 letra
+            "WORLDS",  # 6 letras
+            "US1",
+            "USA EUR",
+            "",
+            " , ",
+        ],
+    )
+    def test_refused(self, config_factory, bad: str) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            config_factory({"roms": {"filter_regions": bad}})
+        (error,) = info.value.errors
+        assert error.field == "roms.filter_regions"
+        assert error.message == (
+            "regiões separadas por vírgula, cada uma com 2 a 5 letras (ex.: WORLD,USA,EUR,JPN)"
+        )
+
+    @pytest.mark.parametrize(
+        ("given", "kept"),
+        [
+            ("WORLD,USA", "WORLD,USA"),
+            ("WORLD, usa,", "WORLD,USA"),
+            (" bra ,Eur ", "BRA,EUR"),
+            ("EU", "EU"),
+            ("WORLD,BRA,USA,EUR,JPN", "WORLD,BRA,USA,EUR,JPN"),
+            ("ASIAX", "ASIAX"),
+            ("USA,,EUR", "USA,EUR"),
+        ],
+    )
+    def test_accepted_and_normalized(self, config_factory, given: str, kept: str) -> None:
+        cfg = config_factory({"roms": {"filter_regions": given}})
+        assert cfg.get("roms", "filter_regions") == kept
+
+    def test_default_is_valid(self) -> None:
+        from emupipeline.core.config_schema import RomsConfig
+
+        assert RomsConfig().filter_regions == "WORLD,USA"
+
+
+class TestSubfoldersMigration:
+    """v5 → v6: roms.organize_subfolders ligada não fazia nada; agora criaria pastas."""
+
+    @pytest.mark.parametrize(("old", "told"), [(True, True), (False, False), (None, False)])
+    def test_it_starts_off(self, old, told):
+        from emupipeline.core.config import _migrate_5_to_6
+
+        raw = {"schema_version": 5, "roms": {} if old is None else {"organize_subfolders": old}}
+        note = _migrate_5_to_6(raw)
+        assert raw == {"schema_version": 6, "roms": {}}
+        assert ("roms.organize_subfolders desligada" in note) is told
+
+    def test_without_the_section(self):
+        from emupipeline.core.config import _migrate_5_to_6
+
+        assert _migrate_5_to_6({"schema_version": 5}) == ""
+
+    def test_default_is_off(self, config_factory):
+        assert config_factory().schema.roms.organize_subfolders is False
+
+
+class TestSchema8:
+    """v7 → v8 (D36): quem já tinha a biblioteca organizada continua com a mesma divisão."""
+
+    @pytest.mark.parametrize(
+        ("images", "mode"),
+        [(None, "subfolders"), ({}, "subfolders"), ({"organization_mode": "flat"}, "flat")],
+    )
+    def test_the_layout_does_not_change_alone(self, tmp_path, images, mode) -> None:
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": 7, "global": {"base_dir": str(tmp_path)}}
+        if images is not None:
+            raw["images"] = images
+        schema, saved, _ = m.parse(raw, "teste")
+        assert schema.images.organization_mode == mode
+        assert saved["images"]["organization_mode"] == mode
+
+    def test_a_setting_that_did_nothing_is_gone(self, tmp_path) -> None:
+        import emupipeline.core.config as m
+
+        old = {"schema_version": 7, "ports": {"rename_plus_folders": True, "windows_runner": "w"}}
+        _, saved, _ = m.parse(old | {"global": {"base_dir": str(tmp_path)}}, "teste")
+        assert saved["ports"] == {"windows_runner": "w"}
+
+    def test_new_configuration_follows_es_de(self, tmp_path) -> None:
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": m.SCHEMA_VERSION, "global": {"base_dir": str(tmp_path)}}
+        schema, _, _ = m.parse(raw, "teste")
+        assert schema.images.organization_mode == "es-de"
+        assert schema.images.media_folder == "arcade/covers"
+
+    @pytest.mark.parametrize("bad", ["../fora", "/abs", "a/../b", "", " ", "a//b", ".oculta/x"])
+    def test_media_folder_stays_inside_the_pictures(self, tmp_path, bad) -> None:
+        import emupipeline.core.config as m
+
+        with pytest.raises(m.ConfigError) as info:
+            m.parse({"schema_version": m.SCHEMA_VERSION, "images": {"media_folder": bad}}, "t")
+        assert [e.field for e in info.value.errors] == ["images.media_folder"]
+
+
+class TestTriageLimitsInSchema9:
+    """v8 → v9: a nitidez é medida de outro jeito; um limite antigo não serve mais."""
+
+    @pytest.mark.parametrize(
+        ("limits", "told"),
+        [
+            ({"blur_sharpness": 0.01, "blank_stddev": 0.03}, "blur_sharpness"),
+            ({"blur_sharpness": 0.005, "pixel_art_min_sharpness": 0.05}, ""),
+            ({"pixel_art_min_sharpness": 0.1}, "pixel_art_min_sharpness"),
+        ],
+    )
+    def test_old_limits_leave(self, tmp_path, limits, told):
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": 8, "global": {"base_dir": str(tmp_path)},
+               "imaging": {"triage": limits}}  # fmt: skip
+        schema, migrated, notes = m.parse(raw, "t")
+        assert schema.imaging.triage.blur_detail == 0.45
+        left = {k: v for k, v in limits.items() if k == "blank_stddev"}
+        assert migrated["imaging"]["triage"] == left
+        said = " ".join(notes)
+        assert ("blur_detail" in said) is bool(told) and told in said
+
+    def test_a_config_without_the_section(self, tmp_path):
+        import emupipeline.core.config as m
+
+        raw = {"schema_version": 8, "global": {"base_dir": str(tmp_path)}}
+        assert m.parse(raw, "t")[1]["schema_version"] == 9
+
+
+class TestRemovedInSchema7:
+    """v6 → v7 (D34): o que saiu do programa sai do config, e a nota diz o que muda."""
+
+    @staticmethod
+    def _migrate(raw):
+        from emupipeline.core.config import _migrate_6_to_7
+
+        note = _migrate_6_to_7(raw)
+        assert raw.pop("schema_version") == 7
+        return raw, note
+
+    def test_permanent_deletion_is_off_and_told(self):
+        raw, note = self._migrate({"safety": {"delete_mode": "permanent", "breaker": {}}})
+        assert raw == {"safety": {"breaker": {}}}
+        assert "safety.delete_mode" in note and "emupipeline trash purge" in note
+
+    def test_the_old_default_says_nothing(self):
+        raw, note = self._migrate({"safety": {"delete_mode": "trash"}})
+        assert raw == {"safety": {}} and note == ""
+
+    @pytest.mark.parametrize("on", [True, False])
+    def test_the_copy_of_compare(self, on):
+        raw, note = self._migrate(
+            {"compare": {"source_a": "/a", "copy_common": on, "output_dir": "comum"}}
+        )
+        assert raw == {"compare": {"source_a": "/a"}}
+        assert ("a pasta comum fica como está" in note) is on
+
+    def test_the_breaker_of_the_kpi_step(self):
+        steps = {"kpi_report": {"enabled": False}, "dat_split": {"enabled": False}}
+        raw, _ = self._migrate({"safety": {"breaker": {"steps": steps}}})
+        assert raw["safety"]["breaker"]["steps"] == {"dat_split": {"enabled": False}}
+
+    @pytest.mark.parametrize(("device", "told"), [("deck", True), ("tv", False)])
+    def test_the_device(self, device, told):
+        raw, note = self._migrate(
+            {
+                "imaging": {
+                    "normalize": {"device": device, "profiles": {"covers": "normalizar_capa"}},
+                    "apply": {"preset": f"normalizar_tela_{device}"},
+                },
+                "upscale": {"post_preset": "normalizar_capa_tv"},
+            }
+        )
+        assert raw["imaging"]["normalize"] == {"profiles": {"covers": "normalizar_capa"}}
+        assert raw["imaging"]["apply"] == {"preset": "normalizar_tela"}
+        assert raw["upscale"] == {"post_preset": "normalizar_capa"}
+        assert ("1920x1080" in note) is told
+
+    def test_your_own_variant_goes_on_being_used(self):
+        presets = {"capa_tv": ["strip"], "capa_deck": ["srgb"], "logo": ["strip"]}
+        raw, _ = self._migrate(
+            {
+                "imaging": {
+                    "presets": presets,
+                    "normalize": {
+                        "device": "tv", "profiles": {"covers": "capa", "marquees": "logo"},
+                    },
+                }
+            }
+        )  # fmt: skip
+        assert raw["imaging"]["normalize"]["profiles"] == {"covers": "capa_tv", "marquees": "logo"}
+
+    def test_nothing_to_change(self):
+        assert self._migrate({}) == ({}, "")
+
+    @pytest.mark.parametrize(
+        ("values", "message"),
+        [
+            ({"safety": {"delete_mode": "permanent"}}, "safety.delete_mode não existe mais"),
+            ({"compare": {"copy_common": True}}, "compare.copy_common não existe mais"),
+            ({"imaging": {"normalize": {"device": "tv"}}}, "device não existe mais"),
+        ],
+    )
+    def test_a_new_config_with_them_is_refused_with_the_reason(
+        self, config_factory, values, message
+    ):
+        with pytest.raises(SystemExit, match=message):
+            config_factory(values)

@@ -37,13 +37,17 @@ src/emupipeline/
 ├── core/           biblioteca interna — não editar sem testes
 │   ├── config.py           parse() valida; load_config() → AppConfig imutável (do banco)
 │   ├── config_schema.py    schema pydantic: cada campo com descrição (a tela é gerada daqui)
+│   ├── config_labels.py    nome em português de cada campo (a tela mostra; campo novo entra aqui)
 │   ├── settings.py         banco de configurações com histórico (~/.config/emupipeline, D23)
 │   ├── dat_manager.py      DatMaster: busca exata/fuzzy (search_scored) + identity
+│   ├── titles.py           título de capa × DAT: subtítulo, outro nome, número (D36)
+│   ├── needs.py            o que falta para um step rodar (painel e --pipeline)
 │   ├── dat_cache.py        cache de DAT em SQLite (.cache/dat-cache.db)
 │   ├── dat_parser.py       Leitor de DAT em streaming (rom/disk com size/crc/sha1/md5)
 │   ├── execution_mode.py   ExecutionMode enum + AuditReport thread-safe
 │   ├── processor.py        BaseProcessor — herdar para novos steps
 │   ├── pipeline.py         Pipeline — executor ÚNICO de steps (CLI, menu e painel web)
+│   ├── favorites.py        favoritos: steps, ordem e opções com nome (tabela no settings.db, D37)
 │   ├── context.py          run_overrides(threads=…) — valores só desta execução
 │   ├── run_context.py      RunContext (run_id, config, lixeira) + activate()
 │   ├── paths.py            guarda de caminhos + walk_files (único varredor de pastas)
@@ -52,14 +56,19 @@ src/emupipeline/
 │   ├── done.py             o que cada step já produziu (não processa duas vezes, D22)
 │   ├── runlock.py          lock da biblioteca entre processos (execução real, restaurar, apagar)
 │   ├── space.py            não grava sem espaço: reserva de 1 GB (replace_in_place)
+│   ├── archives.py         zips de ROMs: CRCs do índice e leitura do conteúdo, uma vez por arquivo
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
+│   ├── media.py            faixas e duração de um vídeo (ffprobe)
 │   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
 │   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
 │   ├── presets.py          registro fechado de operações + presets embutidos (D8, D20)
 │   ├── triage.py           classes (small/blank/blurry/pixel_art) e duplicatas (D10–D12)
 │   ├── hashing.py          hash de arquivo (único lugar); remember() = um hash por conteúdo por arquivo do lote
 │   ├── exec.py             programa externo (único lugar): run, lines, spawn
+│   ├── limits.py           limites de tempo do config em minutos (0 = sem limite) e a mensagem (D32)
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
+│   ├── romcheck.py         pasta de ROMs × DAT pelo conteúdo (validate_roms)
+│   ├── romset.py           quais jogos do DAT vão (BIOS, clones, nodump) + relatório do igir (D30)
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write(discard_existing=…)
 │   └── env_checker.py      Verificação de dependências externas
@@ -77,17 +86,20 @@ src/emupipeline/
 │   ├── scanner.py          varredura incremental; só grava no catalog.db
 │   ├── systems.py          nome de pasta → sistema (PS1 → psx)
 │   ├── status.py           consultas de resumo
+│   ├── diff.py             compare(): o que falta em cada dispositivo (pelo conteúdo)
 │   └── cli.py              subcomandos (despachado por cli.main quando argv[1] == "catalog")
 ├── dats/           DATs da internet: manifest.py (fontes), store.py (baixar, versões, lock), cli.py (emupipeline dats)
 ├── archive/        pack.py (pacote com manifesto e SHA256SUMS), cli.py (emupipeline archive pack|verify); só empacota, não envia
 ├── config/cli.py   emupipeline config show|get|set|unset|history|restore|import|export
+├── favorites/cli.py  emupipeline favorites list | save | delete
 ├── trash/cli.py    emupipeline trash list | restore | purge
 ├── steps/
 │   ├── step_*.py           Cada step herda BaseProcessor + usa @register
 │   ├── step_upscale.py     upscayl-bin (único upscaler) + rota pela triagem (D18, D19)
+│   ├── preset_step.py      base comum de image_presets e image_normalize (aplica um preset, no lugar)
 │   ├── step_presets.py     aplica um preset em paths.images, no lugar (D22)
 │   ├── step_triage.py      triagem: só relata (CSV + HTML, D11)
-│   └── step_normalize.py   capas/logos/telas no tamanho do aparelho (deck/tv, D16)
+│   └── step_normalize.py   capas/logos/telas para uma tela de 1920x1080 (D16, D34)
 ├── upscale_bench.py  emupipeline upscale-bench: tempo e erro de cada modelo
 └── web/            painel web (emupipeline --web), extra [web]
     ├── runner.py           JobManager: roda steps em thread, publica eventos (sem FastAPI)
@@ -100,16 +112,22 @@ src/emupipeline/
     ├── command_jobs.py     upscale-bench, catalog scan/import-dat, dats fetch, archive pack como subprocesso (5 comandos fixos)
     ├── idle.py             encerra comando/instalação calados por tempo demais (IdleGuard)
     ├── triage_view.py      triagem: CSV mais novo + miniaturas (ImageMagick) em cache limitado
-    └── ui/                 index.html, app.js, settings.js, originals.js, commands.js, triage.js,
+    └── ui/                 index.html, app.js, theme.js, areas.js (áreas e tema, D38), sequence.js,
+                            settings.js, originals.js, commands.js, triage.js,
                             style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess
 ├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
 ├── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
 ├── conventions/    regras deste arquivo checadas por AST (test_rules.py, test_single_source.py)
+│                   e os guias (test_docs.py)
 └── test_isolation_guard.py   a suíte não toca a configuração real (config.yaml e settings.db)
 scripts/bench_fuzzy.py  benchmark difflib × rapidfuzz (D17)
 ```
+
+Guias do usuário: `README.md` (curto) e `docs/*.md`, em inglês no estilo ASD-STE100. Mudou um
+step, uma opção ou uma tela: mude o guia (`tests/conventions/test_docs.py` confere frases, links,
+imagens, chaves e a tabela de steps).
 
 Decisões de projeto (lixeira, verificação, pins, configuração no banco…): `docs/DECISIONS.md`.
 
@@ -119,7 +137,7 @@ Decisões de projeto (lixeira, verificação, pins, configuração no banco…):
 |---|---|
 | **Uma ferramenta por função, sem fallback (D13).** Cada função tem um especialista (imagem: ImageMagick; upscale: upscayl-bin; vídeo: ffmpeg; CHD: chdman…). Faltou o especialista: o step para com a instrução de instalação; nunca faz uma versão pior do trabalho. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
 | **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`; percorrer pasta do usuário só por `core.paths.walk_files` (pula pastas ocultas, como a de originais). | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate`, `::test_recursive_walk_only_in_core_paths` |
-| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, presets, verify, imaging, hashing, exec, run_context, done, settings, space, runlock e os módulos web originals_api, command_jobs, triage_view, settings_api, e dats/store, archive/pack); `test_rules.py::test_suppressions_have_a_reason` |
+| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, archives, presets, verify, imaging, hashing, exec, run_context, done, settings, space, runlock e os módulos web originals_api, command_jobs, triage_view, settings_api, e dats/store, archive/pack); `test_rules.py::test_suppressions_have_a_reason` |
 
 Nos testes, programas externos são simulados num ponto só: o fixture `programs`
 (`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.
@@ -128,6 +146,20 @@ Nos testes, programas externos são simulados num ponto só: o fixture `programs
 
 O programa e o painel rodam no PC (Linux desktop). Não teste, não otimize e não escreva
 código para Steam Deck nem para celular. Checagem de layout: tamanhos de janela de PC.
+
+## Eficiência: trabalhar com memória, sem desperdício (regra do dono)
+
+Ineficiência não é aceitável. Paralelismo não ganha tempo: os tokens acabam e o trabalho
+para. Um agente sem memória relê o projeto do zero e repete o que já se sabe.
+
+- Faça o trabalho na própria sessão, com o que já está no contexto. Não delegue a
+  subagentes o que dá para fazer direto (correção, teste, revisão de um arquivo).
+- Subagente só quando for indispensável, com escopo estreito e um alvo conhecido; nunca
+  vários em paralelo "para cobrir tudo", nem auditorias amplas repetidas.
+- Antes de um trabalho grande, estime o custo e avise o dono; ele decide.
+- Foque no risco: perda de arquivo do usuário e segurança primeiro. Pare quando o retorno
+  cair (achados só moderados/pequenos) e entregue.
+- Leia só o trecho necessário (`grep`, `offset`/`limit`), não arquivos inteiros sem motivo.
 
 ## Regras de arquitetura (fase A)
 
@@ -152,6 +184,8 @@ Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
 | Caminho vindo do config passa por `core.paths` (`resolve_user_path`, `ensure_within`); pasta que um step apaga fica dentro do `base_dir`; `/` e a home são recusados | `tests/unit/test_paths.py` |
 | Organize: planejar → decidir → colocar; exato vence aproximado; aproximado nunca sobrescreve arquivo que não colocamos | `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace` |
 | Uma execução que muda arquivos por vez, entre processos (`core.runlock`); gravar no lugar confere o espaço antes (`core.space`, reserva de 1 GB) | `tests/unit/test_runlock.py`, `tests/unit/test_pipeline.py::TestRunLock`, `tests/unit/test_space.py`, `tests/unit/test_steps/test_convert.py::TestNoSpace` |
+| Nada se perde, em nenhum step e em nenhum momento (D33): step novo ou que muda arquivos entra na simulação com um arquivo do usuário em cada pasta que ele toca | `tests/integration/test_no_file_loss.py` |
+| Step de imagem: animação fica de fora, a rotação é aplicada, o perfil de cor fica; o upscale confere que é a mesma imagem | `tests/integration/test_image_safety_real.py`, `tests/unit/test_imaging.py::TestSamePicture` |
 | Lote em que tudo falha para sozinho (disjuntor, `safety.breaker`); mensagem começa com `aborted_by_breaker:` | `tests/unit/test_processor.py::TestBreaker`, `tests/unit/test_steps/test_compress.py::TestBreaker` |
 | Ferramenta externa: versão e SHA-256 fixados em `tools/manifest.py`; sem checksum, recusa (a não ser `--allow-unverified` no terminal) | `tests/unit/test_tools/test_installer.py::TestPinnedVersions` |
 | Programa externo só por `tools.locate` | `test_rules.py::test_external_programs_only_through_locate` |
@@ -205,16 +239,18 @@ def test_exemplo(config_factory, tmp_project, sample_dat):
 ```python
 from emupipeline.core.processor import BaseProcessor
 from emupipeline.core.registry import register
-from emupipeline.core.step_interface import StepMeta
+from emupipeline.core.step_interface import After, StepMeta
 
 @register
 class MeuStep(BaseProcessor):
     meta = StepMeta(
         id="meu_step",
-        menu_number=12,
         label="Meu Step",
         group="Grupo",
         pipeline_order=120,
+        position=65,  # lugar na sequência recomendada (sem ele: pipeline_order)
+        after=(After("organize_images", "por que a ordem importa"),),  # só avisa (D37)
+        needs=("paths.images",),  # entradas: sem elas o painel mostra "falta: …" (D35)
     )
 
     def __init__(
@@ -379,7 +415,7 @@ self.mark_done(dest, key)
 
 Nos testes, conteúdos iguais contam como o mesmo arquivo (a chave é o SHA-256):
 dê bytes diferentes a cada imagem (`PNG + b"nome"`). `paths.images` no
-`config_factory` é `tmp_project/output/images`; a caixa de entrada do step 5 é
+`config_factory` é `tmp_project/output/images`; a caixa de entrada do step organize_images é
 `source/images`.
 
 ### Painel web: comandos longos rodam como subprocesso
@@ -416,7 +452,7 @@ dono lê e aprova (`test_rules.py::test_every_work_order_has_a_portuguese_summar
 ## Adicionando um novo step
 
 1. Crie `src/emupipeline/steps/step_meu_step.py` herdando `BaseProcessor` com `@register`
-2. Declare `meta = StepMeta(id=..., menu_number=..., pipeline_order=...)` na classe
+2. Declare `meta = StepMeta(id=..., pipeline_order=...)` na classe
 3. Implemente `process_file(path) -> str` com guards de ExecutionMode
 4. Implemente `run(**kwargs)` chamando `self.scan()` + `self.run_parallel()`
 5. Crie `tests/unit/test_steps/test_meu_step.py` com classes por comportamento
@@ -437,7 +473,7 @@ Tipos válidos: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`
 
 - `main` é o ponto estável. Nunca envie direto para ela; trabalhe na branch de
   trabalho e abra um pull request para a `main`. O merge é do dono.
-- Tag `v*` cria um GitHub Release público e tenta o PyPI: só por ordem do dono.
+- Tag `v*` cria um GitHub Release público: só por ordem do dono.
 
 ## Checklist antes de fazer push
 

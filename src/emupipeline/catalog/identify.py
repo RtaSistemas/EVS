@@ -172,6 +172,11 @@ class FileReport:
     error: str | None = None
 
 
+def is_cartridge_image(name: str) -> bool:
+    """Cartucho do PICO-8: é um PNG, mas é o jogo."""
+    return name.lower().endswith(".p8.png")
+
+
 def kind_of(path: Path) -> str:
     """Tipo do arquivo pela extensão."""
     ext = path.suffix.lower()
@@ -250,8 +255,11 @@ def _hash_file(path: Path, *, quick: bool) -> FileReport:
         )
 
     crc, sha1, read = crc32_sha1(path)
+    # A rápida também: noutro dispositivo o mesmo arquivo pode ter só ela (catalog diff).
+    both = size > 2 * QUICK_SPAN
     return FileReport(
         kind="raw",
+        fingerprint=quick_fingerprint(path, span=QUICK_SPAN)[0] if both else None,
         crc32=crc,
         sha1=sha1,
         hash_quality="full",
@@ -357,7 +365,8 @@ def read_index_refs(path: Path) -> list[str]:
 
     Caminhos com barra invertida (Windows) são convertidos.
     """
-    text = path.read_text(encoding="utf-8", errors="replace")
+    # surrogateescape: nome de faixa em Latin-1 fica igual ao nome do arquivo no disco.
+    text = path.read_text(encoding="utf-8", errors="surrogateescape")
     ext = path.suffix.lower()
     refs: list[str] = []
     if ext == ".cue":

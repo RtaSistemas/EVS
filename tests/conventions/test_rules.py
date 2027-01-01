@@ -91,11 +91,12 @@ ALLOW_DELETE_MODULES = {
 # (arquivo, função) → motivo. Tudo aqui apaga só arquivos que o programa criou.
 ALLOW_DELETE = {
     ("src/emupipeline/core/processor.py", "run_subprocess"): "saída parcial da própria ferramenta",
-    ("src/emupipeline/steps/step_compress.py", "run"): "game.partial.<ext> do próprio step",
+    ("src/emupipeline/steps/step_compress.py", "run"): ".emupipeline-partial-<jogo> do step",
     ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
     ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
     ("src/emupipeline/tools/sources.py", "download_file"): "o .part do próprio download",
     ("src/emupipeline/web/preview.py", "_prune"): "arquivos do próprio cache de prévias",
+    ("src/emupipeline/web/preview.py", "make_preview"): '"antes" do próprio cache (sem par)',
     ("src/emupipeline/web/preview.py", "render_into_cache"): "temporário do próprio cache",
     ("src/emupipeline/web/triage_view.py", "_prune"): "miniaturas do próprio cache (.cache/thumbs)",
 }
@@ -136,6 +137,7 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
     """Em steps/, substituir um arquivo existente passa pela lixeira (T2)."""
     allowed = {
         ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
+        ("step_dat_split.py", "_write_manifest"): "manifesto do próprio step",
     }
     bad = []
     for path in _py(STEPS):
@@ -253,7 +255,6 @@ def test_destructive_steps_are_marked() -> None:
         "optimize_videos",
         "convert_webp",
         "organize_images",
-        "compare_folders",
     }
     assert must <= ids, f"Steps que apagam/escrevem sem destructive=True: {must - ids}"
 
@@ -362,7 +363,7 @@ def test_no_pickle_in_the_package() -> None:
 # --reverify: o texto diz só o que o código faz
 # ---------------------------------------------------------------------------
 
-REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": 12}
+REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": ("comprimir roms", "compress")}
 
 
 def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
@@ -377,13 +378,13 @@ def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
     texts = {
         "cli.py (--help)": _text_after(SRC / "cli.py", '"--reverify"', 4),
         "index.html (painel)": _text_after(SRC / "web/ui/index.html", 'id="opt-reverify"', 0, -2),
-        "README (tabela de opções)": _text_after(ROOT / "README.md", "| `--reverify`", 0),
-        "README (tela)": _text_after(ROOT / "README.md", "**Check again", 0),
+        "guia (linha de comando)": _text_after(ROOT / "docs/command-line.md", "| `--reverify`", 0),
+        "guia (painel)": _text_after(ROOT / "docs/control-center.md", "--reverify", 0),
     }
     for where, text in texts.items():
         assert "WebP" not in text, f"{where}: WebP não lê --reverify"
-        for number in REVERIFY_STEPS.values():
-            assert f"step {number}" in text.lower(), f"{where}: diga que vale no step {number}"
+        for names in REVERIFY_STEPS.values():
+            assert any(n in text.lower() for n in names), f"{where}: diga que vale em {names}"
 
 
 def _text_after(path: Path, marker: str, lines: int, before: int = 0) -> str:
@@ -407,3 +408,45 @@ def test_every_work_order_has_a_portuguese_summary() -> None:
         if not rest.startswith("\n## Resumo (pt-BR)"):
             missing.append(path.name)
     assert not missing, f"sem '## Resumo (pt-BR)' como primeira seção: {missing}"
+
+
+# Registros: citam o que valia na época.
+RECORDS = ("DECISIONS.md", "EVIDENCE.md")
+
+
+def test_scripts_and_guides_name_steps_that_exist() -> None:
+    """`--step NOME` nos scripts do CI, no README e nos guias: um step removido quebra o teste do binário."""
+    from emupipeline.core.registry import autodiscover, get_all_steps
+
+    autodiscover()
+    known = set(get_all_steps())
+    files = [
+        ROOT / "README.md",
+        *(p for p in sorted((ROOT / "docs").glob("*.md")) if p.name not in RECORDS),
+        *sorted((ROOT / ".github").rglob("*.*")),
+    ]
+    named = {
+        (path.name, step)
+        for path in files
+        for step in re.findall(r"--step[ =]([a-z0-9_]+)", path.read_text(encoding="utf-8"))
+    }
+    assert named
+    assert not {(name, step) for name, step in named if step not in known}
+
+
+def test_no_step_is_called_by_a_number() -> None:
+    """Um step tem nome (D39): o número não dizia a ordem e mudava de sentido."""
+    files = [
+        *_py(SRC),
+        *(SRC / "web/ui").glob("*.js"),
+        SRC / "web/ui/index.html",
+        ROOT / "README.md",
+        ROOT / "CLAUDE.md",
+        *(p for p in (ROOT / "docs").glob("*.md") if p.name not in RECORDS),
+    ]
+    found = [
+        f"{_rel(path)}: {match}"
+        for path in files
+        for match in re.findall(r"(?i)\bsteps? \d+", path.read_text(encoding="utf-8"))
+    ]
+    assert not found, found

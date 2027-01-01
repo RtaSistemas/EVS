@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 # ===========================================================================
 [project]
 name = "emupipeline"
-version = "5.0.0"
+version = "5.1.1"
 description = "Pipeline modular para padronização e organização de bibliotecas de emulação"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -162,6 +162,7 @@ exclude_lines = [
 source_paths = ["src/emupipeline/"]
 only_mutate = [
     "src/emupipeline/core/trash.py",
+    "src/emupipeline/core/archives.py",
     "src/emupipeline/core/paths.py",
     "src/emupipeline/core/presets.py",
     "src/emupipeline/core/verify.py",
