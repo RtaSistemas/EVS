@@ -1,5 +1,5 @@
 """
-Step 3 — RomValidator: a pasta de ROMs confrontada com o DAT, pelo conteúdo.
+Step validate_roms — RomValidator: a pasta de ROMs confrontada com o DAT, pelo conteúdo.
 
 A versão anterior comparava só os nomes: um zip estragado contava como "Encontrado".
 """

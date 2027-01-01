@@ -351,7 +351,7 @@ class TestDatMasterSearch:
     def test_clone_search_returns_the_clone_with_its_parent(self, sample_dat):
         dat = DatMaster(sample_dat)
         # Busca direto pelo nome do clone: o próprio clone, que aponta o parent
-        # (o step 5 precisa saber que a imagem é do clone).
+        # (o step organize_images precisa saber que a imagem é do clone).
         game, _ = dat.search("sf2ce.png")
         assert game is not None
         assert (game.name, game.parent) == ("sf2ce", "sf2")

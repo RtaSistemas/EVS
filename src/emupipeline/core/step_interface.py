@@ -23,8 +23,7 @@ class After:
 class StepMeta:
     """Metadados declarativos de um step — sem instanciação da classe."""
 
-    id: str  # identificador único: "dat_split"
-    menu_number: int  # número no menu interativo: 1
+    id: str  # nome único, também no terminal (--step): "dat_split"
     label: str  # rótulo no menu: "Split DAT por driver"
     group: str  # grupo no menu: "ROMs & DATs"
     description: str  # exibido em --help

@@ -1,12 +1,12 @@
 """
-Step 6 — Conversão PNG/JPG → WebP, no lugar (EVS-WO-005).
+Step convert_webp — Conversão PNG/JPG → WebP, no lugar (EVS-WO-005).
 
 - ImageMagick (core.imaging) converte; o WebP é decodificado antes de existir (D2).
 - O WebP fica na mesma pasta; o PNG/JPG vai para `.emupipeline-original/` só
   depois disso (antes, um step separado apagava os originais).
 - WebP que já existe, decodifica e foi feito deste mesmo PNG (mesmo conteúdo e mesma
   qualidade; registro em core.done): o PNG é guardado sem converter de novo.
-  PNG diferente (arte nova vinda do step 5) ou WebP que não decodifica: converte de
+  PNG diferente (arte nova vinda do step organize_images) ou WebP que não decodifica: converte de
   novo e o WebP anterior também vai para a pasta de originais.
 - WebP que já existe e é outra imagem (o desenho é diferente): ficam os dois, com aviso.
 - Não converte, e diz por quê: arquivo que não é uma imagem inteira e imagem maior que o
@@ -32,7 +32,6 @@ from emupipeline.core.step_interface import After, StepMeta
 class WebPConverter(BaseProcessor):
     meta = StepMeta(
         id="convert_webp",
-        menu_number=6,
         label="Converter imagens → WebP",
         group="Imagens",
         description="Converte PNG/JPG para WebP no lugar; o original vai para .emupipeline-original.",
@@ -189,7 +188,9 @@ class WebPConverter(BaseProcessor):
             if not checked:
                 raise imaging.ImagingError(f"saída não decodifica: {checked}")
 
-        before = freed_size(file_path)  # link do step 5: 0 (o PNG da caixa continua lá)
+        before = freed_size(
+            file_path
+        )  # link do step organize_images: 0 (o PNG da caixa continua lá)
         was_link = file_path.is_symlink()
         try:
             self.replace_in_place(

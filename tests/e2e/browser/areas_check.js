@@ -74,7 +74,7 @@ const AREAS = ["run", "images", "catalog", "results", "system"];
 
   // Rodando: dá para ver em qualquer área.
   await page.evaluate(() => { state.running = true; state.job = { id: "x", status: "running", mode: "dry-run", steps: [
-    { id: "a", label: "A", menu_number: 1, state: "done", stats: {} }, { id: "b", label: "B", menu_number: 2, state: "running", stats: {} }] }; renderJob(); });
+    { id: "a", label: "A", state: "done", stats: {} }, { id: "b", label: "B", state: "running", stats: {} }] }; renderJob(); });
   await page.click("#nav-images");
   if (!/50\s?%/.test(await page.textContent("#nav-run"))) problems.push("andamento não aparece no menu");
 

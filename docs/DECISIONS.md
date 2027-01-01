@@ -395,6 +395,14 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_config.py::TestDescriptions`, `::TestRefusalInPortuguese`, `test_processor.py::TestLargeBatch`, `test_web_server.py::TestInfo`, `test_panel_browser.py::test_first_run_from_settings_to_undo`.
 
+## D39. Um step tem nome, não número
+
+- **Decisão (dono, 2027-01-01).** O número do step sai da tela, do terminal, das mensagens e dos guias.
+- **Motivo.** O número não dizia a ordem (o 12 rodava antes do 5), tinha buracos (10 e 14) e, com a sequência configurável, a tela mostrava dois números diferentes para o mesmo step.
+- **Por que não renumerar.** Um comando antigo passaria a rodar outro step, calado. Com nome, `--step 7` é recusado e a mensagem diz `upscale_images` (`core/registry._OLD_NUMBERS`).
+- **Registros antigos.** Este arquivo, `EVIDENCE.md`, o CHANGELOG e as ordens de serviço mantêm os números da época; a correspondência está no topo do `EVIDENCE.md`.
+- **Testes.** `test_cli.py::TestArgumentValidation::test_an_old_number_is_refused_with_the_name`, `test_registry.py::TestFindStep`, `test_rules.py::test_no_step_is_called_by_a_number`.
+
 ## D38. O painel mostra uma área por vez
 
 - **Decisão (dono, 2027-01-01).** Rever estética e facilidade de uso com base em padrões internacionais, mantendo o visual escuro com ciano e magenta.

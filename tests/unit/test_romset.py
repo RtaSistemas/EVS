@@ -35,7 +35,7 @@ class TestRegion:
 
 class TestFamilies:
     def test_parent_in_another_dat(self) -> None:
-        """O step 1 divide por driver, e o principal pode ser de outro."""
+        """O step dat_split divide por driver, e o principal pode ser de outro."""
         parent, clone = _game("p", dat="a"), _game("c", dat="b", cloneof="p")
         kept, replaced = romset.choose_one_per_family([parent, clone], {parent, clone}, [])
         assert kept == [parent] and replaced == {clone: parent}

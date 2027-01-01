@@ -2,7 +2,7 @@
 `emupipeline favorites …` — steps, ordem e opções guardados com um nome.
 
     emupipeline favorites list
-    emupipeline favorites save "Só imagens" --steps 5,7,6 [--mode normal] [--replace]
+    emupipeline favorites save "Só imagens" --steps organize_images,convert_webp [--mode normal] [--replace]
     emupipeline favorites delete "Só imagens"
 
 Para rodar: emupipeline --favorite "Só imagens"
@@ -34,8 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--steps",
         required=True,
-        metavar="NUM[,NUM...]",
-        help="Números de menu, na ordem em que rodam (veja emupipeline --list-steps)",
+        metavar="STEP[,STEP...]",
+        help="Nomes dos steps, na ordem em que rodam (veja emupipeline --list-steps)",
     )
     s.add_argument(
         "--mode",
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--continue-on-error", action="store_true", help="Segue depois de um step que falha"
     )
-    s.add_argument("--reverify", action="store_true", help="Confere os CHD/RVZ/CSO (step 12)")
+    s.add_argument("--reverify", action="store_true", help="Confere os CHD/RVZ/CSO (compress_roms)")
     s.add_argument("--replace", action="store_true", help="Troca o que já tem este nome")
 
     d = sub.add_parser("delete", help="Apaga um favorito (nenhum outro arquivo muda)")
@@ -55,19 +55,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _steps_from_numbers(text: str) -> tuple[str, ...]:
-    """`5,7,6` → ids dos steps, na mesma ordem."""
-    from emupipeline.core.registry import autodiscover, get_all_steps
+def _step_ids(text: str) -> tuple[str, ...]:
+    """`organize_images,convert_webp` → os steps, na mesma ordem; recusa um que não existe."""
+    from emupipeline.core.registry import find_step
 
-    autodiscover()
-    by_number = {str(c.meta.menu_number): c.meta.id for c in get_all_steps().values()}
-    asked = [p.strip() for p in text.split(",") if p.strip()]
-    unknown = [p for p in asked if p not in by_number]
-    if unknown:
-        raise FavoriteError(
-            f"--steps: o step {', '.join(unknown)} não existe (veja emupipeline --list-steps)"
-        )
-    return tuple(by_number[p] for p in asked)
+    try:
+        return tuple(find_step(p).meta.id for p in text.split(",") if p.strip())
+    except ValueError as exc:
+        raise FavoriteError(f"--steps: {exc}") from None
 
 
 def _list() -> None:
@@ -79,10 +74,7 @@ def _list() -> None:
     if not saved:
         print("Nenhum favorito salvo.")
     for fav in saved:
-        order = " → ".join(
-            str(steps[s].meta.menu_number) if s in steps else f"{s} (não existe mais)"
-            for s in fav.steps
-        )
+        order = " → ".join(s if s in steps else f"{s} (não existe mais)" for s in fav.steps)
         options = [MODE_LABELS[fav.mode]]
         if fav.threads is not None:
             options.append(f"{fav.threads} arquivo(s) ao mesmo tempo")
@@ -98,7 +90,7 @@ def _save(args: argparse.Namespace) -> None:
     fav = favorites.save(
         Favorite(
             args.name,
-            _steps_from_numbers(args.steps),
+            _step_ids(args.steps),
             args.mode,
             args.threads,
             not args.continue_on_error,

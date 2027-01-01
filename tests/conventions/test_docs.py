@@ -110,9 +110,9 @@ def test_steps_table_is_the_registry() -> None:
 
     autodiscover()
     text = (ROOT / "docs" / "steps.md").read_text(encoding="utf-8")
-    table = set(re.findall(r"(?m)^\| (\d+) \| \[[^\]]+\]\([^)]+\) \| `(\w+)` \| (Yes|No) \|", text))
+    table = set(re.findall(r"(?m)^\| \[[^\]]+\]\([^)]+\) \| `(\w+)` \| (Yes|No) \|", text))
     steps = {
-        (str(s.meta.menu_number), s.meta.id, "Yes" if s.meta.pipeline_order < 999 else "No")
+        (s.meta.id, "Yes" if s.meta.pipeline_order < 999 else "No")
         for s in get_all_steps().values()
     }
     assert table == steps

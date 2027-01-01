@@ -34,7 +34,22 @@ pytestmark = [
 
 MAGICK = shutil.which("magick") or ""
 ORIGINALS = ".emupipeline-original"
-STEPS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15, 16)
+STEPS = (
+    "dat_split",
+    "rom_manager",
+    "validate_roms",
+    "compare_folders",
+    "organize_images",
+    "convert_webp",
+    "upscale_images",
+    "optimize_videos",
+    "generate_metadata",
+    "ports_launchers",
+    "compress_roms",
+    "image_presets",
+    "image_triage",
+    "image_normalize",
+)
 # Pastas e arquivos do próprio programa (não são do usuário).
 OURS = (".emupipeline", ".cache", "rep", "logs", "home")
 
@@ -248,7 +263,7 @@ def test_every_step_in_sequence_loses_nothing_and_everything_goes_back(library: 
             library.put("launch/meu.txt", "minha anotação")
             before = {**before, **{"launch/meu.txt": _sha(library.base / "launch/meu.txt")}}
         for step in STEPS:
-            done = library.run("--step", str(step))
+            done = library.run("--step", step)
             assert "Traceback" not in done.stdout + done.stderr, done.stderr
             assert lost(before, library.base) == [], f"volta {round_}, step {step}: {done.stdout}"
     library.restore_all()
@@ -261,7 +276,7 @@ def test_every_step_in_sequence_loses_nothing_and_everything_goes_back(library: 
 def test_simulate_and_audit_change_nothing(library: Library, flag: str) -> None:
     before = snapshot(library.base)
     for step in STEPS:
-        library.run("--step", str(step), flag)
+        library.run("--step", step, flag)
         assert snapshot(library.base) == before, f"step {step} {flag}"
     assert not list(library.base.rglob(ORIGINALS))
 
@@ -290,22 +305,22 @@ main()
 # (step, de quantas em quantas operações): os de imagem e vídeo têm dezenas, todas iguais.
 @pytest.mark.parametrize(
     ("step", "every"),
-    [(1, 2), (2, 1), (4, 1), (5, 2), (6, 7), (7, 11), (8, 7), (9, 1), (11, 2), (12, 3), (13, 7),
-     (16, 7)],
+    [("dat_split", 2), ("rom_manager", 1), ("compare_folders", 1), ("organize_images", 2), ("convert_webp", 7), ("upscale_images", 11), ("optimize_videos", 7), ("generate_metadata", 1), ("ports_launchers", 2), ("compress_roms", 3), ("image_presets", 7),
+     ("image_normalize", 7)],
 )  # fmt: skip
-def test_killed_at_any_moment_loses_nothing(tmp_path: Path, step: int, every: int) -> None:
+def test_killed_at_any_moment_loses_nothing(tmp_path: Path, step: str, every: int) -> None:
     template = Library(tmp_path / "t")
     at = 1
     while True:
         library = template.copy(tmp_path / "k")
         before = snapshot(library.base)
         killed = subprocess.run(
-            [sys.executable, "-c", KILLER, "--step", str(step)],
+            [sys.executable, "-c", KILLER, "--step", step],
             env={**library.env, "KILL_AT": str(at), "KILL_BASE": str(library.base)},
             cwd=library.home, capture_output=True, timeout=170, check=False,
         )  # fmt: skip
         assert lost(before, library.base) == [], f"operação {at}"
-        library.run("--step", str(step))  # a execução seguinte continua dali
+        library.run("--step", step)  # a execução seguinte continua dali
         assert lost(before, library.base) == [], f"operação {at}, na volta"
         library.restore_all()
         after = snapshot(library.base)
@@ -319,7 +334,7 @@ def test_killed_at_any_moment_loses_nothing(tmp_path: Path, step: int, every: in
 def test_restore_killed_at_any_moment_loses_nothing(tmp_path: Path) -> None:
     library = Library(tmp_path / "base")  # sempre no mesmo lugar: o registro é absoluto
     before = snapshot(library.base)
-    library.run("--step", "6")
+    library.run("--step", "convert_webp")
     produced = {**before, **snapshot(library.base)}
     shutil.copytree(library.base, tmp_path / "saved", symlinks=True)
     at, code = 1, -9

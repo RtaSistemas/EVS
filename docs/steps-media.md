@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#guides) · [All steps](steps.md)
 
-## 8. Optimize videos
+## Optimize videos
 
 This step makes the videos in `paths.videos` smaller. It uses `ffmpeg` and works in place.
 
@@ -36,7 +36,7 @@ The step skips a file that is empty, cut, or has only audio, and tells you the r
 
 ffmpeg uses many CPU cores. Therefore this step uses only half of `global.threads`.
 
-## 9. Make gamelist.xml
+## Make gamelist.xml
 
 This step writes the game list that EmulationStation reads: path, name, driver, year, maker, category, and picture. Videos are not in the list.
 
@@ -52,7 +52,7 @@ This step writes the game list that EmulationStation reads: path, name, driver, 
 - If the step cannot read the file, it does not change the file. It stops with an error.
 - If nothing changed, it does not write the file.
 
-## 11. Make port launchers
+## Make port launchers
 
 A port is a game that runs on Linux directly, or a Windows game that runs with Wine. This step makes a launcher for each port, so that ES-DE can show it.
 

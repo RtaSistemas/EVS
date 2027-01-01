@@ -49,7 +49,6 @@ class StepRun:
 
     id: str
     label: str
-    menu_number: int
     state: str = "pending"  # pending | running | done | error | skipped | cancelled
     stats: dict[str, int] = field(default_factory=dict)
     started: float | None = None
@@ -72,7 +71,6 @@ class StepRun:
         return {
             "id": self.id,
             "label": self.label,
-            "menu_number": self.menu_number,
             "state": self.state,
             "stats": dict(self.stats),
             "duration_s": duration,
@@ -124,9 +122,9 @@ class _ErrorCounter(logging.Handler):
 
 
 def sort_steps(classes: Sequence[type]) -> list[type]:
-    """Ordem recomendada: o lugar de cada step, depois o número do menu. Remove repetidos."""
+    """Ordem recomendada: o lugar de cada step, depois o nome. Remove repetidos."""
     unique = list(dict.fromkeys(classes))
-    return sorted(unique, key=lambda c: (c.meta.place, c.meta.menu_number))  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+    return sorted(unique, key=lambda c: (c.meta.place, c.meta.id))  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
 
 
 def order_warnings(classes: Sequence[type]) -> list[str]:
@@ -138,10 +136,7 @@ def order_warnings(classes: Sequence[type]) -> list[str]:
         for hint in meta.after:
             first = later.get(hint.step)
             if first is not None:
-                found.append(
-                    f"{first.menu_number}. {first.label} deve vir antes de "
-                    f"{meta.menu_number}. {meta.label}: {hint.why}"
-                )
+                found.append(f"“{first.label}” deve vir antes de “{meta.label}”: {hint.why}")
     return found
 
 
@@ -228,7 +223,7 @@ class Pipeline:
             logger = setup_logger("Pipeline")
         self.log = logger
         self.steps = [
-            StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+            StepRun(c.meta.id, c.meta.label)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
             for c in self.classes
         ]
 

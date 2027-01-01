@@ -288,7 +288,7 @@ async function loadSteps() {
     : byPlace(prefs.selected || state.steps.filter(stepReady).map((s) => s.id));
   const selected = new Set(state.sequence);
 
-  // Grupos na ordem do menor número de menu de cada grupo.
+  // Grupos e steps na ordem recomendada, como o servidor mandou.
   const groups = new Map();
   for (const s of state.steps) {
     if (!groups.has(s.group)) groups.set(s.group, []);
@@ -312,7 +312,6 @@ async function loadSteps() {
                                   onchange: (e) => toggleStep(s.id, e.target.checked) });
       g.append(el("label", { class: "step-item", title: s.description },
         input,
-        el("span", { class: "step-num", text: s.menu_number }),
         el("span", { class: "step-body" },
           el("span", { class: "step-label", text: s.label }),
           tags.length ? el("span", { class: "step-tags" }, tags) : null)));
@@ -416,7 +415,7 @@ function openConfirm(payload) {
   }
   for (const s of risky) {
     for (const w of s.warnings) {
-      list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), w));
+      list.append(el("li", { class: "danger" }, el("b", { text: `${s.label}: ` }), w));
     }
   }
   for (const text of orderWarnings(payload.steps.filter(stepById))) {
@@ -539,7 +538,6 @@ function renderJob() {
   for (const s of job.steps) {
     tl.append(el("li", { class: `tl-item st-${s.state}${s.state === "running" ? " running" : ""}` },
       el("span", { class: "tl-icon", role: "img", title: STATE_TEXT[s.state], "aria-label": STATE_TEXT[s.state], text: STATE_ICON[s.state] || "?" }),
-      el("span", { class: "tl-num", text: s.menu_number }),
       el("div", { class: "tl-body" },
         el("div", { class: "tl-label", text: s.label }),
         stepDetails(s),
@@ -923,7 +921,7 @@ function openMissing(payload, steps) {
   for (const s of steps) {
     for (const t of s.missing_tools) {
       ids.add(t.id);
-      list.append(el("li", { class: "danger" }, el("b", { text: `${s.menu_number}. ${s.label}: ` }), `falta ${t.label}`));
+      list.append(el("li", { class: "danger" }, el("b", { text: `${s.label}: ` }), `falta ${t.label}`));
     }
   }
   $("#btn-missing-run").onclick = () => { closeMissing(); proceedRun(payload); };
@@ -1002,7 +1000,7 @@ async function loadTools() {
 
 function stepLabel(id) {
   const s = state.steps.find((x) => x.id === id);
-  return s ? `${s.menu_number}. ${s.label}` : (id === "catalog" ? "Catálogo" : id);
+  return s ? s.label : (id === "catalog" ? "Catálogo" : id);
 }
 
 function renderTools() {

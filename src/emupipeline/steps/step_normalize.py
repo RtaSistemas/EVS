@@ -1,5 +1,5 @@
 """
-Step 16 — Normalizar imagens para o frontend (EVS-WO-003 T12; no lugar pela EVS-WO-005).
+Step image_normalize — Normalizar imagens para o frontend (EVS-WO-003 T12; no lugar pela EVS-WO-005).
 
 Cada pasta de mídia (covers, marquees, screenshots…) tem um preset, no tamanho
 de uma tela de 1920x1080. Trabalha em `paths.images`, no lugar: a anterior vai para `.emupipeline-original/`. Pasta fora do mapa
@@ -25,7 +25,6 @@ class ImageNormalize(PresetStep):
     applied, known, action = "normalized", "up_to_date", "normalize"
     meta = StepMeta(
         id="image_normalize",
-        menu_number=16,
         label="Normalizar imagens para a tela",
         group="Imagens",
         description="Capas, logos e telas no tamanho da tela (1920x1080).",
@@ -85,7 +84,7 @@ class ImageNormalize(PresetStep):
         """
         O preset da pasta de mídia mais próxima do arquivo.
 
-        O caminho não segue link: o step 5 (`images.mode: symlink`) deixa em
+        O caminho não segue link: o step organize_images (`images.mode: symlink`) deixa em
         `paths.images` links para fora dela, e a pasta de mídia é a do link.
         """
         rel = file_path.absolute().relative_to(self._src)

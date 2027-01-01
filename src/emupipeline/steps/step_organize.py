@@ -1,5 +1,5 @@
 """
-Step 5 — Organização de imagens por fuzzy match contra o DAT.
+Step organize_images — Organização de imagens por fuzzy match contra o DAT.
 
 Responsabilidade: associar imagens de nomes variados aos ROMs correspondentes,
 criando symlinks relativos ou cópias na pasta de saída organizada.
@@ -24,7 +24,7 @@ arquivo que o registro não conhece (este só com `images.overwrite: true` e
 match exato, como antes).
 
 O registro guarda também o SHA-256 da origem: a mesma imagem, sem mudança, não é
-colocada de novo, mesmo que o step 6 já a tenha convertido (sf2.png → sf2.webp);
+colocada de novo, mesmo que o step convert_webp já a tenha convertido (sf2.png → sf2.webp);
 a imagem trocada na caixa de entrada substitui a anterior.
 """
 
@@ -134,7 +134,6 @@ class _Candidate:
 class ImageOrganizer(BaseProcessor):
     meta = StepMeta(
         id="organize_images",
-        menu_number=5,
         label="Organizar imagens pelo DAT",
         group="Imagens",
         description="Associa imagens a ROMs via DAT. Cria symlinks ou cópias.",
@@ -353,7 +352,7 @@ class ImageOrganizer(BaseProcessor):
     def _place(self, c: _Candidate) -> str:
         there = self._there(c)
         rec = self._placement(c)
-        # Com registro, vale mesmo sem o arquivo: o step 6 pode tê-lo convertido.
+        # Com registro, vale mesmo sem o arquivo: o step convert_webp pode tê-lo convertido.
         if there or rec is not None:
             refusal = self._refuse_replace(c, rec, c.dest in there)
             if refusal is not None:
@@ -439,7 +438,7 @@ class ImageOrganizer(BaseProcessor):
         # Registro antigo, sem o hash: compara com o arquivo colocado (e guarda o hash).
         # Se ele já virou outro formato (sf2.png → sf2.webp, talvez ampliado e com
         # preset), não há o que comparar: conta como o mesmo — colocar o PNG de novo
-        # faria o step 6 trocar o WebP pronto por uma conversão do original.
+        # faria o step convert_webp trocar o WebP pronto por uma conversão do original.
         if existing:
             if file_sha256(c.dest) != digest:
                 return False
@@ -517,7 +516,7 @@ class ImageOrganizer(BaseProcessor):
             self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
 
 
-# Formatos em que uma imagem colocada pode estar depois dos outros steps (WebP do step 6).
+# Formatos em que uma imagem colocada pode estar depois dos outros steps (WebP do step convert_webp).
 _PLACED_IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".avif")
 
 
@@ -529,11 +528,11 @@ def image_stem(
     images_dir: Path, game: GameInfo, organization_mode: str, *, own_name: bool = False
 ) -> Path | None:
     """
-    Caminho (sem extensão) da imagem de um jogo em `images_dir`, como o step 5 coloca.
+    Caminho (sem extensão) da imagem de um jogo em `images_dir`, como o step organize_images coloca.
 
     Clones usam o nome do parent (uma imagem por jogo), a não ser com `own_name`; com
     `subfolders`, a pasta é o driver. None se o DAT der um nome que sairia da pasta (o
-    step 9 usa o mesmo).
+    step generate_metadata usa o mesmo).
     """
     rom_name = game.parent if game.parent and not own_name else game.name
     subfolder = organization_mode == "subfolders"
@@ -545,7 +544,7 @@ def image_stem(
 
 class ImageLayout:
     """
-    Onde fica a imagem de cada jogo, pelo config (steps 5 e 9).
+    Onde fica a imagem de cada jogo, pelo config (steps organize_images e generate_metadata).
 
     `es-de`: `<imagens>/<sistema>/<tipo>/`, com a mesma subpasta da ROM. O ES-DE ignora o
     `<image>` do gamelist e procura a imagem pelo caminho da ROM; por isso um clone que

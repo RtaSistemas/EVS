@@ -1,4 +1,4 @@
-"""Step 4 — Comparação de dois diretórios.
+"""Step compare_folders — Comparação de dois diretórios.
 
 Dois arquivos são o mesmo se têm o mesmo nome e o mesmo conteúdo (SHA-256; só lê os de
 tamanho igual). O mesmo nome com outro conteúdo é "diferente", não "em comum" (D32), e o
@@ -47,7 +47,6 @@ def _wrong_folders(a: Path, b: Path) -> str | None:
 class FolderComparator(WholeRunStep):
     meta = StepMeta(
         id="compare_folders",
-        menu_number=4,
         label="Comparar duas pastas",
         group="ROMs & DATs",
         description="Lista o que é igual, diferente ou só existe em uma das duas pastas.",

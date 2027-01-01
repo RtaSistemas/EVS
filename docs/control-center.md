@@ -27,7 +27,7 @@ The menu at the top has five areas. **Tema claro** changes the colors. You can u
 1. **Select the steps.** Click **Marcar os prontos** for the automatic steps that can run now, or select each step. The tags show if a step changes files (`muda arquivos`) and if something is missing (`falta: …`).
 2. **Check the order.** Drag a step, or use **↑** and **↓**. To remove a step, use **✕**.
 3. **Set the options.** You can set how many files run at the same time, and what to do if a step fails.
-   **Conferir de novo os CHD/RVZ/CSO** (`--reverify`, step 12 only) checks the files that exist already, and makes again each file that fails.
+   **Conferir de novo os CHD/RVZ/CSO** (`--reverify`, only for Compress ROMs) checks the files that exist already, and makes again each file that fails.
 4. **Select the mode.** **Simular** and **Auditar** change nothing. **Executar** changes your files. See [the three modes](steps.md#the-three-modes).
 5. **Start the run.** Before a real run, a window shows the steps that can replace files.
 
@@ -37,7 +37,7 @@ If a program is missing, the Control Center offers to install it first.
 
 The page warns you when an order gives a worse result, and tells you why. **Ordem recomendada** puts the steps back in the best order.
 
-![A warning: step 7 must be before step 6](images/sequence.webp)
+![A warning: enlarge the pictures before you convert them to WebP](images/sequence.webp)
 
 ### Favorites
 
@@ -62,7 +62,7 @@ While a step runs, you see the files done, the time left, and the files in work.
 | Card | Use |
 |---|---|
 | **Testar um ajuste de imagem** | Select a picture and a preset, then click **Ver antes e depois**. The picture does not change. |
-| **Triagem de imagens** | See the pictures with a problem that [step 15](steps-images.md#15-image-triage) found. |
+| **Triagem de imagens** | See the pictures with a problem that the [image triage](steps-images.md#image-triage) found. |
 | **Comparar modelos de ampliação** | Measure each model on your GPU. See [the benchmark](steps-images.md#compare-the-models). |
 
 ## Catálogo e DATs

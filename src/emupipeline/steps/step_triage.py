@@ -1,5 +1,5 @@
 """
-Step 15 — Triagem de imagens (EVS-WO-003 T8). Só lê: nunca muda, move ou apaga.
+Step image_triage — Triagem de imagens (EVS-WO-003 T8). Só lê: nunca muda, move ou apaga.
 
 Mede cada imagem com o ImageMagick (tamanho, cores, brilho, nitidez, contornos),
 classifica (broken, small, blank, blurry, pixel_art) e acha duplicatas.
@@ -54,7 +54,6 @@ CLASS_LABELS = {
 class ImageTriage(BaseProcessor):
     meta = StepMeta(
         id="image_triage",
-        menu_number=15,
         label="Triagem de imagens (só relata)",
         group="Imagens",
         description="Acha imagens estragadas, pequenas, vazias, borradas, pixel art e duplicadas.",

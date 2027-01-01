@@ -109,7 +109,7 @@ def _duration(path: Path) -> float | None:
 
 
 # Tipos de stream que a saída tem de manter, um a um (anexo e dados não entram: o MP4
-# não os guarda e o step 8 nem os mapeia).
+# não os guarda e o step optimize_videos nem os mapeia).
 STREAM_TYPES = ("video", "audio", "subtitle")
 
 

@@ -1,5 +1,5 @@
 """
-Step 2 — Organização de ROMs com IGIR.
+Step rom_manager — Organização de ROMs com IGIR.
 
 O igir reconhece as ROMs pelo conteúdo e copia. O que vai ou não vai é decidido aqui
 (core.romset, D30), e tudo que fica de fora sai no log e no relatório, com o motivo.
@@ -46,7 +46,6 @@ def _names(paths: list[Path]) -> str:
 class RomManager(WholeRunStep):
     meta = StepMeta(
         id="rom_manager",
-        menu_number=2,
         label="Organizar ROMs (IGIR)",
         group="ROMs & DATs",
         description="Usa IGIR para organizar, verificar e renomear ROMs.",
@@ -119,7 +118,7 @@ class RomManager(WholeRunStep):
     # ── o que vai ──────────────────────────────────────────────────────────
 
     def _games(self) -> list[Game]:
-        """Jogos dos DATs do step 1; sem eles, do DAT mestre."""
+        """Jogos dos DATs do step dat_split; sem eles, do DAT mestre."""
         folder = Path(self.config.get("paths", "output_dats"))
         paths = sorted(folder.glob("*.dat")) or [Path(self.config.get("paths", "dat_file"))]
         games: list[Game] = []
@@ -441,7 +440,7 @@ class RomManager(WholeRunStep):
         return "dry_run" if self._mode == ExecutionMode.DRY_RUN else "in_library"
 
     def _blacklisted_names(self, games: list[Game]) -> set[str]:
-        """Jogos barrados pela blacklist: o step 1 já os tirou dos DATs; o mestre os tem."""
+        """Jogos barrados pela blacklist: o step dat_split já os tirou dos DATs; o mestre os tem."""
         words = self._roms.blacklist
         if not words:
             return set()

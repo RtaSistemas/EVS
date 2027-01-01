@@ -75,10 +75,10 @@ class TestReverifyFlag:
 
             seen.append(reverify_requested())
 
-        from emupipeline.core.registry import get_by_menu_number
+        from emupipeline.core.registry import get_step
 
-        cls = get_by_menu_number(4)
-        monkeypatch.setattr(sys, "argv", ["emupipeline", "--step", "4", "--reverify"])
+        cls = get_step("compare_folders")
+        monkeypatch.setattr(sys, "argv", ["emupipeline", "--step", "compare_folders", "--reverify"])
         with patch.object(cls, "run", fake_run), pytest.raises(SystemExit):
             cli.main()
         assert seen == [True]
@@ -161,7 +161,7 @@ class TestModesAndOptions:
             runlock.hold(get_config().base_dir, "execução no painel"),
             pytest.raises(SystemExit) as exc,
         ):
-            _main("--step", "4")
+            _main("--step", "compare_folders")
         assert exc.value.code == 2
         err = capsys.readouterr().err
         assert "execução no painel" in err and "Traceback" not in err
@@ -174,36 +174,24 @@ class TestModesAndOptions:
 
     @pytest.mark.parametrize(("flag", "mode"), [("--dry-run", "DRY_RUN"), ("--audit", "AUDIT")])
     def test_step_in_safe_mode(self, config_factory, capsys, flag: str, mode: str) -> None:
-        from emupipeline.core.registry import autodiscover, get_all_steps
-
         config_factory()
-        autodiscover()
-        number = get_all_steps()["compare_folders"].meta.menu_number
+        failed = type("R", (), {"status": "failed"})()
         with (
-            patch.object(cli, "_run_step_by_number", return_value=None) as run,
+            patch.object(cli, "_run_step", return_value=failed) as run,
             pytest.raises(SystemExit) as exc,
         ):
-            _main(flag, "--step", str(number))
-        assert exc.value.code == 1  # nenhum resultado = falha
+            _main(flag, "--step", "compare_folders")
+        assert exc.value.code == 1
+        assert run.call_args[0][0].meta.id == "compare_folders"
         assert run.call_args[0][1].name == mode
 
     def test_real_step_dry_run_prints_summary(self, config_factory, capsys) -> None:
         from emupipeline.core.execution_mode import ExecutionMode
-        from emupipeline.core.registry import autodiscover, get_all_steps
+        from emupipeline.core.registry import get_step
 
         config_factory()
-        autodiscover()
-        number = get_all_steps()["compare_folders"].meta.menu_number
-        result = cli._run_step_by_number(number, ExecutionMode.DRY_RUN)
-        assert result is not None
+        cli._run_step(get_step("compare_folders"), ExecutionMode.DRY_RUN)
         assert "Execução" in capsys.readouterr().out
-
-    def test_unknown_step_number(self, config_factory, capsys) -> None:
-        from emupipeline.core.execution_mode import ExecutionMode
-
-        config_factory()
-        assert cli._run_step_by_number(987, ExecutionMode.DRY_RUN) is None
-        assert "não encontrado" in capsys.readouterr().out
 
     def test_pipeline_with_skip(self, config_factory) -> None:
         config_factory()
@@ -213,16 +201,18 @@ class TestModesAndOptions:
             patch.object(cli, "_print_result"),
             pytest.raises(SystemExit) as exc,
         ):
-            _main("--dry-run", "--pipeline", "--skip", "1, 2", "--continue-on-error")
+            _main(
+                "--dry-run", "--pipeline", "--skip", "dat_split, rom_manager", "--continue-on-error"
+            )
         assert exc.value.code == 0
         kwargs = run.call_args.kwargs
-        assert kwargs["skip_steps"] == {1, 2}
+        assert kwargs["skip_steps"] == {"dat_split", "rom_manager"}
         assert kwargs["stop_on_error"] is False
 
     def test_pipeline_leaves_out_what_was_never_configured(
         self, config_factory, tmp_project, sample_dat, capsys
     ) -> None:
-        """Sem vídeos, o step 8 falhava e o pipeline parava antes do gamelist."""
+        """Sem vídeos, o step optimize_videos falhava e o pipeline parava antes do gamelist."""
         from emupipeline import cli
         from emupipeline.core.execution_mode import ExecutionMode
 
@@ -277,9 +267,9 @@ class TestModesAndOptions:
 
         config_factory()
         with patch("emupipeline.core.pipeline.Pipeline") as pipe:
-            cli._run_pipeline(mode=ExecutionMode.DRY_RUN, skip_steps={1})
-        numbers = [c.meta.menu_number for c in pipe.call_args[0][0]]
-        assert 1 not in numbers and numbers
+            cli._run_pipeline(mode=ExecutionMode.DRY_RUN, skip_steps={"dat_split"})
+        ids = [c.meta.id for c in pipe.call_args[0][0]]
+        assert "dat_split" not in ids and ids
 
     def test_keyboard_interrupt_exits_quietly_with_130(self, config_factory, capsys) -> None:
         """Ctrl+C: sem traceback e com o código de interrupção (130), não 0 (sucesso)."""
@@ -341,7 +331,7 @@ class TestInteractiveMenu:
     def test_menu_runs_step_and_full_pipeline(self, config_factory, capsys) -> None:
         config_factory()
         with (
-            patch.object(cli, "_run_step_by_number", side_effect=KeyboardInterrupt) as step,
+            patch.object(cli, "_run_step", side_effect=KeyboardInterrupt) as step,
             patch.object(cli, "run_full_pipeline") as full,
         ):
             self._menu(["5", "99"])  # depois: EOF encerra
@@ -387,9 +377,9 @@ class TestFullPipelineAndSummary:
         assert "concluída" in capsys.readouterr().out
 
     def test_summary_shows_errors_reports_and_trash(self, capsys) -> None:
-        step = MagicMock(state="error", menu_number=3, label="Otimizar", error="falhou feio")
+        step = MagicMock(state="error", label="Otimizar", error="falhou feio")
         step.to_dict.return_value = {"duration_s": 1.5}
-        idle = MagicMock(state="skipped", menu_number=4, label="Outro", error=None)
+        idle = MagicMock(state="skipped", label="Outro", error=None)
         idle.to_dict.return_value = {"duration_s": None}
         cli._print_result(
             _result(
@@ -407,7 +397,7 @@ class TestFullPipelineAndSummary:
 
     def test_summary_with_a_non_utf8_name_in_the_error(self, strict_stdio) -> None:
         """Antes: a execução terminava e o resumo levantava UnicodeEncodeError no terminal."""
-        step = MagicMock(state="error", menu_number=3, label="Otimizar", error="x \udce9.mkv")
+        step = MagicMock(state="error", label="Otimizar", error="x \udce9.mkv")
         step.to_dict.return_value = {"duration_s": 1.5}
         with strict_stdio() as read:
             cli._print_result(_result(status="failed", steps=[step], reports=["r\udce9.csv"]))
@@ -437,15 +427,15 @@ class TestArgumentValidation:
         assert "Traceback" not in err
         return err
 
-    def test_skip_that_is_not_a_number(self, config_factory, capsys) -> None:
+    def test_skip_of_a_name_that_is_not_a_step(self, config_factory, capsys) -> None:
         config_factory()
         err = self._error(capsys, "--pipeline", "--skip", "abc")
         assert "--skip" in err and "abc" in err
 
     def test_skip_of_a_step_that_does_not_exist(self, config_factory, capsys) -> None:
         config_factory()
-        err = self._error(capsys, "--pipeline", "--skip", "1,99")
-        assert "99" in err and "--list-steps" in err
+        err = self._error(capsys, "--pipeline", "--skip", "dat_split,nada")
+        assert "nada" in err and "--list-steps" in err
 
     def test_skip_of_a_step_outside_the_pipeline(self, config_factory, capsys) -> None:
         from emupipeline.core.registry import autodiscover, get_all_steps
@@ -453,31 +443,74 @@ class TestArgumentValidation:
         config_factory()
         autodiscover()
         manual = next(c for c in get_all_steps().values() if c.meta.pipeline_order >= 999)
-        err = self._error(capsys, "--pipeline", "--skip", str(manual.meta.menu_number))
+        err = self._error(capsys, "--pipeline", "--skip", manual.meta.id)
         assert "não faz parte do pipeline" in err
 
     def test_skip_without_pipeline(self, config_factory, capsys) -> None:
         config_factory()
         with patch.object(cli, "interactive_menu") as menu:
-            err = self._error(capsys, "--skip", "1")
+            err = self._error(capsys, "--skip", "dat_split")
         menu.assert_not_called()
         assert "--pipeline" in err
 
     def test_step_and_pipeline_together(self, config_factory, capsys) -> None:
         config_factory()
         with patch.object(cli, "_run_pipeline") as run:
-            err = self._error(capsys, "--step", "1", "--pipeline")
+            err = self._error(capsys, "--step", "dat_split", "--pipeline")
         run.assert_not_called()
         assert "--step" in err and "--pipeline" in err
 
     def test_step_that_does_not_exist(self, config_factory, capsys) -> None:
         config_factory()
         err = self._error(capsys, "--step", "99")
-        assert "99" in err
+        assert "99" in err and "--list-steps" in err
 
-    @pytest.mark.parametrize(("text", "expected"), [("1,", {1}), ("1,,2", {1, 2})])
+    @pytest.mark.parametrize("args", [("--step", "7"), ("--pipeline", "--skip", "7")])
+    def test_an_old_number_is_refused_with_the_name(self, config_factory, capsys, args) -> None:
+        """Um script antigo com `--step 7` não pode rodar outro step, nem falhar sem explicar."""
+        config_factory()
+        with patch.object(cli, "_run_step") as run:
+            err = self._error(capsys, *args)
+        run.assert_not_called()
+        assert "upscale_images" in err
+
+    def test_the_menu_counts_without_gaps(self, config_factory, monkeypatch) -> None:
+        """Os números do menu são só a linha da tela: 1 a 14, na ordem recomendada."""
+        import re
+
+        from emupipeline.core.execution_mode import ExecutionMode
+
+        config_factory()
+        menu = cli._build_menu()
+        shown = [int(n) for n in re.findall(r"(?m)^║ +(\d+)\. ", menu)]
+        assert shown == [*range(1, 15), 99, 0]
+        answers = iter(["14", "15", "0"])
+        monkeypatch.setattr("builtins.input", lambda _="": next(answers))
+        with patch.object(cli, "_run_step") as run:
+            cli.interactive_menu(ExecutionMode.DRY_RUN)
+        (call,) = run.call_args_list  # o 15 não existe: só avisa
+        label = call.args[0].meta.label
+        assert re.search(rf"(?m)^║ +14\. {re.escape(label)}", menu)
+
+    def test_list_steps_shows_the_names_to_type(self, config_factory, capsys) -> None:
+        import re
+
+        from emupipeline.core.registry import get_all_steps
+
+        config_factory()
+        with pytest.raises(SystemExit):
+            _main("--list-steps")
+        out = capsys.readouterr().out
+        rows = re.findall(r"(?m)^([a-z]\w+) .*(sim|manual) ", out)
+        assert {name for name, _ in rows} == set(get_all_steps())
+        assert dict(rows)["upscale_images"] == "manual" and dict(rows)["dat_split"] == "sim"
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [("dat_split,", {"dat_split"}), ("dat_split,,rom_manager", {"dat_split", "rom_manager"})],
+    )
     def test_skip_with_empty_parts_ignores_them(self, config_factory, text, expected) -> None:
-        """`--skip 3,` (vírgula sobrando): antes saía com 2."""
+        """`--skip dat_split,` (vírgula sobrando): antes saía com 2."""
         config_factory()
         fake = type("R", (), {"status": "done"})()
         with (
@@ -489,8 +522,8 @@ class TestArgumentValidation:
         assert exc.value.code == 0
         assert run.call_args.kwargs["skip_steps"] == expected
 
-    @pytest.mark.parametrize("text", [",", " , ", "1,a,", ""])
-    def test_skip_without_any_number_is_still_an_error(self, config_factory, capsys, text) -> None:
+    @pytest.mark.parametrize("text", [",", " , ", "dat_split,a,", ""])
+    def test_skip_without_any_name_is_still_an_error(self, config_factory, capsys, text) -> None:
         config_factory()
         err = self._error(capsys, "--pipeline", "--skip", text)
         assert "--skip" in err
@@ -530,6 +563,6 @@ class TestArgumentValidation:
             patch.object(cli, "_print_result"),
             pytest.raises(SystemExit) as exc,
         ):
-            _main("--dry-run", "--pipeline", "--skip", "1")
+            _main("--dry-run", "--pipeline", "--skip", "dat_split")
         assert exc.value.code == 0
-        assert run.call_args.kwargs["skip_steps"] == {1}
+        assert run.call_args.kwargs["skip_steps"] == {"dat_split"}

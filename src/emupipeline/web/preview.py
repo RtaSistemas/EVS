@@ -112,7 +112,9 @@ def render_into_cache(src: Path, dest: Path, chain: Any, *, fmt: str) -> None:
         imaging.apply(src, tmp, chain, fmt=fmt)
         tmp.replace(dest)
     except imaging.NothingLeftError as exc:
-        raise PreviewError(f"Nada para mostrar: {exc}. O step 13 pula esta imagem.") from None
+        raise PreviewError(
+            f"Nada para mostrar: {exc}. “Aplicar preset” pula esta imagem."
+        ) from None
     except imaging.ImagingError as exc:
         raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
     finally:

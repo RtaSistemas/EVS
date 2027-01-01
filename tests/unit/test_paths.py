@@ -80,7 +80,7 @@ class TestConfigValidation:
 
 
 class TestMasterDatOutsideOutputDats:
-    """O DAT mestre não mora na pasta que o step 1 regrava (paths.output_dats)."""
+    """O DAT mestre não mora na pasta que o step dat_split regrava (paths.output_dats)."""
 
     @pytest.mark.parametrize("where", ["output/dats/mestre.dat", "output/dats/sub/mestre.dat"])
     def test_master_dat_inside_output_dats_is_refused(
@@ -94,7 +94,7 @@ class TestMasterDatOutsideOutputDats:
         assert [(e.field, e.message) for e in info.value.errors] == [
             (
                 "paths.dat_file",
-                f"fica dentro de paths.output_dats ({out}); o step 1 regrava essa pasta",
+                f"fica dentro de paths.output_dats ({out}); “Dividir o DAT” regrava essa pasta",
             )
         ]
 

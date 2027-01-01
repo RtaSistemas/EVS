@@ -67,7 +67,7 @@ src/emupipeline/
 │   ├── exec.py             programa externo (único lugar): run, lines, spawn
 │   ├── limits.py           limites de tempo do config em minutos (0 = sem limite) e a mensagem (D32)
 │   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
-│   ├── romcheck.py         pasta de ROMs × DAT pelo conteúdo (step 3)
+│   ├── romcheck.py         pasta de ROMs × DAT pelo conteúdo (validate_roms)
 │   ├── romset.py           quais jogos do DAT vão (BIOS, clones, nodump) + relatório do igir (D30)
 │   ├── registry.py         @register + autodiscover() via entry-points
 │   ├── transaction.py      StagingTransaction + atomic_write(discard_existing=…)
@@ -96,7 +96,7 @@ src/emupipeline/
 ├── steps/
 │   ├── step_*.py           Cada step herda BaseProcessor + usa @register
 │   ├── step_upscale.py     upscayl-bin (único upscaler) + rota pela triagem (D18, D19)
-│   ├── preset_step.py      base comum dos steps 13 e 16 (aplica um preset, no lugar)
+│   ├── preset_step.py      base comum de image_presets e image_normalize (aplica um preset, no lugar)
 │   ├── step_presets.py     aplica um preset em paths.images, no lugar (D22)
 │   ├── step_triage.py      triagem: só relata (CSV + HTML, D11)
 │   └── step_normalize.py   capas/logos/telas para uma tela de 1920x1080 (D16, D34)
@@ -245,7 +245,6 @@ from emupipeline.core.step_interface import After, StepMeta
 class MeuStep(BaseProcessor):
     meta = StepMeta(
         id="meu_step",
-        menu_number=12,
         label="Meu Step",
         group="Grupo",
         pipeline_order=120,
@@ -416,7 +415,7 @@ self.mark_done(dest, key)
 
 Nos testes, conteúdos iguais contam como o mesmo arquivo (a chave é o SHA-256):
 dê bytes diferentes a cada imagem (`PNG + b"nome"`). `paths.images` no
-`config_factory` é `tmp_project/output/images`; a caixa de entrada do step 5 é
+`config_factory` é `tmp_project/output/images`; a caixa de entrada do step organize_images é
 `source/images`.
 
 ### Painel web: comandos longos rodam como subprocesso
@@ -453,7 +452,7 @@ dono lê e aprova (`test_rules.py::test_every_work_order_has_a_portuguese_summar
 ## Adicionando um novo step
 
 1. Crie `src/emupipeline/steps/step_meu_step.py` herdando `BaseProcessor` com `@register`
-2. Declare `meta = StepMeta(id=..., menu_number=..., pipeline_order=...)` na classe
+2. Declare `meta = StepMeta(id=..., pipeline_order=...)` na classe
 3. Implemente `process_file(path) -> str` com guards de ExecutionMode
 4. Implemente `run(**kwargs)` chamando `self.scan()` + `self.run_parallel()`
 5. Crie `tests/unit/test_steps/test_meu_step.py` com classes por comportamento

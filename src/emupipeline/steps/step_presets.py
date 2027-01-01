@@ -1,5 +1,5 @@
 """
-Step 13 — Aplicar um preset de imagem (EVS-WO-003 T9; no lugar pela EVS-WO-005).
+Step image_presets — Aplicar um preset de imagem (EVS-WO-003 T9; no lugar pela EVS-WO-005).
 
 Aplica o preset de `imaging.apply.preset` em cada imagem de `paths.images`, no
 lugar: a nova versão só substitui a anterior depois de decodificar inteira, e a
@@ -23,7 +23,6 @@ from emupipeline.steps.preset_step import EXTS, PresetStep, Recipe
 class ImagePresets(PresetStep):
     meta = StepMeta(
         id="image_presets",
-        menu_number=13,
         label="Aplicar preset de imagem (ImageMagick)",
         group="Imagens",
         description="Nitidez, restauração, transparência… numa pasta de imagens.",

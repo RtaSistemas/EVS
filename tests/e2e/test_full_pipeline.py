@@ -181,7 +181,7 @@ ports:
 
 
 # ---------------------------------------------------------------------------
-# Step 1 — DatSplitter
+# Step dat_split — DatSplitter
 # ---------------------------------------------------------------------------
 
 
@@ -202,7 +202,7 @@ class TestDatSplitterE2E:
         assert "neogeo" in names
 
     def test_keeps_clones_for_step_2(self, e2e_env):
-        """sf2ce (clone de sf2) fica: quem escolhe é o step 2, que vê as ROMs (D30)."""
+        """sf2ce (clone de sf2) fica: quem escolhe é o step rom_manager, que vê as ROMs (D30)."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         DatSplitter().run()
@@ -252,7 +252,7 @@ class TestDatSplitterE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 3 — RomValidator
+# Step validate_roms — RomValidator
 # ---------------------------------------------------------------------------
 
 
@@ -277,7 +277,7 @@ class TestRomValidatorE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 9 — MetadataGenerator (gamelist.xml)
+# Step generate_metadata — MetadataGenerator (gamelist.xml)
 # ---------------------------------------------------------------------------
 
 
@@ -320,7 +320,7 @@ class TestMetadataWriterE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 5 — ImageOrganizer (cópia + fuzzy match)
+# Step organize_images — ImageOrganizer (cópia + fuzzy match)
 # ---------------------------------------------------------------------------
 
 
@@ -367,7 +367,7 @@ class TestOrganizeImagesE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 6 — WebPConverter (PNG → WebP)
+# Step convert_webp — WebPConverter (PNG → WebP)
 # ---------------------------------------------------------------------------
 
 
@@ -399,7 +399,7 @@ class TestWebPConverterE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step 11 — PortsAutomator (launchers .sh)
+# Step ports_launchers — PortsAutomator (launchers .sh)
 # ---------------------------------------------------------------------------
 
 

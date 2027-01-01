@@ -1,5 +1,5 @@
 """
-Organizar ROMs (step 2) com o igir de verdade (D30).
+Organizar ROMs (step rom_manager) com o igir de verdade (D30).
 
 Os testes de unidade simulam o igir; aqui as mesmas regras passam pelo programa real.
 Sem o igir instalado, é pulado (o CI instala).

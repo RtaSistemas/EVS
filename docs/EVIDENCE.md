@@ -3,6 +3,8 @@
 Cada step é provado com o programa real, um por vez. Um verificador à parte, que não usa
 código do projeto, confere o resultado. Fica aqui o que foi medido e o que não foi.
 
+> Os números dos steps neste registro são os de antes da 5.1 (D39): 1 `dat_split`, 2 `rom_manager`, 3 `validate_roms`, 4 `compare_folders`, 5 `organize_images`, 6 `convert_webp`, 7 `upscale_images`, 8 `optimize_videos`, 9 `generate_metadata`, 11 `ports_launchers`, 12 `compress_roms`, 13 `image_presets`, 15 `image_triage`, 16 `image_normalize`.
+
 ## Step 1: dividir o DAT (2026-12-31)
 
 DAT real do FBNeo (9.355 jogos, 15,5 MB) e um do tamanho do MAME (46.775 máquinas, 193 MB),

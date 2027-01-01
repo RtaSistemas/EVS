@@ -265,7 +265,7 @@ BUILTIN: dict[str, list[Any]] = {
     "pixel_art": [{"nearest_scale": {"factor": 2}}],
     "logo_transparente": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}}, "strip"],
     # Restauração: escolhidas pelo erro contra a imagem limpa, em arte real estragada de
-    # propósito (docs/EVIDENCE.md, step 13) e em desenhos (test_presets_real.py).
+    # propósito (docs/EVIDENCE.md, step image_presets) e em desenhos (test_presets_real.py).
     # Contraste POR CANAL tira a dominante amarela; white-balance e wavelet pioravam.
     # despeckle, não mediana: ela apagava o detalhe e piorava um JPEG comum.
     # deskew fica de fora do scan_antigo: numa imagem reta ele gira ~0,2° e aumenta a tela

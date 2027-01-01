@@ -191,7 +191,7 @@ class _SafeNames:
             return path
         safe = self._private(path)
         try:
-            # os.link não segue link simbólico no Linux: um link relativo (o step 5
+            # os.link não segue link simbólico no Linux: um link relativo (o step organize_images
             # cria assim) ficaria quebrado, ou apontando para outro arquivo, aqui.
             os.link(path.resolve(), safe)
         except OSError:

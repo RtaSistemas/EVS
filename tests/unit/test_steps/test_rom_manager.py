@@ -1,5 +1,5 @@
 """
-Step 2 — RomManager (EVS D30).
+Step rom_manager — RomManager (EVS D30).
 
 O igir é simulado por `FakeIgir`, que lê os DATs e os zips como ele: um jogo está
 completo quando um zip tem todas as ROMs dele. As mesmas regras são conferidas com o
@@ -239,7 +239,7 @@ class TestWhatStaysIsTold:
         assert all(name in text for name in ("homebrew.zip", "kof97.zip", "mj.zip", "sf2.zip"))
 
     def test_blacklisted_by_step_1_is_not_called_unknown(self, env: Env) -> None:
-        """O step 1 tira o jogo do DAT; o motivo vem do DAT mestre."""
+        """O step dat_split tira o jogo do DAT; o motivo vem do DAT mestre."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         env.rom("mj.zip", "m")

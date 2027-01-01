@@ -1,5 +1,5 @@
 """
-Uma pasta de ROMs confrontada com o DAT, pelo conteúdo (step 3).
+Uma pasta de ROMs confrontada com o DAT, pelo conteúdo (step validate_roms).
 
 O nome do zip não prova nada: um zip com o nome certo pode estar estragado, incompleto ou
 ser de outra versão, e uma ROM boa pode ter outro nome. Aqui cada zip é comparado pelos

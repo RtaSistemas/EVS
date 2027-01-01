@@ -178,7 +178,7 @@ class TestDatSplitterEdgeCases:
 
 
 class TestOutputIsExactlyThisRun:
-    """A pasta fica só com o que esta execução gerou (o step 2 passa *.dat ao igir)."""
+    """A pasta fica só com o que esta execução gerou (o step rom_manager passa *.dat ao igir)."""
 
     def _names(self, tmp_project):
         return sorted(p.name for p in (tmp_project / "output" / "dats").glob("*.dat"))

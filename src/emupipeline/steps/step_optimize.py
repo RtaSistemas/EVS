@@ -1,5 +1,5 @@
 """
-Step 8 — Otimização de vídeos com FFmpeg H.265/H.264.
+Step optimize_videos — Otimização de vídeos com FFmpeg H.265/H.264.
 
 Mudanças v5:
   - atomic_write: arquivo corrompido nunca substitui o original
@@ -50,7 +50,6 @@ _CODEC_PRETTY: dict[str, str] = {"libx265": "H.265", "libx264": "H.264"}
 class VideoOptimizer(BaseProcessor):
     meta = StepMeta(
         id="optimize_videos",
-        menu_number=8,
         label="Reduzir vídeos (H.265)",
         group="Vídeo & Metadados",
         description="Reencoda vídeos para H.265/H.264 com smart-skip.",

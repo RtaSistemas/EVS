@@ -216,7 +216,7 @@ def _dict_at(raw: dict[str, Any], *keys: str) -> dict[str, Any]:
 
 
 def _migrate_6_to_7(raw: dict[str, Any]) -> str:
-    """Saíram: apagar de vez, a cópia do step 4, o step 10 (KPI) e o tamanho `deck` (D34)."""
+    """Saíram: apagar de vez, a cópia do step compare_folders, o step de KPI e o tamanho `deck` (D34)."""
     raw["schema_version"] = 7
     notes = []
     if _dict_at(raw, "safety").pop("delete_mode", None) == "permanent":
@@ -586,7 +586,7 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
     Recusa caminhos perigosos ao carregar (EVS-WO-001, T1).
 
     - Toda pasta pode ficar fora do base_dir, mas nunca ser `/` ou a home inteira.
-    - O DAT mestre não fica na pasta que o step 1 regrava.
+    - O DAT mestre não fica na pasta que o step dat_split regrava.
     """
     from emupipeline.core.paths import (
         UnsafePathError,
@@ -607,7 +607,7 @@ def _check_safe_paths(schema: Any, origin: str) -> None:
 
 
 def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:
-    """O DAT mestre dentro de paths.output_dats sairia da pasta na divisão do step 1."""
+    """O DAT mestre dentro de paths.output_dats sairia da pasta na divisão do step dat_split."""
     from emupipeline.core.paths import resolve_user_path
 
     dat = getattr(schema.paths, "dat_file", None)
@@ -621,7 +621,7 @@ def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:
         FieldError(
             "paths.dat_file",
             dat,
-            f"fica dentro de paths.output_dats ({folder}); o step 1 regrava essa pasta",
+            f"fica dentro de paths.output_dats ({folder}); “Dividir o DAT” regrava essa pasta",
         )
     ]
 

@@ -93,13 +93,42 @@ def get_step(step_id: str) -> type[StepProtocol]:
     return _REGISTRY[step_id]
 
 
-def get_by_menu_number(number: int) -> type[StepProtocol] | None:
-    if not _discovered or not _REGISTRY:
-        autodiscover()
-    for cls in _REGISTRY.values():
-        if cls.meta.menu_number == number:
-            return cls
-    return None
+# Até a 5.0 um step se escolhia por número. Só serve para dizer o nome a quem digitar um (D39).
+_OLD_NUMBERS = {
+    "1": "dat_split",
+    "2": "rom_manager",
+    "3": "validate_roms",
+    "4": "compare_folders",
+    "5": "organize_images",
+    "6": "convert_webp",
+    "7": "upscale_images",
+    "8": "optimize_videos",
+    "9": "generate_metadata",
+    "11": "ports_launchers",
+    "12": "compress_roms",
+    "13": "image_presets",
+    "15": "image_triage",
+    "16": "image_normalize",
+}
+
+
+def find_step(name: str) -> type[StepProtocol]:
+    """O step com este nome, como a pessoa digitou; ValueError diz o que fazer."""
+    steps = get_all_steps()
+    name = name.strip()
+    if name in steps:
+        return steps[name]
+    if name in _OLD_NUMBERS:
+        raise ValueError(f"o step {name} agora se chama {_OLD_NUMBERS[name]}: use o nome")
+    raise ValueError(f"o step '{name}' não existe (veja emupipeline --list-steps)")
+
+
+def steps_by_group() -> dict[str, list[type[StepProtocol]]]:
+    """Os steps de cada grupo, tudo na ordem recomendada (menu, --list-steps e painel)."""
+    groups: dict[str, list[type[StepProtocol]]] = {}
+    for cls in sorted(get_all_steps().values(), key=lambda c: (c.meta.place, c.meta.id)):
+        groups.setdefault(cls.meta.group, []).append(cls)
+    return groups
 
 
 def get_all_steps() -> dict[str, type[StepProtocol]]:

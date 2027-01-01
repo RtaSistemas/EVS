@@ -675,7 +675,7 @@ class TestDoneSurvivesInPlace:
         from emupipeline.core.step_interface import StepMeta
 
         class _S(BaseProcessor):
-            meta = StepMeta(id=step_id, menu_number=99, label="s", group="g", description="d")
+            meta = StepMeta(id=step_id, label="s", group="g", description="d")
 
             def process_file(self, file_path: Path) -> str:
                 return "ok"

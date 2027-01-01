@@ -256,7 +256,7 @@ class JobManager:
             threads=threads,
             reverify=reverify,
             steps=[
-                StepRun(c.meta.id, c.meta.label, c.meta.menu_number)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+                StepRun(c.meta.id, c.meta.label)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
                 for c in classes
             ],
         )

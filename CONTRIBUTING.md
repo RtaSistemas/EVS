@@ -212,8 +212,7 @@ from emupipeline.core.step_interface import StepMeta
 @register
 class MeuStep(BaseProcessor):
     meta = StepMeta(
-        id="meu_step",
-        menu_number=20,           # um número livre no menu
+        id="meu_step",            # o nome no terminal: --step meu_step
         label="Descrição no menu",
         group="Grupo no Menu",    # "ROMs & DATs" | "Imagens" | "Vídeo & Metadados" | "Extras"
         description="Descrição longa para --help",
@@ -263,7 +262,7 @@ print('meu_step' in steps)  # deve imprimir True
 "
 ```
 
-4. O step aparecerá **automaticamente** no menu na posição `menu_number`.
+4. O step aparecerá **automaticamente** no menu e no painel, na ordem de `position` (ou `pipeline_order`).
 
 ---
 
@@ -335,23 +334,22 @@ Closes #42
 
 ## 9. Versionamento
 
-Seguimos [Semantic Versioning](https://semver.org/):
+Seguimos [Semantic Versioning](https://semver.org/). A versão está só no `pyproject.toml`
+(e no `uv.lock`); o programa a lê de lá.
 
-```
-MAJOR.MINOR.PATCH
+Para preparar uma release:
 
-5.0.0  → versão estável atual
-5.1.0  → nova feature (compatível com 5.0)
-5.1.1  → bugfix
-6.0.0  → breaking change (ex: mudança na API do StepProtocol)
-```
+1. Mude a versão no `pyproject.toml` e rode `uv lock`.
+2. No `CHANGELOG.md`, dê a versão e a data ao bloco `[Não lançado]`.
+3. Escreva `docs/releases/v<versão>.md`: é o texto da página da release.
+4. Abra um pull request para a `main` e espere o CI.
 
-Para fazer um release:
+Depois do merge, a tag (só por ordem do dono):
 
 ```bash
-# Bump de versão (edita src/emupipeline/__init__.py e pyproject.toml)
-# Depois crie uma tag:
-git tag -a v5.1.0 -m "Release v5.1.0"
+git switch main && git pull
+git tag -a v5.1.0 -m "EmuPipeline 5.1.0"
 git push origin v5.1.0
-# O CI faz o build e cria o GitHub Release com o binário
 ```
+
+O CI confere se a tag é a versão do pacote, faz o build e cria o GitHub Release com o binário.

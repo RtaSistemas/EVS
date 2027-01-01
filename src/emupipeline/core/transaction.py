@@ -201,7 +201,7 @@ def _legacy_partial(name: str, dests: Iterable[Path]) -> bool:
     `name` é um parcial da versão anterior para um destes destinos?
 
     Só por uma versão (5.x; tirar depois): antes do PARTIAL_PREFIX, atomic_write usava
-    `.tmp_<stem>_<8 do mkstemp><ext>` e o step 6 (compress) `<stem>.partial<ext>`. Um
+    `.tmp_<stem>_<8 do mkstemp><ext>` e o step convert_webp (compress) `<stem>.partial<ext>`. Um
     kill deixava esses arquivos para sempre (e `game.partial.chd` aparecia no ES-DE).
     Só o nome exato de um destino que o step vai gravar agora: um arquivo do usuário
     parecido (`Outro.partial.sav`) fica.

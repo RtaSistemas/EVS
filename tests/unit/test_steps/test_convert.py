@@ -1,5 +1,5 @@
 """
-Testes do WebPConverter (step 6).
+Testes do WebPConverter (step convert_webp).
 
 No lugar (EVS-WO-005): o WebP fica na mesma pasta e o PNG/JPG vai para
 `.emupipeline-original/` só depois de o WebP decodificar inteiro (D2). Não
@@ -78,7 +78,7 @@ class TestInPlace:
         config_factory()
         (imgs / "sf2.png").write_bytes(_VALID_PNG + b"velha")
         WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
-        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"do step 6")
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"do step convert_webp")
         _inherit_from(imgs / "sf2.webp", _VALID_WEBP)
         (imgs / "sf2.png").write_bytes(_VALID_PNG + b"nova")
         assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png") == (
@@ -150,7 +150,7 @@ class TestInPlace:
 
 
 class TestSizesOfLinks:
-    """Step 5 em modo symlink: trocar o link pelo WebP não libera os bytes da caixa de entrada."""
+    """Step organize_images em modo symlink: trocar o link pelo WebP não libera os bytes da caixa de entrada."""
 
     def test_a_link_counts_zero_bytes_before(
         self, config_factory, imgs, tmp_project, fake_magick

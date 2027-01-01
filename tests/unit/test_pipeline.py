@@ -173,7 +173,7 @@ class TestPipeline:
         config_factory()
 
         class Dummy:
-            meta = StepMeta("d", 99, "D", "g", "d", pipeline_order=1)
+            meta = StepMeta("d", "D", "g", "d", pipeline_order=1)
 
             def __init__(self, mode: Any = None, audit: Any = None) -> None:
                 self.audit = audit
@@ -199,19 +199,27 @@ class TestCliFunctions:
         from emupipeline.cli import _run_pipeline
 
         result = _run_pipeline(
-            mode=ExecutionMode.DRY_RUN, stop_on_error=False, skip_steps={1, 2, 5, 6, 8, 12}
+            mode=ExecutionMode.DRY_RUN,
+            stop_on_error=False,
+            skip_steps={
+                "dat_split",
+                "rom_manager",
+                "organize_images",
+                "convert_webp",
+                "optimize_videos",
+                "compress_roms",
+            },
         )
         assert [s.id for s in result.steps] == ["generate_metadata"]
 
-    def test_step_by_number_prints_summary(self, config_factory: Any, capsys: Any) -> None:
+    def test_one_step_prints_summary(self, config_factory: Any, capsys: Any) -> None:
         config_factory()
-        from emupipeline.cli import _run_step_by_number
+        from emupipeline.cli import _run_step
 
-        result = _run_step_by_number(4, ExecutionMode.DRY_RUN, threads=3)
-        assert result is not None and result.status == "done"
+        result = _run_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, threads=3)
+        assert result.status == "done"
         out = capsys.readouterr().out
         assert "Comparar duas pastas" in out and "concluída" in out
-        assert _run_step_by_number(999, ExecutionMode.DRY_RUN) is None
 
     def test_full_pipeline_aborts_on_missing_tools(self, config_factory: Any) -> None:
         config_factory()
@@ -240,7 +248,7 @@ class TestCliFunctions:
         ):
             result = run_full_pipeline(ExecutionMode.DRY_RUN, AuditReport())
         ask.assert_called_once()
-        assert result is not None and result.status == "failed"
+        assert result.status == "failed"
 
 
 def _fake_file_run(self: Any, **kw: Any) -> None:
@@ -516,8 +524,8 @@ class TestSequence:
     def test_a_step_without_a_place_uses_the_pipeline_order(self) -> None:
         from emupipeline.core.step_interface import StepMeta
 
-        assert StepMeta("x", 1, "X", "g", "d", pipeline_order=35).place == 35
-        assert StepMeta("x", 1, "X", "g", "d", pipeline_order=35, position=7).place == 7
+        assert StepMeta("x", "X", "g", "d", pipeline_order=35).place == 35
+        assert StepMeta("x", "X", "g", "d", pipeline_order=35, position=7).place == 7
 
     def test_chosen_order_is_kept_and_a_bad_one_is_told(self, config_factory: Any) -> None:
         config_factory()
@@ -527,4 +535,4 @@ class TestSequence:
         with patch.object(pipe.log, "warning") as warning:
             pipe.run()
         (said,) = [c.args[0] for c in warning.call_args_list if "deve vir antes" in c.args[0]]
-        assert said.startswith("Ordem: 5. Organizar imagens pelo DAT deve vir antes de 9. Gerar")
+        assert said.startswith("Ordem: “Organizar imagens pelo DAT” deve vir antes de “Gerar")

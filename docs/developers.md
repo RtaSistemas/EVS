@@ -65,7 +65,7 @@ mypy src/emupipeline/             # types
 
 1. Make `src/emupipeline/steps/step_<name>.py`.
 2. Make a class with `@register` and a `StepMeta`. Use `BaseProcessor` for a step that works on each file. Use `WholeRunStep` for a step that works on a full folder.
-3. Use a free `menu_number`. Use `pipeline_order=999` for a manual step.
+3. Use a short `id`: it is the name in the terminal. Use `pipeline_order=999` for a manual step, and `position` for its place in the recommended order.
 4. Check the mode before you write. In `DRY_RUN`, only log. In `AUDIT`, call `self._audit.record(...)`.
 5. To replace a file of the user, use `self.replace_in_place(...)`. Never delete a file directly.
 6. Write the tests first, in `tests/unit/test_steps/`. Add the step to `tests/integration/test_no_file_loss.py`.
@@ -84,7 +84,6 @@ class HelloStep(WholeRunStep):
 
     meta = StepMeta(
         id="hello",
-        menu_number=20,
         label="Say hello",
         group="Extras",
         description="Example step.",

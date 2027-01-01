@@ -1,5 +1,5 @@
 """
-Aplicar um preset numa imagem, no lugar: a parte comum dos steps 13 e 16.
+Aplicar um preset numa imagem, no lugar: a parte comum dos steps image_presets e image_normalize.
 
 A nova versão só substitui a anterior depois de decodificar inteira, e a anterior
 vai para `.emupipeline-original/`. Simular e auditar pulam os mesmos arquivos que a
@@ -47,7 +47,7 @@ class PresetStep(BaseProcessor):
         return 2.0
 
     def is_right(self, file_path: Path, dest: Path, recipe: Recipe) -> bool:
-        """A imagem já está como o preset a deixaria? (No step 13, a pessoa pediu: aplica.)"""
+        """A imagem já está como o preset a deixaria? (No step image_presets, a pessoa pediu: aplica.)"""
         return False
 
     def dest_of(self, file_path: Path, recipe: Recipe) -> Path:

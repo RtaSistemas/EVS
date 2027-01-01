@@ -205,7 +205,7 @@ class TestModes:
 
 
 class TestSymlinkedPictures:
-    """O step 5 (images.mode=symlink) deixa links em paths.images: o caminho não é seguido."""
+    """O step organize_images (images.mode=symlink) deixa links em paths.images: o caminho não é seguido."""
 
     @pytest.fixture
     def linked(self, norm_env: Any, tmp_project: Path) -> Any:

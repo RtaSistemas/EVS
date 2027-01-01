@@ -627,7 +627,7 @@ class TestPercentInNames:
     def test_relative_symlink_is_linked_to_its_target(
         self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """O step 5 cria links simbólicos relativos: o link físico tem de ser do alvo."""
+        """O step organize_images cria links simbólicos relativos: o link físico tem de ser do alvo."""
         import tempfile
 
         private = tmp_path / "privado"
@@ -850,7 +850,7 @@ def _bars(*widths_and_tones: tuple[int, int]) -> bytes:
 
 
 class TestHardLines:
-    """Pixel art × foto em cinza, PNG de 256 cores e logo com borda suave (step 15, real)."""
+    """Pixel art × foto em cinza, PNG de 256 cores e logo com borda suave (step image_triage, real)."""
 
     @pytest.mark.parametrize(
         ("line", "hard"),

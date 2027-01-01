@@ -1,5 +1,5 @@
 """
-Step 3 — Conferir as ROMs com o DAT, pelo conteúdo (core/romcheck.py).
+Step validate_roms — Conferir as ROMs com o DAT, pelo conteúdo (core/romcheck.py).
 
 Só lê as ROMs. Grava dois relatórios: um CSV com cada arquivo da pasta e o
 `validation_report.txt`, com os jogos que faltam.
@@ -31,7 +31,6 @@ _MANY = 100  # com menos zips que isto, conferir é rápido e o andamento só po
 class RomValidator(WholeRunStep):
     meta = StepMeta(
         id="validate_roms",
-        menu_number=3,
         label="Conferir ROMs com o DAT",
         group="ROMs & DATs",
         description="Lê cada zip e diz o que está bom, estragado, incompleto ou faltando.",

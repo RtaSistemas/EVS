@@ -1,15 +1,15 @@
 """
-Step 1 — Split DAT por driver.
+Step dat_split — Split DAT por driver.
 
 Divide o DAT Mestre em arquivos por driver (cps1, neogeo…)
-aplicando a blacklist. A BIOS fica sempre; os clones, quem escolhe é o step 2 (D30).
+aplicando a blacklist. A BIOS fica sempre; os clones, quem escolhe é o step rom_manager (D30).
 
 Mudanças v5:
   - @register + StepMeta (autodiscovery)
   - StagingTransaction: output limpo e atômico
   - A pasta fica só com os DATs desta execução: o que sobrou de uma anterior (driver
     sem jogos, DATs por driver depois de desligar split_by_driver, BIOS desligado)
-    vai para a pasta de originais — o step 2 passa todos os *.dat ao igir. Só sai o
+    vai para a pasta de originais — o step rom_manager passa todos os *.dat ao igir. Só sai o
     que o step gerou antes (manifesto `.emupipeline-dat-split.json` na pasta); sem
     manifesto nada sai, e o DAT mestre (paths.dat_file) nunca sai.
   - ExecutionMode: suporte a dry_run e audit
@@ -45,7 +45,6 @@ class _NothingLeft(Exception):
 class DatSplitter(WholeRunStep):
     meta = StepMeta(
         id="dat_split",
-        menu_number=1,
         label="Dividir o DAT por sistema",
         group="ROMs & DATs",
         description="Divide o DAT Mestre em arquivos por driver com blacklist.",
@@ -142,7 +141,7 @@ class DatSplitter(WholeRunStep):
         self._tell_barred(barred)
         if roms.exclude_clones and clones:
             self.logger.info(
-                f"  → {clones} clones continuam no DAT: o step 2 deixa de fora os de jogos "
+                f"  → {clones} clones continuam no DAT: “Organizar ROMs” deixa de fora os de jogos "
                 "que você tem (roms.exclude_clones)"
             )
         return counts
@@ -183,7 +182,7 @@ class DatSplitter(WholeRunStep):
             )
             txn.commit()
 
-        # O que esta execução não gerou não pode chegar ao igir (step 2). Só sai o que o
+        # O que esta execução não gerou não pode chegar ao igir (step rom_manager). Só sai o que o
         # step gerou antes: um DAT do usuário na pasta, e o DAT mestre, ficam.
         master = dat_path.resolve()
         for name in sorted(previous - written):

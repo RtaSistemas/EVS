@@ -1,5 +1,5 @@
 """
-Step 7 — Upscale de imagens com o upscayl-bin (EVS-WO-003 T6, D13).
+Step upscale_images — Upscale de imagens com o upscayl-bin (EVS-WO-003 T6, D13).
 
 Um upscaler só: o upscayl-bin (fork mantido do Real-ESRGAN-ncnn-vulkan; Vulkan,
 roda em AMD/Intel/NVIDIA). O modelo é escolha de config (`upscale.model`), não
@@ -128,7 +128,6 @@ def models_folder(folder: Path) -> Iterator[Path]:
 class Upscaler(BaseProcessor):
     meta = StepMeta(
         id="upscale_images",
-        menu_number=7,
         label="Ampliar imagens (upscale)",
         group="Imagens",
         description="Aumenta a resolução das imagens com redes neurais (GPU com Vulkan).",

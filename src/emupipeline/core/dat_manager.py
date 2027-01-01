@@ -378,7 +378,7 @@ class DatMaster:
         Os jogos com este nome de ROM ou título, do sinal mais forte para o mais fraco.
 
         O jogo casado é o próprio (um clone continua clone): quem chama leva ao parent
-        (step 5: image_stem) e sabe se a imagem é do jogo ou de um clone.
+        (step organize_images: image_stem) e sabe se a imagem é do jogo ou de um clone.
         """
         raw, clean = stem.lower(), normalize_string(stem)
         if not clean:

@@ -29,8 +29,8 @@
 | Problem | What to do |
 |---|---|
 | Many pictures have no game | Read `unmatched_images.txt`. Try `images.fuzzy_threshold` with `0.70`. |
-| Step 12 skips a system | Rename the folder, or add the name in `catalog.system_aliases`. |
-| ES-DE does not show the new list | Close ES-DE, run step 9, and open ES-DE again. |
+| Compress ROMs skips a system | Rename the folder, or add the name in `catalog.system_aliases`. |
+| ES-DE does not show the new list | Close ES-DE, make `gamelist.xml`, and open ES-DE again. |
 | The disk is full after a run | The old files are still there. [Free the disk space](recover-files.md#free-the-disk-space). |
 | `aborted_by_breaker` | Most files failed. Read the first errors in the log and correct the cause. |
 | Another run has the lock | Wait for the end of the other run. The message tells you which program it is. |
@@ -53,9 +53,9 @@
 | `<step>-<date>.csv` | `paths.output_reports` | One line for each file: result, reason, sizes, and time |
 | `metrics.json` | `paths.output_reports` | Time and counts of each step |
 | `audit_report.json`, `audit_report.html` | `paths.output_reports` | The planned actions (`--audit`) |
-| `validation_report.txt` | `paths.output_reports` | Missing games (step 3) |
-| `unmatched_images.txt` | `paths.output_reports` | Pictures without a game (step 5) |
-| `triagem-<date>.html`, `.csv` | `paths.output_reports` | Pictures with a problem (step 15) |
+| `validation_report.txt` | `paths.output_reports` | Missing games (Validate ROMs) |
+| `unmatched_images.txt` | `paths.output_reports` | Pictures without a game (Organize pictures) |
+| `triagem-<date>.html`, `.csv` | `paths.output_reports` | Pictures with a problem (Image triage) |
 
 ## Read the log
 

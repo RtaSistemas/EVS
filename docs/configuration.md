@@ -57,9 +57,9 @@ See also [Prepare your folders](folders.md).
 |---|---|---|
 | `paths.dat_file` | `dats/arcade.dat` | The DAT file |
 | `paths.input_roms` | `roms` | Your ROMs |
-| `paths.output_roms` | `output/roms` | Where step 2 puts the ROMs |
+| `paths.output_roms` | `output/roms` | Where to put the organized ROMs |
 | `paths.images` | `media` | Your pictures. They change in place. |
-| `paths.images_inbox` | not set | Loose pictures for step 5 |
+| `paths.images_inbox` | not set | Loose pictures to organize |
 | `paths.videos` | not set | Your videos. They change in place. |
 | `paths.output_xml` | `output/gamelist.xml` | The game list |
 | `paths.dats_dir` | `dats` | Where to save the DATs that you download |
@@ -73,12 +73,12 @@ See also [Prepare your folders](folders.md).
 | `roms.filter_regions` | `WORLD,USA` | Which version to prefer if you do not have the parent |
 | `roms.blacklist` | empty | Remove the games with these words in the title. |
 | `roms.organize_subfolders` | `false` | One subfolder for each driver |
-| `roms.merge_mode` | `nonmerged` | [How to keep the clones](steps-roms.md#2-organize-roms) |
+| `roms.merge_mode` | `nonmerged` | [How to keep the clones](steps-roms.md#organize-roms) |
 | `roms.threads_io` | `4` | Threads of igir. Use 2 to 4 for an HDD, and 8 for an SSD. |
 
 ## Pictures and videos
 
-The settings are with each step: [pictures](steps-images.md) and [videos](steps-media.md#8-optimize-videos).
+The settings are with each step: [pictures](steps-images.md) and [videos](steps-media.md#optimize-videos).
 
 ## Compress ROMs
 

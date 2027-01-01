@@ -19,13 +19,13 @@ async function loadTriage() {
   try { data = await api("/api/triage"); } catch (e) { $("#tri-summary").textContent = e.message; return; }
   const sum = $("#tri-summary");
   if (!data.report) {
-    sum.textContent = "Nenhuma triagem ainda. Rode o step 15 (Triagem de imagens).";
+    sum.textContent = "Nenhuma triagem ainda. Rode o step “Triagem de imagens”.";
     $("#btn-tri-open").disabled = true;
     return;
   }
   const c = data.counts;
   const outside = data.outside
-    ? `${data.outside} imagem(ns) do relatório são de outra pasta de imagens: rode o step 15 de novo.` : "";
+    ? `${data.outside} imagem(ns) do relatório são de outra pasta de imagens: rode a triagem de novo.` : "";
   const parts = Object.entries(TRIAGE_TITLES).filter(([k]) => c[k]).map(([k, t]) => `${t.toLowerCase()}: ${c[k]}`);
   if (c.duplicate) parts.push(`duplicadas: ${data.groups_total} grupo(s)`);
   sum.textContent = [parts.join(" · ") || (outside ? "" : "Nada a apontar."), outside].filter(Boolean).join(" ");

@@ -1,4 +1,4 @@
-"""Step 8 com o ffmpeg de verdade: os vídeos difíceis que se acham numa biblioteca antiga."""
+"""Step optimize_videos com o ffmpeg de verdade: os vídeos difíceis que se acham numa biblioteca antiga."""
 
 from __future__ import annotations
 

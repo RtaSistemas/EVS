@@ -146,29 +146,38 @@ class TestFavoritesCommand:
     def test_save_list_delete(self, capsys) -> None:
         assert _cli("list") == 0
         assert "Nenhum favorito" in capsys.readouterr().out
-        args = ("save", "Noite", "--steps", "6,5", "--mode", "normal", "--threads", "2")
+        args = (
+            "save",
+            "Noite",
+            "--steps",
+            "convert_webp,organize_images",
+            "--mode",
+            "normal",
+            "--threads",
+            "2",
+        )
         assert _cli(*args, "--continue-on-error", "--reverify") == 0
         out = capsys.readouterr().out
         assert 'emupipeline --favorite "Noite"' in out
-        assert "deve vir antes" in out  # 6 antes de 5: avisa, e grava
+        assert "deve vir antes" in out  # ordem ruim: avisa, e grava
         fav = favorites.get("Noite")
         assert fav == Favorite(
             "Noite", ("convert_webp", "organize_images"), "normal", 2, False, True
         )
         assert _cli("list") == 0
         out = capsys.readouterr().out
-        assert "Noite" in out and "6 → 5" in out and "Executar" in out
+        assert "Noite" in out and "convert_webp → organize_images" in out and "Executar" in out
         assert _cli("delete", "noite") == 0
         assert favorites.names() == []
 
     def test_errors_go_to_stderr_with_code_2(self, capsys) -> None:
-        assert _cli("save", "a", "--steps", "6") == 0
-        assert _cli("save", "a", "--steps", "6") == 2
+        assert _cli("save", "a", "--steps", "convert_webp") == 0
+        assert _cli("save", "a", "--steps", "convert_webp") == 2
         assert "--replace" in capsys.readouterr().err
-        assert _cli("save", "a", "--steps", "5", "--replace") == 0
-        assert _cli("save", "b", "--steps", "6,99") == 2
+        assert _cli("save", "a", "--steps", "organize_images", "--replace") == 0
+        assert _cli("save", "b", "--steps", "convert_webp,99") == 2
         assert "99" in capsys.readouterr().err
-        assert _cli("save", "b", "--steps", "6,6") == 2
+        assert _cli("save", "b", "--steps", "convert_webp,convert_webp") == 2
         assert _cli("delete", "b") == 2
         assert "não existe" in capsys.readouterr().err
 

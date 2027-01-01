@@ -125,7 +125,7 @@ class TestInfo:
         assert {"ffmpeg", "igir"} <= names
         assert data["critical"] is True  # ffmpeg é obrigatório e não foi achado
         upscayl = next(t for t in data["tools"] if t["name"] == "upscayl")
-        assert upscayl["needed_for"] == "step 7"  # o mesmo que o card do step 7 diz
+        assert upscayl["needed_for"] == "Ampliar imagens (upscale)"  # o nome da tela
 
     def test_reload_config(self, client) -> None:
         r = client.post("/api/config/reload")

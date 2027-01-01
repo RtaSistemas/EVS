@@ -457,7 +457,7 @@ class TestExistingGamelist:
 
 
 # ---------------------------------------------------------------------------
-# Imagem: o mesmo lugar onde o step 5 colocou
+# Imagem: o mesmo lugar onde o step organize_images colocou
 # ---------------------------------------------------------------------------
 
 
@@ -754,7 +754,7 @@ class TestFirstSimulation:
         step.run(dat=DatMaster(str(sample_dat)))
         assert "error" not in step.get_stats()
         assert not [r for r in caplog.records if r.levelname == "ERROR"]
-        assert "o step 2 cria" in caplog.text
+        assert "“Organizar ROMs” cria" in caplog.text
 
     def test_missing_rom_folder_in_a_real_run_is_an_error(
         self, config_factory, tmp_path, sample_dat, caplog

@@ -126,7 +126,7 @@ class TestDatSplitterIntegration:
         assert "hackgame" not in all_content
 
     def test_dat_split_keeps_clones_for_step_2(self, full_project, sample_dat, config_factory):
-        """Mesmo com exclude_clones=True: quem escolhe é o step 2, que vê as ROMs (D30)."""
+        """Mesmo com exclude_clones=True: quem escolhe é o step rom_manager, que vê as ROMs (D30)."""
         config_factory(
             {
                 "roms": {

@@ -1,5 +1,5 @@
 """
-Quais jogos do DAT vão para a biblioteca (steps 1 e 2, D30).
+Quais jogos do DAT vão para a biblioteca (steps dat_split e rom_manager, D30).
 
 O igir tem `--single` (um jogo por família), mas ele escolhe o jogo principal mesmo
 quando o usuário só tem o clone, e aí não copia nenhum dos dois. A escolha é feita
@@ -266,7 +266,7 @@ def choose_one_per_family(
     anywhere = {g.name: g for g in reversed(games)}
     families: dict[Game | str, list[Game]] = {}
     for g in games:
-        # O step 1 divide por driver: o principal pode estar em outro DAT.
+        # O step dat_split divide por driver: o principal pode estar em outro DAT.
         parent = in_dat.get((g.dat, g.parent)) or anywhere.get(g.parent) if g.parent else g
         families.setdefault(parent or g.parent, []).append(g)
 

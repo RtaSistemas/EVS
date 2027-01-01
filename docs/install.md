@@ -25,7 +25,7 @@ pip install -e ".[full]"
 | `[full]` | All of the above | Normal use (recommended) |
 | `[dev]` | Test and lint tools | Development |
 
-Each release also has a wheel file. Install it with `pip install "emupipeline-5.0.0-py3-none-any.whl[full]"`.
+Each release also has a wheel file. Install it with `pip install "emupipeline-5.1.0-py3-none-any.whl[full]"`.
 
 ## Install the external programs
 
@@ -48,15 +48,15 @@ emupipeline tools doctor             # check FUSE, Vulkan, PATH, permissions, fr
 
 | Program | Steps that use it | Source |
 |---|---|---|
-| `ffmpeg`, `ffprobe` | 8 (videos) | BtbN FFmpeg-Builds on GitHub |
-| `igir` | 2 (organize ROMs) | igir releases on GitHub |
-| `chdman` | 12 (CHD) | npm package `@emmercm/chdman-linux-*` |
-| `dolphin-tool` | 12 (RVZ) | npm package `@emmercm/dolphin-tool-linux-*` |
-| `maxcso` | 12 (CSO) | npm package `@emmercm/maxcso-linux-*` |
-| `7zz` (7-Zip) | 2 and the catalog (`.7z` files) | 7-Zip releases on GitHub |
-| `magick` (ImageMagick 7) | 6, 7, 13, 15, 16, and the preview | ImageMagick releases on GitHub |
-| `upscayl-bin` and its models | 7 (enlarge pictures) | Upscayl NCNN and Real-ESRGAN releases on GitHub |
-| `wine`, `findmnt` | 11 (ports) and the catalog | Your package manager |
+| `ffmpeg`, `ffprobe` | Optimize videos | BtbN FFmpeg-Builds on GitHub |
+| `igir` | Organize ROMs | igir releases on GitHub |
+| `chdman` | Compress ROMs (CHD) | npm package `@emmercm/chdman-linux-*` |
+| `dolphin-tool` | Compress ROMs (RVZ) | npm package `@emmercm/dolphin-tool-linux-*` |
+| `maxcso` | Compress ROMs (CSO) | npm package `@emmercm/maxcso-linux-*` |
+| `7zz` (7-Zip) | Organize ROMs and the catalog (`.7z` files) | 7-Zip releases on GitHub |
+| `magick` (ImageMagick 7) | All the picture steps (but not Organize pictures), and the preview | ImageMagick releases on GitHub |
+| `upscayl-bin` and its models | Enlarge pictures | Upscayl NCNN and Real-ESRGAN releases on GitHub |
+| `wine`, `findmnt` | Make port launchers, and the catalog | Your package manager |
 
 `upscayl-bin` needs Vulkan. Use a GPU (AMD, Intel, or NVIDIA). Mesa lavapipe also works without a GPU, but it is slow.
 

@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#guides)
 
-`emupipeline` without an option opens a menu. Type the number of a step and press Enter. `99` checks the programs and runs the full pipeline. `0` exits.
+`emupipeline` without an option opens a menu. Type the number of the line and press Enter. `99` checks the programs and runs the full pipeline. `0` exits.
 
 ## Run steps
 
@@ -11,7 +11,7 @@ Use only one of `--pipeline`, `--step`, `--favorite`, and `--web`.
 | Option | Meaning |
 |---|---|
 | `--pipeline` | Run the automatic steps. A step whose folder you did not set does not run, and the log tells you. |
-| `--step N` | Run one step. `N` is the number of the step. |
+| `--step STEP` | Run one step. The names are in [Steps](steps.md) and in `--list-steps`. |
 | `--favorite NAME` | Run a favorite: its steps, order, and options. |
 | `--web` | Open the [Control Center](control-center.md). |
 
@@ -22,10 +22,10 @@ These options change the run:
 | `--dry-run` | Simulate. Do not change files. |
 | `--audit` | Do not change files. Make a report of the planned actions. |
 | `--threads N` | Number of files at the same time, for this run only. |
-| `--skip N[,N...]` | With `--pipeline`: do not run these steps. Example: `--skip 6,8`. |
+| `--skip NAME[,NAME...]` | With `--pipeline`: do not run these steps. Example: `--skip convert_webp,optimize_videos`. |
 | `--stop-on-error` | With `--pipeline`: stop at the first error (default). |
 | `--continue-on-error` | With `--pipeline`: run the next step after an error. |
-| `--reverify` | Step 12 only: check the CHD, RVZ, and CSO files that exist already. Make again each file that fails. |
+| `--reverify` | Only for `compress_roms`: check the CHD, RVZ, and CSO files that exist already. Make again each file that fails. |
 
 These options give information:
 
@@ -59,13 +59,13 @@ Each command has `--help`.
 # Simulate the full pipeline
 emupipeline --pipeline --dry-run
 
-# Run the full pipeline without the videos (step 8)
-emupipeline --pipeline --skip 8
+# Run the full pipeline without the videos
+emupipeline --pipeline --skip optimize_videos
 
 # Convert pictures, 12 files at the same time
-emupipeline --step 6 --threads 12
+emupipeline --step convert_webp --threads 12
 
 # Save a favorite and run it
-emupipeline favorites save "Pictures" --steps 5,7,6
+emupipeline favorites save "Pictures" --steps organize_images,upscale_images,convert_webp
 emupipeline --favorite "Pictures"
 ```

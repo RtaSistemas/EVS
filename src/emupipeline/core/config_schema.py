@@ -57,8 +57,8 @@ REMOVED_V8: dict[tuple[str, ...], str] = {
 }
 REMOVED_V7: dict[tuple[str, ...], str] = {
     ("safety", "delete_mode"): "o que um step substitui sempre fica em .emupipeline-original",
-    ("compare", "copy_common"): "o step 4 só compara",
-    ("compare", "output_dir"): "o step 4 só compara",
+    ("compare", "copy_common"): "“Comparar duas pastas” só compara",
+    ("compare", "output_dir"): "“Comparar duas pastas” só compara",
     ("imaging", "normalize", "device"): "há um tamanho só, o de 1920x1080",
 }
 
@@ -163,14 +163,14 @@ class PathsConfig(Section):
     images: ExpandedPath = Path("media")
     """Biblioteca de imagens: a pasta downloaded_media do ES-DE."""
     images_inbox: ExpandedPath | None = None
-    """Caixa de entrada: imagens soltas que o step 5 organiza para dentro da biblioteca.
-    Vazio: o step 5 não roda."""
+    """Caixa de entrada: imagens soltas que “Organizar imagens” põe dentro da biblioteca.
+    Vazio: esse step não roda."""
     videos: ExpandedPath | None = None
     """Pasta dos vídeos (pode ficar fora da pasta base)."""
     output_xml: ExpandedPath = Field(
         default=Path("output/gamelist.xml"), json_schema_extra={"kind": "file"}
     )
-    """Lista de jogos do step 9. No ES-DE: ~/ES-DE/gamelists/<sistema>/gamelist.xml, com o
+    """Lista de jogos (gamelist.xml). No ES-DE: ~/ES-DE/gamelists/<sistema>/gamelist.xml, com o
     ES-DE fechado (aberto, ele só lê a lista nova ao reabrir). Na pasta das ROMs ele a ignora."""
     output_dats: ExpandedPath = Path("output/dats")
     """Onde ficam os DATs gerados (um por driver)."""
@@ -185,10 +185,10 @@ class PathsConfig(Section):
 
 
 class RomsConfig(Section):
-    """ROMs: dividir o DAT (step 1) e organizar com o IGIR (step 2)."""
+    """ROMs: dividir o DAT e organizar com o IGIR."""
 
     enable_igir: bool = True
-    """Roda o IGIR no step 2."""
+    """Roda o IGIR em “Organizar ROMs”."""
     split_by_driver: bool = True
     """Um DAT por driver (cps1.dat, neogeo.dat…). Desligado: um DAT só com todos os jogos."""
     combined_filename: str = "FBNeo_Optimized.dat"
@@ -230,7 +230,7 @@ class RomsConfig(Section):
 
 
 class ImagesConfig(Section):
-    """Organizar imagens (step 5): da caixa de entrada para a biblioteca."""
+    """Organizar imagens: da caixa de entrada para a biblioteca."""
 
     organization_mode: str = Field(default="es-de", pattern="^(es-de|subfolders|flat)$")
     """es-de: onde o ES-DE procura (Imagens/arcade/covers), com o mesmo nome e a mesma
@@ -266,7 +266,7 @@ class ImagesConfig(Section):
 
 
 class WebpConfig(Section):
-    """Converter para WebP (step 6). O PNG/JPG vai para .emupipeline-original."""
+    """Converter para WebP. O PNG/JPG vai para .emupipeline-original."""
 
     quality: Quality = 85
     """Qualidade (1–100). 85: igual ao PNG a olho, com cerca de 70% menos espaço."""
@@ -275,7 +275,7 @@ class WebpConfig(Section):
 
 
 class VideosConfig(Section):
-    """Otimizar vídeos (step 8). O original vai para .emupipeline-original depois da conferência."""
+    """Otimizar vídeos. O original vai para .emupipeline-original depois da conferência."""
 
     codec: str = Field(default="libx265", pattern="^(libx265|libx264)$")
     """libx265: H.265, cerca de metade do tamanho; libx264: H.264, toca em tudo."""
@@ -299,7 +299,7 @@ _OLD_UPSCALE_KEYS = ("engine", "workers", "noise", "recursive", "post_process", 
 
 
 class UpscaleConfig(Section):
-    """Ampliar imagens (step 7) com o upscayl-bin (Real-ESRGAN na GPU, via Vulkan)."""
+    """Ampliar imagens com o upscayl-bin (Real-ESRGAN na GPU, via Vulkan)."""
 
     @model_validator(mode="before")
     @classmethod
@@ -351,7 +351,7 @@ class UpscaleConfig(Section):
 
 
 class CompareConfig(Section):
-    """Comparar duas pastas de ROMs (step 4)."""
+    """Comparar duas pastas de ROMs."""
 
     source_a: str = Field(default="", json_schema_extra={"format": "path"})
     """Primeira pasta."""
@@ -360,7 +360,7 @@ class CompareConfig(Section):
 
 
 class CompressConfig(Section):
-    """Comprimir jogos de disco (step 12): CHD, RVZ, CSO/ZSO."""
+    """Comprimir jogos de disco: CHD, RVZ, CSO/ZSO."""
 
     @model_validator(mode="before")
     @classmethod
@@ -476,7 +476,7 @@ class SafetyConfig(Section):
 
 
 class PortsConfig(Section):
-    """Ports (step 11): gera lançadores .desktop."""
+    """Ports: gera lançadores .desktop."""
 
     source_dir: ExpandedPath = Field(default=Path("~/Emulation/ports"))
     """Pasta com uma pasta por port."""
@@ -530,7 +530,7 @@ class ImagingLimits(Section):
 
 
 class TriageConfig(Section):
-    """Triagem (step 15): só relata, nunca muda imagem. Padrões medidos."""
+    """Triagem: só relata, nunca muda imagem. Padrões medidos."""
 
     min_long_side: int = Field(default=640, ge=1)
     """Lado maior abaixo disto: "small" (só no relatório; o limite do upscale é outro)."""
@@ -545,7 +545,7 @@ class TriageConfig(Section):
 
 
 class ApplyConfig(Section):
-    """Aplicar preset (step 13) em todas as imagens da biblioteca, no lugar."""
+    """Aplicar preset em todas as imagens da biblioteca, no lugar."""
 
     preset: str = "nitidez_suave"
     """Preset aplicado (embutido ou dos seus presets)."""
@@ -554,7 +554,7 @@ class ApplyConfig(Section):
 
 
 class NormalizeConfig(Section):
-    """Normalizar para o ES-DE (step 16): capas, logos e telas no tamanho da tela (1920x1080)."""
+    """Normalizar para o ES-DE: capas, logos e telas no tamanho da tela (1920x1080)."""
 
     model_config = {"extra": "forbid"}
     profiles: dict[str, str] = Field(
@@ -584,9 +584,9 @@ class ImagingConfig(Section):
     """Seus presets, além dos embutidos (docs/steps-images.md). Ex.: {"minha_capa":
     [{"unsharp": {"sigma": 0.8}}, "strip"]}."""
     apply: ApplyConfig = Field(default_factory=ApplyConfig)
-    """Aplicar preset (step 13)."""
+    """Aplicar preset."""
     normalize: NormalizeConfig = Field(default_factory=NormalizeConfig)
-    """Normalizar (step 16)."""
+    """Normalizar."""
 
     @field_validator("presets")
     @classmethod
@@ -637,23 +637,23 @@ class ConfigSchema(Section):
     scan: ScanConfig = Field(default_factory=ScanConfig)
     """Leitura das pastas."""
     roms: RomsConfig = Field(default_factory=RomsConfig)
-    """ROMs: dividir o DAT (step 1) e IGIR (step 2)."""
+    """ROMs: dividir o DAT e IGIR."""
     images: ImagesConfig = Field(default_factory=ImagesConfig)
-    """Organizar imagens (step 5)."""
+    """Organizar imagens."""
     webp: WebpConfig = Field(default_factory=WebpConfig)
-    """WebP (step 6)."""
+    """WebP."""
     upscale: UpscaleConfig = Field(default_factory=UpscaleConfig)
-    """Upscale (step 7)."""
+    """Upscale."""
     videos: VideosConfig = Field(default_factory=VideosConfig)
-    """Vídeos (step 8)."""
+    """Vídeos."""
     imaging: ImagingConfig = Field(default_factory=ImagingConfig)
     """Imagem (ImageMagick): presets, triagem, normalizar."""
     compare: CompareConfig = Field(default_factory=CompareConfig)
-    """Comparar (step 4)."""
+    """Comparar."""
     ports: PortsConfig = Field(default_factory=PortsConfig)
-    """Ports (step 11)."""
+    """Ports."""
     compress: CompressConfig = Field(default_factory=CompressConfig)
-    """Comprimir (step 12)."""
+    """Comprimir."""
     catalog: CatalogConfig = Field(default_factory=CatalogConfig)
     """Catálogo."""
     safety: SafetyConfig = Field(default_factory=SafetyConfig)

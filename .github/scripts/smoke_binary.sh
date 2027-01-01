@@ -31,7 +31,7 @@ echo "== configuração pelo binário (import, set, get)"
 [ "$("$BIN" config get videos.crf)" = "23" ]
 
 echo "== steps registrados (binário x instalação dev)"
-list_ids() { awk '$1 ~ /^[0-9]+$/ {print $2}' | sort; }
+list_ids() { awk '$1 ~ /^[a-z]+_[a-z_]+$/ {print $1}' | sort; }
 "$BIN" --list-steps | list_ids > "$WORK/bin_steps.txt"
 uv run --frozen emupipeline --list-steps | list_ids > "$WORK/dev_steps.txt"
 cat "$WORK/bin_steps.txt"
@@ -39,7 +39,7 @@ cat "$WORK/bin_steps.txt"
 diff "$WORK/dev_steps.txt" "$WORK/bin_steps.txt"
 
 echo "== dry-run de um step"
-(cd "$WORK" && "$BIN" --step 12 --dry-run)
+(cd "$WORK" && "$BIN" --step compress_roms --dry-run)
 
 echo "== tools doctor"
 "$BIN" tools doctor > /dev/null

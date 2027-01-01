@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#guides) · [All steps](steps.md)
 
-All these steps work in `paths.images`, in place. The previous picture goes to the [kept files](recover-files.md). Step 15 only reads.
+All these steps work in `paths.images`, in place. The previous picture goes to the [kept files](recover-files.md). The image triage only reads.
 
 **In each step:**
 
@@ -14,15 +14,15 @@ All these steps work in `paths.images`, in place. The previous picture goes to t
 
 | Problem | Step |
 |---|---|
-| The pictures are loose and have random names. | [5](#5-organize-pictures) |
-| I do not know which pictures are bad. | [15](#15-image-triage) |
-| The pictures are too small. | [7](#7-enlarge-pictures) |
-| The colors are faded, or the picture has noise. | [13](#13-apply-a-preset) |
-| A logo has a white background. | [16](#16-normalize-pictures) or [13](#13-apply-a-preset) |
-| The pictures have different sizes. | [16](#16-normalize-pictures) |
-| The files use too much space. | [6](#6-convert-to-webp) (do it last) |
+| The pictures are loose and have random names. | [Organize pictures](#organize-pictures) |
+| I do not know which pictures are bad. | [Image triage](#image-triage) |
+| The pictures are too small. | [Enlarge pictures](#enlarge-pictures) |
+| The colors are faded, or the picture has noise. | [Apply a preset](#apply-a-preset) |
+| A logo has a white background. | [Normalize pictures](#normalize-pictures) or [Apply a preset](#apply-a-preset) |
+| The pictures have different sizes. | [Normalize pictures](#normalize-pictures) |
+| The files use too much space. | [Convert to WebP](#convert-to-webp) (do it last) |
 
-## 5. Organize pictures
+## Organize pictures
 
 This step takes loose pictures from `paths.images_inbox`, finds the game of each picture, and puts it where ES-DE looks.
 
@@ -64,11 +64,11 @@ It knows the names that scrapers give:
 | `images.fuzzy_threshold` | How close a title must be. `0.80` is the default. `1.0` uses only exact titles. Do not use `0.0`: each picture gets a wrong game. |
 | `images.fuzzy_action` | `place` (default). `report_only`: write the close matches only in the report. |
 
-## 6. Convert to WebP
+## Convert to WebP
 
 This step changes PNG, JPG, and BMP pictures to WebP. In our test with 223 pictures, the files became 87% smaller and looked the same.
 
-- `webp.quality` is a number from 1 to 100. The default is 85. Steps 7, 13, and 16 also use it when they write a WebP.
+- `webp.quality` is a number from 1 to 100. The default is 85. The other picture steps also use it when they write a WebP.
 - Transparency stays.
 - A simple logo or a mask is saved without loss, if that file is smaller.
 - If a good WebP of the same picture exists, the step does not convert again. If the WebP is a different picture, the two files stay and the log tells you.
@@ -76,7 +76,7 @@ This step changes PNG, JPG, and BMP pictures to WebP. In our test with 223 pictu
 
 Run this step after the other picture steps. Each change to a WebP compresses the picture again.
 
-## 7. Enlarge pictures
+## Enlarge pictures
 
 This step makes small pictures 2, 3, or 4 times larger with a neural network. It uses `upscayl-bin` with the Real-ESRGAN models.
 
@@ -124,7 +124,7 @@ It makes some of your pictures smaller, enlarges them again, and compares the re
 3. Set `upscale.models_dir` to the folder and `upscale.model` to the name.
 4. Compare it with the other models.
 
-## 13. Apply a preset
+## Apply a preset
 
 A preset is a list of operations. This step applies one preset to your pictures.
 
@@ -146,9 +146,9 @@ First, use the preview in the **Imagens** area of the Control Center. It changes
 | `scan_antigo` | An old scan: cut the margin, remove noise, and correct the colors |
 | `logo_transparente` | A logo with a white background. White inside the logo stays. |
 | `nitidez_suave`, `nitidez_forte` | Light or strong sharpening |
-| `nitidez_upscale` | Sharpening after step 7 |
+| `nitidez_upscale` | Sharpening after you enlarge a picture |
 | `pixel_art` | Enlarge pixel art 2 times |
-| `normalizar_capa`, `normalizar_logo`, `normalizar_tela` | Step 16 uses them |
+| `normalizar_capa`, `normalizar_logo`, `normalizar_tela` | Normalize pictures uses them |
 
 The step does not apply the same preset two times to a picture.
 
@@ -174,7 +174,7 @@ These are the operations:
 
 To clear the background also inside a logo (for example in the holes of the letters), use `{transparent: {inside: true}}`.
 
-## 15. Image triage
+## Image triage
 
 This step finds the pictures that have a problem. **It only reads.** You decide what to do with each picture.
 
@@ -193,7 +193,7 @@ It writes `triagem-<date>.csv` and `triagem-<date>.html` in the reports folder. 
 
 The classes are not perfect. A small drawing with straight edges can be `pixel_art`. A picture that was enlarged only a little can pass as sharp.
 
-## 16. Normalize pictures
+## Normalize pictures
 
 This step gives your pictures the correct size for a 1920×1080 screen.
 
@@ -204,7 +204,7 @@ This step gives your pictures the correct size for a 1920×1080 screen.
 | `screenshots`, `titlescreens` | Fit in 1280×960 |
 
 - The pictures must be in folders with these names, for example `snes/covers`. The step does not change the other folders.
-- A smaller picture keeps its size. To make it larger, use [step 7](#7-enlarge-pictures).
+- A smaller picture keeps its size. To make it larger, use [Enlarge pictures](#enlarge-pictures).
 - The step does not save a picture that is already correct. Thus the picture does not lose quality.
 - A logo in JPEG, BMP, or GIF becomes a PNG, because it needs transparency.
 - `miximages` is not in the list, because ES-DE makes these pictures.

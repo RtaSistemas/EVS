@@ -13,8 +13,8 @@ const stepById = (id) => state.steps.find((s) => s.id === id);
 
 /* Na ordem recomendada pelo servidor (StepMeta.place). */
 function byPlace(ids) {
-  const order = (id) => { const s = stepById(id); return [s.place, s.menu_number]; };
-  return ids.filter(stepById).sort((a, b) => order(a)[0] - order(b)[0] || order(a)[1] - order(b)[1]);
+  const order = (id) => { const s = stepById(id); return s.place; };
+  return ids.filter(stepById).sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1));
 }
 
 const sameOrder = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
@@ -28,7 +28,7 @@ function orderWarnings(ids) {
     for (const hint of s.after) {
       if (ids.indexOf(hint.step) > i) {
         const first = stepById(hint.step);
-        found.push(`${first.menu_number}. ${first.label} deve vir antes de ${s.menu_number}. ${s.label}: ${hint.why}.`);
+        found.push(`“${first.label}” deve vir antes de “${s.label}”: ${hint.why}.`);
       }
     }
   });

@@ -1,5 +1,5 @@
 """
-Step 12 — Compressão de ROMs por sistema (CHD / RVZ / CSO).
+Step compress_roms — Compressão de ROMs por sistema (CHD / RVZ / CSO).
 
 Replica o comportamento do EmuDeck: detecta o sistema pelo nome do
 subdiretório em paths.input_roms e converte para o formato comprimido
@@ -121,7 +121,6 @@ _DOLPHIN_CONTAINERS = (b"WBFS", bytes.fromhex("01c00bb1"))
 class RomCompressor(WholeRunStep):
     meta = StepMeta(
         id="compress_roms",
-        menu_number=12,
         label="Comprimir ROMs (CHD/RVZ/CSO)",
         group="ROMs & DATs",
         description=(

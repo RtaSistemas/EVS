@@ -204,7 +204,7 @@ const { chromium } = require("playwright");
     await page.click("#btn-preset-none");
     await page.locator('#step-list input[value="compare_folders"]').check({ force: true });
     await page.focus("#btn-run");
-    await page.evaluate(() => openMissing(buildPayload(), [{ menu_number: 1, label: "X", missing_tools: [{ id: "chdman", label: "chdman" }] }]));
+    await page.evaluate(() => openMissing(buildPayload(), [{ label: "X", missing_tools: [{ id: "chdman", label: "chdman" }] }]));
     for (let i = 0; i < 7; i += 1) await page.keyboard.press("Tab");
     out.missingTabInside = await inside("#missing-overlay");
     await page.click("#btn-missing-back");

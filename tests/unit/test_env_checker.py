@@ -135,7 +135,7 @@ class TestNeededByComesFromTheManifest:
         assert isinstance(checker, EnvironmentChecker)
         return results
 
-    def test_upscayl_is_needed_by_step_7(self, checker):
+    def test_upscayl_is_needed_by_the_upscale(self, checker):
         from emupipeline.tools.manifest import TOOLS
 
         results = self._missing_everything(checker)
@@ -146,24 +146,25 @@ class TestNeededByComesFromTheManifest:
     def test_report_says_which_step_needs_it_not_optional(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if "upscayl" in x)
-        assert "step 7" in line and "opcional" not in line
+        assert "sem ele não roda: Ampliar imagens (upscale)" in line and "opcional" not in line
 
     def test_tool_no_step_needs_is_optional(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if " wine " in x)
-        assert "opcional" in line and "step" not in line
+        assert "opcional" in line and "não roda" not in line
 
-    def test_several_steps_read_in_the_plural(self, checker):
+    def test_several_steps_are_all_named(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if "imagemagick" in x)
-        assert "os steps 6, 7, 13, 15, 16 não rodam sem ele" in line
-        assert "fora do pipeline" not in line  # o step 6 é do pipeline: obrigatório
+        for label in ("Converter imagens → WebP", "Triagem de imagens", "Normalizar imagens"):
+            assert label in line
+        assert "fora do pipeline" not in line  # o step convert_webp é do pipeline: obrigatório
 
     def test_unregistered_step_id_is_shown_as_is(self) -> None:
-        from emupipeline.core.env_checker import _step_numbers
+        from emupipeline.core.env_checker import _step_labels
 
-        assert _step_numbers(("upscale_images", "plugin_x")) == "steps 7, plugin_x"
-        assert _step_numbers(()) == ""
+        assert _step_labels(("upscale_images", "plugin_x")) == "Ampliar imagens (upscale), plugin_x"
+        assert _step_labels(()) == ""
 
     def test_igir_disabled_is_needed_by_nobody(self, checker):
         results = self._missing_everything(checker)  # roms.enable_igir = false
@@ -172,7 +173,7 @@ class TestNeededByComesFromTheManifest:
     def test_required_line_names_the_steps(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if "ffmpeg" in x)
-        assert "❌" in line and "step 8" in line
+        assert "❌" in line and "Reduzir vídeos" in line
 
 
 # ---------------------------------------------------------------------------

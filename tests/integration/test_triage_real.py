@@ -49,7 +49,7 @@ LABELS: dict[str, tuple[list[str], str]] = {
     "vazia.png": (["-size", "800x600", "xc:gray50"], "blank"),
     "sprite.png": (SPRITE, "pixel_art small"),
     "sprite_20x.png": ([*SPRITE, "-scale", "2000%"], "pixel_art"),
-    # Casos reais que saíam errados (step 15 com as artes do box3d, docs/EVIDENCE.md):
+    # Casos reais que saíam errados (step image_triage com as artes do box3d, docs/EVIDENCE.md):
     "capa.png": (COVER, ""),
     "capa_borrada.png": ([*COVER, "-blur", "0x6"], "blurry"),  # a nitidez antiga dizia que não
     "capa_ampliada.png": ([*COVER, "-resize", "12%", "-resize", "800x600!"], "blurry"),

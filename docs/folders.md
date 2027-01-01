@@ -17,7 +17,7 @@ This example is for the system `arcade`. Use the name of the ROM folder of your 
 | `images.media_folder` | `arcade/covers` | `arcade/covers` |
 | `paths.output_xml` | `~/ES-DE/gamelists/arcade/gamelist.xml` | `~/ES-DE/gamelists/arcade/gamelist.xml` |
 
-> **Close ES-DE before step 9.** ES-DE keeps the old list in memory while it is open.
+> **Close ES-DE before you make `gamelist.xml`.** ES-DE keeps the old list in memory while it is open.
 
 ## Example of a base folder
 
@@ -28,14 +28,14 @@ This example is for the system `arcade`. Use the name of the ROM folder of your 
 │   └── catver.ini                paths.catver_ini (game categories)
 ├── source/
 │   ├── roms/                     paths.input_roms
-│   └── images/                   paths.images_inbox (loose pictures for step 5)
+│   └── images/                   paths.images_inbox (loose pictures to organize)
 └── output/
     ├── dats/                     paths.output_dats
     ├── reports/                  paths.output_reports
     └── logs/                     paths.output_logs
 ```
 
-Put the DAT file in its folder before you start. Steps 1, 2, 3, 5, and 9 use it. To download a DAT, see [Catalog and DATs](catalog.md#download-dats).
+Put the DAT file in its folder before you start. [Five steps](steps.md) use it. To download a DAT, see [Catalog and DATs](catalog.md#download-dats).
 
 ## Pictures and videos change in place
 
@@ -54,4 +54,4 @@ A step never reads a hidden folder (a folder whose name starts with `.`).
 
 EmuPipeline records the content of each file that it made, and the settings that it used. The next run skips these files. It processes a file again if you change the file or the settings.
 
-There is one exception. Step 7 never enlarges a picture that it enlarged before, because the sizes would multiply. To enlarge it with other settings, [put back the original](recover-files.md) first.
+There is one exception. The step [Enlarge pictures](steps-images.md#enlarge-pictures) never enlarges the same picture two times, because the sizes would multiply. To enlarge it with other settings, [put back the original](recover-files.md) first.

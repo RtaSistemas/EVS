@@ -1,4 +1,4 @@
-"""Step 11 — Geração de launchers .desktop para Ports.
+"""Step ports_launchers — Geração de launchers .desktop para Ports.
 
 Cada subpasta de `ports.source_dir` é um port. O programa que abre o jogo é achado pelo
 conteúdo (ELF, `#!`) e pela extensão, na pasta do port ou, se não há nenhum nela, na
@@ -93,7 +93,6 @@ class _Port:
 class PortsAutomator(WholeRunStep):
     meta = StepMeta(
         id="ports_launchers",
-        menu_number=11,
         label="Criar atalhos de Ports (.desktop)",
         group="Extras",
         description="Cria autorun.sh e .desktop para ports Linux e Windows (Wine).",

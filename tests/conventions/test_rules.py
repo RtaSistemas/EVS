@@ -363,7 +363,7 @@ def test_no_pickle_in_the_package() -> None:
 # --reverify: o texto diz só o que o código faz
 # ---------------------------------------------------------------------------
 
-REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": 12}
+REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": ("comprimir roms", "compress")}
 
 
 def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
@@ -383,8 +383,8 @@ def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
     }
     for where, text in texts.items():
         assert "WebP" not in text, f"{where}: WebP não lê --reverify"
-        for number in REVERIFY_STEPS.values():
-            assert f"step {number}" in text.lower(), f"{where}: diga que vale no step {number}"
+        for names in REVERIFY_STEPS.values():
+            assert any(n in text.lower() for n in names), f"{where}: diga que vale em {names}"
 
 
 def _text_after(path: Path, marker: str, lines: int, before: int = 0) -> str:
@@ -410,21 +410,43 @@ def test_every_work_order_has_a_portuguese_summary() -> None:
     assert not missing, f"sem '## Resumo (pt-BR)' como primeira seção: {missing}"
 
 
+# Registros: citam o que valia na época.
+RECORDS = ("DECISIONS.md", "EVIDENCE.md")
+
+
 def test_scripts_and_guides_name_steps_that_exist() -> None:
-    """`--step N` nos scripts do CI, no README e nos guias: um step removido quebra o teste do binário."""
+    """`--step NOME` nos scripts do CI, no README e nos guias: um step removido quebra o teste do binário."""
     from emupipeline.core.registry import autodiscover, get_all_steps
 
     autodiscover()
-    known = {str(step.meta.menu_number) for step in get_all_steps().values()}
+    known = set(get_all_steps())
     files = [
         ROOT / "README.md",
-        *sorted((ROOT / "docs").glob("*.md")),
+        *(p for p in sorted((ROOT / "docs").glob("*.md")) if p.name not in RECORDS),
         *sorted((ROOT / ".github").rglob("*.*")),
     ]
     named = {
-        (path.name, number)
+        (path.name, step)
         for path in files
-        for number in re.findall(r"--step[ =](\d+)", path.read_text(encoding="utf-8"))
+        for step in re.findall(r"--step[ =]([a-z0-9_]+)", path.read_text(encoding="utf-8"))
     }
     assert named
-    assert not {(name, number) for name, number in named if number not in known}
+    assert not {(name, step) for name, step in named if step not in known}
+
+
+def test_no_step_is_called_by_a_number() -> None:
+    """Um step tem nome (D39): o número não dizia a ordem e mudava de sentido."""
+    files = [
+        *_py(SRC),
+        *(SRC / "web/ui").glob("*.js"),
+        SRC / "web/ui/index.html",
+        ROOT / "README.md",
+        ROOT / "CLAUDE.md",
+        *(p for p in (ROOT / "docs").glob("*.md") if p.name not in RECORDS),
+    ]
+    found = [
+        f"{_rel(path)}: {match}"
+        for path in files
+        for match in re.findall(r"(?i)\bsteps? \d+", path.read_text(encoding="utf-8"))
+    ]
+    assert not found, found

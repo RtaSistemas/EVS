@@ -305,7 +305,7 @@ class FakeMagick:
         if cmd[-1] == "info:" and "-compare" in cmd and "-blur" not in cmd:
             return (0, str(self.difference), "")
         if cmd[1] == "identify" and any("%[orientation]" in c for c in cmd):
-            return (0, f"{self.seen}\n", "")  # grande: o step 16 tem o que fazer
+            return (0, f"{self.seen}\n", "")  # grande: o step image_normalize tem o que fazer
         if cmd[1] == "identify" and "%[colorspace]\n" in cmd:
             return (0, "sRGB\n", "")
         if cmd[1] == "identify" and any("%[opaque]" in c for c in cmd):
@@ -359,7 +359,7 @@ def probed(codec: str, *more: dict[str, Any], duration: str = "10.0") -> str:
 
 @pytest.fixture
 def fake_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ffmpeg e ffprobe "achados" (o step 8 confere no início, D13); rodar continua
+    """ffmpeg e ffprobe "achados" (o step optimize_videos confere no início, D13); rodar continua
     simulado pelo fixture `programs`. O CI de unidade não tem ffmpeg."""
     from emupipeline.tools import locate as _locate
 

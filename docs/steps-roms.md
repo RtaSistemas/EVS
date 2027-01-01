@@ -2,22 +2,22 @@
 
 [← All guides](../README.md#guides) · [All steps](steps.md)
 
-## 1. Split DAT
+## Split DAT
 
-This step cuts the large DAT file into small DAT files, one for each driver. Step 2 uses them.
+This step cuts the large DAT file into small DAT files, one for each driver. Organize ROMs uses them.
 
 **Reads** `paths.dat_file` · **Writes** `paths.output_dats`
 
 - It removes the games that have a word of `roms.blacklist` in the title. The word counts at the start of a word: `hack` removes "(Hack)", but not "Shackled". The report `blacklisted_games.txt` lists them.
 - It always keeps the BIOS files. Without them, the games do not start. `roms.generate_bios_file` puts them in a separate DAT.
-- It keeps the clones, because step 2 selects them.
+- It keeps the clones, because Organize ROMs selects them.
 - With `roms.split_by_driver: false`, it writes one DAT with all the games (`roms.combined_filename`).
 
 The step stops with an error if the file is not an XML DAT, or if no game stays. The DAT files of the earlier run stay.
 
 It moves its own old DAT files to the [kept files](recover-files.md). It does not change your other files in the folder.
 
-## 2. Organize ROMs
+## Organize ROMs
 
 This step checks your ROMs against the DAT, gives them the correct names, and copies them. Your input files do not change. It uses the program `igir`.
 
@@ -58,7 +58,7 @@ If a file in the output folder is damaged or has the wrong version, the step rep
 
 To skip this step, set `roms.enable_igir: false`.
 
-## 3. Validate ROMs
+## Validate ROMs
 
 This step tells you which ROMs are good and which games are missing. It only reads your files.
 
@@ -75,7 +75,7 @@ It compares the **content** of each ZIP with the DAT, not only the name.
 
 **Reports:** `validate_roms-<date>.csv` has one line for each file. `validation_report.txt` has the missing games. The log names the BIOS files that are missing.
 
-## 4. Compare folders
+## Compare folders
 
 This step compares `compare.source_a` with `compare.source_b`, with their subfolders. It only reads your files.
 
@@ -88,7 +88,7 @@ This step compares `compare.source_a` with `compare.source_b`, with their subfol
 
 The CSV report has all the files. To compare devices that are not connected at the same time, use the [catalog](catalog.md).
 
-## 12. Compress ROMs
+## Compress ROMs
 
 This step makes disc images smaller, in the same formats as EmuDeck. It finds the system from the name of the subfolder in `paths.input_roms`.
 
@@ -124,4 +124,4 @@ flowchart TD
 
 **Settings:** `compress.delete_original`, `compress.output_dir`, `compress.psp_format`, and `compress.verify_level`. See [Settings](configuration.md#compress-roms).
 
-**To check the files that you have already,** use `emupipeline --step 12 --reverify`. It makes again each file that fails.
+**To check the files that you have already,** use `emupipeline --step compress_roms --reverify`. It makes again each file that fails.

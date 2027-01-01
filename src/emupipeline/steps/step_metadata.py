@@ -1,10 +1,10 @@
-"""Step 9 — Geração de gamelist.xml para EmulationStation.
+"""Step generate_metadata — Geração de gamelist.xml para EmulationStation.
 
 - `<path>` e `<image>` são relativos à pasta das ROMs (`./sf2.zip`): todo EmulationStation
   resolve "./" pela pasta do sistema, onde quer que o gamelist esteja (o ES-DE o lê de
   ~/ES-DE/gamelists/<sistema>/ e ignora o que está na pasta das ROMs). Fora dela, o
   caminho completo.
-- A imagem de cada jogo é procurada onde o step 5 a coloca (`step_organize.ImageLayout`):
+- A imagem de cada jogo é procurada onde o step organize_images a coloca (`step_organize.ImageLayout`):
   com o nome da ROM, depois com o do parent; em qualquer extensão de imagem.
 - O ES-DE grava `<alternativeEmulator>` fora do `<gameList>`: o arquivo não tem uma raiz
   só. É lido e gravado assim (`_read_gamelist`).
@@ -37,7 +37,7 @@ from emupipeline.steps.step_organize import ImageLayout
 if TYPE_CHECKING:
     from emupipeline.core.dat_manager import DatMaster
 
-# Extensões procuradas, nesta ordem (o WebP do step 6 primeiro).
+# Extensões procuradas, nesta ordem (o WebP do step convert_webp primeiro).
 _IMAGE_EXTS = (".webp", ".png", ".jpg", ".jpeg", ".gif")
 
 
@@ -53,7 +53,6 @@ _LICENSE = re.compile(r"(.+?) \((.+) license\)")  # "Capcom (Romstar license)"
 class MetadataGenerator(WholeRunStep):
     meta = StepMeta(
         id="generate_metadata",
-        menu_number=9,
         label="Gerar gamelist.xml",
         group="Vídeo & Metadados",
         description="Gera gamelist.xml com metadados para EmulationStation.",
@@ -125,7 +124,7 @@ class MetadataGenerator(WholeRunStep):
         if self._mode != ExecutionMode.NORMAL and not roms_dir.exists():
             # A primeira simulação do pipeline: nada foi criado ainda, e isso não é erro.
             self.logger.warning(
-                f"{roms_dir} ainda não existe: o step 2 cria essa pasta na execução real. "
+                f"{roms_dir} ainda não existe: “Organizar ROMs” cria essa pasta na execução real. "
                 "Só depois dá para dizer quais jogos entram no gamelist.xml."
             )
             return

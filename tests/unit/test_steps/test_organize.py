@@ -774,7 +774,7 @@ class TestRepeatedRuns:
 
     @staticmethod
     def _convert(out, name="sf2"):
-        """O que o step 6 faz: sf2.png vira sf2.webp (o PNG sai da pasta)."""
+        """O que o step convert_webp faz: sf2.png vira sf2.webp (o PNG sai da pasta)."""
         (out / f"{name}.png").replace(out / f"{name}.webp")
 
     @staticmethod
@@ -782,7 +782,7 @@ class TestRepeatedRuns:
         return sorted(p.name for p in out.glob(".emupipeline-original/*/files/*"))
 
     def test_converted_placement_is_not_placed_again(self, config_factory, tmp_project, sample_dat):
-        """Antes: o PNG voltava a cada execução e o step 6 o jogava fora."""
+        """Antes: o PNG voltava a cada execução e o step convert_webp o jogava fora."""
         src, out = self._setup(config_factory, tmp_project)
         (src / "sf2.png").write_bytes(b"PNG sf2")
         self._run(sample_dat)
@@ -875,7 +875,7 @@ class TestRepeatedRuns:
     def test_record_without_hash_and_converted_sibling_counts_as_unchanged(
         self, config_factory, tmp_project, sample_dat, ext
     ):
-        """Antes: o PNG voltava e o step 6 trocava o WebP pronto (ampliado) por outro."""
+        """Antes: o PNG voltava e o step convert_webp trocava o WebP pronto (ampliado) por outro."""
         import json
 
         from emupipeline.core.hashing import text_sha256
@@ -1004,7 +1004,7 @@ class TestRepeatedRuns:
 
 
 class TestImageDestination:
-    """Onde o step 5 coloca a imagem de um jogo (o step 9 procura no mesmo lugar)."""
+    """Onde o step organize_images coloca a imagem de um jogo (o step generate_metadata procura no mesmo lugar)."""
 
     def _game(self, dat, name):
         game = dat.get_game(name)

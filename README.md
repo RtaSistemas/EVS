@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](pyproject.toml)
 
-Version 5.0 · Linux PC (desktop) · ES-DE and EmuDeck · FBNeo and MAME arcade sets
+Version 5.1 · Linux PC (desktop) · ES-DE and EmuDeck · FBNeo and MAME arcade sets
 
 ![The Control Center after a run of six steps](docs/images/control-center.webp)
 

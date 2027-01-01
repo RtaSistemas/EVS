@@ -435,7 +435,7 @@ class TestPercentInPartialNames:
 
 class TestLeftoversOfAKill:
     def test_the_next_transaction_cleans_them(self, tmp_path: Path) -> None:
-        """24 mortes no meio do step 1 deixavam 24 pastas ocultas (233 MB)."""
+        """24 mortes no meio do step dat_split deixavam 24 pastas ocultas (233 MB)."""
         for name in (".txn_ad5h_osd", ".emupipeline-txn-ad5h_osd"):
             (tmp_path / name).mkdir()
             (tmp_path / name / "capcom.dat").write_text("x")

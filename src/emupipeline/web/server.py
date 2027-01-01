@@ -32,6 +32,7 @@ import threading
 import time
 import webbrowser
 from dataclasses import asdict
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -687,19 +688,18 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     @app.get("/api/steps")
     def steps() -> dict[str, Any]:
         """Todos os steps registrados, com grupo, ordem e avisos de risco."""
-        from emupipeline.core.registry import autodiscover, get_all_steps
+        from emupipeline.core.registry import autodiscover, steps_by_group
         from emupipeline.tools.locate import all_status
 
         autodiscover()
         cfg, _ = _load_cfg()
         found = {st.tool.id: st.found for st in all_status(with_version=False)}
         items = []
-        for cls in sorted(get_all_steps().values(), key=lambda c: c.meta.menu_number):
+        for cls in chain.from_iterable(steps_by_group().values()):
             meta = cls.meta
             items.append(
                 {
                     "id": meta.id,
-                    "menu_number": meta.menu_number,
                     "label": meta.label,
                     "group": meta.group,
                     "description": meta.description,
