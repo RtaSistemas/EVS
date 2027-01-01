@@ -26,7 +26,7 @@ _NAMES = 15  # nomes citados no log por grupo (o relatório tem todos)
 
 
 def _names(names: list[str]) -> str:
-    more = f" e mais {len(names) - _NAMES}" if len(names) > _NAMES else ""
+    more = f" and {len(names) - _NAMES} more" if len(names) > _NAMES else ""
     return ", ".join(names[:_NAMES]) + more
 
 
@@ -34,12 +34,12 @@ def _wrong_folders(a: Path, b: Path) -> str | None:
     """Por que estas duas pastas não podem ser comparadas (None: podem)."""
     for path, key in ((a, "compare.source_a"), (b, "compare.source_b")):
         if not path.is_dir():
-            return f"{path} não existe ou não é uma pasta ({key})."
+            return f"{path} does not exist or is not a folder ({key})."
     real_a, real_b = a.resolve(), b.resolve()
     if real_a == real_b:
-        return f"compare.source_a e compare.source_b são a mesma pasta: {real_a}"
+        return f"compare.source_a and compare.source_b are the same folder: {real_a}"
     if real_a in real_b.parents or real_b in real_a.parents:
-        return f"Uma pasta está dentro da outra, e os arquivos contariam duas vezes: {a} e {b}"
+        return f"One folder is in the other, and the files would count two times: {a} and {b}"
     return None
 
 
@@ -47,9 +47,9 @@ def _wrong_folders(a: Path, b: Path) -> str | None:
 class FolderComparator(WholeRunStep):
     meta = StepMeta(
         id="compare_folders",
-        label="Comparar duas pastas",
+        label="Compare folders",
         group="ROMs & DATs",
-        description="Lista o que é igual, diferente ou só existe em uma das duas pastas.",
+        description="Lists what is the same, different, or only in one of two folders.",
         pipeline_order=999,
         needs=("compare.source_a", "compare.source_b"),
         position=30,
@@ -70,9 +70,9 @@ class FolderComparator(WholeRunStep):
             dir_b = dir_b or getattr(cmp_cfg, "source_b", "") or ""
         if not dir_a or not dir_b:
             self.logger.error(
-                "Faltam as duas pastas a comparar: configure compare.source_a e "
-                "compare.source_b (painel: Configurações; terminal: emupipeline config set "
-                "compare.source_a=<pasta> compare.source_b=<pasta>)."
+                "The two folders to compare are missing: set compare.source_a and "
+                "compare.source_b (panel: Settings; terminal: emupipeline config set "
+                "compare.source_a=<folder> compare.source_b=<folder>)."
             )
             return
 
@@ -85,7 +85,7 @@ class FolderComparator(WholeRunStep):
         sides = (self._files(pa), self._files(pb))
         if not any(sides):
             self._log_notes()
-            self.logger.warning("As duas pastas estão vazias.")
+            self.logger.warning("The two folders are empty.")
             return
         for key in ("only_a", "only_b", "common", "different"):
             self.update_stat(key, 0)
@@ -101,7 +101,7 @@ class FolderComparator(WholeRunStep):
         files = [p for p in found if p.is_file()]
         self._note_ignored(folder, Counter(), skipped)
         broken = [p.name for p in found if p.is_symlink() and not p.exists()]
-        self._note_names("Links quebrados, não comparados", broken)
+        self._note_names("Broken links, not compared", broken)
         return files
 
     def _digest(self, path: Path) -> str:
@@ -147,7 +147,7 @@ class FolderComparator(WholeRunStep):
             try:
                 same = self._same_content(in_a, in_b)
             except OSError as exc:
-                self.logger.error(f"{name}: não consegui comparar: {exc}")
+                self.logger.error(f"{name}: cannot compare: {exc}")
                 for path in in_a:
                     self.record_file(path, "error", detail=str(exc))
                 continue
@@ -157,7 +157,7 @@ class FolderComparator(WholeRunStep):
         self._log_found(found)
         stats = self.get_stats()
         if stats["common"] == sum(stats.values()) and not self.cancelled:
-            self.logger.info("As duas pastas têm os mesmos arquivos.")
+            self.logger.info("The two folders have the same files.")
 
     def _compare_alone(  # noqa: PLR0913 — os dois lados e onde anotar
         self,
@@ -189,7 +189,7 @@ class FolderComparator(WholeRunStep):
                 near = by_size.get(path.stat().st_size, [])
                 equal = [o for o in near if self._digest(o) == self._digest(path)]
             except OSError as exc:
-                self.logger.error(f"{path.name}: não consegui comparar: {exc}")
+                self.logger.error(f"{path.name}: cannot compare: {exc}")
                 self.record_file(path, "error", detail=str(exc))
                 continue
             if not equal:
@@ -199,7 +199,7 @@ class FolderComparator(WholeRunStep):
             pairs.update(equal)
             where = "B" if side == "a" else "A"
             self.record_file(
-                path, "renamed", detail=f"em {where}: {', '.join(str(p) for p in equal)}"
+                path, "renamed", detail=f"in {where}: {', '.join(str(p) for p in equal)}"
             )
             found["renamed"].append(f"{path.name} = {equal[0].name}")
         return pairs
@@ -216,7 +216,7 @@ class FolderComparator(WholeRunStep):
         others = [p for p in in_b if p not in same]
         for path in in_a:
             told = others if path in same else others or in_b
-            detail = f"em B, com outro conteúdo: {', '.join(map(str, told))}" if told else ""
+            detail = f"in B, with different contents: {', '.join(map(str, told))}" if told else ""
             self.record_file(path, "common" if path in same else "different", detail=detail)
             if path not in same:
                 different.append(name)
@@ -226,10 +226,10 @@ class FolderComparator(WholeRunStep):
 
     def _log_found(self, found: dict[str, list[str]]) -> None:
         titles = {
-            "renamed": "Mesmo conteúdo, outro nome",
-            "only_a": "Só na pasta A",
-            "only_b": "Só na pasta B",
-            "different": "Mesmo nome, conteúdo diferente",
+            "renamed": "Same contents, different name",
+            "only_a": "Only in folder A",
+            "only_b": "Only in folder B",
+            "different": "Same name, different contents",
         }
         for key, names in found.items():
             if names:

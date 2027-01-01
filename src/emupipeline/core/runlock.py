@@ -39,7 +39,7 @@ def _holder(fd: int) -> str:
         text = os.pread(fd, 200, 0).decode("utf-8", "replace").strip()
     except OSError:
         text = ""  # pragma: no mutate — None também cai no texto genérico abaixo
-    return text or "outro processo"
+    return text or "a different process"
 
 
 @contextmanager
@@ -58,11 +58,11 @@ def hold(base_dir: Path, what: str) -> Iterator[None]:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RunInProgress(
-                f"outra execução está mudando os arquivos desta biblioteca ({_holder(fd)}). "
-                "Espere ela terminar."
+                f"a different run is changing the files of this library ({_holder(fd)}). Wait "
+                "until it stops."
             ) from None
         os.ftruncate(fd, 0)
-        os.pwrite(fd, f"PID {os.getpid()}, {what}, desde {datetime.now():%H:%M:%S}".encode(), 0)
+        os.pwrite(fd, f"PID {os.getpid()}, {what}, since {datetime.now():%H:%M:%S}".encode(), 0)
         yield
     finally:
         os.close(fd)  # fechar libera o flock

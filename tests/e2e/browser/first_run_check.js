@@ -1,5 +1,5 @@
-// A primeira vez no painel: configurar só o necessário, converter capas de verdade e desfazer.
-// Uso: node first_run_check.js <url> <pasta base com media/covers/*.png>
+// The first time in the panel: configure only what is necessary, convert real covers, and undo.
+// Use: node first_run_check.js <url> <base folder with media/covers/*.png>
 const { chromium } = require("playwright");
 
 (async () => {
@@ -14,7 +14,7 @@ const { chromium } = require("playwright");
   page.on("dialog", (d) => { out.dialogs.push(d.message()); d.accept(); });
 
   await page.goto(url);
-  // 1. A primeira tela pede pouco, com nomes que se leem.
+  // 1. The first screen asks for a small number of items, with clear names.
   await page.waitForSelector("#settings-body .cfg-field");
   out.fields = await page.locator("#settings-body .cfg-label").allTextContents();
   out.keys = await page.locator("#settings-body .cfg-key").allTextContents();
@@ -23,7 +23,7 @@ const { chromium } = require("playwright");
   await page.click("#btn-settings-save");
   await page.waitForSelector("#settings-overlay", { state: "hidden" });
 
-  // 2. A lista de steps está à vista, e só vem marcado o que dá para rodar.
+  // 2. The list of steps is visible, and only the steps that can run are selected.
   const step = (id) => page.locator(`input[value="${id}"]`);
   await page.waitForFunction(() => document.querySelector('.step-list input[value="convert_webp"]').checked
     && !document.querySelector('.step-list input[value="dat_split"]').checked);
@@ -36,7 +36,7 @@ const { chromium } = require("playwright");
   await page.click("#btn-preset-pipeline");
   out.leftOut = await page.textContent(".toast");
 
-  // 3. Executar e desfazer, sem sair do painel.
+  // 3. Run and undo in the panel.
   await page.click("#btn-preset-none");
   await step("convert_webp").check();
   await page.click("label.seg-danger");
@@ -44,19 +44,19 @@ const { chromium } = require("playwright");
   await page.click("#btn-confirm-ok");
   await page.waitForSelector("#btn-job-undo");
   out.note = await page.textContent("#job-trash");
-  // O log é desenhado no quadro seguinte: numa máquina lenta, o botão aparece antes.
-  await page.waitForFunction(() => document.querySelector("#log-output").textContent.includes("Execução concluída"), null, { timeout: 5000 })
+  // The log is drawn in the next frame: on a slow computer, the button comes before it.
+  await page.waitForFunction(() => document.querySelector("#log-output").textContent.includes("Run completed"), null, { timeout: 5000 })
     .catch(() => {});
   out.log = await page.textContent("#log-output");
-  // A pasta que a execução criou aparece como existente, sem recarregar a página.
+  // The screen shows that the folder made by the run exists, without a reload of the page.
   const logs = page.locator("#path-list > *", { hasText: "Logs" }).locator(".dot");
   await page.waitForFunction((d) => d.classList.contains("dot-ok"), await logs.elementHandle(), { timeout: 3000 })
     .catch(() => {});
   out.logsDot = await logs.getAttribute("class");
   out.stillSelected = await page.locator(".step-list input:checked").evaluateAll((all) => all.map((i) => i.value));
-  // A prévia oferece as imagens como estão agora (.webp), não as de antes da execução.
+  // The preview offers the pictures as they are now (.webp), not those from before the run.
   await page.waitForFunction(() => [...document.querySelectorAll("#pv-image option")].some((o) => /\.webp$/.test(o.value)), null, { timeout: 3000 })
-    .catch(() => problems.push("a lista da prévia ficou velha depois da execução"));
+    .catch(() => problems.push("the list of the preview is old after the run"));
   await page.click("#btn-job-undo");
   await page.waitForSelector("#btn-job-undo", { state: "detached" });
   out.after = await page.textContent("#job-trash");

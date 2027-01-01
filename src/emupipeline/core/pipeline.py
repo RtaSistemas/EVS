@@ -58,7 +58,7 @@ class StepRun:
     progress: dict[str, Any] | None = None
     # Nome legível de cada chave de `stats`.
     labels: dict[str, str] = field(default_factory=dict)
-    # Linha de economia de espaço ("Economia: 3.2 GB — …"), se o step mediu.
+    # Linha de economia de espaço ("Decrease: 3.2 GB — …"), se o step mediu.
     savings: str | None = None
     # CSV com uma linha por arquivo, se o step gravou.
     file_report: str | None = None
@@ -99,10 +99,9 @@ def trash_summary_line(files: int, size: int, run_id: str) -> str | None:
     if not files:
         return None
     return (
-        f"{files} arquivo(s) na pasta de originais ({human_size(size)}), em "
-        f".emupipeline-original ao lado de cada arquivo. O espaço só é liberado com "
-        f"emupipeline trash purge. Para desfazer: emupipeline trash restore {run_id} "
-        "--replace-existing"
+        f"{files} file(s) in the folder of kept files ({human_size(size)}), in "
+        ".emupipeline-original next to each file. Only emupipeline trash purge makes the "
+        f"disk space free. To undo: emupipeline trash restore {run_id} --replace-existing"
     )
 
 
@@ -136,7 +135,7 @@ def order_warnings(classes: Sequence[type]) -> list[str]:
         for hint in meta.after:
             first = later.get(hint.step)
             if first is not None:
-                found.append(f"“{first.label}” deve vir antes de “{meta.label}”: {hint.why}")
+                found.append(f"“{first.label}” must be before “{meta.label}”: {hint.why}")
     return found
 
 
@@ -173,7 +172,7 @@ def load_dat(log: logging.Logger, cfg: AppConfig | None = None) -> Any:
 
     dat_path = cfg.get("paths", "dat_file")
     if not dat_path or not Path(str(dat_path)).exists():
-        log.warning(f"DAT não encontrado: {dat_path}. Steps que precisam dele serão pulados.")
+        log.warning(f"Cannot find the DAT: {dat_path}. The steps that need it will be skipped.")
         return None
     return DatMaster(dat_path, cache_dir=Path(cfg.base_dir) / ".cache")
 
@@ -241,7 +240,7 @@ class Pipeline:
         self.context = RunContext.from_current_config(app=self.app_config, cancel=self.cancel)
         if self.mode != ExecutionMode.NORMAL:
             return self._run_locked()  # simular e auditar não mudam arquivos
-        with runlock.hold(self.context.base_dir, "execução de steps"):
+        with runlock.hold(self.context.base_dir, "a run of steps"):
             return self._run_locked()
 
     def _run_locked(self) -> PipelineResult:
@@ -255,7 +254,7 @@ class Pipeline:
         collector = MetricsCollector(run_id=self.context.run_id)
         stopped = False  # parou por erro (não pelo usuário)
         for warning in order_warnings(self.classes):
-            self.log.warning(f"Ordem: {warning}")
+            self.log.warning(f"Sequence: {warning}")
         try:
             with (
                 run_overrides(threads=self.threads, reverify=self.reverify),
@@ -311,7 +310,7 @@ class Pipeline:
                     self.dat = load_dat(self.log, self.context.app if self.context else None)
                 if self.dat is None:
                     step.state = "skipped"
-                    step.error = "DAT não encontrado (paths.dat_file)."
+                    step.error = "Cannot find the DAT (paths.dat_file)."
                     return
                 with progress_sink(lambda snap: self._progress(step, snap)):
                     instance.run(dat=self.dat)
@@ -335,7 +334,7 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001 — o erro vira estado do step
             step.state = "error"
             step.error = disk_full(exc) or f"{type(exc).__name__}: {exc}"
-            self.log.error(f"Erro em '{step.label}': {step.error}")
+            self.log.error(f"Error in '{step.label}': {step.error}")
         finally:
             step.finished = time.time()
             self._emit(step)
@@ -352,7 +351,7 @@ class Pipeline:
         step.savings = savings_line(step.stats)
         trashed = int(getattr(instance, "trashed_bytes", 0) or 0)
         if step.savings and trashed:
-            step.savings += f" · originais guardados ({human_size(trashed)}) até o purge"
+            step.savings += f" · kept files use {human_size(trashed)} until you delete them"
         report = getattr(instance, "last_file_report", None)
         if isinstance(report, Path):
             step.file_report = report.name
@@ -385,5 +384,5 @@ class Pipeline:
                 self.audit.export_html(reports / "audit_report.html")
                 written += ["audit_report.json", "audit_report.html"]
         except (OSError, ValueError) as exc:  # ValueError: texto que não codifica
-            self.log.warning(f"Não foi possível gravar relatórios em {reports}: {exc}")
+            self.log.warning(f"Cannot write the reports to {reports}: {exc}")
         return written

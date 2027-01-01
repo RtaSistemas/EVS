@@ -368,11 +368,8 @@ def _parse(path):
 
 class TestExistingGamelist:
     OLD = (
-        "<gameList>"
-        "<game><path>./roms/sf2.zip</path><name>Nome do usuário</name>"
-        "<favorite>true</favorite><playcount>42</playcount></game>"
-        "<game><path>./roms/ff7.chd</path><name>FF7</name><favorite>true</favorite></game>"
-        "</gameList>"
+        "<gameList><game><path>./roms/sf2.zip</path><name>Name of the "
+        "user</name><favorite>true</favorite><playcount>42</playcount></game><game><path>./roms/ff7.chd</path><name>FF7</name><favorite>true</favorite></game></gameList>"
     )
 
     def _run(self, dat, config_factory, tmp_project, old: str, errors: int = 0):
@@ -393,7 +390,7 @@ class TestExistingGamelist:
         games = {g.findtext("path"): g for g in _parse(xml).findall("game")}
         sf2 = games["./sf2.zip"]
         assert sf2.findtext("favorite") == "true" and sf2.findtext("playcount") == "42"
-        assert sf2.findtext("name") == "Nome do usuário"
+        assert sf2.findtext("name") == "Name of the user"
         assert len(sf2.findall("name")) == 1
 
     def test_entries_the_step_does_not_generate_are_kept(self, dat, config_factory, tmp_project):
@@ -415,12 +412,12 @@ class TestExistingGamelist:
         xml.write_bytes(text.format("gameList").encode("latin-1"))
         MetadataGenerator(dat=dat).run()
         assert [g.findtext("path") for g in _parse(xml).findall("game")] == ["./é.chd"]
-        xml.write_bytes(text.format("outra").encode("latin-1"))
+        xml.write_bytes(text.format("other").encode("latin-1"))
         step = MetadataGenerator(dat=dat)
         step.run()
         assert step.get_stats()["error"] == 1
 
-    @pytest.mark.parametrize("broken", ["<gameList><game>", "<outra/>", ""])
+    @pytest.mark.parametrize("broken", ["<gameList><game>", "<other/>", ""])
     def test_unreadable_gamelist_is_not_touched(self, dat, config_factory, tmp_project, broken):
         """Ele pode ter os favoritos do usuário: o step para e diz o que fazer."""
         xml = self._run(dat, config_factory, tmp_project, broken, errors=1)
@@ -515,8 +512,11 @@ class TestWhatIsNotReadIsTold:
             MetadataGenerator().run(dat=DatMaster(sample_dat))
         finally:
             remove_global_handler(caplog.handler)
-        assert "Não lidos por este step: 1 .7z" in caplog.text
-        assert "1 zip(s) fora do DAT não entram no gamelist.xml: homebrew.zip" in caplog.text
+        assert "Not read by this step: 1 .7z" in caplog.text
+        assert (
+            "1 zip(s) that are not in the DAT do not go into gamelist.xml: homebrew.zip"
+            in caplog.text
+        )
 
 
 class TestTheUserTextWins:
@@ -548,13 +548,13 @@ class TestTheUserTextWins:
             dat,
             config_factory,
             tmp_project,
-            "<name>Meu nome</name><desc>Meu texto</desc><genre>Luta</genre>",
+            "<name>My name</name><desc>My text</desc><genre>Fighting</genre>",
             catver="sf2=Fighter / Versus",
         )
         assert [game.findtext(t) for t in ("name", "desc", "genre")] == [
-            "Meu nome",
-            "Meu texto",
-            "Luta",
+            "My name",
+            "My text",
+            "Fighting",
         ]
         assert step.get_stats()["kept_texts"] == 1
 
@@ -565,7 +565,7 @@ class TestTheUserTextWins:
             dat,
             config_factory,
             tmp_project,
-            "<name> </name><desc>Driver: antigo</desc><genre/>",
+            "<name> </name><desc>Driver: old</desc><genre/>",
             catver="sf2=Fighter / Versus",
         )
         assert game.findtext("name").startswith("Street Fighter")
@@ -580,16 +580,16 @@ class TestTheUserTextWins:
         ours.parent.mkdir(parents=True, exist_ok=True)
         ours.write_bytes(b"RIFF")
         if exists:
-            (tmp_project / "output" / "minha.png").write_bytes(b"PNG")
-        game, _ = self._entry(dat, config_factory, tmp_project, "<image>./minha.png</image>")
+            (tmp_project / "output" / "mine.png").write_bytes(b"PNG")
+        game, _ = self._entry(dat, config_factory, tmp_project, "<image>./mine.png</image>")
         assert game.findtext("image") == (
-            "./minha.png" if exists else str(tmp_project / "output/images/capcom/sf2.webp")
+            "./mine.png" if exists else str(tmp_project / "output/images/capcom/sf2.webp")
         )
 
 
 class TestCatverProblemsAreTold:
     @pytest.mark.parametrize(
-        ("content", "expected"), [(None, "não existe"), ("sf2=Luta\n", "nenhum gênero")]
+        ("content", "expected"), [(None, "does not exist"), ("sf2=Fighting\n", "no categories")]
     )
     def test_warning(self, dat, config_factory, tmp_project, content, expected):
         """Antes: todos os gêneros saíam vazios, sem uma palavra."""
@@ -680,7 +680,7 @@ class TestWhatTheDatKnows(_RichDat):
         finally:
             remove_global_handler(caplog.handler)
         assert [g.findtext("path") for g in _parse(xml).findall("game")] == ["./sf2.zip"]
-        assert "1 BIOS fora da lista (não são jogos): neogeo.zip" in caplog.text
+        assert "1 BIOS not in the list (they are not games): neogeo.zip" in caplog.text
 
     def test_the_numbers_have_readable_names(self):
         """O painel mostrava "entries 16"."""
@@ -733,7 +733,7 @@ class TestTheSimulationTellsTheTruth(_RichDat):
             self._run(config_factory, tmp_project, mode=ExecutionMode.DRY_RUN)
         finally:
             remove_global_handler(caplog.handler)
-        expected = "já está atualizado" if same else "2 jogos (1 novo(s))"
+        expected = "is up to date" if same else "2 games (1 new)"
         assert expected in caplog.text
         assert xml.read_bytes() == before
 
@@ -748,13 +748,13 @@ class TestFirstSimulation:
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_metadata import MetadataGenerator
 
-        config_factory({"paths": {"output_roms": str(tmp_path / "ainda-nao")}})
+        config_factory({"paths": {"output_roms": str(tmp_path / "not-yet")}})
         step = MetadataGenerator(mode=mode, audit=AuditReport())
         step.logger.propagate = True
         step.run(dat=DatMaster(str(sample_dat)))
         assert "error" not in step.get_stats()
         assert not [r for r in caplog.records if r.levelname == "ERROR"]
-        assert "“Organizar ROMs” cria" in caplog.text
+        assert "“Organize ROMs” makes" in caplog.text
 
     def test_missing_rom_folder_in_a_real_run_is_an_error(
         self, config_factory, tmp_path, sample_dat, caplog
@@ -762,7 +762,7 @@ class TestFirstSimulation:
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_metadata import MetadataGenerator
 
-        config_factory({"paths": {"output_roms": str(tmp_path / "ainda-nao")}})
+        config_factory({"paths": {"output_roms": str(tmp_path / "not-yet")}})
         step = MetadataGenerator()
         step.logger.propagate = True
         step.run(dat=DatMaster(str(sample_dat)))

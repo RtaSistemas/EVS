@@ -117,7 +117,7 @@ def resolve_prefix(choice: str = "auto", info: OsInfo | None = None) -> Prefix:
         return Prefix("system", SYSTEM_ROOT, SYSTEM_BIN)
     if kind == "user":
         return Prefix("user", user_root(), user_bin())
-    raise ValueError(f"Destino desconhecido: {choice!r}. Use auto, user ou system.")
+    raise ValueError(f"Unknown destination: {choice!r}. Use auto, user, or system.")
 
 
 def privilege_helper() -> str | None:

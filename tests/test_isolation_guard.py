@@ -80,9 +80,9 @@ def test_suite_never_touches_the_real_config_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if os.environ.get(INNER):
-        pytest.skip("execução interna do próprio guarda")
+        pytest.skip("internal run of the guard")
 
-    sentinel = tmp_path / "sentinela"
+    sentinel = tmp_path / "sentinel"
     sentinel.mkdir()
     fake_cwd = tmp_path / "cwd"
     fake_cwd.mkdir()
@@ -101,7 +101,7 @@ def test_suite_never_touches_the_real_config_paths(
 
     real_db = tmp_path / "xdg" / "emupipeline" / "settings.db"
     monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(real_db))
-    settings.save({**yaml.safe_load(config_text), "schema_version": 4}, source="máquina real")
+    settings.save({**yaml.safe_load(config_text), "schema_version": 4}, source="real computer")
     db_before = real_db.read_bytes()
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("EMUPIPELINE_")}
@@ -118,8 +118,10 @@ def test_suite_never_touches_the_real_config_paths(
     failed = [r.stdout[-3000:] + r.stderr[-2000:] for r in results if r.returncode]
     assert not failed, "\n".join(failed)
     touched = sorted(str(p.relative_to(sentinel)) for p in sentinel.rglob("*"))
-    assert touched == [], f"a suíte gravou nas pastas do config real: {touched}"
-    assert real_db.read_bytes() == db_before, "a suíte mexeu no banco de configurações real"
+    assert touched == [], f"the test suite wrote to the folders of the real config: {touched}"
+    assert real_db.read_bytes() == db_before, (
+        "the test suite changed the real configuration database"
+    )
 
 
 def test_the_system_tools_folder_is_not_the_real_one() -> None:

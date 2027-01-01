@@ -71,7 +71,7 @@ def test_no_print_outside_cli() -> None:
             for node in ast.walk(_tree(path)):
                 if isinstance(node, ast.Call) and _call_name(node) == "print":
                     bad.append(f"{_rel(path)}:{node.lineno}")
-    assert not bad, f"print() fora de cli.py (use self.logger ou devolva texto): {bad}"
+    assert not bad, f"print() out of cli.py (use self.logger or return text): {bad}"
 
 
 # ---------------------------------------------------------------------------
@@ -83,22 +83,24 @@ DELETE_CALLS = {".unlink", ".rmdir", "shutil.rmtree", "os.remove", "os.unlink", 
 # Módulos que podem apagar: a própria lixeira, as transações e o instalador
 # (que só mexe na pasta das ferramentas que ele mesmo criou).
 ALLOW_DELETE_MODULES = {
-    "src/emupipeline/core/trash.py": "a lixeira é o único lugar que descarta",
-    "src/emupipeline/core/transaction.py": "temporários e staging do próprio programa",
-    "src/emupipeline/tools/installer.py": "só a pasta de ferramentas gerenciadas",
+    "src/emupipeline/core/trash.py": "the trash is the only module that discards files",
+    "src/emupipeline/core/transaction.py": "temporary files and staging of the program",
+    "src/emupipeline/tools/installer.py": "only the folder of the managed tools",
 }
 
 # (arquivo, função) → motivo. Tudo aqui apaga só arquivos que o programa criou.
 ALLOW_DELETE = {
-    ("src/emupipeline/core/processor.py", "run_subprocess"): "saída parcial da própria ferramenta",
-    ("src/emupipeline/steps/step_compress.py", "run"): ".emupipeline-partial-<jogo> do step",
-    ("src/emupipeline/steps/step_organize.py", "_place"): "temporário .tmp-* do próprio step",
-    ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporário .raw do próprio step",
-    ("src/emupipeline/tools/sources.py", "download_file"): "o .part do próprio download",
-    ("src/emupipeline/web/preview.py", "_prune"): "arquivos do próprio cache de prévias",
-    ("src/emupipeline/web/preview.py", "make_preview"): '"antes" do próprio cache (sem par)',
-    ("src/emupipeline/web/preview.py", "render_into_cache"): "temporário do próprio cache",
-    ("src/emupipeline/web/triage_view.py", "_prune"): "miniaturas do próprio cache (.cache/thumbs)",
+    ("src/emupipeline/core/processor.py", "run_subprocess"): "partial output of the tool",
+    ("src/emupipeline/steps/step_compress.py", "run"): ".emupipeline-partial-<game> of the step",
+    ("src/emupipeline/steps/step_organize.py", "_place"): "temporary file .tmp-* of the step",
+    ("src/emupipeline/steps/step_upscale.py", "_neural"): "temporary file .raw of the step",
+    ("src/emupipeline/tools/sources.py", "download_file"): "the .part of the download",
+    ("src/emupipeline/web/preview.py", "_prune"): "files of the preview cache",
+    ("src/emupipeline/web/preview.py", "make_preview"): (
+        '"before" of the cache (without its pair)'
+    ),
+    ("src/emupipeline/web/preview.py", "render_into_cache"): "temporary file of the cache",
+    ("src/emupipeline/web/triage_view.py", "_prune"): "thumbnails of the cache (.cache/thumbs)",
 }
 
 
@@ -110,7 +112,7 @@ def _delete_calls() -> list[tuple[str, str, int, str]]:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _call_name(node) in DELETE_CALLS:
                 found.append(
-                    (_rel(path), owner.get(node, "<módulo>"), node.lineno, _call_name(node))
+                    (_rel(path), owner.get(node, "<module>"), node.lineno, _call_name(node))
                 )
     return found
 
@@ -122,22 +124,22 @@ def test_user_files_are_discarded_only_through_trash() -> None:
         if f not in ALLOW_DELETE_MODULES and (f, fn) not in ALLOW_DELETE
     ]
     assert not bad, (
-        "Apagar arquivo do usuário só por self.discard() (core/trash.py). "
-        f"Se o arquivo é do próprio programa, ponha em ALLOW_DELETE com o motivo: {bad}"
+        "Delete a file of the user only with self.discard() (core/trash.py). If the file is "
+        f"from the program, put it in ALLOW_DELETE with the reason: {bad}"
     )
 
 
 def test_delete_allow_list_has_no_stale_entries() -> None:
     used = {(f, fn) for f, fn, _, _ in _delete_calls()}
     stale = sorted(set(ALLOW_DELETE) - used)
-    assert not stale, f"Entradas que não apagam mais nada (remova da lista): {stale}"
+    assert not stale, f"Entries that delete nothing now (remove them from the list): {stale}"
 
 
 def test_atomic_write_over_user_files_passes_discard_existing() -> None:
     """Em steps/, substituir um arquivo existente passa pela lixeira (T2)."""
     allowed = {
-        ("step_organize.py", "_flush_sidecars"): "registro do próprio step",
-        ("step_dat_split.py", "_write_manifest"): "manifesto do próprio step",
+        ("step_organize.py", "_flush_sidecars"): "record of the step",
+        ("step_dat_split.py", "_write_manifest"): "manifest of the step",
     }
     bad = []
     for path in _py(STEPS):
@@ -150,7 +152,7 @@ def test_atomic_write_over_user_files_passes_discard_existing() -> None:
                 continue
             if (path.name, owner.get(node, "")) not in allowed:
                 bad.append(f"{_rel(path)}:{node.lineno}")
-    assert not bad, f"atomic_write sem discard_existing: {bad}"
+    assert not bad, f"atomic_write without discard_existing: {bad}"
 
 
 # ---------------------------------------------------------------------------
@@ -171,7 +173,9 @@ def test_external_programs_only_through_locate() -> None:
             if isinstance(node, ast.List) and node.elts:
                 first = node.elts[0]
                 if isinstance(first, ast.Constant) and first.value in binaries:
-                    bad.append(f"{_rel(path)}:{node.lineno} comando começa com {first.value!r}")
+                    bad.append(
+                        f"{_rel(path)}:{node.lineno} the command starts with {first.value!r}"
+                    )
     assert not bad, f"Use tools.locate.binary_path/binary_or_name: {bad}"
 
 
@@ -192,7 +196,9 @@ def test_no_module_level_cfg_import() -> None:
                 and any(a.name == "cfg" for a in node.names)
             ):
                 bad.append(f"{_rel(path)}:{node.lineno}")
-    assert not bad, f"Importe cfg dentro da função (o config é lido na importação): {bad}"
+    assert not bad, (
+        f"Import cfg in the function (at the module level, the import reads the config): {bad}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -256,7 +262,7 @@ def test_destructive_steps_are_marked() -> None:
         "convert_webp",
         "organize_images",
     }
-    assert must <= ids, f"Steps que apagam/escrevem sem destructive=True: {must - ids}"
+    assert must <= ids, f"Steps that delete/write without destructive=True: {must - ids}"
 
 
 @pytest.mark.parametrize("cls_path", _destructive_steps(), ids=lambda x: x[0].meta.id)
@@ -283,8 +289,8 @@ def test_mode_guard_before_io(cls_path: tuple[type, Path]) -> None:
         if _io_guarded_inside(node.body[first_io]):
             continue
         assert guard is not None and guard < first_io, (
-            f"{_rel(path)}:{node.body[first_io].lineno}: I/O antes do `if self._mode …` "
-            f"em {cls.__name__}.process_file"
+            f"{_rel(path)}:{node.body[first_io].lineno}: I/O before the `if self._mode …` in "
+            f"{cls.__name__}.process_file"
         )
 
 
@@ -292,10 +298,10 @@ def test_mode_guard_before_io(cls_path: tuple[type, Path]) -> None:
 def test_destructive_step_tested_in_three_modes(cls_path: tuple[type, Path]) -> None:
     cls, path = cls_path
     test_file = TESTS / "unit" / "test_steps" / path.name.replace("step_", "test_", 1)
-    assert test_file.exists(), f"Falta {_rel(test_file)} para {cls.meta.id}"
+    assert test_file.exists(), f"{_rel(test_file)} is missing for {cls.meta.id}"
     text = test_file.read_text(encoding="utf-8")
     for mode in ("ExecutionMode.DRY_RUN", "ExecutionMode.AUDIT"):
-        assert mode in text, f"{_rel(test_file)} não testa {mode} ({cls.meta.id})"
+        assert mode in text, f"{_rel(test_file)} does not test {mode} ({cls.meta.id})"
 
 
 # ---------------------------------------------------------------------------
@@ -337,7 +343,7 @@ def test_suppressions_have_a_reason() -> None:
             tail = tok.string[_SUPPRESSION.search(tok.string).end() :]  # type: ignore[union-attr]  # — search acima não é None
             if not _REASON.search(tail):
                 bad.append(f"{_rel(path)}:{tok.start[0]}: {tok.string.strip()}")
-    assert not bad, "Toda supressão precisa de motivo: `# noqa: X — motivo`:\n" + "\n".join(bad)
+    assert not bad, "Each suppression needs a reason: `# noqa: X — reason`:\n" + "\n".join(bad)
 
 
 # ---------------------------------------------------------------------------
@@ -356,14 +362,14 @@ def test_no_pickle_in_the_package() -> None:
                 names = [node.module]
             if any(n.split(".")[0] in ("pickle", "cPickle", "dill", "shelve") for n in names):
                 bad.append(f"{_rel(path)}:{node.lineno}")
-    assert not bad, f"pickle não é permitido (use JSON ou SQLite): {bad}"
+    assert not bad, f"pickle is not permitted (use JSON or SQLite): {bad}"
 
 
 # ---------------------------------------------------------------------------
 # --reverify: o texto diz só o que o código faz
 # ---------------------------------------------------------------------------
 
-REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": ("comprimir roms", "compress")}
+REVERIFY_STEPS = {"src/emupipeline/steps/step_compress.py": ("compress roms", "compress")}
 
 
 def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
@@ -373,18 +379,20 @@ def test_reverify_texts_name_only_the_steps_that_read_it() -> None:
         for p in _py(SRC)
         if p.name != "context.py" and "reverify_requested(" in p.read_text(encoding="utf-8")
     }
-    assert readers == set(REVERIFY_STEPS), f"mude REVERIFY_STEPS e os textos: {readers}"
+    assert readers == set(REVERIFY_STEPS), f"change REVERIFY_STEPS and the texts: {readers}"
 
     texts = {
         "cli.py (--help)": _text_after(SRC / "cli.py", '"--reverify"', 4),
-        "index.html (painel)": _text_after(SRC / "web/ui/index.html", 'id="opt-reverify"', 0, -2),
-        "guia (linha de comando)": _text_after(ROOT / "docs/command-line.md", "| `--reverify`", 0),
-        "guia (painel)": _text_after(ROOT / "docs/control-center.md", "--reverify", 0),
+        "index.html (panel)": _text_after(SRC / "web/ui/index.html", 'id="opt-reverify"', 0, -2),
+        "guide (command line)": _text_after(ROOT / "docs/command-line.md", "| `--reverify`", 0),
+        "guide (panel)": _text_after(ROOT / "docs/control-center.md", "--reverify", 0),
     }
     for where, text in texts.items():
-        assert "WebP" not in text, f"{where}: WebP não lê --reverify"
+        assert "WebP" not in text, f"{where}: WebP does not read --reverify"
         for names in REVERIFY_STEPS.values():
-            assert any(n in text.lower() for n in names), f"{where}: diga que vale em {names}"
+            assert any(n in text.lower() for n in names), (
+                f"{where}: tell that it applies to {names}"
+            )
 
 
 def _text_after(path: Path, marker: str, lines: int, before: int = 0) -> str:

@@ -44,11 +44,11 @@ def cache_dir(cfg: Any) -> Path:
 def folder_for(cfg: Any, key: str) -> Path:
     """A pasta `paths.<key>` do config, se a chave for conhecida e a pasta existir."""
     if key not in FOLDER_KEYS:
-        raise PreviewError(f"Pasta desconhecida: {key}. Use {', '.join(FOLDER_KEYS)}.")
+        raise PreviewError(f"Unknown folder: {key}. Use {', '.join(FOLDER_KEYS)}.")
     raw = cfg.get("paths", key)
     folder = Path(str(raw)).expanduser() if raw else None
     if folder is None or not folder.is_dir():
-        raise PreviewError(f"paths.{key} não existe.", 404)
+        raise PreviewError(f"paths.{key} does not exist.", 404)
     return folder.resolve()
 
 
@@ -67,14 +67,14 @@ def make_preview(cfg: Any, key: str, image: str, preset: str) -> dict[str, str]:
     """Gera antes/depois no cache e devolve os nomes."""
     folder = folder_for(cfg, key)
     if "\x00" in image:
-        raise PreviewError("Caminho inválido.")
+        raise PreviewError("The path is not valid.")
     src = folder / image  # absoluto ou com ".." que saia da pasta: ensure_within recusa
     try:
         ensure_within(folder, src.resolve(), key=f"paths.{key}")
     except UnsafePathError as exc:
         raise PreviewError(str(exc)) from None
     if not src.is_file() or src.suffix.lower() not in EXTS:
-        raise PreviewError("Imagem não encontrada.", 404)
+        raise PreviewError("Cannot find the picture.", 404)
     try:
         chain = presets.resolve(preset)
     except ValueError as exc:
@@ -113,10 +113,10 @@ def render_into_cache(src: Path, dest: Path, chain: Any, *, fmt: str) -> None:
         tmp.replace(dest)
     except imaging.NothingLeftError as exc:
         raise PreviewError(
-            f"Nada para mostrar: {exc}. “Aplicar preset” pula esta imagem."
+            f"Nothing to show: {exc}. “Apply a preset” skips this picture."
         ) from None
     except imaging.ImagingError as exc:
-        raise PreviewError(f"O ImageMagick falhou: {exc}", 500) from None
+        raise PreviewError(f"ImageMagick failed: {exc}", 500) from None
     finally:
         tmp.unlink(missing_ok=True)
 

@@ -61,7 +61,7 @@ class PresetStep(BaseProcessor):
         if self.already_done(file_path, recipe.key):
             return self.known
         if problem := verify.quick_problem(file_path):
-            self.logger.warning(f"{file_path.name}: {problem}; ficou como estava.")
+            self.logger.warning(f"{file_path.name}: {problem}; not changed.")
             self.note(detail=problem)
             return "skipped_bad_picture"
         if imaging.is_animated(file_path):  # viraria o primeiro quadro
@@ -92,7 +92,7 @@ class PresetStep(BaseProcessor):
             )
             checked = imaging.decode_check(tmp.absolute(), parallel=True)
             if not checked:
-                raise imaging.ImagingError(f"saída não decodifica: {checked}")
+                raise imaging.ImagingError(f"cannot decode the output: {checked}")
 
         before = freed_size(file_path)
         try:
@@ -100,7 +100,7 @@ class PresetStep(BaseProcessor):
                 file_path, dest, write, reason=f"preset {recipe.name}", done_key=recipe.key
             )
         except imaging.NothingLeftError as exc:
-            self.logger.warning(f"{file_path.name}: {exc}; ficou como estava.")
+            self.logger.warning(f"{file_path.name}: {exc}; not changed.")
             self.note(detail=str(exc))
             return "skipped_nothing_left"
         except (imaging.ImagingError, OSError) as exc:

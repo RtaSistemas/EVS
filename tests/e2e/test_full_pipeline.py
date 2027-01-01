@@ -195,7 +195,7 @@ class TestDatSplitterE2E:
 
         dats_dir = e2e_env["dirs"]["output_dats"]
         created = list(dats_dir.glob("*.dat"))
-        assert len(created) >= 2, "Deve criar DATs para cps1 e neogeo"
+        assert len(created) >= 2, "Must make DATs for cps1 and neogeo"
 
         names = {d.stem for d in created}
         assert "cps1" in names
@@ -238,8 +238,8 @@ class TestDatSplitterE2E:
         step.run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
-        assert list(dats_dir.glob("*.dat")) == [], "AUDIT não deve criar arquivos"
-        assert report.total >= 2, "Deve registrar pelo menos 2 operações (cps1, neogeo)"
+        assert list(dats_dir.glob("*.dat")) == [], "AUDIT must make no files"
+        assert report.total >= 2, "Must record 2 or more operations (cps1, neogeo)"
         assert all(e.action == "create_dat" for e in report.entries())
 
     def test_stats_count_dats(self, e2e_env):
@@ -266,7 +266,7 @@ class TestRomValidatorE2E:
         stats = step.get_stats()
         assert stats["rom_incomplete"] >= 2 and "rom_ok" not in stats
         report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
-        assert "mslug\tMetal Slug\t\tincompletas" in report.read_text("utf-8")
+        assert "mslug\tMetal Slug\t\tincomplete" in report.read_text("utf-8")
 
     def test_dry_run_does_not_write_report(self, e2e_env):
         """DRY_RUN não cria validation_report.txt."""
@@ -362,7 +362,7 @@ class TestOrganizeImagesE2E:
 
         out_imgs = e2e_env["dirs"]["output_imgs"]
         # Nenhum arquivo E nenhum diretório deve ser criado
-        assert list(out_imgs.rglob("*")) == [], "AUDIT não deve criar arquivos nem diretórios"
+        assert list(out_imgs.rglob("*")) == [], "AUDIT must make no files and no folders"
         assert report.total >= 1
 
 
@@ -475,7 +475,7 @@ class TestFullPipelineDryRun:
 
         after = files_in(output_dirs)
         new_files = after - before
-        assert new_files == set(), f"DRY_RUN criou arquivos inesperados: {new_files}"
+        assert new_files == set(), f"DRY_RUN made unexpected files: {new_files}"
 
 
 # ---------------------------------------------------------------------------
@@ -522,7 +522,7 @@ class TestFullPipelineAudit:
             e2e_env["dirs"]["output_reports"],
         ]:
             items = list(d.rglob("*"))
-            assert items == [], f"AUDIT criou item inesperado em {d}: {items}"
+            assert items == [], f"AUDIT made an unexpected item in {d}: {items}"
 
     def test_audit_report_entries_schema(self, e2e_env):
         """Cada entrada do AuditReport tem step, action, source preenchidos."""
@@ -532,9 +532,9 @@ class TestFullPipelineAudit:
         DatSplitter(mode=ExecutionMode.AUDIT, audit=report).run()
 
         for entry in report.entries():
-            assert entry.step, "step não pode ser vazio"
-            assert entry.action, "action não pode ser vazio"
-            assert entry.source, "source não pode ser vazio"
+            assert entry.step, "step cannot be empty"
+            assert entry.action, "action cannot be empty"
+            assert entry.source, "source cannot be empty"
 
 
 # ---------------------------------------------------------------------------

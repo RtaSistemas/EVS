@@ -75,7 +75,7 @@ def lines(
     Ao sair do `with`, espera o fim; `proc.returncode` fica disponível.
     """
     args = [str(c) for c in cmd]
-    _log.debug("exec (linhas): %s", _show(args))
+    _log.debug("exec (line", _show(args))
     proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
         args,
         stdin=subprocess.DEVNULL,
@@ -104,7 +104,7 @@ def was_stopped(returncode: int) -> bool:
 def spawn(cmd: Sequence[str]) -> None:
     """Inicia `cmd` desligado deste processo e não espera."""
     args = [str(c) for c in cmd]
-    _log.debug("exec (solto): %s", _show(args))
+    _log.debug("exec (spawn): %s", _show(args))
     subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
         args,
         stdin=subprocess.DEVNULL,

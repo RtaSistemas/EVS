@@ -36,7 +36,7 @@ class ErrorProcessor(BaseProcessor):
     """Sempre lança exceção."""
 
     def process_file(self, file_path: Path) -> str:
-        raise ValueError("Erro proposital para teste")
+        raise ValueError("Intentional test error")
 
 
 class DryRunAwareProcessor(BaseProcessor):
@@ -229,9 +229,9 @@ class SizedProcessor(BaseProcessor):
 
     def process_file(self, file_path: Path) -> str:
         if file_path.stem.startswith("bad"):
-            raise ValueError("arquivo quebrado")
+            raise ValueError("damaged file")
         if file_path.stem.startswith("skip"):
-            self.note(detail="já feito")
+            self.note(detail="done already")
             return "skipped_exists"
         self.note(before=1000, after=250, detail="ok")
         return "converted"
@@ -271,12 +271,12 @@ class TestProgressAndFileReport:
         assert report.parent == tmp_project / "output" / "reports"
         assert report.name.startswith("sized-")
         rows = {
-            r["arquivo"]: r for r in csv.DictReader(report.read_text(encoding="utf-8").splitlines())
+            r["file"]: r for r in csv.DictReader(report.read_text(encoding="utf-8").splitlines())
         }
         bad = rows[str(tmp_project / "bad.png")]
-        assert bad["resultado"] == "error"
-        assert "arquivo quebrado" in bad["detalhe"]
-        assert rows[str(tmp_project / "a.png")]["tamanho_depois"] == "250"
+        assert bad["result"] == "error"
+        assert "damaged file" in bad["detail"]
+        assert rows[str(tmp_project / "a.png")]["size_after"] == "250"
 
     def test_no_csv_in_dry_run_or_audit(self, config_factory, tmp_project):
         config_factory()
@@ -296,7 +296,7 @@ class TestProgressAndFileReport:
             proc.run_parallel(_files(tmp_project, ["a.png", "b.png", "c.png"]), threads=2)
         assert snaps[-1]["done"] == 3
         assert snaps[-1]["counts"] == {"converted": 3}
-        assert snaps[-1]["labels"] == {"converted": "convertidos"}
+        assert snaps[-1]["labels"] == {"converted": "converted"}
 
     def test_record_file_for_custom_loops(self, config_factory, tmp_project):
         config_factory()
@@ -317,10 +317,10 @@ class TestProgressAndFileReport:
         config_factory()
 
         class Labeled(SizedProcessor):
-            default_stat_labels = {"converted": "viraram WebP"}  # noqa: RUF012 — atributo de classe do teste, só leitura
+            default_stat_labels = {"converted": "changed to WebP"}  # noqa: RUF012 — atributo de classe do teste, só leitura
 
-        assert Labeled("L").stat_label("converted") == "viraram WebP"
-        assert Labeled("L").stat_label("error") == "erros"
+        assert Labeled("L").stat_label("converted") == "changed to WebP"
+        assert Labeled("L").stat_label("error") == "errors"
 
 
 class FlakyProcessor(BaseProcessor):
@@ -351,7 +351,7 @@ class TestBreaker:
             t.finish(f"e{i}", "error")
         assert t.tripped is None
         t.finish("e9", "error")
-        assert t.tripped is not None and "10 erros seguidos" in t.tripped
+        assert t.tripped is not None and "10 errors in sequence" in t.tripped
 
     def test_two_errors_in_five_do_not_stop(self):
         t, _ = self._tracker()
@@ -364,7 +364,7 @@ class TestBreaker:
         statuses = ["processed"] * 7 + ["error"] * 3
         for i, status in enumerate(statuses):
             t.finish(f"f{i}", status)
-        assert t.tripped is not None and "3 erros em 10" in t.tripped
+        assert t.tripped is not None and "3 errors in 10" in t.tripped
 
     def test_skips_do_not_dilute_but_do_not_count(self):
         """3 erros entre 100 pulados + 20 tentados = 15 %: segue."""
@@ -460,14 +460,14 @@ class TestBreakerMessage:
     def test_in_flight_error_after_the_trip_is_counted(self, config_factory, tmp_project):
         """Antes: "3 erros em 3 arquivos tentados … 0 não processados" e o resumo com 4 erros."""
         msg = self._run(config_factory, tmp_project, ["error"], total=4)
-        assert msg.startswith("aborted_by_breaker: parou depois de 3 erros em 3 arquivos")
-        assert "No fim: 4 erro(s) em 4 arquivo(s) tentados" in msg
-        assert "nenhum arquivo ficou sem começar" in msg
+        assert msg.startswith("aborted_by_breaker: stopped after 3 errors in 3 files")
+        assert "At the end: 4 error(s) in 4 file(s) tried" in msg
+        assert "all files started" in msg
 
     def test_files_that_never_started_are_counted(self, config_factory, tmp_project):
         msg = self._run(config_factory, tmp_project, ["processed"], total=10)
-        assert "No fim: 3 erro(s) em 4 arquivo(s) tentados" in msg
-        assert "6 arquivo(s) não começaram" in msg
+        assert "At the end: 3 error(s) in 4 file(s) tried" in msg
+        assert "6 file(s) did not start" in msg
 
 
 def test_scan_works_inside_a_hidden_parent(config_factory, tmp_path):
@@ -483,7 +483,7 @@ def test_scan_works_inside_a_hidden_parent(config_factory, tmp_path):
     root.mkdir(parents=True)
     (root / "sf2.zip").write_bytes(b"x")
     (root / ".emupipeline-original").mkdir()
-    (root / ".emupipeline-original" / "velho.zip").write_bytes(b"x")
+    (root / ".emupipeline-original" / "old.zip").write_bytes(b"x")
     assert [p.name for p in _S("S").scan(root)] == ["sf2.zip"]
 
 
@@ -528,11 +528,11 @@ class TestInPlace:
         step = self._step(config_factory, tmp_path)
         src = tmp_project / "output" / "images" / "sf2.png"
         src.parent.mkdir(parents=True, exist_ok=True)
-        src.write_bytes(b"velho")
-        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="teste")
-        assert src.read_bytes() == b"novo"
+        src.write_bytes(b"old")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"new"), reason="test")
+        assert src.read_bytes() == b"new"
         kept = list((src.parent / ".emupipeline-original").rglob("sf2.png"))
-        assert [k.read_bytes() for k in kept] == [b"velho"]
+        assert [k.read_bytes() for k in kept] == [b"old"]
 
     def test_new_extension_keeps_the_source(self, config_factory, tmp_path, tmp_project):
         step = self._step(config_factory, tmp_path)
@@ -540,7 +540,7 @@ class TestInPlace:
         src.parent.mkdir(parents=True, exist_ok=True)
         src.write_bytes(b"png")
         dest = src.with_suffix(".webp")
-        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"webp"), reason="teste")
+        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"webp"), reason="test")
         assert not src.exists() and dest.read_bytes() == b"webp"
         assert list((src.parent / ".emupipeline-original").rglob("sf2.png"))
 
@@ -553,7 +553,7 @@ class TestInPlace:
         src.parent.mkdir(parents=True, exist_ok=True)
         src.write_bytes(b"png")
         dest = src.with_suffix(".webp")
-        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"webp"), reason="teste")
+        step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"webp"), reason="test")
         (manifest,) = (src.parent / ".emupipeline-original").rglob("manifest.jsonl")
         (entry,) = [json.loads(x) for x in manifest.read_text(encoding="utf-8").splitlines()]
         assert entry["replaced_by"]["path"] == str(dest.absolute())
@@ -566,8 +566,8 @@ class TestInPlace:
         step = self._step(config_factory, tmp_path)
         src = tmp_project / "output" / "images" / "sf2.png"
         src.parent.mkdir(parents=True, exist_ok=True)
-        src.write_bytes(b"velho")
-        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo!"), reason="teste")
+        src.write_bytes(b"old")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo!"), reason="test")
         (manifest,) = (src.parent / ".emupipeline-original").rglob("manifest.jsonl")
         (entry,) = [json.loads(x) for x in manifest.read_text(encoding="utf-8").splitlines()]
         st = src.stat()
@@ -596,14 +596,14 @@ class TestInPlace:
         step = self._step(config_factory, tmp_path)
         src = tmp_project / "output" / "images" / "sf2.png"
         src.parent.mkdir(parents=True, exist_ok=True)
-        src.write_bytes(b"velho")
+        src.write_bytes(b"old")
 
         def boom(tmp):
-            raise OSError("falhou")
+            raise OSError("failed")
 
         with pytest.raises(OSError):
-            step.replace_in_place(src, src.with_suffix(".webp"), boom, reason="teste")
-        assert src.read_bytes() == b"velho"
+            step.replace_in_place(src, src.with_suffix(".webp"), boom, reason="test")
+        assert src.read_bytes() == b"old"
         assert sorted(p.name for p in src.parent.iterdir()) == ["sf2.png"]
 
     def test_done_registry_uses_the_step_id(self, config_factory, tmp_path, tmp_project):
@@ -614,7 +614,7 @@ class TestInPlace:
         assert not step.already_done(f, "k")
         step.mark_done(f, "k")
         assert step.already_done(f, "k")
-        assert not step.already_done(f, "outra")
+        assert not step.already_done(f, "other")
 
 
 class TestUniqueOutputs:
@@ -671,7 +671,7 @@ class TestHashOncePerFile:
 class TestDoneSurvivesInPlace:
     """O registro de core.done acompanha o arquivo quando outro step o grava no lugar."""
 
-    def _step(self, config_factory: Any, step_id: str = "outro") -> BaseProcessor:
+    def _step(self, config_factory: Any, step_id: str = "other") -> BaseProcessor:
         from emupipeline.core.step_interface import StepMeta
 
         class _S(BaseProcessor):
@@ -717,17 +717,17 @@ class TestDoneSurvivesInPlace:
         dest = src.with_suffix(".webp")
         step.replace_in_place(src, dest, lambda tmp: tmp.write_bytes(b"preset"), reason="t")
         assert done.is_done(tmp_project, "upscale_images", dest, "k1")
-        assert not done.is_done(tmp_project, "outro", dest, None)
+        assert not done.is_done(tmp_project, "other", dest, None)
 
     def test_a_file_without_records_gives_nothing(self, config_factory, tmp_project) -> None:
         from emupipeline.core import done
 
         step = self._step(config_factory)
-        other = self._image(tmp_project, b"outra")
+        other = self._image(tmp_project, b"other")
         done.mark_done(tmp_project, "upscale_images", other, "k1")
         src = other.with_name("kof.png")
-        src.write_bytes(b"sem registro")
-        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        src.write_bytes(b"no record")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"new"), reason="t")
         assert not done.is_done(tmp_project, "upscale_images", src, None)
 
     def _output_reads(self, monkeypatch: Any) -> list[str]:
@@ -757,14 +757,14 @@ class TestDoneSurvivesInPlace:
         from emupipeline.core import done
 
         step = self._step(config_factory)
-        other = self._image(tmp_project, b"outra")
+        other = self._image(tmp_project, b"other")
         done.mark_done(tmp_project, "upscale_images", other, "k1")  # o banco existe
         src = other.with_name("kof.png")
-        src.write_bytes(b"sem registro")
+        src.write_bytes(b"no record")
         reads = self._output_reads(monkeypatch)
-        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"new"), reason="t")
         assert reads == []
-        assert src.read_bytes() == b"novo"
+        assert src.read_bytes() == b"new"
 
     def test_records_of_the_old_content_are_still_carried(
         self, config_factory, tmp_project, monkeypatch
@@ -788,10 +788,10 @@ class TestDoneSurvivesInPlace:
         src = self._image(tmp_project)
         reads = self._output_reads(monkeypatch)
         step.replace_in_place(
-            src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t", done_key="k"
+            src, src, lambda tmp: tmp.write_bytes(b"new"), reason="t", done_key="k"
         )
         assert len(reads) == 1
-        assert done.is_done(tmp_project, "outro", src, "k")
+        assert done.is_done(tmp_project, "other", src, "k")
 
     def test_done_key_is_recorded_before_the_output_appears(
         self, config_factory, tmp_project
@@ -803,17 +803,17 @@ class TestDoneSurvivesInPlace:
         src = self._image(tmp_project)
 
         def write(tmp: Path) -> None:
-            tmp.write_bytes(b"novo")
+            tmp.write_bytes(b"new")
 
         step.replace_in_place(src, src, write, reason="t", done_key="k")
         assert step.already_done(src, "k")
-        assert done.is_done(tmp_project, "outro", src, "k")
-        assert not step.already_done(src, "outra")
+        assert done.is_done(tmp_project, "other", src, "k")
+        assert not step.already_done(src, "other")
 
     def test_without_done_key_the_step_records_nothing(self, config_factory, tmp_project) -> None:
         step = self._step(config_factory)
         src = self._image(tmp_project)
-        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"novo"), reason="t")
+        step.replace_in_place(src, src, lambda tmp: tmp.write_bytes(b"new"), reason="t")
         assert not step.already_done(src)
 
     def test_registry_failure_leaves_the_original(self, config_factory, tmp_project) -> None:
@@ -822,7 +822,7 @@ class TestDoneSurvivesInPlace:
         step = self._step(config_factory)
         src = self._image(tmp_project)
         with (
-            patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("travado")),
+            patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("locked")),
             pytest.raises(RuntimeError),
         ):
             step.replace_in_place(
@@ -891,7 +891,7 @@ class _ProcDiscard(BaseProcessor):
     _executor_type = ExecutorType.PROCESS
 
     def process_file(self, file_path: Path) -> str:
-        self.discard(file_path, reason="teste")
+        self.discard(file_path, reason="test")
         return "processed"
 
 
@@ -1012,7 +1012,7 @@ class TestRequiredTools:
             config_factory(
                 {
                     "tools": {
-                        "imagemagick": {"path": tools.get("magick", "/nao/existe/magick")},
+                        "imagemagick": {"path": tools.get("magick", "/does/not/exist/magick")},
                         "upscayl": {"path": tools.get("upscayl", str(exe))},
                     }
                 }
@@ -1034,8 +1034,8 @@ class TestRequiredTools:
         step = setup(step_id, mode)
         with (
             patch.object(step.logger, "error") as error,
-            patch.object(type(step), "scan", side_effect=AssertionError("varreu")),
-            patch.object(type(step), "run_parallel", side_effect=AssertionError("rodou")),
+            patch.object(type(step), "scan", side_effect=AssertionError("scanned")),
+            patch.object(type(step), "run_parallel", side_effect=AssertionError("ran")),
         ):
             step.run()
         messages = [c.args[0] for c in error.call_args_list]
@@ -1053,10 +1053,10 @@ class TestRequiredTools:
         magick = tmp_project / "bin" / "magick"
         magick.write_text("#!/bin/sh\n", encoding="utf-8")
         magick.chmod(0o755)
-        step = setup("upscale_images", mode, magick=str(magick), upscayl="/nao/existe/up")
+        step = setup("upscale_images", mode, magick=str(magick), upscayl="/does/not/exist/up")
         with (
             patch.object(step.logger, "error") as error,
-            patch.object(type(step), "scan", side_effect=AssertionError("varreu")),
+            patch.object(type(step), "scan", side_effect=AssertionError("scanned")),
         ):
             step.run()
         messages = [c.args[0] for c in error.call_args_list]
@@ -1126,7 +1126,7 @@ class TestLargeBatch:
                 with lock:
                     open_now[0] -= 1
 
-        p = InstantProcessor("Lote")
+        p = InstantProcessor("Batch")
         files = [tmp_project / f"f{i:03}.png" for i in range(200)]
         p._make_executor = lambda n: Counting(max_workers=n)  # type: ignore[method-assign]  # — conta os envios
         p.run_parallel(files, threads=2)
@@ -1188,7 +1188,7 @@ class TestCancel:
         assert p.stopped_by_cancel is True
         error.assert_not_called()  # cancelar não é erro
         lines = [str(c.args[0]) for c in warning.call_args_list]
-        assert any("Cancelado" in line and "7 arquivo(s) não começaram" in line for line in lines)
+        assert any("Cancelled" in line and "7 file(s) did not start" in line for line in lines)
 
     def test_the_panel_gets_the_final_counts(self, config_factory: Any, tmp_project: Path) -> None:
         """O arquivo que termina depois do Cancelar entra no último andamento do painel."""
@@ -1222,7 +1222,7 @@ class TestCancel:
 class _Skipper(BaseProcessor):
     """Devolve o próprio nome do arquivo (sem extensão) como resultado."""
 
-    default_skip_hints = {"skipped_codec": "para refazer: videos.smart_skip=false"}
+    default_skip_hints = {"skipped_codec": "to do it again: videos.smart_skip=false"}
 
     def process_file(self, file_path: Path) -> str:
         return file_path.stem.split("-")[0]
@@ -1247,7 +1247,7 @@ class TestSkipsAreExplained:
     ) -> None:
         config_factory()
         lines = self._log(["skipped_codec-1.png", "converted-1.png"], tmp_project, caplog)
-        assert any("1 pulados" in m and "videos.smart_skip=false" in m for _, m in lines)
+        assert any("1 skipped" in m and "videos.smart_skip=false" in m for _, m in lines)
         assert not any(level == "WARNING" for level, _ in lines)
 
     def test_everything_skipped_is_a_warning(
@@ -1256,7 +1256,7 @@ class TestSkipsAreExplained:
         config_factory()
         lines = self._log(["skipped_blank-1.png", "skipped_blank-2.png"], tmp_project, caplog)
         assert [m for level, m in lines if level == "WARNING"] == [
-            "Nada foi feito: os 2 arquivo(s) foram pulados (motivos acima)."
+            "Nothing was done: the 2 file(s) were skipped (see the reasons above)."
         ]
 
     def test_everything_ready_is_not_a_warning(
@@ -1265,30 +1265,29 @@ class TestSkipsAreExplained:
         config_factory()
         lines = self._log(["already_done-1.png", "skipped_codec-2.png"], tmp_project, caplog)
         assert not any(level == "WARNING" for level, _ in lines)
-        assert any("Nada a fazer: os 2 arquivo(s) já estavam prontos." in m for _, m in lines)
+        assert any("Nothing to do: the 2 file(s) were ready already." in m for _, m in lines)
 
     def test_ignored_files_and_folders(
         self, config_factory: Any, tmp_project: Path, caplog: Any
     ) -> None:
         config_factory({"scan": {"max_depth": 1}})
-        root = tmp_project / "fotos"
-        for rel in ("a.png", "b.gif", "c.GIF", "d.avif", "sem_extensao"):
+        root = tmp_project / "photos"
+        for rel in ("a.png", "b.gif", "c.GIF", "d.avif", "no_extension"):
             root.mkdir(exist_ok=True)
             (root / rel).write_bytes(b"x")
-        for folder in (".emupipeline-original", ".antiga", "x/y"):
+        for folder in (".emupipeline-original", ".old", "x/y"):
             (root / folder).mkdir(parents=True)
-        (root / "atalho").symlink_to(tmp_project, target_is_directory=True)
+        (root / "shortcut").symlink_to(tmp_project, target_is_directory=True)
 
         def run(proc: Any) -> None:
             proc.run_parallel(proc.scan(root, extensions={".png"}), threads=1)
 
         (root / "a.png").rename(root / "converted-1.png")
         text = "\n".join(m for _, m in self._log([], tmp_project, caplog, run))
-        assert "Não lidos por este step: 1 .avif, 2 .gif, 1 sem extensão" in text
+        assert "Not read by this step: 1 .avif, 2 .gif, 1 no extension" in text
         assert (
-            "Pastas não lidas: .antiga (oculta), atalho (link), x/y (abaixo de scan.max_depth)"
-            in text
-        )
+            "Folders that were not read: .old (hidden), shortcut (link), x/y (below scan.max_depth)"
+        ) in text
         assert "emupipeline-original (" not in text
 
     def test_only_ignored_files_warns_at_once(
@@ -1300,4 +1299,4 @@ class TestSkipsAreExplained:
         root.mkdir()
         (root / "a.gif").write_bytes(b"x")
         lines = self._log([], tmp_project, caplog, lambda p: p.scan(root, extensions={".png"}))
-        assert ("WARNING", "Não lidos por este step: 1 .gif") in lines
+        assert ("WARNING", "Not read by this step: 1 .gif") in lines

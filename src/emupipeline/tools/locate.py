@@ -133,13 +133,13 @@ def _configured(binary: Binary, tool: ToolSpec) -> Located | None:
         if not main:
             path = path.with_name(binary.name)
         found = path if _is_exec(path) else None
-        why = f"aponta para {path}, que não existe ou não é executável"
+        why = f"points to {path}, which does not exist or cannot be executed"
     elif value in (binary.name, *binary.aliases):
         return None
     else:
         which = shutil.which(value) if main else None
         found = Path(which) if which else None
-        why = f"é {value}, que não está no PATH"
+        why = f"is {value}, which is not in the PATH"
     if found is not None:
         return Located(binary.name, found, "config")
     if not main:
@@ -285,12 +285,12 @@ def missing_tool(tool_id: str) -> str | None:
     missing = ", ".join(name for name, found in status.binaries.items() if found.path is None)
     notes = [f"{found.note.rstrip('.')}." for found in status.binaries.values() if found.note]
     if tool.installable:
-        hint = f"Instale com: emupipeline tools install {tool.id}"
+        hint = f"Install it with: emupipeline tools install {tool.id}"
     else:
-        hint = "Instale pelo sistema: " + "; ".join(tool.packages.values())
+        hint = "Install it with the system: " + "; ".join(tool.packages.values())
     # "chdman (chdman)" repetiria o nome: o binário só entre parênteses quando é outro.
     name = tool.label if missing == tool.label else f"{tool.label} ({missing})"
-    return " ".join([f"{name} não encontrado.", *notes, hint])
+    return " ".join([f"Cannot find {name}.", *notes, hint])
 
 
 def all_status(*, with_version: bool = True) -> list[ToolStatus]:

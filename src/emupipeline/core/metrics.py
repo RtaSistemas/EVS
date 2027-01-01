@@ -93,9 +93,9 @@ class MetricsCollector:
         """Tabela de métricas para o terminal (quem imprime é o cli.py)."""
         lines = [
             f"\n{'=' * 65}",
-            f"MÉTRICAS — {self.run_id}",
+            f"METRICS — {self.run_id}",
             f"{'=' * 65}",
-            f"  {'Step':<28} {'Tempo':>8}  {'arq/s':>7}  {'Compressão':>10}",
+            f"  {'Step':<28} {'Time':>8}  {'files/s':>7}  {'Compression':>11}",
             f"  {'─' * 28} {'─' * 8}  {'─' * 7}  {'─' * 10}",
         ]
         for s in self._steps:

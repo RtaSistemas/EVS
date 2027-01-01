@@ -93,9 +93,9 @@ class _Port:
 class PortsAutomator(WholeRunStep):
     meta = StepMeta(
         id="ports_launchers",
-        label="Criar atalhos de Ports (.desktop)",
+        label="Make port launchers (.desktop)",
         group="Extras",
-        description="Cria autorun.sh e .desktop para ports Linux e Windows (Wine).",
+        description="Makes autorun.sh and .desktop files for Linux and Windows ports (Wine).",
         pipeline_order=999,
         destructive=True,
         needs=("ports.source_dir",),
@@ -103,8 +103,8 @@ class PortsAutomator(WholeRunStep):
     )
 
     default_stat_labels = {
-        "created": "launchers criados",
-        "up_to_date": "launchers que já estavam prontos",
+        "created": "launchers made",
+        "up_to_date": "launchers that were ready already",
     }
 
     def __init__(
@@ -116,15 +116,16 @@ class PortsAutomator(WholeRunStep):
 
     def run(self, **kwargs: Any) -> None:
         cfg = self.config.get("ports")
-        src_dir = self._resolve_dir(Path(cfg.source_dir).expanduser(), "Diretório de ports")
+        src_dir = self._resolve_dir(Path(cfg.source_dir).expanduser(), "Folder of ports")
         if src_dir is None:
             return
         out_dir = Path(cfg.output_dir).expanduser()
         if out_dir.resolve() == src_dir.resolve():
             self.update_stat("error")
             self.logger.error(
-                f"ports.output_dir e ports.source_dir são a mesma pasta ({src_dir}): os atalhos "
-                "iriam para dentro dos jogos. Escolha outra pasta para os atalhos."
+                f"ports.output_dir and ports.source_dir are the same folder ({src_dir}): the "
+                "launchers would go into the games. Select a different folder for the "
+                "launchers."
             )
             return
 
@@ -136,15 +137,15 @@ class PortsAutomator(WholeRunStep):
             try:
                 self._place(port, files, out_dir)
             except (OSError, TrashError) as exc:
-                self.logger.error(f"Erro ao criar launcher para '{port.folder.name}': {exc}")
+                self.logger.error(f"Cannot make the launcher for '{port.folder.name}': {exc}")
                 self.update_stat("error")
         self._warn_orphans(out_dir, {p.file_name for p in ports})
 
         stats = self.get_stats()
         if self._mode == ExecutionMode.NORMAL:
             self.logger.info(
-                f"Launchers criados: {stats.get('created', 0)}; "
-                f"já prontos: {stats.get('up_to_date', 0)}"
+                f"Launchers made: {stats.get('created', 0)}; ready already: "
+                f"{stats.get('up_to_date', 0)}"
             )
 
     def _find_ports(self, src_dir: Path, out_dir: Path) -> list[_Port]:
@@ -161,25 +162,26 @@ class PortsAutomator(WholeRunStep):
                 continue
             problem = _bad_name(folder.name)
             if problem:
-                self.logger.warning(f"{folder.name!r}: {problem}. Renomeie a pasta.")
+                self.logger.warning(f"{folder.name!r}: {problem}. Change the name of the folder.")
                 self.update_stat("skipped_bad_name")
                 continue
             candidates = self._executables(folder, win_exts)
             if not candidates:
-                self.logger.warning(f"Sem executável em: {folder.name}")
+                self.logger.warning(f"No program to start in: {folder.name}")
                 self.update_stat("skipped_no_exec")
                 continue
             program, *others = candidates
             if others:
                 self.logger.warning(
-                    f"{folder.name}: usei {program.name}. Também podem abrir: "
-                    f"{', '.join(p.name for p in others)}. Se for outro, tire os demais da pasta."
+                    f"{folder.name}: {program.name} is in use. These can also start the game: "
+                    f"{', '.join(p.name for p in others)}. If a different one is correct, "
+                    "move the others out of the folder."
                 )
             found.append((folder, program))
         if loose:
             self.logger.warning(
-                f"{len(loose)} arquivo(s) solto(s) em {src_dir} sem atalho: {', '.join(loose)}. "
-                "Ponha cada jogo na própria pasta."
+                f"{len(loose)} loose file(s) in {src_dir} without a launcher: "
+                f"{', '.join(loose)}. Put each game in its folder."
             )
 
         used = {folder.name for folder, _ in found}
@@ -210,8 +212,8 @@ class PortsAutomator(WholeRunStep):
         for name in needed:
             if binary_path(name) is None:
                 self.logger.warning(
-                    f"{name} não foi encontrado: os atalhos que o usam só abrem depois de "
-                    "instalado (ou desligado nas Configurações)."
+                    f"Cannot find {name}: the launchers that use it open only after you "
+                    "install it (or set it to off in the Settings)."
                 )
 
     def _windows_env(self) -> list[str]:
@@ -222,8 +224,8 @@ class PortsAutomator(WholeRunStep):
                 lines.append(f"export {name}={shlex.quote(str(value))}")
             else:
                 self.logger.warning(
-                    f"ports.windows_environment: {name!r} não é um nome de variável válido; "
-                    "não foi para os atalhos."
+                    f"ports.windows_environment: {name!r} is not a valid variable name; it "
+                    "did not go into the launchers."
                 )
         return lines
 
@@ -263,7 +265,7 @@ class PortsAutomator(WholeRunStep):
             if ready:
                 self.update_stat("up_to_date")
             elif self._mode == ExecutionMode.DRY_RUN:
-                self.logger.info(f"[DRY] Criaria launcher para: {name} ({port.program.name})")
+                self.logger.info(f"[DRY] Would make a launcher for: {name} ({port.program.name})")
                 self.update_stat("dry_run")
             else:
                 self._audit_record(
@@ -285,7 +287,7 @@ class PortsAutomator(WholeRunStep):
             path.chmod(0o755)  # executável: o gerenciador de arquivos abre sem perguntar
         self.update_stat("up_to_date" if ready else "created")
         if not ready:
-            self.logger.info(f"Atalho criado: {name} ({port.program.name})")
+            self.logger.info(f"Launcher made: {name} ({port.program.name})")
 
     def _warn_orphans(self, out_dir: Path, current: set[str]) -> None:
         """Atalhos nossos cujo jogo não está mais na pasta de ports."""
@@ -298,8 +300,9 @@ class PortsAutomator(WholeRunStep):
         )
         if orphans:
             self.logger.warning(
-                f"{len(orphans)} atalho(s) em {out_dir} sem o jogo na pasta de ports: "
-                f"{', '.join(orphans)}. Se não usa mais, apague o .desktop e a pasta de cada um."
+                f"{len(orphans)} launcher(s) in {out_dir} without a game in the folder of "
+                f"ports: {', '.join(orphans)}. If you do not use them, delete the .desktop "
+                "file and the folder of each one."
             )
 
     def _write(self, path: Path, data: bytes) -> None:
@@ -313,12 +316,13 @@ class PortsAutomator(WholeRunStep):
             return
         if path.exists():
             self.logger.warning(
-                f"{path.parent.name}/{path.name} estava diferente do que este step gera; foi "
-                "gerado de novo e o anterior está na pasta de originais "
-                "(emupipeline trash restore)."
+                f"{path.parent.name}/{path.name} was different from the file that this step "
+                "makes. It was made again, and the old one is in the kept files (emupipeline "
+                "trash restore)."
             )
         with atomic_write(
-            path, discard_existing=lambda old: self.discard(old, reason="launcher gerado de novo")
+            path,
+            discard_existing=lambda old: self.discard(old, reason=("the launcher was made again")),
         ) as tmp:
             tmp.write_bytes(data)
 
@@ -375,11 +379,11 @@ def _bad_name(name: str) -> str | None:
     """Por que este nome de pasta não cabe num .desktop (None: cabe)."""
     if any(ord(c) < 32 for c in name):
         # Quebra de linha no nome viraria outra linha no .desktop (outro Exec=).
-        return "o nome tem caractere de controle"
+        return "the name has a control character"
     try:
         name.encode("utf-8")
     except UnicodeEncodeError:
-        return "o nome não está em UTF-8"
+        return "the name is not in UTF-8"
     return None
 
 

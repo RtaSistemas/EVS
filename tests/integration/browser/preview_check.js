@@ -1,5 +1,5 @@
-// Abre o painel, gera uma prévia de preset e confere as duas imagens (WO-003 T11).
-// Uso: node preview_check.js <url>   (precisa do pacote "playwright" do Node)
+// Open the panel, make a preview of a preset, and check the two pictures (WO-003 T11).
+// Use: node preview_check.js <url>   (needs the Node package "playwright")
 const { chromium } = require("playwright");
 
 (async () => {
@@ -17,7 +17,7 @@ const { chromium } = require("playwright");
   await page.waitForFunction(() => document.querySelectorAll("#pv-image option").length > 0
     && document.querySelectorAll("#pv-preset option").length > 0);
   await page.click("#nav-images");
-  await page.selectOption("#pv-preset", "nitidez_forte");
+  await page.selectOption("#pv-preset", "sharpen_strong");
   await page.click("#btn-preview");
   await page.waitForFunction(() => {
     const a = document.querySelector("#pv-before"), b = document.querySelector("#pv-after");

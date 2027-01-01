@@ -40,7 +40,7 @@ SOURCES: tuple[DatSource, ...] = (
         location="finalburnneo/FBNeo",
         folder="dats",
         default_names=("FinalBurn Neo (ClrMame Pro XML, Arcade only).dat",),
-        note="DATs do próprio FBNeo (arcade e consoles).",
+        note="DATs from FBNeo (arcade and consoles).",
     ),
     DatSource(
         id="libretro",
@@ -48,7 +48,10 @@ SOURCES: tuple[DatSource, ...] = (
         kind="repo-files",
         location="libretro/libretro-database",
         folder="dat",
-        note="DATs por sistema (espelham No-Intro e Redump); escolha pelo nome: dats list libretro.",
+        note=(
+            "One DAT for each system (copies of No-Intro and Redump); select by name: dats "
+            "list libretro."
+        ),
     ),
     DatSource(
         id="mame",
@@ -56,7 +59,7 @@ SOURCES: tuple[DatSource, ...] = (
         kind="release-asset",
         location="mamedev/mame",
         asset=r"^mame(?P<version>\d+)lx\.zip$",
-        note="O XML do MAME da release mais nova (zip com o listxml).",
+        note="The MAME XML of the newest release (a zip with the listxml).",
     ),
 )
 
@@ -67,4 +70,4 @@ def get_source(source_id: str) -> DatSource:
         if source.id == source_id:
             return source
     known = ", ".join(s.id for s in SOURCES)
-    raise KeyError(f"fonte de DAT desconhecida: {source_id} (conhecidas: {known})")
+    raise KeyError(f"unknown DAT source: {source_id} (known: {known})")

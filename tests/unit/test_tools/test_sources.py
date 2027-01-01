@@ -83,7 +83,7 @@ class TestGithub:
     def test_no_matching_asset(self) -> None:
         with (
             patch.object(src_mod, "fetch_json", return_value=[_gh_release("v1", ["x.exe"])]),
-            pytest.raises(SourceError, match="Nenhum arquivo"),
+            pytest.raises(SourceError, match="There is no file"),
         ):
             latest_release(get_tool("7zip"))
 
@@ -113,18 +113,18 @@ class TestNpmAndHtml:
     def test_npm_incomplete(self) -> None:
         with (
             patch.object(src_mod, "fetch_json", return_value={"version": "1"}),
-            pytest.raises(SourceError, match="incompletos"),
+            pytest.raises(SourceError, match="not complete"),
         ):
             latest_release(get_tool("maxcso"))
 
     def test_tool_without_source(self) -> None:
-        with pytest.raises(SourceError, match="sistema"):
+        with pytest.raises(SourceError, match="system"):
             latest_release(get_tool("wine"))
 
 
 class TestHelpers:
     def test_checksum_from_list(self) -> None:
-        text = f"{'A' * 64}  a.tar.xz\n{'b' * 64} *b.zip\nlixo\n"
+        text = f"{'A' * 64}  a.tar.xz\n{'b' * 64} *b.zip\njunk\n"
         assert checksum_from_list(text, "a.tar.xz") == "a" * 64
         assert checksum_from_list(text, "b.zip") == "b" * 64
         assert checksum_from_list(text, "c") is None
@@ -136,12 +136,12 @@ class TestHelpers:
     def test_fetch_errors_become_source_errors(self) -> None:
         with (
             patch.object(src_mod, "_urlopen", side_effect=OSError("x")),
-            pytest.raises(SourceError, match="Falha ao acessar"),
+            pytest.raises(SourceError, match="Cannot get"),
         ):
             src_mod.fetch_text("https://example.org")
         with (
             patch.object(src_mod, "fetch_text", return_value="{nope"),
-            pytest.raises(SourceError, match="inválida"),
+            pytest.raises(SourceError, match="is not valid"),
         ):
             src_mod.fetch_json("https://example.org")
 
@@ -181,7 +181,7 @@ class TestDownloadFile:
     def test_writes_the_file_atomically(self, tmp_path: Path) -> None:
         dest = tmp_path / "sub" / "a.bin"
         with patch.object(src_mod, "_urlopen", return_value=_Body(b"x" * 1000)):
-            assert src_mod.download_file("https://exemplo/a.bin", dest) == dest
+            assert src_mod.download_file("https://example/a.bin", dest) == dest
         assert dest.read_bytes() == b"x" * 1000
         assert not dest.with_name("a.bin.part").exists()
 
@@ -189,7 +189,7 @@ class TestDownloadFile:
         seen: list[tuple[int, int]] = []
         with patch.object(src_mod, "_urlopen", return_value=_Body(b"y" * 600_000)):
             src_mod.download_file(
-                "https://exemplo/a", tmp_path / "a", on_progress=lambda d, t: seen.append((d, t))
+                "https://example/a", tmp_path / "a", on_progress=lambda d, t: seen.append((d, t))
             )
         assert seen[-1] == (600_000, 600_000)
 
@@ -198,7 +198,7 @@ class TestDownloadFile:
         body = _Body(b"z" * 10, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
             src_mod.download_file(
-                "https://exemplo/a",
+                "https://example/a",
                 tmp_path / "a",
                 size_hint=99,
                 on_progress=lambda d, t: seen.append((d, t)),
@@ -208,27 +208,27 @@ class TestDownloadFile:
     def test_failure_leaves_nothing_and_says_why(self, tmp_path: Path) -> None:
         dest = tmp_path / "a.bin"
         with (
-            patch.object(src_mod, "_urlopen", side_effect=OSError("rede caiu")),
+            patch.object(src_mod, "_urlopen", side_effect=OSError("network down")),
             pytest.raises(
-                SourceError, match="Falha no download de https://exemplo/a.bin: rede caiu"
+                SourceError, match="The download of https://example/a.bin failed: network down"
             ),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert not dest.exists() and not dest.with_name("a.bin.part").exists()
 
     def test_a_cut_connection_removes_the_partial_file(self, tmp_path: Path) -> None:
         class Cut(_Body):
             def read(self, n: int = -1) -> bytes:
                 if self._io.tell() > 0:
-                    raise OSError("conexão cortada")
+                    raise OSError("connection cut")
                 return super().read(10)
 
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=Cut(b"q" * 100)),
-            pytest.raises(SourceError, match="conexão cortada"),
+            pytest.raises(SourceError, match="connection cut"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_a_server_that_sends_more_than_it_said_is_cut(self, tmp_path: Path) -> None:
@@ -243,21 +243,21 @@ class TestDownloadFile:
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=body),
-            pytest.raises(SourceError, match="maior que o anunciado"),
+            pytest.raises(SourceError, match="larger than its announced size"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_a_little_over_the_hint_is_fine(self, tmp_path: Path) -> None:
         """size_hint é estimativa (versão nova pode ser um pouco maior)."""
         body = _Body(b"z" * 1000, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
-            src_mod.download_file("https://exemplo/a", tmp_path / "a", size_hint=900)
+            src_mod.download_file("https://example/a", tmp_path / "a", size_hint=900)
         assert (tmp_path / "a").stat().st_size == 1000
 
     def test_only_https(self, tmp_path: Path) -> None:
-        with pytest.raises(SourceError, match="Só HTTPS"):
-            src_mod.download_file("http://exemplo/a", tmp_path / "a")
+        with pytest.raises(SourceError, match="Only HTTPS"):
+            src_mod.download_file("http://example/a", tmp_path / "a")
 
 
 class TestLatestAsset:
@@ -279,8 +279,10 @@ class TestLatestAsset:
         import re
 
         with patch.object(src_mod, "fetch_json", return_value=[]) as fetch:
-            src_mod.latest_asset("dono/repo", re.compile("x"))
-        fetch.assert_called_once_with("https://api.github.com/repos/dono/repo/releases?per_page=10")
+            src_mod.latest_asset("owner/repo", re.compile("x"))
+        fetch.assert_called_once_with(
+            "https://api.github.com/repos/owner/repo/releases?per_page=10"
+        )
 
     def test_drafts_and_prereleases_are_skipped(self) -> None:
         import re
@@ -303,7 +305,7 @@ class TestLatestAsset:
     def test_unexpected_answer(self) -> None:
         import re
 
-        with self._patch({"message": "limite"}), pytest.raises(SourceError, match="o/r"):
+        with self._patch({"message": "limit"}), pytest.raises(SourceError, match="o/r"):
             src_mod.latest_asset("o/r", re.compile("x"))
 
 
@@ -422,16 +424,16 @@ class TestIncompleteDownloads:
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=body),
-            pytest.raises(SourceError, match="incompleto: 500 de 1000 bytes"),
+            pytest.raises(SourceError, match="not complete: 500 of 1000 bytes"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_a_short_body_against_the_hint_alone_is_fine(self, tmp_path: Path) -> None:
         """size_hint é estimativa: só o Content-Length do servidor é exigido."""
         body = _Body(b"x" * 500, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
-            src_mod.download_file("https://exemplo/a", tmp_path / "a", size_hint=1000)
+            src_mod.download_file("https://example/a", tmp_path / "a", size_hint=1000)
         assert (tmp_path / "a").stat().st_size == 500
 
     def test_a_cut_chunked_response_is_a_source_error(self, tmp_path: Path) -> None:
@@ -446,9 +448,9 @@ class TestIncompleteDownloads:
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=Cut(b"q" * 100, False)),
-            pytest.raises(SourceError, match="Falha no download"),
+            pytest.raises(SourceError, match="The download of"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_ctrl_c_removes_the_partial_file(self, tmp_path: Path) -> None:
@@ -463,5 +465,5 @@ class TestIncompleteDownloads:
             patch.object(src_mod, "_urlopen", return_value=Interrupted(b"q" * 100)),
             pytest.raises(KeyboardInterrupt),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []

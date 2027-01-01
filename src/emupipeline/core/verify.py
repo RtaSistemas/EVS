@@ -101,7 +101,7 @@ def _duration(path: Path) -> float | None:
         timeout=120,
     )
     if r.returncode != 0:
-        raise RuntimeError(_tail(r.stderr) or f"ffprobe saiu com {r.returncode}")
+        raise RuntimeError(_tail(r.stderr) or f"ffprobe stopped with {r.returncode}")
     try:
         return float(r.stdout.strip())
     except ValueError:
@@ -129,7 +129,7 @@ def _stream_counts(path: Path) -> dict[str, int]:
         timeout=120,
     )
     if r.returncode != 0:
-        raise RuntimeError(_tail(r.stderr) or f"ffprobe saiu com {r.returncode}")
+        raise RuntimeError(_tail(r.stderr) or f"ffprobe stopped with {r.returncode}")
     types = r.stdout.split()
     return {kind: types.count(kind) for kind in STREAM_TYPES}
 
@@ -138,12 +138,12 @@ def _stream_mismatch(path: Path, source: Path | None) -> str | None:
     """Motivo para reprovar pelos streams (sem vídeo; contagem diferente da origem)."""
     streams = _stream_counts(path)
     if not streams["video"]:
-        return "ffprobe não encontrou stream de vídeo"
+        return "ffprobe did not find a video stream"
     if source is not None:
         expected = _stream_counts(source)
         for kind in STREAM_TYPES:
             if streams[kind] != expected[kind]:
-                return f"{streams[kind]} stream(s) de {kind}; a origem tem {expected[kind]}"
+                return f"{streams[kind]} {kind} stream(s); the source has {expected[kind]}"
     return None
 
 
@@ -160,14 +160,14 @@ def video(path: Path, source: Path | None = None) -> Result:
         new = _duration(path)
         old = _duration(source) if source is not None else None
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        return Failed(f"ffprobe falhou: {exc}")
+        return Failed(f"ffprobe failed: {exc}")
     if old is None:
-        return Verified("sem duração na origem; stream de vídeo presente")
+        return Verified("no duration in the source; there is a video stream")
     if new is None:
-        return Failed("a saída não informa a duração")
+        return Failed("the output does not give its duration")
     if abs(new - old) > DURATION_TOLERANCE_S:
-        return Failed(f"duração {new:.1f} s; a origem tem {old:.1f} s")
-    return Verified(f"duração {new:.1f} s")
+        return Failed(f"duration {new:.1f} s; the source has {old:.1f} s")
+    return Verified(f"duration {new:.1f} s")
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +192,7 @@ def _tool_verify(tool: str, path: Path) -> Result:
     except subprocess.TimeoutExpired:
         return Failed(f"{tool} verify: {_too_long()}")
     except (OSError, subprocess.SubprocessError) as exc:
-        return Failed(f"{tool} verify não rodou: {exc}")
+        return Failed(f"{tool} verify did not run: {exc}")
     if r.returncode != 0:
         output = f"{r.stderr}\n{r.stdout}"  # separados: sem colar a última e a primeira palavra
         return Failed(f"{tool} verify: {_tail(output) or r.returncode}")
@@ -218,17 +218,17 @@ def _same_dvd(path: Path, source: Path, checked: Result) -> Result:
         r = _run([binary_or_name("chdman"), "info", "-i", str(path)], limits.seconds(_limit()))
         digest = re.search(r"^Data SHA1:\s+([0-9a-f]{40})", r.stdout, re.MULTILINE)
         if r.returncode != 0 or digest is None:
-            return Failed("chdman info não informou o SHA-1 do disco")
+            return Failed("chdman info did not give the SHA-1 of the disc")
         if "Tag='DVD" not in r.stdout:
             return checked
         ours = file_digest(source, "sha1")  # pragma: no mutate — "SHA1" é o mesmo
         if ours != digest[1]:
-            return Failed("o disco no CHD é diferente da origem")
+            return Failed("the disc in the CHD is different from the source")
     except subprocess.TimeoutExpired:
         return Failed(f"chdman info: {_too_long()}")
     except (OSError, subprocess.SubprocessError) as exc:
-        return Failed(f"não consegui comparar com a origem: {exc}")
-    return Verified("mesmo disco que a origem (SHA-1)")
+        return Failed(f"cannot compare with the source: {exc}")
+    return Verified("same disc as the source (SHA-1)")
 
 
 def dolphin_user_dir() -> tempfile.TemporaryDirectory[str]:
@@ -257,7 +257,7 @@ def _disc_sha1(path: Path) -> str:
         return digest  # mesmo que ele caia ao encerrar: a comparação decide
     if r.returncode != 0:
         raise RuntimeError(_tail(f"{r.stderr}\n{r.stdout}") or str(r.returncode))
-    raise RuntimeError("não informou o SHA-1")
+    raise RuntimeError("did not give the SHA-1")
 
 
 def rvz(path: Path, source: Path | None = None) -> Result:
@@ -268,7 +268,7 @@ def rvz(path: Path, source: Path | None = None) -> Result:
     corrompido no meio.
     """
     if source is None:
-        return Failed("conferir um RVZ precisa do arquivo de origem")
+        return Failed("the check of an RVZ needs the source file")
     digests = []
     for file in (path, source):
         try:
@@ -276,12 +276,12 @@ def rvz(path: Path, source: Path | None = None) -> Result:
         except subprocess.TimeoutExpired:
             return Failed(f"dolphin-tool verify: {_too_long()}")
         except RuntimeError as exc:
-            return Failed(f"dolphin-tool verify de {file.name}: {exc}")
+            return Failed(f"dolphin-tool verify of {file.name}: {exc}")
         except (OSError, subprocess.SubprocessError) as exc:
-            return Failed(f"dolphin-tool verify não rodou: {exc}")
+            return Failed(f"dolphin-tool verify did not run: {exc}")
     if digests[0] != digests[1]:
-        return Failed("o disco no RVZ é diferente da origem")
-    return Verified("mesmo disco que a origem (SHA-1)")
+        return Failed("the disc in the RVZ is different from the source")
+    return Verified("same disc as the source (SHA-1)")
 
 
 def _same_when_decompressed(path: Path, source: Path) -> Result:
@@ -296,12 +296,12 @@ def _same_when_decompressed(path: Path, source: Path) -> Result:
         except subprocess.TimeoutExpired:
             return Failed(f"maxcso: {_too_long()}")
         except (OSError, subprocess.SubprocessError) as exc:
-            return Failed(f"maxcso não rodou: {exc}")
+            return Failed(f"maxcso did not run: {exc}")
         if r.returncode != 0 or not raw.exists():
             return Failed(f"maxcso --decompress: {_tail(r.stderr) or r.returncode}")
         if file_sha256(raw) != file_sha256(source):
-            return Failed("conteúdo descomprimido diferente da origem")
-    return Verified("descomprimido = origem (SHA-256)")
+            return Failed("the decompressed contents are different from the source")
+    return Verified("decompressed = source (SHA-256)")
 
 
 def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Result:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
@@ -314,17 +314,17 @@ def cso(path: Path, source: Path | None = None, *, level: str = "basic") -> Resu
             magic = fh.read(4)
         size = path.stat().st_size
     except OSError as exc:
-        return Failed(f"não consegui ler: {exc}")
+        return Failed(f"cannot read it: {exc}")
     if magic not in (b"CISO", b"ZISO"):
-        return Failed(f"cabeçalho inválido: {magic!r}")
+        return Failed(f"the header is not valid: {magic!r}")
     if size <= 24:
-        return Failed("arquivo sem dados")
+        return Failed("file with no data")
     if level == "basic":
-        return Verified(f"cabeçalho {magic.decode()}")
+        return Verified(f"header {magic.decode()}")
     if level != "full":
-        return Failed(f"nível de verificação desconhecido: {level!r} (use basic ou full)")
+        return Failed(f"unknown check level: {level!r} (use basic or full)")
     if source is None:
-        return Failed("verificação completa precisa do arquivo de origem")
+        return Failed("the full check needs the source file")
     return _same_when_decompressed(path, source)
 
 
@@ -336,7 +336,7 @@ def disc_image(fmt: str, path: Path, source: Path | None = None, *, level: str =
         return rvz(path, source)
     if fmt in ("cso", "zso"):
         return cso(path, source, level=level)
-    return Failed(f"formato sem verificação: {fmt}")
+    return Failed(f"there is no check for this format: {fmt}")
 
 
 _TAIL = 64 * 1024  # onde procurar o fim da imagem (alguns programas gravam algo depois dele)
@@ -356,9 +356,9 @@ def quick_problem(path: Path) -> str | None:
             fh.seek(max(0, size - _TAIL))  # pragma: no mutate — 1: o começo já está em head
             tail = fh.read()
     except OSError as exc:
-        return f"não pôde ser lido: {exc}"
+        return f"cannot read it: {exc}"
     if not head:
-        return "vazio"
+        return "empty"
     if head.startswith(b"\x89PNG"):
         whole = b"IEND" in tail
     elif head.startswith(b"\xff\xd8\xff"):
@@ -368,5 +368,5 @@ def quick_problem(path: Path) -> str | None:
     else:
         whole = True
         if not head.startswith((b"GIF8", b"BM")) and head[4:8] != b"ftyp":
-            return "não é uma imagem"
-    return None if whole else "cortada"
+            return "not a picture"
+    return None if whole else "cut"

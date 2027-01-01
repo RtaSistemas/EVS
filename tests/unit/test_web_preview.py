@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("fastapi", reason="extra [web] não instalado")
-pytest.importorskip("httpx", reason="httpx não instalado")
+pytest.importorskip("fastapi", reason="the extra [web] is not installed")
+pytest.importorskip("httpx", reason="httpx is not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
@@ -32,7 +32,7 @@ def setup(config_factory: Any, tmp_project: Path, fake_magick: Any) -> Any:
 
 
 def _preview(client: Any, **body: Any) -> Any:
-    payload = {"folder": "images", "image": "arcade/sf2.png", "preset": "nitidez_suave"}
+    payload = {"folder": "images", "image": "arcade/sf2.png", "preset": "sharpen_light"}
     return client.post("/api/imaging/preview", json={**payload, **body})
 
 
@@ -40,7 +40,7 @@ class TestLists:
     def test_presets_and_images(self, setup: Any) -> None:
         client, _, _ = setup
         names = client.get("/api/imaging/presets").json()["presets"]
-        assert "nitidez_suave" in names and "scan_antigo" in names
+        assert "sharpen_light" in names and "old_scan" in names
         images = client.get("/api/imaging/images", params={"folder": "images"}).json()
         assert images["images"] == ["arcade/sf2.png"]
 
@@ -56,7 +56,7 @@ def test_a_latin1_name_does_not_break_the_list(setup: Any) -> None:
     (folder / "sf2.png").write_bytes(b"x")
     answer = client.get("/api/imaging/images", params={"folder": "images"})
     assert answer.status_code == 200 and "sf2.png" in answer.json()["images"]
-    body = b'{"folder": "images", "image": "lat\\udce7.png", "preset": "nitidez_suave"}'
+    body = b'{"folder": "images", "image": "lat\\udce7.png", "preset": "sharpen_light"}'
     answer = client.post(
         "/api/imaging/preview", content=body, headers={"content-type": "application/json"}
     )
@@ -82,22 +82,22 @@ class TestPreview:
         [
             ({"image": "../../config.yaml"}, 400),
             ({"image": "/etc/passwd"}, 400),
-            ({"folder": "nao_existe"}, 400),
-            ({"preset": "fantasma"}, 400),
-            ({"image": "arcade/nao_existe.png"}, 404),
+            ({"folder": "does_not_exist"}, 400),
+            ({"preset": "ghost"}, 400),
+            ({"image": "arcade/does_not_exist.png"}, 404),
         ],
     )
     def test_refusals(self, setup: Any, body: dict[str, str], status: int) -> None:
         client, _, _ = setup
         assert _preview(client, **body).status_code == status
 
-    @pytest.mark.parametrize("name", ["segredo.txt", "0123456789abcdef-after.sh", "abc"])
+    @pytest.mark.parametrize("name", ["secret.txt", "0123456789abcdef-after.sh", "abc"])
     def test_only_cache_names_are_served(self, setup: Any, name: str) -> None:
         """Mesmo um arquivo que está DENTRO do cache só sai se tiver nome de prévia."""
         client, _, tmp_project = setup
         cache = tmp_project / ".cache" / "previews"
         cache.mkdir(parents=True)
-        (cache / name).write_text("não sai", encoding="utf-8")
+        (cache / name).write_text("no output", encoding="utf-8")
         assert client.get(f"/api/imaging/preview/{name}").status_code == 404
 
     def test_cache_is_bounded(self, setup: Any) -> None:
@@ -132,7 +132,7 @@ class TestCacheIsSafe:
         def half_written(cmd: list[str]) -> Any:
             out = cmd[-1].split(":", 1)[1]
             Path(out).write_bytes(b"metade")
-            return (1, "", "magick morreu")
+            return (1, "", "magick stopped")
 
         programs.on("magick", half_written)
         assert _preview(client).status_code == 500
@@ -144,7 +144,7 @@ class TestCacheIsSafe:
     ) -> None:
         """Um "antes" sem "depois" ficava no cache para sempre (e contava no limite)."""
         client, _, tmp_project = setup
-        programs.on("magick", lambda cmd: (1, "", "magick morreu"))
+        programs.on("magick", lambda cmd: (1, "", "magick stopped"))
         assert _preview(client).status_code == 500
         assert list((tmp_project / ".cache" / "previews").iterdir()) == []
 
@@ -222,9 +222,9 @@ def test_a_preset_that_would_clear_everything_says_so(setup: Any, monkeypatch: A
     from emupipeline.core.config import get_config
 
     def clears(*_args: Any, **_kw: Any) -> None:
-        raise imaging.NothingLeftError("o preset apagaria a imagem inteira")
+        raise imaging.NothingLeftError("the preset would erase the full picture")
 
     monkeypatch.setattr(imaging, "apply", clears)
-    with pytest.raises(preview.PreviewError, match="^Nada para mostrar: o preset") as caught:
-        preview.make_preview(get_config(), "images", "arcade/sf2.png", "logo_transparente")
+    with pytest.raises(preview.PreviewError, match="^Nothing to show: the preset") as caught:
+        preview.make_preview(get_config(), "images", "arcade/sf2.png", "transparent_logo")
     assert caught.value.status == 400

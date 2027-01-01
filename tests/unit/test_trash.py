@@ -40,7 +40,7 @@ class TestDiscard:
         digest = file_sha256(src)
         t = Trash(base, "20261204-010101-aaaaaa")
 
-        held = t.discard(src, step="Clean", reason="convertido")
+        held = t.discard(src, step="Clean", reason="converted")
 
         assert not src.exists()
         folder = base / "images" / ".emupipeline-original"
@@ -142,21 +142,21 @@ class TestRestore:
 
     def test_existing_file_is_not_overwritten(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
-        src = _file(base / "a.mp4", b"antigo")
+        src = _file(base / "a.mp4", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x")
-        src.write_bytes(b"novo")
+        src.write_bytes(b"new")
         res = restore(base, "r1")
         assert res.conflicts == [str(src)]
-        assert src.read_bytes() == b"novo"
+        assert src.read_bytes() == b"new"
 
     def test_replace_existing_sends_current_to_trash(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
-        src = _file(base / "a.mp4", b"antigo")
+        src = _file(base / "a.mp4", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x")
-        src.write_bytes(b"novo")
+        src.write_bytes(b"new")
         res = restore(base, "r1", replace_existing=True)
         assert res.replaced == [str(src)]
-        assert src.read_bytes() == b"antigo"
+        assert src.read_bytes() == b"old"
         swap = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
         assert len(swap) == 1
         assert swap[0].files == 1  # o "novo" está guardado, também restaurável
@@ -172,8 +172,8 @@ class TestRestore:
         assert not src.exists()
 
     def test_unknown_run(self, tmp_path: Path) -> None:
-        with pytest.raises(TrashError, match="não encontrada"):
-            restore(tmp_path, "nao-existe")
+        with pytest.raises(TrashError, match="Cannot find"):
+            restore(tmp_path, "does-not-exist")
 
 
 class TestListAndPurge:
@@ -197,7 +197,7 @@ class TestListAndPurge:
         base = tmp_path / "base"
         Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
         run_dir = base / ".emupipeline-original" / "r1"
-        shutil.move(str(run_dir), str(tmp_path / "desligado"))
+        shutil.move(str(run_dir), str(tmp_path / "turned-off"))
         (info,) = list_runs(base)
         assert info.missing_dirs == [run_dir]
 
@@ -210,24 +210,24 @@ class TestListAndPurge:
             with pytest.raises(TrashError) as info:
                 purge(base, older_than_days=days, dry_run=dry)
             assert str(info.value) == (
-                f"Idade inválida: {days} dias. Use um número de dias igual ou maior que 0."
+                f"This age is not valid: {days} days. Use a number of days that is 0 or more."
             )
         assert [r.run_id for r in list_runs(base)] == ["r1"]
 
     def test_purge_only_old_runs(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
-        Trash(base, "velho").discard(_file(base / "a"), step="s", reason="x")
-        Trash(base, "novo").discard(_file(base / "b"), step="s", reason="x")
-        self._age(base, "velho", "2020-01-01T00:00:00")
+        Trash(base, "old").discard(_file(base / "a"), step="s", reason="x")
+        Trash(base, "new").discard(_file(base / "b"), step="s", reason="x")
+        self._age(base, "old", "2020-01-01T00:00:00")
 
-        assert [r.run_id for r in purge(base, older_than_days=30, dry_run=True)] == ["velho"]
-        assert (base / ".emupipeline-original" / "velho").exists()
+        assert [r.run_id for r in purge(base, older_than_days=30, dry_run=True)] == ["old"]
+        assert (base / ".emupipeline-original" / "old").exists()
 
         purged = purge(base, older_than_days=30)
 
-        assert [r.run_id for r in purged] == ["velho"]
-        assert not (base / ".emupipeline-original" / "velho").exists()
-        assert [r.run_id for r in list_runs(base)] == ["novo"]
+        assert [r.run_id for r in purged] == ["old"]
+        assert not (base / ".emupipeline-original" / "old").exists()
+        assert [r.run_id for r in list_runs(base)] == ["new"]
 
     def test_newer_state_db_is_refused(self, tmp_path: Path) -> None:
         import sqlite3
@@ -238,7 +238,7 @@ class TestListAndPurge:
         path.parent.mkdir(parents=True)
         with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("PRAGMA user_version = 99")
-        with pytest.raises(state.StateError, match="mais nova"), state.connect(tmp_path):
+        with pytest.raises(state.StateError, match="newer"), state.connect(tmp_path):
             pass
 
 
@@ -311,7 +311,7 @@ class TestStateReadOnly:
         path = self._old_db(tmp_path)
         with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("PRAGMA user_version = 99")
-        with pytest.raises(state.StateError, match="mais nova"), state.read_only(tmp_path):
+        with pytest.raises(state.StateError, match="newer"), state.read_only(tmp_path):
             pass
 
 
@@ -445,10 +445,10 @@ class TestSummaryAndCli:
         from emupipeline.core.registry import get_step
 
         config_factory()
-        target = _file(tmp_project / "output" / "lixo.txt", b"12345")
+        target = _file(tmp_project / "output" / "junk.txt", b"12345")
 
         def fake_run(self, **kw) -> None:
-            self.discard(target, reason="teste")
+            self.discard(target, reason="test")
 
         with patch.object(get_step("compare_folders"), "run", fake_run):
             result = Pipeline([get_step("compare_folders")], ExecutionMode.NORMAL).run()
@@ -464,8 +464,10 @@ class TestSummaryAndCli:
         assert trash_summary_line(0, 0, "r") is None
         line = trash_summary_line(3, 2048, "r1")
         assert line is not None
-        assert "3 arquivo(s) na pasta de originais (2.0 KB)" in line
-        assert ".emupipeline-original" in line and "lixeira" not in line
+        assert "3 file(s) in the folder of kept files (2.0 KB)" in line
+        assert ".emupipeline-original" in line and "trash" not in line.replace(
+            "emupipeline trash", ""
+        )
         assert "emupipeline trash restore r1" in line
 
     def test_cli_list_restore_purge(self, config_factory, tmp_project: Path, capsys) -> None:
@@ -479,20 +481,20 @@ class TestSummaryAndCli:
         assert "20200101-000000-abcdef" in capsys.readouterr().out
 
         assert main(["restore", "20200101-000000-abcdef", "--dry-run"]) == 0
-        assert "Restauraria" in capsys.readouterr().out
+        assert "Would restore" in capsys.readouterr().out
         assert not src.exists()
 
         assert main(["restore", "20200101-000000-abcdef"]) == 0
         assert src.exists()
 
-        Trash(tmp_project, "velho").discard(src, step="s", reason="x")
+        Trash(tmp_project, "old").discard(src, step="s", reason="x")
         from emupipeline.core import state
 
         with state.connect(tmp_project) as conn:
             conn.execute("UPDATE trash_dirs SET created = '2020-01-01T00:00:00'")
         assert main(["purge", "--older-than", "1"]) == 0
-        assert "Apagado: velho" in capsys.readouterr().out
-        assert main(["restore", "nao-existe"]) == 2
+        assert "Deleted: old" in capsys.readouterr().out
+        assert main(["restore", "does-not-exist"]) == 2
 
     @pytest.mark.parametrize("dry", [True, False])
     def test_purge_with_the_disk_unplugged_does_not_say_deleted(
@@ -503,18 +505,16 @@ class TestSummaryAndCli:
         from emupipeline.trash.cli import main
 
         config_factory()
-        Trash(tmp_project, "velho").discard(
-            _file(tmp_project / "a.png", b"x"), step="s", reason="x"
-        )
+        Trash(tmp_project, "old").discard(_file(tmp_project / "a.png", b"x"), step="s", reason="x")
         kept = tmp_project / ".emupipeline-original"
-        kept.rename(tmp_project / "desligado")
+        kept.rename(tmp_project / "turned-off")
         with state.connect(tmp_project) as conn:
             conn.execute("UPDATE trash_dirs SET created = '2020-01-01T00:00:00'")
         assert main(["purge", "--older-than", "1", *(["--dry-run"] if dry else [])]) == 0
         out = capsys.readouterr().out
-        assert "Apaga" not in out and "liberados" not in out and "a liberar" not in out
-        assert "velho" in out and "não encontrada (disco desligado?)" in out and str(kept) in out
-        assert "continua" in out
+        assert "Delete" not in out and "free now" not in out and "to free" not in out
+        assert "old" in out and "not found (is the disk off?)" in out and str(kept) in out
+        assert "stays" in out
 
 
 class TestCliNonUtf8Names:
@@ -537,7 +537,7 @@ class TestCliNonUtf8Names:
             assert main(["restore", "20200101-000000-abcdef"]) == 0
         assert src.read_bytes() == b"x"
         out, _err = read()
-        assert "Restaurado: " in out and "jog\\xe9.png" in out
+        assert "Restored: " in out and "jog\\xe9.png" in out
 
     def test_failure_lines_are_escaped(
         self, config_factory, tmp_project: Path, strict_stdio
@@ -550,7 +550,7 @@ class TestCliNonUtf8Names:
         src = _file(tmp_project / os.fsdecode(b"caf\xe9.png"), b"x")
         Trash(tmp_project, "r1").discard(src, step="s", reason="x")
         with (
-            patch.object(Path, "replace", side_effect=OSError(f"negado: {src}")),
+            patch.object(Path, "replace", side_effect=OSError(f"denied: {src}")),
             strict_stdio() as read,
         ):
             assert main(["restore", "r1"]) == 1
@@ -565,7 +565,7 @@ class TestCliWithoutConfig:
     def test_nothing_configured(self, tmp_path: Path, monkeypatch, capsys, argv) -> None:
         from emupipeline.trash.cli import main
 
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         assert main(argv) == 2
         assert "emupipeline --web" in capsys.readouterr().err
 
@@ -574,7 +574,7 @@ class TestCliWithoutConfig:
 
         bad = tmp_path / "config.yaml"
         bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
         assert main(["list"]) == 2
         assert "crf" in capsys.readouterr().err
@@ -584,9 +584,9 @@ class TestRemainingBranches:
     """Ramos de erro e casos raros: a meta de trash.py é 100% (WO-001 T14)."""
 
     def test_discard_refuses_directory(self, tmp_path: Path) -> None:
-        (tmp_path / "pasta").mkdir()
-        with pytest.raises(TrashError, match="Não é um arquivo"):
-            Trash(tmp_path, "r1").discard(tmp_path / "pasta", step="s", reason="x")
+        (tmp_path / "folder").mkdir()
+        with pytest.raises(TrashError, match="Not a file"):
+            Trash(tmp_path, "r1").discard(tmp_path / "folder", step="s", reason="x")
 
     def test_permanent_entries_are_listed_and_not_restored(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
@@ -607,12 +607,12 @@ class TestRemainingBranches:
 
     def test_replace_existing_dry_run_touches_nothing(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
-        src = _file(base / "a.mp4", b"antigo")
+        src = _file(base / "a.mp4", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x")
-        src.write_bytes(b"novo")
+        src.write_bytes(b"new")
         res = restore(base, "r1", replace_existing=True, dry_run=True)
         assert res.replaced == res.restored == [str(src)]
-        assert src.read_bytes() == b"novo"
+        assert src.read_bytes() == b"new"
         assert [r.run_id for r in list_runs(base)] == ["r1"]
 
     def test_purge_refuses_unexpected_folder(self, tmp_path: Path) -> None:
@@ -620,14 +620,14 @@ class TestRemainingBranches:
 
         base = tmp_path / "base"
         Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
-        odd = tmp_path / "meus-arquivos"
+        odd = tmp_path / "my-files"
         odd.mkdir()
         with state.connect(base) as conn:
             conn.execute(
                 "UPDATE trash_dirs SET trash_dir = ?, created = ?",
                 (str(odd), "2020-01-01T00:00:00"),
             )
-        with pytest.raises(TrashError, match="Recusei apagar"):
+        with pytest.raises(TrashError, match="was not deleted"):
             purge(base, older_than_days=1)
         assert odd.exists()
 
@@ -635,19 +635,19 @@ class TestRemainingBranches:
         base = tmp_path / "base"
         src = _file(base / "a.png")
         with (
-            patch.object(Path, "replace", side_effect=PermissionError("negado")),
-            pytest.raises(TrashError, match="Não consegui mover"),
+            patch.object(Path, "replace", side_effect=PermissionError("denied")),
+            pytest.raises(TrashError, match="Cannot move"),
         ):
             Trash(base, "r1").discard(src, step="s", reason="x")
         assert src.read_bytes() == b"conteudo original"
 
     def test_replace_existing_uses_one_swap_run(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
-        srcs = [_file(base / f"{n}.mp4", b"antigo") for n in ("a", "b")]
+        srcs = [_file(base / f"{n}.mp4", b"old") for n in ("a", "b")]
         t = Trash(base, "r1")
         for p in srcs:
             t.discard(p, step="s", reason="x")
-            p.write_bytes(b"novo")
+            p.write_bytes(b"new")
         res = restore(base, "r1", replace_existing=True)
         assert sorted(res.replaced) == sorted(str(p) for p in srcs)
         swaps = [r for r in list_runs(base) if r.run_id.startswith("restore-")]
@@ -672,7 +672,7 @@ class TestMutationGaps:
         base = tmp_path / "base"
         base.mkdir()
         link = base / "link.png"
-        link.symlink_to(base / "nao-existe.png")
+        link.symlink_to(base / "does-not-exist.png")
         held = Trash(base, "r1").discard(link, step="s", reason="x")
         assert held is not None and held.is_symlink()
         (entry,) = _manifest(base / ".emupipeline-original" / "r1")
@@ -685,21 +685,21 @@ class TestMutationGaps:
         with patch.object(Path, "replace", side_effect=exdev), pytest.raises(TrashError) as info:
             Trash(base, "r1").discard(src, step="s", reason="x")
         assert str(info.value) == (
-            f"{src} e a pasta de originais {base / '.emupipeline-original'} estão em discos diferentes; "
-            "o arquivo não foi alterado."
+            f"{src} and the folder of kept files {base / '.emupipeline-original'} are on "
+            "different disks; the file was not changed."
         )
 
     def test_manifest_fields_are_readable(self, tmp_path: Path) -> None:
         import re
 
         base = tmp_path / "base"
-        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="convertido à mão")
+        Trash(base, "r1").discard(_file(base / "a"), step="s", reason="by hand, déjà")
         run_dir = base / ".emupipeline-original" / "r1"
         (entry,) = _manifest(run_dir)
-        assert entry["reason"] == "convertido à mão"
+        assert entry["reason"] == "by hand, déjà"
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", entry["time"])
         # Legível por gente: acento escrito como acento, não \u00e0.
-        assert "convertido à mão" in (run_dir / "manifest.jsonl").read_text(encoding="utf-8")
+        assert "by hand, déjà" in (run_dir / "manifest.jsonl").read_text(encoding="utf-8")
 
     def test_free_name_counts_up_and_reserves(self, tmp_path: Path) -> None:
         t = Trash(tmp_path, "r1")
@@ -748,7 +748,7 @@ class TestMutationGapsListRestorePurge:
         else:
             held = Trash(base, "r1").discard(a, step="s", reason="x")
         if first == "conflict":
-            _file(a, b"novo")
+            _file(a, b"new")
         if first == "corrupt":
             assert held is not None
             held.write_bytes(b"adulterado")
@@ -757,13 +757,13 @@ class TestMutationGapsListRestorePurge:
 
     def test_swap_entry_says_why(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
-        src = _file(base / "a.mp4", b"antigo")
+        src = _file(base / "a.mp4", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x")
-        src.write_bytes(b"novo")
+        src.write_bytes(b"new")
         restore(base, "r1", replace_existing=True)
         (swap,) = [r for r in list_runs(base) if r.run_id.startswith("restore-r1-")]
         (entry,) = _manifest(swap.trash_dirs[0])
-        assert (entry["step"], entry["reason"]) == ("trash restore", "restaurar r1")
+        assert (entry["step"], entry["reason"]) == ("trash restore", "restore of r1")
 
     def _created(self, base: Path, run_id: str) -> float:
         import time
@@ -792,14 +792,14 @@ class TestMutationGapsListRestorePurge:
 
         base = tmp_path / "base"
         Trash(base, "r1").discard(_file(base / "a"), step="s", reason="x")
-        odd = tmp_path / "meus-arquivos" / "r1"  # nome certo, lugar errado
+        odd = tmp_path / "my-files" / "r1"  # nome certo, lugar errado
         odd.mkdir(parents=True)
         with state.connect(base) as conn:
             conn.execute(
                 "UPDATE trash_dirs SET trash_dir = ?, created = ?",
                 (str(odd), "2020-01-01T00:00:00"),
             )
-        with pytest.raises(TrashError, match="Recusei apagar"):
+        with pytest.raises(TrashError, match="was not deleted"):
             purge(base, older_than_days=1)
         assert odd.exists()
 
@@ -924,7 +924,7 @@ class TestRunLock:
         from emupipeline.core import runlock
 
         src = self._kept(tmp_path)
-        with runlock.hold(tmp_path, "execução de steps"):
+        with runlock.hold(tmp_path, "a run of steps"):
             with pytest.raises(runlock.RunInProgress):
                 restore(tmp_path, "20200101-000000-abcdef")
             with pytest.raises(runlock.RunInProgress):
@@ -935,7 +935,7 @@ class TestRunLock:
         from emupipeline.core import runlock
 
         self._kept(tmp_path)
-        with runlock.hold(tmp_path, "execução de steps"):
+        with runlock.hold(tmp_path, "a run of steps"):
             assert restore(tmp_path, "20200101-000000-abcdef", dry_run=True).restored
             assert purge(tmp_path, older_than_days=0, dry_run=True)
 
@@ -945,7 +945,7 @@ class TestRunLock:
         src = self._kept(tmp_path)
         restore(tmp_path, "20200101-000000-abcdef")
         assert src.exists()
-        with runlock.hold(tmp_path, "depois"):
+        with runlock.hold(tmp_path, "after"):
             pass
 
     def test_cli_says_who_holds_it(self, config_factory, tmp_project: Path, capsys) -> None:
@@ -954,9 +954,9 @@ class TestRunLock:
 
         config_factory()
         self._kept(tmp_project)
-        with runlock.hold(tmp_project, "execução de steps"):
+        with runlock.hold(tmp_project, "a run of steps"):
             assert main(["restore", "20200101-000000-abcdef"]) == 2
-        assert "outra execução está mudando os arquivos" in capsys.readouterr().err
+        assert "a different run is changing the files" in capsys.readouterr().err
 
 
 class TestLockDetails:
@@ -977,7 +977,7 @@ class TestLockDetails:
         with patch.object(trash_mod.runlock, "hold", spy):
             restore(tmp_path, "20200101-000000-abcdef")
             purge(tmp_path, older_than_days=0)
-        assert seen == ["restaurar 20200101-000000-abcdef", "apagar originais"]
+        assert seen == ["restore of 20200101-000000-abcdef", "deletion of kept files"]
 
     def test_real_restore_and_purge_are_not_dry_runs(self, tmp_path: Path) -> None:
         src = _file(tmp_path / "a.png")
@@ -1010,22 +1010,22 @@ class TestRecordedOrNotMoved:
 
         base = tmp_path / "base"
         t = Trash(base, "r1")
-        t.discard(_file(base / os.fsdecode(b"Caf\xe9.png")), step="s", reason="à mão")
-        t.discard(_file(base / "b.png"), step="s", reason="à mão")
+        t.discard(_file(base / os.fsdecode(b"Caf\xe9.png")), step="s", reason="by hand, déjà")
+        t.discard(_file(base / "b.png"), step="s", reason="by hand, déjà")
         bad, good = (
             (base / ".emupipeline-original" / "r1" / "manifest.jsonl")
             .read_text(encoding="utf-8")
             .splitlines()
         )
         assert "\\udce9" in bad and "\\u00e0" in bad  # tudo em ASCII: volta igual no json
-        assert "à mão" in good  # o resto continua legível
+        assert "by hand, déjà" in good  # o resto continua legível
 
     def test_manifest_failure_puts_the_file_back(self, tmp_path: Path) -> None:
         base = tmp_path / "base"
         src = _file(base / "a.png")
         with (
-            patch.object(Trash, "_write_manifest", side_effect=OSError(errno.ENOSPC, "cheio")),
-            pytest.raises(TrashError, match="não consegui registrar"),
+            patch.object(Trash, "_write_manifest", side_effect=OSError(errno.ENOSPC, "full")),
+            pytest.raises(TrashError, match="cannot record it"),
         ):
             Trash(base, "r1").discard(src, step="s", reason="x")
         assert src.read_bytes() == b"conteudo original"
@@ -1098,7 +1098,7 @@ class TestDamagedManifest:
     @pytest.mark.parametrize(
         "line",
         [
-            '["lista"]',
+            '["list"]',
             '{"trash_path": "/x"}',
             '{"source": 3, "trash_path": "/x"}',
             '{"source": "/x", "trash_path": 7}',
@@ -1137,7 +1137,7 @@ class TestDamagedManifest:
             t.discard(_file(tmp_path / lib / "x.png", lib.encode()), step="s", reason="r")
             manifest = tmp_path / lib / ".emupipeline-original" / "r1" / "manifest.jsonl"
             with manifest.open("a", encoding="utf-8") as fh:
-                fh.write("{quebrada\n")
+                fh.write("{broken\n")
         (info,) = list_runs(base)
         assert (info.files, info.damaged_lines) == (2, 2)
 
@@ -1157,11 +1157,11 @@ class TestDamagedManifest:
         Trash(tmp_project, "r1").discard(_file(tmp_project / "a.png"), step="s", reason="x")
         manifest = tmp_project / ".emupipeline-original" / "r1" / "manifest.jsonl"
         with manifest.open("a", encoding="utf-8") as fh:
-            fh.write("{quebrada\n{outra\n")
+            fh.write("{broken\n{other\n")
         assert main(["list"]) == 0
-        assert "2 linha(s) do registro estragada(s)" in capsys.readouterr().out
+        assert "2 damaged line(s) of the record" in capsys.readouterr().out
         assert main(["restore", "r1"]) == 0
-        assert "2 linha(s) do registro estragada(s)" in capsys.readouterr().out
+        assert "2 damaged line(s) of the record" in capsys.readouterr().out
 
 
 class TestRestoreFailures:
@@ -1178,14 +1178,14 @@ class TestRestoreFailures:
 
         def replace(self: Path, target: Path) -> Path:
             if Path(target) == bad:
-                raise PermissionError(errno.EACCES, "Permissão negada", str(target))
+                raise PermissionError(errno.EACCES, "Permission denied", str(target))
             return real_replace(self, target)
 
         with patch.object(Path, "replace", replace):
             res = restore(base, "r1")
         assert res.restored == [str(good)]
         assert res.failed == [
-            {"source": str(bad), "reason": f"[Errno 13] Permissão negada: '{bad}'"}
+            {"source": str(bad), "reason": f"[Errno 13] Permission denied: '{bad}'"}
         ]
         assert good.read_bytes() == b"b"
         assert restore(base, "r1").restored == [str(bad)]  # o guardado continua lá
@@ -1200,7 +1200,7 @@ class TestRestoreFailures:
         bad.mkdir()  # no lugar do arquivo agora há uma pasta: não dá para guardá-la
         res = restore(base, "r1", replace_existing=True)
         assert res.restored == [str(good)]
-        assert res.failed == [{"source": str(bad), "reason": f"Não é um arquivo: {bad}"}]
+        assert res.failed == [{"source": str(bad), "reason": f"Not a file: {bad}"}]
         assert res.replaced == []
 
     def test_cli_prints_failures_and_exits_1(
@@ -1214,7 +1214,7 @@ class TestRestoreFailures:
         src.mkdir()
         assert main(["restore", "r1", "--replace-existing"]) == 1
         out = capsys.readouterr().out
-        assert f"✗ Não consegui restaurar: {src} — Não é um arquivo: {src}" in out
+        assert f"✗ Cannot restore: {src} — Not a file: {src}" in out
 
 
 class TestLineBeforeMove:
@@ -1255,7 +1255,7 @@ class TestLineBeforeMove:
         src = _file(base / "a.png")
         t = Trash(base, "r1")
         with (
-            patch("pathlib.Path.replace", side_effect=OSError(errno.EACCES, "negado")),
+            patch("pathlib.Path.replace", side_effect=OSError(errno.EACCES, "denied")),
             pytest.raises(TrashError),
         ):
             t.discard(src, step="s", reason="x")
@@ -1274,7 +1274,7 @@ class TestLineBeforeMove:
         src = _file(base / "a.png", b"original")
         t = Trash(base, "r1")
         with (
-            patch.object(Trash, "_move", side_effect=TrashError("falhou")),
+            patch.object(Trash, "_move", side_effect=TrashError("failed")),
             pytest.raises(TrashError),
         ):
             t.discard(src, step="s", reason="x")
@@ -1288,7 +1288,7 @@ class TestLineBeforeMove:
         t = Trash(base, "r1")
         t.discard(_file(base / "a.png", b"a"), step="s", reason="x")
         with (
-            patch.object(Trash, "_move", side_effect=TrashError("falhou")),
+            patch.object(Trash, "_move", side_effect=TrashError("failed")),
             pytest.raises(TrashError),
         ):
             t.discard(_file(base / "b.png", b"b"), step="s", reason="x")
@@ -1305,13 +1305,13 @@ class TestLineBeforeMove:
         def first_only(self: Trash, run_dir: Path, entry: dict) -> None:
             calls.append(entry)
             if len(calls) > 1:
-                raise OSError(errno.ENOSPC, "cheio")
+                raise OSError(errno.ENOSPC, "full")
             real(self, run_dir, entry)
 
         with (
             patch.object(Trash, "_write_manifest", first_only),
-            patch.object(Trash, "_move", side_effect=TrashError("move falhou")),
-            pytest.raises(TrashError, match="move falhou"),
+            patch.object(Trash, "_move", side_effect=TrashError("move failed")),
+            pytest.raises(TrashError, match="move failed"),
         ):
             t.discard(src, step="s", reason="x")
         assert len(calls) == 2 and src.exists()
@@ -1382,7 +1382,7 @@ class TestManifestBytes:
         data = b'\n{"source": "/a", "trash_path": "/b"}\n'
         assert self._read(tmp_path, data) == ([{"source": "/a", "trash_path": "/b"}], 0)
 
-    @pytest.mark.parametrize("bad", [b"{quebrada", b"\xff\xfe", b'["lista"]', b'""'])
+    @pytest.mark.parametrize("bad", [b"{quebrada", b"\xff\xfe", b'["list"]', b'""'])
     def test_reading_goes_on_after_a_damaged_line(self, tmp_path: Path, bad: bytes) -> None:
         data = bad + b'\n{"source": "/a", "trash_path": "/b"}\n' + bad + b"\n"
         assert self._read(tmp_path, data) == ([{"source": "/a", "trash_path": "/b"}], 2)
@@ -1445,7 +1445,7 @@ class TestReplacedByOtherName:
         base, avi, mp4 = self._run(tmp_path)
         if change == "content":
             mp4.write_bytes(b"editado pelo usuario")
-        elif change == "size_same_mtime":  # outro tamanho, a mesma data
+        elif change == "size_same_mtime":  # other size, a mesma data
             st = mp4.stat()
             mp4.write_bytes(b"editado pelo usuario")
             os.utime(mp4, ns=(st.st_atime_ns, st.st_mtime_ns))
@@ -1477,14 +1477,14 @@ class TestReplacedByOtherName:
 
     def test_output_is_kept_when_the_original_cannot_come_back(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
-        _file(avi, b"o usuario pos outro avi")
+        _file(avi, b"the user put a different avi")
         res = restore(base, "r1")
         assert res.conflicts == [str(avi)] and res.removed_outputs == []
         assert mp4.read_bytes() == b"mp4 novo"
 
     def test_occupied_original_with_replace_existing_puts_both_aside(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
-        _file(avi, b"o usuario pos outro avi")
+        _file(avi, b"the user put a different avi")
         res = restore(base, "r1", replace_existing=True)
         assert res.removed_outputs == [str(mp4)] and res.replaced == [str(avi)]
         assert avi.read_bytes() == b"avi original" and not mp4.exists()
@@ -1494,9 +1494,9 @@ class TestReplacedByOtherName:
     def test_output_with_the_same_path_is_the_runs_own_output(self, tmp_path: Path) -> None:
         """replaced_by igual ao próprio arquivo, ainda o gravado: sai e o original volta."""
         base = tmp_path / "base"
-        src = _file(base / "a.png", b"antigo")
+        src = _file(base / "a.png", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x", replaced_by=src)
-        _file(src, b"novo")
+        _file(src, b"new")
         manifest = base / ".emupipeline-original" / "r1" / "manifest.jsonl"
         (entry,) = _manifest(manifest.parent)
         st = src.lstat()
@@ -1504,7 +1504,7 @@ class TestReplacedByOtherName:
         manifest.write_text(json.dumps(entry) + "\n", encoding="utf-8")
         res = restore(base, "r1")
         assert res.conflicts == [] and res.removed_outputs == [str(src)]
-        assert res.restored == [str(src)] and src.read_bytes() == b"antigo"
+        assert res.restored == [str(src)] and src.read_bytes() == b"old"
 
     def test_output_is_kept_when_the_original_is_corrupt(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
@@ -1527,7 +1527,7 @@ class TestReplacedByOtherName:
         """Já havia um kof97.mp4: ele foi guardado antes; os dois originais voltam, sem conflito."""
         base = tmp_path / "base"
         avi = _file(base / "kof97.avi", b"avi")
-        mp4 = _file(base / "kof97.mp4", b"mp4 antigo")
+        mp4 = _file(base / "kof97.mp4", b"old mp4")
         t = Trash(base, "r1")
         t.discard(mp4, step="optimize", reason="x")
         _file(mp4, b"mp4 novo")
@@ -1537,7 +1537,7 @@ class TestReplacedByOtherName:
         assert planned.conflicts == []
         res = restore(base, "r1")
         assert res.conflicts == [] and res.removed_outputs == [str(mp4)]
-        assert avi.read_bytes() == b"avi" and mp4.read_bytes() == b"mp4 antigo"
+        assert avi.read_bytes() == b"avi" and mp4.read_bytes() == b"old mp4"
 
     def test_output_of_an_intermediate_version_is_removed(self, tmp_path: Path) -> None:
         """Preset no lugar (sf2.png) e depois WebP na mesma execução: volta só o PNG original."""
@@ -1555,13 +1555,13 @@ class TestReplacedByOtherName:
     def test_same_name_replacement_is_unchanged(self, tmp_path: Path) -> None:
         """png → png no lugar: sem replaced_by; conflito até --replace-existing, como antes."""
         base = tmp_path / "base"
-        src = _file(base / "a.png", b"antigo")
+        src = _file(base / "a.png", b"old")
         Trash(base, "r1").discard(src, step="s", reason="x")
-        src.write_bytes(b"novo")
+        src.write_bytes(b"new")
         res = restore(base, "r1")
         assert res.conflicts == [str(src)] and res.removed_outputs == []
         res = restore(base, "r1", replace_existing=True)
-        assert src.read_bytes() == b"antigo" and res.removed_outputs == []
+        assert src.read_bytes() == b"old" and res.removed_outputs == []
 
     @pytest.mark.parametrize(
         "bad",
@@ -1591,9 +1591,9 @@ class TestReplacedByOtherName:
 
     def test_failure_to_put_the_output_aside_keeps_the_original_held(self, tmp_path: Path) -> None:
         base, avi, mp4 = self._run(tmp_path)
-        with patch.object(Trash, "discard", side_effect=TrashError("disco cheio")):
+        with patch.object(Trash, "discard", side_effect=TrashError("the disk is full")):
             res = restore(base, "r1")
-        assert res.failed == [{"source": str(mp4), "reason": "disco cheio"}]
+        assert res.failed == [{"source": str(mp4), "reason": "the disk is full"}]
         assert res.restored == [] and not avi.exists() and mp4.exists()
 
     def test_cli_says_the_output_was_removed(self, config_factory, tmp_project, capsys) -> None:
@@ -1604,13 +1604,13 @@ class TestReplacedByOtherName:
         mp4 = _file(tmp_project / "kof97.mp4", b"mp4")
         Trash(tmp_project, "r1").discard(avi, step="s", reason="x", replaced_by=mp4)
         assert main(["restore", "r1", "--dry-run"]) == 0
-        assert f"Removeria a saída da execução: {mp4}" in capsys.readouterr().out
-        mp4.write_bytes(b"mudou")
+        assert f"Would remove the output of the run: {mp4}" in capsys.readouterr().out
+        mp4.write_bytes(b"changed")
         assert main(["restore", "r1"]) == 1
         out = capsys.readouterr().out
-        assert f"{mp4} mudou depois da execução" in out and "--replace-existing" in out
+        assert f"{mp4} changed after the run" in out and "--replace-existing" in out
         assert main(["restore", "r1", "--replace-existing"]) == 0
-        assert f"Saída da execução guardada nos originais: {mp4}" in capsys.readouterr().out
+        assert f"Output of the run moved to the kept files: {mp4}" in capsys.readouterr().out
 
     def test_unreadable_original_is_reported_once_and_not_retried(self, tmp_path: Path) -> None:
         """Erro ao conferir o original: vai para `failed`; a intermediária não volta no lugar."""
@@ -1620,9 +1620,9 @@ class TestReplacedByOtherName:
         t.discard(src, step="s", reason="x")
         _file(src, b"meio")
         t.discard(src, step="s", reason="x")
-        with patch.object(trash_mod, "file_sha256", side_effect=OSError("ilegível")):
+        with patch.object(trash_mod, "file_sha256", side_effect=OSError("unreadable")):
             res = restore(base, "r1")
-        assert res.failed == [{"source": str(src), "reason": "ilegível"}]
+        assert res.failed == [{"source": str(src), "reason": "unreadable"}]
         assert res.restored == [] and res.superseded == [str(src)] and not src.exists()
 
 
@@ -1657,7 +1657,7 @@ class TestSameNameRewrite:
     def test_written_and_replaced_by_together_are_refused(self, tmp_path: Path) -> None:
         src = _file(tmp_path / "a.png")
         other = _file(tmp_path / "a.webp")
-        with pytest.raises(ValueError, match=r"^discard: use replaced_by ou written, não os dois$"):
+        with pytest.raises(ValueError, match=r"^discard: use replaced_by or written, not the two$"):
             Trash(tmp_path, "r1").discard(
                 src, step="s", reason="x", replaced_by=other, written=other
             )
@@ -1845,7 +1845,7 @@ class TestOutputsAsideKeepsGoing:
 
     def test_first_original_blocked_by_an_existing_file(self, tmp_path: Path) -> None:
         base, pairs = self._run(tmp_path)
-        _file(pairs[0][0], b"outro avi no lugar")
+        _file(pairs[0][0], b"different avi in its place")
         self._second_comes_back(base, pairs)
         assert pairs[0][1].exists()  # a saída do primeiro fica
 
@@ -1870,7 +1870,7 @@ class TestOutputsAsideKeepsGoing:
 
         def flaky(self: Any, path: Path, *a: Any, **k: Any) -> Any:
             if Path(path) == first:
-                raise OSError("disco cheio")
+                raise OSError("the disk is full")
             return real(self, path, *a, **k)
 
         monkeypatch.setattr(t.Trash, "discard", flaky)
@@ -1894,7 +1894,7 @@ class TestOutputsAsideAfterABadOriginal:
             trash.discard(avi, step="optimize", reason="x", replaced_by=mp4)
             pairs.append((avi, mp4))
         held = next((base / "videos" / ".emupipeline-original" / "r1").rglob("a.avi"))
-        held.write_bytes(b"estragado")
+        held.write_bytes(b"damaged")
         res = restore(base, "r1")
         assert str(pairs[1][1]) in res.removed_outputs and not pairs[1][1].exists()
         assert pairs[1][0].read_bytes() == b"avi b"

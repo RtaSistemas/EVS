@@ -215,7 +215,7 @@ def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:
     path = Path(path)
     if not path.exists():
         if not create:
-            raise CatalogError(f"Catálogo não encontrado: {path}")
+            raise CatalogError(f"Cannot find the catalog: {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     try:
@@ -225,13 +225,15 @@ def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
     except sqlite3.DatabaseError as exc:
         conn.close()
-        raise CatalogError(f"{path} não é um banco SQLite válido: {exc}") from exc
+        raise CatalogError(f"{path} is not a valid SQLite database: {exc}") from exc
 
     if version == 0:
         tables = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
         if tables:
             conn.close()
-            raise CatalogError(f"{path} é um banco SQLite, mas não é um catálogo do EmuPipeline.")
+            raise CatalogError(
+                f"{path} is a SQLite database, but it is not an EmuPipeline catalog."
+            )
         with conn:
             conn.executescript(_SCHEMA)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -243,7 +245,7 @@ def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:
     elif version > SCHEMA_VERSION:
         conn.close()
         raise CatalogError(
-            f"{path} foi criado por uma versão mais nova do EmuPipeline "
-            f"(schema {version}; esta versão lê até {SCHEMA_VERSION})."
+            f"A newer version of EmuPipeline made {path} (schema {version}; this version "
+            f"reads up to {SCHEMA_VERSION})."
         )
     return conn

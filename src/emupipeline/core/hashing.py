@@ -46,7 +46,7 @@ def file_digest(path: Path, algo: str = "sha256") -> str:  # pragma: no mutate �
     try:
         h = hashlib.new(algo, usedforsecurity=False)  # pragma: no mutate — só muda em FIPS
     except ValueError as exc:
-        raise ValueError(f"algoritmo de hash desconhecido: {algo!r}") from exc
+        raise ValueError(f"unknown hash algorithm: {algo!r}") from exc
     with path.open("rb") as fh:
         while chunk := fh.read(CHUNK):
             h.update(chunk)

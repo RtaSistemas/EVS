@@ -47,7 +47,7 @@ def read() -> dict[str, Any]:
     body.update(_revision_body(rev))
     body["values"] = rev.data
     try:
-        schema, *_ = parse(rev.data, "configuração")  # pragma: no mutate — só na mensagem do SystemExit  # fmt: skip
+        schema, *_ = parse(rev.data, "configuration")  # pragma: no mutate — só na mensagem do SystemExit  # fmt: skip
         body["effective"] = schema.model_dump(mode="json", by_alias=True)  # pragma: no mutate — o mode ignora maiúsculas e valor desconhecido  # fmt: skip
     except ConfigError as exc:  # gravada por uma versão do programa que aceitava outra coisa
         body["error"] = [e.as_dict() for e in exc.errors]
@@ -57,7 +57,7 @@ def read() -> dict[str, Any]:
 def save(values: dict[str, Any], expected: int | None) -> tuple[int, dict[str, Any]]:
     """Grava uma versão nova (200), recusa campo a campo (422) ou avisa conflito (409)."""
     try:
-        rev = settings.save(values, source="painel", expected=expected)
+        rev = settings.save(values, source="panel", expected=expected)
     except ConfigError as exc:
         return 422, {"errors": [e.as_dict() for e in exc.errors]}
     except settings.Conflict as exc:
@@ -100,12 +100,12 @@ _NAME_MAX = 200
 def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
     """A pasta absoluta e existente de `raw` (vazio = a home), ou a recusa."""
     if "\x00" in raw:
-        return None, (400, {"detail": "caminho inválido"})
+        return None, (400, {"detail": "the path is not valid"})
     try:
         # `~ninguem` (RuntimeError) e nome longo demais (ENAMETOOLONG) são pedido ruim.
         path = Path(raw).expanduser() if raw else Path.home()
         if not path.is_absolute():
-            return None, (400, {"detail": "use um caminho absoluto"})
+            return None, (400, {"detail": "use an absolute path"})
         path = path.resolve()
         # stat() e não is_dir(): no Python 3.14 is_dir() engole o ENAMETOOLONG.
         try:
@@ -113,9 +113,9 @@ def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
         except (FileNotFoundError, NotADirectoryError):
             found = False  # pragma: no mutate — só lido como booleano
     except (OSError, RuntimeError) as exc:
-        return None, (400, {"detail": f"caminho inválido: {exc}"})
+        return None, (400, {"detail": f"the path is not valid: {exc}"})
     if not found:
-        return None, (404, {"detail": f"pasta não encontrada: {path}"})
+        return None, (404, {"detail": f"cannot find the folder: {path}"})
     return path, None
 
 
@@ -134,7 +134,7 @@ def list_dirs(raw: str, *, files: bool = False, hidden: bool = False) -> tuple[i
     try:
         entries = [e for e in path.iterdir() if shown(e)]
     except OSError as exc:
-        return 403, {"detail": f"sem acesso a {path}: {exc.strerror}"}
+        return 403, {"detail": f"no access to {path}: {exc.strerror}"}
     body: dict[str, Any] = {
         "path": str(path),
         "parent": str(path.parent),
@@ -154,7 +154,7 @@ def make_dir(parent: str, name: str) -> tuple[int, dict[str, Any]]:
         or any(c in name for c in "/\\\x00")
         or len(name) > _NAME_MAX
     ):
-        return 400, {"detail": "nome inválido: use um nome simples, sem barras"}
+        return 400, {"detail": "this name is not valid: use a simple name, without slashes"}
     base, refused = _folder(parent)
     if base is None:
         return refused  # type: ignore[return-value]  # — refused existe quando base é None
@@ -162,9 +162,9 @@ def make_dir(parent: str, name: str) -> tuple[int, dict[str, Any]]:
     try:
         target.mkdir()
     except FileExistsError:
-        return 409, {"detail": f"já existe: {target}"}
+        return 409, {"detail": f"{target} exists"}
     except OSError as exc:
-        return 403, {"detail": f"sem permissão em {base}: {exc.strerror}"}
+        return 403, {"detail": f"no permission in {base}: {exc.strerror}"}
     return 200, {"path": str(target)}
 
 
@@ -172,7 +172,7 @@ def shortcuts(
     home: Path | None = None, mounts: tuple[Path, ...] | None = None
 ) -> list[dict[str, str]]:
     """Atalhos do seletor: a home e cada disco ou cartão montado (um nível)."""
-    found = [{"label": "Início", "path": str(home or Path.home())}]
+    found = [{"label": "Home", "path": str(home or Path.home())}]
     for root in MOUNT_ROOTS if mounts is None else mounts:
         try:
             volumes = sorted(

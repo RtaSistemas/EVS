@@ -27,8 +27,8 @@ from emupipeline.core.pipeline import StepRun, sort_steps
 # recebe o estado atual por /api/status, não o histórico completo.
 MAX_EVENTS = 5000
 # O log do painel fala com o usuário: nada de "dry-run" e "failed".
-_MODE_WORDS = {"dry-run": "Simulação", "audit": "Auditoria", "normal": "Execução"}
-_STATUS_WORDS = {"done": "concluída", "failed": "terminou com erro", "cancelled": "cancelada"}
+_MODE_WORDS = {"dry-run": "Simulation", "audit": "Audit", "normal": "Run"}
+_STATUS_WORDS = {"done": "completed", "failed": "stopped with an error", "cancelled": "cancelled"}
 
 MODES: dict[str, ExecutionMode] = {
     "normal": ExecutionMode.NORMAL,
@@ -235,16 +235,16 @@ class JobManager:
         from emupipeline.core.registry import get_all_steps
 
         if mode not in MODES:
-            raise JobRequestError(f"Modo desconhecido: {mode!r}. Use: {', '.join(MODES)}.")
+            raise JobRequestError(f"Unknown mode: {mode!r}. Use: {', '.join(MODES)}.")
         if not step_ids:
-            raise JobRequestError("Escolha pelo menos um step.")
+            raise JobRequestError("Select one step or more.")
         if threads is not None and not 1 <= threads <= 64:
-            raise JobRequestError("threads deve estar entre 1 e 64.")
+            raise JobRequestError("threads must be from 1 to 64.")
 
         registry = get_all_steps()
         unknown = [s for s in step_ids if s not in registry]
         if unknown:
-            raise JobRequestError(f"Step desconhecido: {', '.join(unknown)}.")
+            raise JobRequestError(f"Unknown step: {', '.join(unknown)}.")
 
         classes: list[type] = [registry[s] for s in dict.fromkeys(step_ids)]
         if not keep_order:
@@ -263,7 +263,7 @@ class JobManager:
 
         with self._lock:
             if self.running:
-                raise JobBusyError("Já existe uma execução em andamento.")
+                raise JobBusyError("A run is in progress already.")
             self._job = job
             self._cancel.clear()
             self._thread = threading.Thread(
@@ -288,7 +288,9 @@ class JobManager:
             job=self._job.id if self._job else None,
             level="WARNING",
             logger="Web",
-            msg="Cancelamento pedido. Os arquivos em andamento terminam; nenhum outro começa.",
+            msg=(
+                "Cancel requested. The files in progress will be completed; no other file starts."
+            ),
         )
         return True
 
@@ -330,7 +332,7 @@ class JobManager:
         job.status = "running"
         job.started = time.time()
         self._publish_job(job)
-        log.info(f"{_MODE_WORDS[job.mode]} iniciada: {len(classes)} step(s).")
+        log.info(f"{_MODE_WORDS[job.mode]} started: {len(classes)} step(s).")
         try:
             result = pipeline.run()
             job.status = result.status
@@ -340,7 +342,7 @@ class JobManager:
         except Exception as exc:  # noqa: BLE001 — erro de um job nunca derruba o servidor
             job.status = "failed"
             job.error = f"{type(exc).__name__}: {exc}"
-            log.error(f"Falha geral na execução: {job.error}")
+            log.error(f"General failure of the run: {job.error}")
         finally:
             job.finished = time.time()
             log.info(f"{_MODE_WORDS[job.mode]} {_STATUS_WORDS.get(job.status, job.status)}.")

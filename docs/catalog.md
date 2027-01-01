@@ -19,7 +19,7 @@ flowchart LR
 
 ## Make the catalog
 
-In the Control Center, open **Catálogo e DATs**. Click **Importar DAT…**, then **Varrer uma pasta…**. In the terminal:
+In the Control Center, open **Catalog and DATs**. Click **Import a DAT…**, then **Scan a folder…**. In the terminal:
 
 1. Import your DAT files. Do this again when a DAT changes.
 

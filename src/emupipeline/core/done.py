@@ -62,7 +62,7 @@ def is_done(base_dir: Path, step: str, path: Path, key: str | None) -> bool:
 def mark_done(base_dir: Path, step: str, path: Path, key: str) -> None:
     """Registra `path` como resultado de `step` com estas configurações."""
     if not step.strip():
-        raise ValueError("step vazio: diga qual step produziu o arquivo")
+        raise ValueError("empty step: give the step that made the file")
     digest = file_sha256(path)  # fora da trava: as outras threads seguem enquanto hasheia
     with state.connect(base_dir) as conn:
         conn.execute(

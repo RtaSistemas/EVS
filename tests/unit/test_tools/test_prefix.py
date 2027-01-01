@@ -52,7 +52,7 @@ class TestPrefix:
         assert (system.root, system.bin_dir) == (locate.SYSTEM_ROOT, locate.SYSTEM_BIN)
         # Os de verdade (o conftest troca por pastas temporárias).
         assert f"{SYSTEM_ROOT} {SYSTEM_BIN}" == "/opt/emupipeline/tools /usr/local/bin"
-        with pytest.raises(ValueError, match="Destino"):
+        with pytest.raises(ValueError, match="destination"):
             pf.resolve_prefix("elsewhere")
 
     def test_needs_root(self, tmp_path: Path) -> None:

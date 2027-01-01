@@ -65,7 +65,7 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FOREIGN_SITES = frozenset({"cross-site", "same-site"})
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 SESSION_COOKIE = "emupipeline_token"
-LOGIN_HINT = "Abra o painel pelo endereço com o token mostrado no terminal."
+LOGIN_HINT = "Open the panel with the address and the token that the terminal shows."
 
 
 def _header(scope: Scope, name: bytes) -> str | None:
@@ -134,14 +134,14 @@ class SecurityMiddleware:
         # navegador diz de onde vem (Sec-Fetch-Site); abrir o painel por um link vale.
         site = _header(scope, b"sec-fetch-site")
         if site in FOREIGN_SITES and str(scope.get("path", "")).startswith("/api/"):
-            await _json(send, 403, {"detail": "Pedido de outro site recusado."})
+            await _json(send, 403, {"detail": "Request from a different site refused."})
             return
         if self.token is not None and await self._token_gate(scope, send, self.token):
             return
         if method not in SAFE_METHODS:
             server = scope.get("server") or (None, None)
             if not origin_allowed(_header(scope, b"origin"), _header(scope, b"host"), server[1]):
-                await _json(send, 403, {"detail": "Pedido de outra origem recusado."})
+                await _json(send, 403, {"detail": "Request from a different origin refused."})
                 return
 
         await self._with_headers(scope, receive, send)
@@ -191,7 +191,7 @@ class SecurityMiddleware:
         except Exception:
             if started:
                 raise
-            await _json(send, 500, {"detail": "Erro interno do painel."})
+            await _json(send, 500, {"detail": "Internal error of the panel."})
 
 
 async def _json(send: Send, status: int, body: dict[str, Any]) -> None:

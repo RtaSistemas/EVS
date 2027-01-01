@@ -133,24 +133,24 @@ class EnvironmentChecker:
 
     def report(self) -> str:
         """Relatório em texto para o terminal."""
-        lines = ["\n🔍 VERIFICAÇÃO DE AMBIENTE\n"]
+        lines = ["\n🔍 CHECK OF THE ENVIRONMENT\n"]
         for s in self._results:
             if not s.found:
                 icon = "❌" if s.required else "⚠️ "
                 if s.needed_for:
-                    why = f"sem ele não roda: {s.needed_for}"
+                    why = f"necessary for: {s.needed_for}"
                     if not s.required:
-                        why += "; fora do pipeline automático"
+                        why += "; not in the automatic pipeline"
                 else:
-                    why = "opcional"
-                lines.append(f"  {icon} {s.name:<18} NÃO ENCONTRADO ({why})")
+                    why = "optional"
+                lines.append(f"  {icon} {s.name:<18} NOT FOUND ({why})")
                 if s.hint:
                     for line in s.hint.splitlines():
                         lines.append(f"       {line}")
             elif not s.version_ok:
-                lines.append(f"  ⚠️  {s.name:<18} v{s.version} < mínimo v{s.min_version}")
+                lines.append(f"  ⚠️  {s.name:<18} v{s.version} < minimum v{s.min_version}")
                 if s.hint:
-                    lines.append(f"       Atualize: {s.hint.splitlines()[0]}")
+                    lines.append(f"       Update: {s.hint.splitlines()[0]}")
             else:
                 ver = f"v{s.version}" if s.version else "(ok)"
                 lines.append(f"  ✅ {s.name:<18} {ver}")
@@ -169,5 +169,7 @@ class EnvironmentChecker:
         self.check_all(steps_to_run)
         report = self.report()
         if self.has_critical_failures():
-            raise SystemExit(f"{report}\n\n❌ Corrija as dependências acima antes de continuar.\n")
+            raise SystemExit(
+                f"{report}\n\n❌ Correct the dependencies above before you continue.\n"
+            )
         return report

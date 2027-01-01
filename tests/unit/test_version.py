@@ -37,5 +37,5 @@ def test_tag_matches_version() -> None:
     """Num build de tag (CI), a tag é v + versão."""
     ref = os.environ.get("GITHUB_REF", "")
     if not ref.startswith("refs/tags/v"):
-        pytest.skip("não é build de tag")
+        pytest.skip("not a tag build")
     assert ref.removeprefix("refs/tags/") == f"v{_pyproject_version()}"

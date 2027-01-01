@@ -30,10 +30,10 @@ def _job_text(job: dict[str, Any]) -> str:
 
 def test_every_browser_script_is_run_by_a_test() -> None:
     scripts = sorted(TESTS.rglob("browser/*.js"))
-    assert scripts, "nenhum script de navegador encontrado"
+    assert scripts, "found no browser script"
     code = "\n".join(p.read_text(encoding="utf-8") for p in TESTS.rglob("test_*.py"))
     orphans = [str(s.relative_to(ROOT)) for s in scripts if f'"{s.name}"' not in code]
-    assert orphans == [], f"script de navegador sem teste que o rode: {orphans}"
+    assert orphans == [], f"browser script without a test that runs it: {orphans}"
 
 
 def test_browser_tests_do_not_skip_silently() -> None:
@@ -43,12 +43,12 @@ def test_browser_tests_do_not_skip_silently() -> None:
         for p in TESTS.rglob("test_*.py")
         if "skipif(not " + "_node_playwright()" in p.read_text(encoding="utf-8")
     ]
-    assert offenders == [], f"use o fixture browser_ready em vez de skipif: {offenders}"
+    assert offenders == [], f"use the fixture browser_ready, not skipif: {offenders}"
 
 
 def test_ci_installs_a_pinned_playwright_and_requires_the_browser() -> None:
     jobs = [j for j in _jobs().values() if "playwright" in _job_text(j)]
-    assert len(jobs) == 1, "um job do CI instala o Playwright"
+    assert len(jobs) == 1, "a CI job installs Playwright"
     job = jobs[0]
     text = _job_text(job)
     assert 'npm install -g "playwright@${PLAYWRIGHT_VERSION}"' in text
@@ -69,7 +69,7 @@ def test_env_outside_steps_uses_only_allowed_contexts() -> None:
     workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
     envs = [workflow.get("env", {})] + [j.get("env", {}) for j in _jobs().values()]
     bad = [f"{k}: {v}" for env in envs for k, v in env.items() if "runner." in str(v)]
-    assert bad == [], f"contexto `runner` fora de um step: {bad}"
+    assert bad == [], f"context `runner` out of a step: {bad}"
 
 
 def test_the_playwright_version_is_pinned_exactly() -> None:
@@ -85,7 +85,7 @@ def test_every_job_runs_on_a_fixed_system_version() -> None:
             image = str(job.get("runs-on", ""))
             if image.endswith("-latest"):
                 loose.append(f"{wf.name}:{name} ({image})")
-    assert loose == [], f"fixe a versão do sistema (ex.: ubuntu-24.04): {loose}"
+    assert loose == [], f"pin the version of the system (example: ubuntu-24.04): {loose}"
 
 
 def test_the_binary_is_built_with_the_stable_python() -> None:

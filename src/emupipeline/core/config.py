@@ -38,7 +38,7 @@ from emupipeline.core.config_schema import (
 )
 
 # Versão do formato da configuração. Uma configuração mais nova que o código é recusado.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 class _Refused(Exception):
@@ -51,7 +51,7 @@ class _Refused(Exception):
 
 def _migrate_0_to_1(raw: dict[str, Any]) -> str:
     raw["schema_version"] = 1
-    return "config sem schema_version: tratado como versão 0 e lido como versão 1"
+    return "config without schema_version: used as version 0 and read as version 1"
 
 
 # Valor padrão antigo de cada chave: igual a ele, não há nada a mover.
@@ -80,16 +80,16 @@ def _migrate_1_to_2(raw: dict[str, Any]) -> str:
             raise _Refused(
                 f"tools.{tool}.path",
                 value,
-                f"{section}.{key} e tools.{tool}.path estão os dois no config. "
-                f"Deixe só tools.{tool}.path.",
+                f"{section}.{key} and tools.{tool}.path are both in the configuration. Keep "
+                f"only tools.{tool}.path.",
             )
         tools[tool] = {"path": str(value)}
         moved.append(f"{section}.{key} → tools.{tool}.path")
     if tools:
         raw["tools"] = tools
     if not moved:
-        return "config na versão 1: nenhum caminho de programa para mover; lido como versão 2"
-    return "config na versão 1, lido como versão 2: " + "; ".join(moved)
+        return "config version 1: no program path to move; read as version 2"
+    return "config version 1, read as version 2: " + "; ".join(moved)
 
 
 def _engine_to_model(up: dict[str, Any]) -> list[str]:
@@ -102,8 +102,8 @@ def _engine_to_model(up: dict[str, Any]) -> list[str]:
         # O realesrgan-ncnn-vulkan sem -n usava o realesr-animevideov3 da escala pedida.
         up["model"] = f"realesr-animevideov3-x{scale}"
         return [
-            f"upscale.engine realesrgan → upscale.model realesr-animevideov3-x{scale} "
-            "(o mesmo de antes; para capas e scans, realesrgan-x4plus é melhor)"
+            f"upscale.engine realesrgan → upscale.model realesr-animevideov3-x{scale} (the "
+            "same as before; for covers and scans, realesrgan-x4plus is better)"
         ]
     return []
 
@@ -121,17 +121,17 @@ def _migrate_2_to_3(raw: dict[str, Any]) -> str:
     for dead in ("noise", "recursive"):
         if dead in up:
             up.pop(dead)
-            notes.append(f"upscale.{dead} removido (nunca era lido)")
+            notes.append(f"upscale.{dead} removed (it was never used)")
     if up:
         raw["upscale"] = up
     tools = raw.get("tools")
     if isinstance(tools, dict):
         for old in ("waifu2x", "realesrgan"):
             if tools.pop(old, None) is not None:
-                notes.append(f"tools.{old} removido (o upscaler agora é o upscayl)")
+                notes.append(f"tools.{old} removed (the upscaler is upscayl now)")
     if not notes:
-        return "config na versão 2, lido como versão 3 (nada a mudar)"
-    return "config na versão 2, lido como versão 3: " + "; ".join(notes)
+        return "config version 2, read as version 3 (nothing to change)"
+    return "config version 2, read as version 3: " + "; ".join(notes)
 
 
 def _migrate_3_to_4(raw: dict[str, Any]) -> str:
@@ -139,17 +139,17 @@ def _migrate_3_to_4(raw: dict[str, Any]) -> str:
     raw["schema_version"] = 4
     up = raw.get("upscale")
     if not isinstance(up, dict) or not ({"post_process", "unsharp"} & set(up)):
-        return "config na versão 3, lido como versão 4 (nada a mudar)"
+        return "config version 3, read as version 4 (nothing to change)"
     enabled = up.pop("post_process", True)
     spec = str(up.pop("unsharp", "0x1.0+1.0+0.02"))
     if not enabled:
         up["post_preset"] = None
-        return "upscale.post_process false → upscale.post_preset vazio"
+        return "upscale.post_process false → upscale.post_preset empty"
     numbers = [float(x) for x in spec.replace("x", "+").split("+")]
     radius, sigma, amount, threshold = (numbers + [1.0, 0.02][len(numbers) - 2 :])[:4]
     if (radius, sigma, amount, threshold) == (0, 1.0, 1.0, 0.02):
         up["post_preset"] = "nitidez_upscale"
-        return "upscale.unsharp (padrão) → upscale.post_preset nitidez_upscale"
+        return "upscale.unsharp (default) → upscale.post_preset nitidez_upscale"
     imaging = raw.setdefault("imaging", {})
     imaging.setdefault("presets", {})["upscale_unsharp"] = [
         {"unsharp": {"radius": radius, "sigma": sigma, "amount": amount, "threshold": threshold}}
@@ -173,7 +173,7 @@ def _migrate_4_to_5(raw: dict[str, Any]) -> str:
                 paths["images_inbox"] = inbox
                 notes.append("paths.input_imgs → paths.images_inbox")
             else:
-                notes.append("paths.input_imgs igual a paths.images: sem caixa de entrada")
+                notes.append("paths.input_imgs is the same as paths.images: no inbox")
         if "videos_dir" in paths:
             paths["videos"] = paths.pop("videos_dir")
             notes.append("paths.videos_dir → paths.videos")
@@ -185,8 +185,8 @@ def _migrate_4_to_5(raw: dict[str, Any]) -> str:
             holder = holder.get(key) if isinstance(holder, dict) else None
         if isinstance(holder, dict) and keys[-1] in holder:
             del holder[keys[-1]]
-            notes.append(f"{'.'.join(keys)} removido ({why})")
-    return "; ".join(notes) or "config na versão 4, lido como versão 5 (nada a mudar)"
+            notes.append(f"{'.'.join(keys)} removed ({why})")
+    return "; ".join(notes) or "config version 4, read as version 5 (nothing to change)"
 
 
 def _migrate_5_to_6(raw: dict[str, Any]) -> str:
@@ -195,8 +195,8 @@ def _migrate_5_to_6(raw: dict[str, Any]) -> str:
     roms = raw.get("roms")
     if isinstance(roms, dict) and roms.pop("organize_subfolders", False):
         return (
-            "roms.organize_subfolders desligada: ligada, ela não fazia nada; agora criaria uma "
-            "pasta por driver (ligue de novo se quiser)"
+            "roms.organize_subfolders is now off: before, it did nothing; now it would make "
+            "one folder for each driver (set it to on again if you want this)"
         )
     return ""  # nada a dizer
 
@@ -221,14 +221,15 @@ def _migrate_6_to_7(raw: dict[str, Any]) -> str:
     notes = []
     if _dict_at(raw, "safety").pop("delete_mode", None) == "permanent":
         notes.append(
-            "safety.delete_mode: permanent não existe mais: o que um step substitui fica em "
-            ".emupipeline-original e ocupa espaço até emupipeline trash purge"
+            "safety.delete_mode: permanent does not exist now: the files that a step "
+            "replaces stay in .emupipeline-original and use disk space until emupipeline "
+            "trash purge"
         )
     compare = _dict_at(raw, "compare")
     copied = compare.pop("copy_common", False)
     folder = compare.pop("output_dir", None)
     if copied and folder:
-        notes.append(f"compare.copy_common não existe mais: a pasta {folder} fica como está")
+        notes.append(f"compare.copy_common does not exist now: the folder {folder} stays as it is")
     _dict_at(raw, "safety", "breaker", "steps").pop("kpi_report", None)
 
     user = _dict_at(raw, "imaging", "presets")
@@ -242,7 +243,7 @@ def _migrate_6_to_7(raw: dict[str, Any]) -> str:
         if field in holder:
             holder[field] = _without_device(holder[field], user)
     if device == "deck" and _dict_at(raw, "imaging").get("normalize") is not None:
-        notes.append("imaging.normalize.device não existe mais: normalizar usa o de 1920x1080")
+        notes.append("imaging.normalize.device does not exist now: the step uses 1920x1080")
     return "; ".join(notes)
 
 
@@ -256,7 +257,7 @@ def _migrate_7_to_8(raw: dict[str, Any]) -> str:
     if not isinstance(raw["images"], dict) or "organization_mode" in raw["images"]:
         return ""
     raw["images"]["organization_mode"] = "subfolders"
-    return "images.organization_mode continua subfolders; para o ES-DE achar as imagens: es-de"
+    return "images.organization_mode stays subfolders; for ES-DE to find the pictures: es-de"
 
 
 def _migrate_8_to_9(raw: dict[str, Any]) -> str:
@@ -267,7 +268,31 @@ def _migrate_8_to_9(raw: dict[str, Any]) -> str:
     changed = [k for k, v in old.items() if limits.pop(k, v) != v]
     if not changed:
         return ""
-    return f"imaging.triage: {', '.join(changed)} saiu; a nitidez agora é blur_detail (0 a 1)"
+    return (
+        f"imaging.triage: {', '.join(changed)} removed; the sharpness is now blur_detail (0 to 1)"
+    )
+
+
+def _migrate_9_to_10(raw: dict[str, Any]) -> str:
+    """The presets have English names (D41). A preset of the user with an old name stays."""
+    from emupipeline.core.presets import RENAMED
+
+    raw["schema_version"] = 10
+    user = _dict_at(raw, "imaging", "presets")
+    names = {old: new for old, new in RENAMED.items() if old not in user}
+    changed: dict[str, str] = {}
+    fields = [
+        (_dict_at(raw, "imaging", "apply"), "preset"),
+        (_dict_at(raw, "upscale"), "post_preset"),
+    ]
+    profiles = _dict_at(raw, "imaging", "normalize", "profiles")
+    for holder, field in [*fields, *((profiles, media) for media in profiles)]:
+        old = holder.get(field)
+        if isinstance(old, str) and old in names:
+            holder[field] = changed[old] = names[old]
+    if not changed:
+        return ""
+    return "presets have new names: " + ", ".join(f"{a} → {b}" for a, b in changed.items())
 
 
 _MIGRATIONS = {
@@ -280,6 +305,7 @@ _MIGRATIONS = {
     6: _migrate_6_to_7,
     7: _migrate_7_to_8,
     8: _migrate_8_to_9,
+    9: _migrate_9_to_10,
 }
 
 
@@ -358,7 +384,7 @@ class AppConfig:
 
 
 # Começo das notas sobre um config.yaml antigo: o log mostra como aviso.
-LEGACY_NOTE = "config.yaml antigo:"
+LEGACY_NOTE = "old config.yaml:"
 
 
 class NotConfigured(FileNotFoundError):
@@ -378,7 +404,7 @@ def legacy_config_path() -> Path | None:
         p = Path(env)
         if p.exists():
             return p
-        raise FileNotFoundError(f"EMUPIPELINE_CONFIG aponta para arquivo inexistente: {p}")
+        raise FileNotFoundError(f"EMUPIPELINE_CONFIG points to a file that does not exist: {p}")
     return None
 
 
@@ -389,7 +415,7 @@ def read_file(path: Path) -> dict[str, Any]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
-        raise ConfigError(Path(path).name, [FieldError("(config)", raw, "não é um dicionário")])
+        raise ConfigError(Path(path).name, [FieldError("(config)", raw, "it is not a dictionary")])
     return raw
 
 
@@ -407,9 +433,7 @@ def parse(raw: dict[str, Any], origin: str) -> tuple[ConfigSchema, dict[str, Any
     # Resolve caminhos relativos em `paths` contra base_dir
     for section in ("global", "paths"):
         if work.get(section) is not None and not isinstance(work[section], dict):
-            raise ConfigError(
-                origin, [FieldError(section, work[section], "deve ser um dicionário")]
-            )
+            raise ConfigError(origin, [FieldError(section, work[section], "must be a dictionary")])
     base_dir_raw = (work.get("global") or {}).get("base_dir", "~/emupipeline")
     # $VAR como no schema (config_schema._expand_path) e em core.paths.resolve_user_path.
     base = Path(os.path.expandvars(str(base_dir_raw))).expanduser().resolve()
@@ -453,20 +477,19 @@ def load_config(path: Path | None = None) -> AppConfig:
         legacy = legacy_config_path()
         if legacy is None:
             hint = (
-                "\nHá um config.yaml nesta pasta. Para usá-lo: emupipeline config import "
-                "config.yaml"
+                "\nThere is a config.yaml in this folder. To use it: emupipeline config "
+                "import config.yaml"
                 if (Path.cwd() / "config.yaml").is_file()
                 else ""
             )
             raise NotConfigured(
-                "Nada configurado ainda.\n"
-                "Abra o painel (emupipeline --web) e preencha Configurações, ou importe um "
-                "arquivo: emupipeline config import <arquivo>." + hint
+                "Nothing is configured yet.\nOpen the panel (emupipeline --web) and fill in "
+                "the Settings, or import a file: emupipeline config import <file>." + hint
             )
         rev = settings.import_file(legacy)
         notes: tuple[str, ...] = (
-            f"{LEGACY_NOTE} {legacy} importado para {settings.settings_path()} "
-            f"(versão {rev.id}); de agora em diante vale o banco.",
+            f"{LEGACY_NOTE} {legacy} imported to {settings.settings_path()} (version "
+            f"{rev.id}); from now on, the database applies.",
         )
     else:
         notes = ()
@@ -476,11 +499,11 @@ def load_config(path: Path | None = None) -> AppConfig:
             legacy = None
         if legacy is not None:
             notes = (
-                f"{LEGACY_NOTE} {legacy} ignorado: a configuração está em "
-                f"{settings.settings_path()}. Para usar o arquivo: "
-                f"emupipeline config import {legacy}",
+                f"{LEGACY_NOTE} {legacy} ignored: the configuration is in "
+                f"{settings.settings_path()}. To use the file: emupipeline config import "
+                f"{legacy}",
             )
-    origin = f"{settings.settings_path()} (versão {rev.id})"
+    origin = f"{settings.settings_path()} (version {rev.id})"
     schema, _data, migration = parse(rev.data, origin)
     return AppConfig(schema, origin, notes + rev.notes + tuple(migration), rev.id)
 
@@ -489,7 +512,7 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
     version = raw.get("schema_version", 0)
     if not isinstance(version, int) or isinstance(version, bool) or version < 0:
         raise ConfigError(
-            origin, [FieldError("schema_version", version, "schema_version inválida")]
+            origin, [FieldError("schema_version", version, "schema_version is not valid")]
         )
     if version > SCHEMA_VERSION:
         raise ConfigError(
@@ -498,8 +521,8 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
                 FieldError(
                     "schema_version",
                     version,
-                    "configuração de uma versão mais nova do EmuPipeline (este programa "
-                    f"lê até {SCHEMA_VERSION}). Atualize o programa.",
+                    "the configuration is from a newer version of EmuPipeline (this program "
+                    f"reads up to {SCHEMA_VERSION}). Update the program.",
                 )
             ],
         )
@@ -516,7 +539,11 @@ def _migrate(raw: dict[str, Any], origin: str) -> list[str]:
         # Valor antigo com o tipo errado (ex.: upscale.unsharp "abc"): recusa, sem traceback.
         raise ConfigError(
             origin,
-            [FieldError(f"schema_version {version}", None, f"migração impossível: {exc}")],
+            [
+                FieldError(
+                    f"schema_version {version}", None, (f"the migration is not possible: {exc}")
+                )
+            ],
         ) from None
     raw["schema_version"] = SCHEMA_VERSION
     return notes
@@ -573,7 +600,7 @@ def __getattr__(name: str) -> Any:
     """`cfg` ainda funciona por uma versão, com aviso (use get_config)."""
     if name == "cfg":
         warnings.warn(
-            "emupipeline.core.config.cfg está obsoleto; use get_config()",
+            "emupipeline.core.config.cfg is obsolete; use get_config()",
             DeprecationWarning,
             stacklevel=2,
         )
@@ -621,7 +648,7 @@ def _master_dat_inside_output_dats(schema: Any, base: Path) -> list[FieldError]:
         FieldError(
             "paths.dat_file",
             dat,
-            f"fica dentro de paths.output_dats ({folder}); “Dividir o DAT” regrava essa pasta",
+            f"is in paths.output_dats ({folder}); “Split DAT” writes that folder again",
         )
     ]
 

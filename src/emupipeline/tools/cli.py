@@ -40,10 +40,10 @@ from emupipeline.tools.prefix import (
 from emupipeline.tools.sources import SourceError
 
 ORIGIN_LABEL = {
-    "config": "configuração",
+    "config": "configuration",
     "managed": "EmuPipeline",
     "legacy": "/opt (manual)",
-    "path": "sistema (PATH)",
+    "path": "system (PATH)",
 }
 
 
@@ -92,9 +92,9 @@ class _Out:
             mark = "⚠ " if event.get("level") == "WARNING" else "  "
             print(f"  {mark}{event['tool']}: {event['msg']}")
         elif kind == "done":
-            print(f"  ✓ {event['tool']} {event['version']} instalado.")
+            print(f"  ✓ {event['tool']} {event['version']} installed.")
         elif kind == "removed":
-            print(f"  ✓ {event['tool']} removido.")
+            print(f"  ✓ {event['tool']} removed.")
         elif kind == "error":
             print(f"  ✗ {event.get('tool', '')}: {event['msg']}", file=sys.stderr)
 
@@ -127,7 +127,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 0
     rows = []
     for st in statuses:
-        state = "ok" if st.found and st.version_ok else ("velha" if st.found else "falta")
+        state = "ok" if st.found and st.version_ok else ("old" if st.found else "missing")
         where = (
             f"{ORIGIN_LABEL.get(st.origin or '', '—')}: {short_path(st.path, 48)}"
             if st.path
@@ -136,10 +136,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         rows.append(
             [st.tool.id, state, st.version or "—", _tested(st), where, ", ".join(st.tool.used_by)]
         )
-    print(_table(["Ferramenta", "Estado", "Versão", "Testada", "Onde", "Usada por"], rows))
+    print(_table(["Tool", "Status", "Version", "Tested", "Location", "Used by"], rows))
     missing = [st.tool.id for st in statuses if not st.found and st.tool.installable]
     if missing:
-        print("\nPara instalar o que falta: emupipeline tools install --missing")
+        print("\nTo install the missing tools: emupipeline tools install --missing")
     return 0
 
 
@@ -149,7 +149,7 @@ def _tested(st: Any) -> str:
     if pin is None:
         return "—"
     if st.managed_version and st.managed_version != pin.version:
-        return f"{pin.version} (instalada não testada)"
+        return f"{pin.version} (the installed one is not tested)"
     return str(pin.version)
 
 
@@ -193,10 +193,10 @@ def _refused(question: str, out: _Out) -> int:
     try:
         answer = input(question).strip().lower()
     except EOFError:
-        print("\nSem terminal para confirmar. Para instalar assim: --yes", file=sys.stderr)
+        print("\nThere is no terminal to ask you. To install in this case: --yes", file=sys.stderr)
         return 2
-    if answer != "s":
-        out.text("Cancelado.")
+    if answer not in ("y", "yes"):
+        out.text("Cancelled.")
         return 1
     return 0
 
@@ -205,9 +205,9 @@ def _root_hint(args: argparse.Namespace, prefix_root: Path) -> str:
     exe = binary_path("emupipeline") or f"{sys.executable} -m emupipeline"
     tools = " ".join(args.tools) if getattr(args, "tools", None) else "--missing"
     return (
-        f"O destino {prefix_root} precisa de root. Rode:\n"
-        f"    sudo {exe} tools {args.command} {tools} --prefix system\n"
-        f"ou instale só para você: emupipeline tools {args.command} {tools} --prefix user"
+        f"The destination {prefix_root} needs root. Run:\n    sudo {exe} tools {args.command} "
+        f"{tools} --prefix system\nor install only for you: emupipeline tools {args.command} "
+        f"{tools} --prefix user"
     )
 
 
@@ -232,22 +232,22 @@ def _print_plans(out: _Out, plans: list[Plan]) -> None:
         r = plan.release
         if plan.newer_than_pin:
             out.text(
-                f"\n  {plan.tool.label} {plan.installed_version}  (mais nova que a testada "
-                f"({r.version}); mantida. Use --force para voltar à testada)"
+                f"\n  {plan.tool.label} {plan.installed_version}  (newer than the tested "
+                f"version ({r.version}); kept. Use --force to go back to the tested version)"
             )
             continue
         state = (
-            "já atualizado"
+            "up to date"
             if plan.up_to_date
-            else (f"atualiza de {plan.installed_version}" if plan.installed_version else "novo")
+            else (f"updates from {plan.installed_version}" if plan.installed_version else "new")
         )
         out.text(f"\n  {plan.tool.label} {r.version}  ({state})")
-        out.text(f"    origem : {r.url}")
+        out.text(f"    source : {r.url}")
         out.text(
-            f"    tamanho: {_size(r.size)}   checksum: "
-            f"{'sim' if (r.checksum or r.checksum_url) else 'não publicado'}"
+            f"    size   : {_size(r.size)}   checksum: "
+            f"{'yes' if (r.checksum or r.checksum_url) else 'not published'}"
         )
-        out.text(f"    destino: {plan.dest}")
+        out.text(f"    destination: {plan.dest}")
         out.text(f"    links  : {', '.join(str(link) for link, _ in plan.links)}")
         for c in plan.conflicts:
             out.text(f"    ⚠ {c}")
@@ -268,15 +268,15 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
     if update_only and not args.tools:
         ids = list(installer.installed()["tools"])
         if not ids:
-            out.text(f"Nada instalado pelo EmuPipeline em {prefix.root}.")
+            out.text(f"EmuPipeline installed nothing in {prefix.root}.")
             return 0
     else:
         ids = _targets(args)
     if not ids:
-        out.text("Nada a instalar: todas as ferramentas com download já foram encontradas.")
+        out.text("Nothing to install: all the tools with a download were found.")
         return 0
 
-    out.text(f"Destino: {prefix.root}  (links em {prefix.bin_dir})")
+    out.text(f"Destination: {prefix.root}  (links in {prefix.bin_dir})")
     plans: list[Plan] = []
     failed = 0
     for tool_id in ids:
@@ -285,7 +285,7 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
                 {
                     "type": "error",
                     "tool": tool_id,
-                    "msg": "sem download automático; instale pelo sistema.",
+                    "msg": "no automatic download; install it with the system.",
                 }
             )
             failed += 1
@@ -299,7 +299,7 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
     todo = [p for p in plans if not p.up_to_date or args.force]
     if args.dry_run or not todo:
         if not todo and plans:
-            out.text("\nTudo já está na versão mais nova.")
+            out.text("\nAll the tools have the newest version.")
         return 1 if failed else 0
 
     if prefix.needs_root:
@@ -309,7 +309,7 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
             print(f"\n{msg}", file=sys.stderr)
         return 2
     if not (args.yes or args.json):
-        refused = _refused(f"\nInstalar {len(todo)} ferramenta(s)? (s/N): ", out)
+        refused = _refused(f"\nInstall {len(todo)} tool(s)? (y/N): ", out)
         if refused:
             return refused
 
@@ -321,8 +321,8 @@ def cmd_install(args: argparse.Namespace, *, update_only: bool = False) -> int: 
             failed += 1
     if not bin_dir_in_path(prefix.bin_dir):
         out.text(
-            f"\n⚠ {prefix.bin_dir} não está no PATH. Os steps acham as ferramentas mesmo assim;"
-            f" para usar no terminal, adicione ao PATH."
+            f"\n⚠ {prefix.bin_dir} is not in the PATH. The steps find the tools without it. "
+            "To use them in the terminal, add it to the PATH."
         )
     out.event({"type": "summary", "installed": len(todo) - failed, "failed": failed})
     return 1 if failed else 0
@@ -337,7 +337,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
         get_tool(tool_id)
         try:
             if not installer.remove(tool_id):
-                out.text(f"  {tool_id} não foi instalado pelo EmuPipeline em {prefix.root}.")
+                out.text(f"  EmuPipeline did not install {tool_id} in {prefix.root}.")
         except InstallError as exc:
             out.event({"type": "error", "tool": tool_id, "msg": str(exc)})
             failed += 1
@@ -364,48 +364,47 @@ def doctor_report() -> list[tuple[str, str, str]]:
     """(item, estado, detalhe) — usado pelo comando e pelo painel."""
     info = os_info()
     rows: list[tuple[str, str, str]] = [
-        ("Sistema", "info", f"{info.name} ({info.family}{', imutável' if info.atomic else ''})"),
+        ("System", "info", f"{info.name} ({info.family}{', immutable' if info.atomic else ''})"),
         (
-            "Destino padrão",
+            "Default destination",
             "info",
             f"{default_kind(info)}"
-            + (" — no SteamOS /opt é apagado nas atualizações" if info.id == "steamos" else ""),
+            + (" — on SteamOS, an update deletes /opt" if info.id == "steamos" else ""),
         ),
     ]
     for kind in ("system", "user"):
         p = resolve_prefix(kind)
         rows.append(
             (
-                f"Destino {kind}",
+                f"Destination {kind}",
                 "ok" if not p.needs_root else "root",
                 f"{p.root} → {p.bin_dir}"
-                + ("" if bin_dir_in_path(p.bin_dir) else "  (links fora do PATH)"),
+                + ("" if bin_dir_in_path(p.bin_dir) else "  (links not in the PATH)"),
             )
         )
     helper = privilege_helper()
     rows.append(
         (
-            "Senha pelo painel (pkexec)",
-            "ok" if helper else "falta",
-            helper or "sem pkexec: no painel, use o destino do usuário",
+            "Password in the panel (pkexec)",
+            "ok" if helper else "missing",
+            helper or "no pkexec: in the panel, use the destination of the user",
         )
     )
     rows.append(
         (
             "FUSE 2 (AppImage)",
-            "ok" if _fuse_ok() else "aviso",
-            "presente"
+            "ok" if _fuse_ok() else "warning",
+            "found"
             if _fuse_ok()
-            else "ausente — o instalador extrai o AppImage, então não faz falta",
+            else "not found — the installer extracts the AppImage, thus it is not necessary",
         )
     )
     vk = binary_path("vulkaninfo")
     rows.append(
         (
             "Vulkan (upscale)",
-            "ok" if vk else "aviso",
-            vk
-            or "vulkaninfo não encontrado; o upscayl precisa de Vulkan (GPU, ou Mesa lavapipe na CPU)",
+            "ok" if vk else "warning",
+            vk or "cannot find vulkaninfo; upscayl needs Vulkan (GPU, or Mesa lavapipe on the CPU)",
         )
     )
     root = resolve_prefix("auto").root
@@ -413,14 +412,16 @@ def doctor_report() -> list[tuple[str, str, str]]:
     while not probe.exists() and probe.parent != probe:
         probe = probe.parent
     free = shutil.disk_usage(probe).free
-    rows.append(("Espaço livre", "ok" if free > 1024**3 else "aviso", f"{_size(free)} em {probe}"))
+    rows.append(
+        ("Free disk space", "ok" if free > 1024**3 else "warning", (f"{_size(free)} in {probe}"))
+    )
     rows.append(
         (
             "GITHUB_TOKEN",
             "ok" if os.environ.get("GITHUB_TOKEN") else "info",
-            "definido"
+            "set"
             if os.environ.get("GITHUB_TOKEN")
-            else "não definido (limite de 60 consultas/hora à API do GitHub)",
+            else "not set (limit of 60 requests each hour to the GitHub API)",
         )
     )
     return rows
@@ -432,17 +433,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         for item, state, detail in rows:
             print(json.dumps({"item": item, "state": state, "detail": detail}, ensure_ascii=False))
         return 0
-    icon = {"ok": "✓", "info": "·", "aviso": "⚠", "falta": "✗", "root": "🔒"}
+    icon = {"ok": "✓", "info": "·", "warning": "⚠", "missing": "✗", "root": "🔒"}
     for item, state, detail in rows:
         print(f"  {icon.get(state, '?')} {item:<28} {detail}")
-    print("\n  Versões (testada = fixada no manifesto, com SHA-256):")
+    print("\n  Versions (tested = set in the manifest, with SHA-256):")
     for st in all_status():
         pinned = st.tool.pinned
         installed = st.managed_version or "—"
         untested = bool(pinned and st.managed_version and st.managed_version != pinned.version)
-        flag = "  ⚠ não testada" if untested else ""
-        pin = pinned.version if pinned else "sem versão fixa"
-        print(f"    {st.tool.id:<14} testada: {pin:<16} instalada: {installed}{flag}")
+        flag = "  ⚠ not tested" if untested else ""
+        pin = pinned.version if pinned else "no fixed version"
+        print(f"    {st.tool.id:<14} tested: {pin:<16} installed: {installed}{flag}")
     return 0
 
 
@@ -454,49 +455,51 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Parser do comando `emupipeline tools`."""
     parser = argparse.ArgumentParser(
-        prog="emupipeline tools", description="Verifica e instala as ferramentas externas."
+        prog="emupipeline tools", description="Checks and installs the external tools."
     )
-    sub = parser.add_subparsers(dest="command", required=True, metavar="COMANDO")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     ids = ", ".join(t.id for t in TOOLS if t.installable)
 
-    p = sub.add_parser("check", help="Mostra o que está instalado e onde")
+    p = sub.add_parser("check", help="Show what is installed and where")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_check)
 
     for name, help_text in (
-        ("install", "Instala ferramentas"),
-        ("update", "Atualiza as ferramentas instaladas pelo EmuPipeline"),
+        ("install", "Install tools"),
+        ("update", "Update the tools that EmuPipeline installed"),
     ):
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("tools", nargs="*", metavar="FERRAMENTA", help=f"Uma ou mais de: {ids}")
+        p.add_argument("tools", nargs="*", metavar="TOOL", help=f"One or more of: {ids}")
         if name == "install":
-            p.add_argument("--missing", action="store_true", help="Todas as que faltam")
+            p.add_argument("--missing", action="store_true", help="All the missing tools")
         p.add_argument("--prefix", default="auto", choices=["auto", "user", "system"])
-        p.add_argument("--dry-run", action="store_true", help="Só mostra o plano")
-        p.add_argument("--yes", "-y", action="store_true", help="Não pergunta")
-        p.add_argument("--force", action="store_true", help="Reinstala mesmo na mesma versão")
+        p.add_argument("--dry-run", action="store_true", help="Only show the plan")
+        p.add_argument("--yes", "-y", action="store_true", help="Do not ask")
+        p.add_argument(
+            "--force", action="store_true", help=("Install again, also if the version is the same")
+        )
         p.add_argument(
             "--latest",
             action="store_true",
-            help="Versão mais nova da fonte, não testada (padrão: a versão testada)",
+            help="Newest version of the source, not tested (default: the tested version)",
         )
         p.add_argument(
             "--allow-unverified",
             action="store_true",
-            help="Aceita arquivo sem checksum publicado (só use se confiar na fonte)",
+            help="Accept a file without a published checksum (only if you trust the source)",
         )
         p.add_argument("--json", action="store_true")
         p.set_defaults(
             func=cmd_install if name == "install" else (lambda a: cmd_install(a, update_only=True))
         )
 
-    p = sub.add_parser("remove", help="Remove ferramentas instaladas pelo EmuPipeline")
-    p.add_argument("tools", nargs="+", metavar="FERRAMENTA")
+    p = sub.add_parser("remove", help="Remove the tools that EmuPipeline installed")
+    p.add_argument("tools", nargs="+", metavar="TOOL")
     p.add_argument("--prefix", default="auto", choices=["auto", "user", "system"])
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_remove)
 
-    p = sub.add_parser("doctor", help="Verifica FUSE, Vulkan, PATH, permissões e espaço")
+    p = sub.add_parser("doctor", help="Check FUSE, Vulkan, PATH, permissions, and disk space")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_doctor)
     return parser
@@ -506,7 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     """Executa `emupipeline tools …`. Devolve o código de saída."""
     args = build_parser().parse_args(argv)
     if args.command == "install" and not args.tools and not args.missing:
-        print("Diga quais ferramentas instalar, ou use --missing.", file=sys.stderr)
+        print("Give the tools to install, or use --missing.", file=sys.stderr)
         return 2
     try:
         return int(args.func(args))

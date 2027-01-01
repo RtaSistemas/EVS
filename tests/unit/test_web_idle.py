@@ -60,7 +60,7 @@ class TestIdleGuard:
 
     def test_message_says_how_long(self) -> None:
         assert IdleGuard(_Proc(), limit_s=1800).message() == (
-            "Parado: 30 min sem nenhuma saída (travado?). O processo foi encerrado."
+            "Stopped: 30 min with no output. The process was stopped."
         )
 
 
@@ -80,14 +80,14 @@ class _GentleProc:
         import signal
 
         if self.refuse is not None:
-            raise self.refuse("sem permissão (processo de root)")
+            raise self.refuse("no permission (a process of root)")
         self.signals.append(signal.Signals(sig).name)
         if self.obeys:
             self.returncode = -2
 
     def terminate(self) -> None:
         if self.refuse is not None:
-            raise self.refuse("sem permissão")
+            raise self.refuse("No permission")
         self.signals.append("SIGTERM")
         self.returncode = -15
 

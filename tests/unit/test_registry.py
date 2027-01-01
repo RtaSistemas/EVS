@@ -39,7 +39,7 @@ class TestRegister:
         class NoMeta:
             pass
 
-        with pytest.raises(TypeError, match="não tem atributo"):
+        with pytest.raises(TypeError, match="has no `meta` attribute"):
             registry_module.register(NoMeta)
 
     def test_duplicate_id_different_class_raises_value_error(self, monkeypatch):
@@ -53,7 +53,7 @@ class TestRegister:
 
         monkeypatch.setitem(registry_module._REGISTRY, "__dup_test__", StepA)
 
-        with pytest.raises(ValueError, match="duplicado"):
+        with pytest.raises(ValueError, match="Duplicate"):
             registry_module.register(StepB)
 
     def test_duplicate_same_class_is_idempotent(self, monkeypatch):
@@ -170,7 +170,7 @@ class TestGetStep:
             registry_module.get_step("__nonexistent_step_id_xyz__")
 
     def test_key_error_message_lists_available(self):
-        with pytest.raises(KeyError, match="Disponíveis"):
+        with pytest.raises(KeyError, match="Available"):
             registry_module.get_step("__nonexistent_xyz__")
 
     def test_calls_autodiscover_when_registry_empty(self, monkeypatch):
@@ -196,10 +196,10 @@ class TestFindStep:
         assert registry_module.find_step(" convert_webp ").__name__ == "WebPConverter"
 
     def test_an_old_number_says_the_name(self):
-        with pytest.raises(ValueError, match="agora se chama compress_roms"):
+        with pytest.raises(ValueError, match="is now compress_roms"):
             registry_module.find_step("12")
 
-    @pytest.mark.parametrize("name", ["10", "nada", ""])
+    @pytest.mark.parametrize("name", ["10", "nothing", ""])
     def test_what_does_not_exist_points_to_the_list(self, name):
         with pytest.raises(ValueError, match="--list-steps"):
             registry_module.find_step(name)

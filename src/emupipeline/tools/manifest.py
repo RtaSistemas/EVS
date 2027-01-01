@@ -209,7 +209,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="ffmpeg",
             label="FFmpeg",
-            description="Converte e otimiza vídeos (ffmpeg) e lê o codec atual (ffprobe).",
+            description="Converts and optimizes videos (ffmpeg) and reads the codec (ffprobe).",
             binaries=(Binary("ffmpeg"), Binary("ffprobe")),
             used_by=("optimize_videos",),
             needed_by=("optimize_videos",),
@@ -240,7 +240,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="igir",
             label="igir",
-            description="Organiza, verifica e renomeia ROMs a partir dos DATs.",
+            description="Organizes, checks, and renames ROMs from the DATs.",
             binaries=(Binary("igir"),),
             used_by=("rom_manager",),
             needed_by=("rom_manager",),
@@ -254,13 +254,13 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 + r").*\.(tar\.gz|zip)$",
                 format="tar",
             ),
-            packages={"any": "npm install -g igir   (precisa do Node.js 22.22+ ou 24.15+)"},
+            packages={"any": "npm install -g igir   (needs Node.js 22.22+ or 24.15+)"},
             legacy_paths=("/opt/igir/igir",),
         ),
         ToolSpec(
             id="chdman",
             label="chdman",
-            description="Comprime imagens de CD/DVD em CHD (PS1, PS2, Dreamcast, Saturn…).",
+            description="Compresses CD/DVD images to CHD (PS1, PS2, Dreamcast, Saturn…).",
             binaries=(Binary("chdman"),),
             used_by=("compress_roms",),
             version_args=(),
@@ -271,12 +271,12 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 "debian": "sudo apt install mame-tools",
                 "arch": "sudo pacman -S mame-tools",
             },
-            notes="Binário estático do projeto chdman-js (mesmo autor do igir).",
+            notes="Static program from the project chdman-js (same author as igir).",
         ),
         ToolSpec(
             id="dolphin-tool",
             label="dolphin-tool",
-            description="Converte imagens de GameCube e Wii para RVZ.",
+            description="Converts GameCube and Wii images to RVZ.",
             binaries=(Binary("dolphin-tool", aliases=("DolphinTool",)),),
             used_by=("compress_roms",),
             version_args=(),
@@ -288,7 +288,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="maxcso",
             label="maxcso",
-            description="Comprime imagens de PSP em CSO/ZSO.",
+            description="Compresses PSP images to CSO/ZSO.",
             binaries=(Binary("maxcso"),),
             used_by=("compress_roms",),
             source=Source(kind="npm", location=f"@emmercm/maxcso-linux-{npm_arch}", format="npm"),
@@ -297,7 +297,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="7zip",
             label="7-Zip",
-            description="Lê arquivos .7z (catálogo e conferência das ROMs).",
+            description="Reads .7z files (catalog and check of the ROMs).",
             binaries=(Binary("7zz", aliases=("7z", "7za")),),
             used_by=("catalog",),
             version_args=(),
@@ -317,7 +317,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="imagemagick",
             label="ImageMagick 7",
-            description="Motor de imagem único: conversão WebP, conferência, nitidez.",
+            description="The only picture engine: WebP conversion, check, sharpness.",
             binaries=(Binary("magick"),),
             used_by=(
                 "convert_webp",
@@ -347,12 +347,14 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 "arch": "sudo pacman -S imagemagick",
             },
             legacy_paths=("/opt/imagemagick/magick",),
-            notes="O AppImage é extraído na instalação, então não precisa de FUSE.",
+            notes="The installation extracts the AppImage, thus FUSE is not necessary.",
         ),
         ToolSpec(
             id="upscayl",
             label="upscayl-bin (Real-ESRGAN NCNN)",
-            description="Upscaler único (Vulkan: AMD, Intel, NVIDIA). Modelos no pacote.",
+            description=(
+                "The only upscaler (Vulkan: AMD, Intel, NVIDIA). The models are in the package."
+            ),
             binaries=(Binary("upscayl-bin"),),
             used_by=("upscale_images",),
             needed_by=("upscale_images",),
@@ -364,12 +366,12 @@ def _base_tools() -> tuple[ToolSpec, ...]:
                 format="zip",
             ),
             data=(UPSCALE_MODELS,),
-            notes="Precisa de GPU com Vulkan (Mesa RADV em AMD, inclusive BC-250 e Steam Deck).",
+            notes="Needs a GPU with Vulkan (Mesa RADV on AMD, also BC-250).",
         ),
         ToolSpec(
             id="wine",
             label="Wine",
-            description="Roda ports de Windows. Instale pelo sistema.",
+            description="Runs Windows ports. Install it with the system.",
             binaries=(Binary("wine"),),
             used_by=("ports_launchers",),
             packages={
@@ -381,10 +383,12 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="findmnt",
             label="findmnt (util-linux)",
-            description="Reconhece cartões e HDs pelo UUID no catálogo. Já vem na maioria das distros.",
+            description=(
+                "Identifies cards and disks by UUID in the catalog. Most distributions have it."
+            ),
             binaries=(Binary("findmnt"),),
             used_by=("catalog",),
-            packages={"any": "pacote util-linux"},
+            packages={"any": "package util-linux"},
         ),
     )
 
@@ -398,7 +402,7 @@ def get_tool(tool_id: str) -> ToolSpec:
     try:
         return _BY_ID[tool_id]
     except KeyError:
-        raise KeyError(f"Ferramenta desconhecida: {tool_id!r}. Use: {', '.join(_BY_ID)}") from None
+        raise KeyError(f"Unknown tool: {tool_id!r}. Use: {', '.join(_BY_ID)}") from None
 
 
 def tool_for_binary(binary: str) -> ToolSpec | None:

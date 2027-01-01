@@ -28,7 +28,7 @@ _NEEDED = ("magick", "chdman", "igir", "ffmpeg", "ffprobe")
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(
-        any(shutil.which(t) is None for t in _NEEDED), reason="faltam programas reais"
+        any(shutil.which(t) is None for t in _NEEDED), reason="real programs are missing"
     ),
 ]
 
@@ -117,7 +117,7 @@ class Library:
     def _fill(self) -> None:
         xml = "<datafile><header><name>T</name></header>"
         for name, title in (("sf2", "Street Fighter II"), ("kof97", "KOF 97")):
-            rom = f"rom de {name}".encode()
+            rom = f"rom of {name}".encode()
             xml += (
                 f'<game name="{name}" sourcefile="cps/d.cpp"><description>{title}</description>'
                 f'<rom name="p.bin" size="{len(rom)}" crc="{zlib.crc32(rom):08x}"/></game>'
@@ -128,17 +128,17 @@ class Library:
                 zf.writestr("p.bin", rom)
         self.put("t.dat", xml + "</datafile>")
         # Nas pastas de saída, arquivos do usuário com os nomes que os steps gravam.
-        self.put("out/roms/sf2.zip", "meu sf2.zip editado")
+        self.put("out/roms/sf2.zip", "my sf2.zip, edited")
         self.put("out/roms/save.sav", "meu save")
-        self.put("out/dats/cps.dat", "meu DAT de cps")
-        self.put("out/dats/outro.dat", "<datafile><header><name>Meu</name></header></datafile>")
+        self.put("out/dats/cps.dat", "my DAT of cps")
+        self.put("out/dats/other.dat", "<datafile><header><name>Meu</name></header></datafile>")
         self.put(
             "out/roms/gamelist.xml",
             "<gameList><game><path>./sf2.zip</path><name>Meu</name></game></gameList>",
         )
-        self.put("launch/Jogo/autorun.sh", "# meu launcher")
-        self.put("launch/Jogo.desktop", "meu desktop")
-        self.put("ports/Jogo/jogo.sh", "#!/bin/sh")
+        self.put("launch/Game/autorun.sh", "# meu launcher")
+        self.put("launch/Game.desktop", "meu desktop")
+        self.put("ports/Game/game.sh", "#!/bin/sh")
         # Discos
         self.put("roms/psx/a.bin", bytes(range(256)) * 9 * 200 + b"\0" * (2352 * 200 - 460800))
         self.put(
@@ -147,21 +147,21 @@ class Library:
         )
         self.put("roms/psx/a.iso", b"I" * 2048 * 20)
         self.put("roms/ps2/b.iso", b"B" * 2048 * 300)
-        self.put("roms/ps2/ruim.cue", 'FILE "falta.bin" BINARY\n')
+        self.put("roms/ps2/bad.cue", 'FILE "missing.bin" BINARY\n')
         # Imagens
-        self.magick("-size", "60x80", "plasma:red-blue", to="img/psx/covers/capa.png")
-        self.magick("-size", "60x80", "plasma:tan-navy", to="img/psx/covers/foto.jpg")
+        self.magick("-size", "60x80", "plasma:red-blue", to="img/psx/covers/cover.png")
+        self.magick("-size", "60x80", "plasma:tan-navy", to="img/psx/covers/photo.jpg")
         self.magick("-size", "60x80", "plasma:gold-navy", to="img/psx/covers/par.png")
         self.magick("-size", "60x80", "plasma:lime-navy", to="img/psx/covers/par.jpg")
         self.magick("-size", "60x80", "plasma:pink-navy", to="img/psx/covers/par.webp")
         self.magick("-size", "90x40", "xc:none", "-fill", "#f00", "-draw", "circle 40,20 40,5",
                     to="img/psx/marquees/logo.png")  # fmt: skip
         self.magick("-size", "16x16", "pattern:checkerboard", to="img/psx/screenshots/px.png")
-        self.put("img/psx/covers/ruim.png", b"\x89PNG quebrado")
-        self.put("img/psx/covers/leia.txt", "minhas notas")
+        self.put("img/psx/covers/bad.png", b"\x89PNG quebrado")
+        self.put("img/psx/covers/leia.txt", "my notes")
         self.magick("-size", "50x50", "plasma:cyan-black", to="inbox/sf2.png")
         self.magick("-size", "50x50", "plasma:cyan-red", to="inbox/Street Fighter 2.png")
-        self.magick("-size", "50x50", "plasma:white-red", to="inbox/desconhecida.png")
+        self.magick("-size", "50x50", "plasma:white-red", to="inbox/unknown.png")
         self.magick("-size", "50x50", "plasma:blue-red", to="img/cps/kof97.png")
         # Vídeos
         for name, codec in (("a.avi", "mpeg4"), ("b.mp4", "mpeg4"), ("c.mkv", "libx264")):
@@ -171,12 +171,12 @@ class Library:
                 [shutil.which("ffmpeg") or "", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x48:d=1:r=5",
                  "-c:v", codec, str(path)], check=True,
             )  # fmt: skip
-        self.put("vid/ruim.mkv", "não é um vídeo")
+        self.put("vid/bad.mkv", "not a video")
         # Comparar pastas
-        self.put("cmp_a/x.rom", "igual")
-        self.put("cmp_b/x.rom", "igual")
-        self.put("cmp_a/y.rom", "de A")
-        self.put("cmp_b/y.rom", "de B")
+        self.put("cmp_a/x.rom", "same")
+        self.put("cmp_b/x.rom", "same")
+        self.put("cmp_a/y.rom", "from A")
+        self.put("cmp_b/y.rom", "from B")
 
     def _configure(self) -> None:
         exe = self.home / "upscayl-bin"
@@ -260,7 +260,7 @@ def test_every_step_in_sequence_loses_nothing_and_everything_goes_back(library: 
     before = snapshot(library.base)
     for round_ in (1, 2):  # a segunda vez pega o que só estraga ao repetir
         if round_ == 2:  # o usuário guarda algo dele numa pasta que o programa criou
-            library.put("launch/meu.txt", "minha anotação")
+            library.put("launch/meu.txt", "my note")
             before = {**before, **{"launch/meu.txt": _sha(library.base / "launch/meu.txt")}}
         for step in STEPS:
             done = library.run("--step", step)
@@ -268,7 +268,7 @@ def test_every_step_in_sequence_loses_nothing_and_everything_goes_back(library: 
             assert lost(before, library.base) == [], f"volta {round_}, step {step}: {done.stdout}"
     library.restore_all()
     after = snapshot(library.base)
-    wrong = {p: after.get(p, "sumiu") for p, d in before.items() if after.get(p) != d}
+    wrong = {p: after.get(p, "lost") for p, d in before.items() if after.get(p) != d}
     assert wrong == {}
 
 
@@ -319,12 +319,12 @@ def test_killed_at_any_moment_loses_nothing(tmp_path: Path, step: str, every: in
             env={**library.env, "KILL_AT": str(at), "KILL_BASE": str(library.base)},
             cwd=library.home, capture_output=True, timeout=170, check=False,
         )  # fmt: skip
-        assert lost(before, library.base) == [], f"operação {at}"
+        assert lost(before, library.base) == [], f"operation {at}"
         library.run("--step", step)  # a execução seguinte continua dali
-        assert lost(before, library.base) == [], f"operação {at}, na volta"
+        assert lost(before, library.base) == [], f"operation {at}, on the way back"
         library.restore_all()
         after = snapshot(library.base)
-        assert [p for p, d in before.items() if after.get(p) != d] == [], f"operação {at}"
+        assert [p for p, d in before.items() if after.get(p) != d] == [], f"operation {at}"
         if killed.returncode != -9:
             break
         at += every
@@ -347,10 +347,10 @@ def test_restore_killed_at_any_moment_loses_nothing(tmp_path: Path) -> None:
             env={**library.env, "KILL_AT": str(at), "KILL_BASE": str(library.base)},
             cwd=library.home, capture_output=True, timeout=170, check=False,
         ).returncode  # fmt: skip
-        assert lost(produced, library.base) == [], f"operação {at}"
+        assert lost(produced, library.base) == [], f"operation {at}"
         library.restore_all()
         after = snapshot(library.base)
-        assert [p for p, d in before.items() if after.get(p) != d] == [], f"operação {at}"
+        assert [p for p, d in before.items() if after.get(p) != d] == [], f"operation {at}"
         at += 5
     assert code == 0
     assert at > 6

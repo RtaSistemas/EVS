@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#guides)
 
-Set the folders in the Control Center: **Configurações** → **Comece aqui**. Set only the folders that you use. A step without its folder shows `falta: …` in the list, and you cannot select it by mistake with **Marcar os prontos**.
+Set the folders in the Control Center: **Settings** → **Start here**. Set only the folders that you use. A step without its folder shows `missing: …` in the list, and you cannot select it by mistake with **Select the ready steps**.
 
 A path that is not absolute starts from `global.base_dir`.
 

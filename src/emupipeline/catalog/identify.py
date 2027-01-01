@@ -281,7 +281,7 @@ def _read_zip(path: Path) -> FileReport:
                 if not info.is_dir()
             ]
     except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError) as exc:
-        return FileReport(kind="archive", error=f"zip ilegível: {exc}")
+        return FileReport(kind="archive", error=f"cannot read the zip: {exc}")
     return FileReport(kind="archive", members=members, hash_quality="header")
 
 
@@ -295,14 +295,14 @@ def seven_zip_binary() -> str | None:
 def _read_7z(path: Path) -> FileReport:
     binary = seven_zip_binary()
     if binary is None:
-        return FileReport(kind="archive", error="7-Zip não instalado (7z/7zz)")
+        return FileReport(kind="archive", error="7-Zip is not installed (7z/7zz)")
     try:
         result = run_program([binary, "l", "-slt", "-ba", str(path)], timeout=120)
     except subprocess.TimeoutExpired:
-        return FileReport(kind="archive", error="7z demorou demais para listar")
+        return FileReport(kind="archive", error="7z took too much time to list the files")
     if result.returncode != 0:
         tail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["?"]
-        return FileReport(kind="archive", error=f"7z falhou: {tail[0]}")
+        return FileReport(kind="archive", error=f"7z failed: {tail[0]}")
     return FileReport(
         kind="archive", members=parse_7z_listing(result.stdout), hash_quality="header"
     )
@@ -344,11 +344,11 @@ def _read_chd(path: Path) -> FileReport:
     with path.open("rb") as fh:
         header = fh.read(124)
     if len(header) < 16 or header[:8] != b"MComprHD":
-        return FileReport(kind="chd", error="não é um CHD (cabeçalho inválido)")
+        return FileReport(kind="chd", error="not a CHD (the header is not valid)")
     length, version = struct.unpack(">II", header[8:16])
     offset = _CHD_SHA1_OFFSET.get(version)
     if offset is None or len(header) < offset + 20 or length < offset + 20:
-        return FileReport(kind="chd", error=f"versão de CHD não suportada: {version}")
+        return FileReport(kind="chd", error=f"this CHD version is not supported: {version}")
     digest = header[offset : offset + 20]
     sha1 = None if digest == b"\0" * 20 else digest.hex()
     return FileReport(kind="chd", sha1=sha1, hash_quality="header" if sha1 else "none")

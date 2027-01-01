@@ -172,7 +172,7 @@ def config_factory(tmp_project: Path, monkeypatch: pytest.MonkeyPatch):
         from emupipeline.core import settings
         from emupipeline.core.config import load_config, set_config
 
-        settings.save(config, source="teste")
+        settings.save(config, source="test")
         app = load_config()
         set_config(app)
         return app
@@ -201,7 +201,7 @@ def _seed_settings(root: Path) -> None:
     from emupipeline.core import settings
 
     settings.save(
-        yaml.safe_load(_MINIMAL_CONFIG.format(base=root / "base")), source="máquina de teste"
+        yaml.safe_load(_MINIMAL_CONFIG.format(base=root / "base")), source="test computer"
     )
 
 
@@ -452,10 +452,10 @@ def _isolated_machine(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     import urllib.request
 
     def _no_network(*args: object, **kwargs: object) -> None:
-        raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
+        raise AssertionError(f"a test tried to use the network: {args[:1]}")
 
     def _no_network_opener(self: object, *args: object, **kwargs: object) -> None:
-        raise AssertionError(f"teste tentou acessar a rede: {args[:1]}")
+        raise AssertionError(f"a test tried to use the network: {args[:1]}")
 
     monkeypatch.setattr(urllib.request, "urlopen", _no_network)
     # tools.sources abre por um opener próprio (redirecionamento só HTTPS).
@@ -502,11 +502,11 @@ def browser_ready() -> None:
     if node_playwright():
         return
     reason = (
-        "Node + playwright + axe-core não instalados "
-        "(npm i -g playwright axe-core && npx playwright install chromium)"
+        "Node + playwright + axe-core are not installed (npm i -g playwright axe-core && npx "
+        "playwright install chromium)"
     )
     if os.environ.get("EMUPIPELINE_REQUIRE_BROWSER") == "1":
-        pytest.fail(f"{reason}; EMUPIPELINE_REQUIRE_BROWSER=1 exige o navegador")
+        pytest.fail(f"{reason}; EMUPIPELINE_REQUIRE_BROWSER=1 makes the browser mandatory")
     pytest.skip(reason)
 
 

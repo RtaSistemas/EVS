@@ -121,31 +121,32 @@ _DOLPHIN_CONTAINERS = (b"WBFS", bytes.fromhex("01c00bb1"))
 class RomCompressor(WholeRunStep):
     meta = StepMeta(
         id="compress_roms",
-        label="Comprimir ROMs (CHD/RVZ/CSO)",
+        label="Compress ROMs (CHD/RVZ/CSO)",
         group="ROMs & DATs",
         description=(
-            "Converte ROMs para formatos comprimidos por sistema: "
-            "CHD (PS1/PS2/Dreamcast…), RVZ (GameCube/Wii), CSO (PSP)."
+            "Converts ROMs to the compressed format of each system: CHD "
+            "(PS1/PS2/Dreamcast…), RVZ (GameCube/Wii), CSO (PSP)."
         ),
         pipeline_order=25,
         destructive=True,
         needs=("paths.input_roms",),
         after=(
-            After("validate_roms", "o DAT lista os discos originais, não os comprimidos"),
-            After("rom_manager", "o DAT lista os discos originais, não os comprimidos"),
+            After("validate_roms", "the DAT lists the original discs, not the compressed files"),
+            After("rom_manager", "the DAT lists the original discs, not the compressed files"),
         ),
     )
     default_skip_hints = {
         "skipped_exists": (
-            "o comprimido já existe. Para conferir e refazer os ruins: --reverify. Se ele é de "
-            "outro disco com o mesmo nome, renomeie este. Os originais ficam: "
-            "delete_original só vale para o que for comprimido na própria execução"
+            "the compressed file exists. To check it and make the bad ones again: "
+            "--reverify. If it is from a different disc with the same name, change the name "
+            "of this one. The originals stay: delete_original is only for files that this "
+            "run compresses"
         ),
     }
     default_stat_labels = {
-        "skipped_bad_disc": "não são discos inteiros (vazio, cortado, sem faixa, BIOS…)",
-        "skipped_unsupported": "formatos que o chdman não lê (pulados)",
-        "playlists_updated": "listas de discos (.m3u) atualizadas",
+        "skipped_bad_disc": "not complete discs (empty, cut, no track, BIOS…)",
+        "skipped_unsupported": "formats that chdman does not read (skipped)",
+        "playlists_updated": "lists of discs (.m3u) updated",
     }
 
     def __init__(
@@ -176,8 +177,8 @@ class RomCompressor(WholeRunStep):
         for fmt, systems in sorted(blocked.items()):
             self.update_stat("skipped_no_bin", len(systems))
             self.logger.error(
-                f"{len(systems)} ROM(s) em {', '.join(sorted(set(systems)))} precisam do "
-                f"{bin_names[fmt]}; nada foi comprimido. {missing_tool(bin_names[fmt])}"
+                f"{len(systems)} ROM(s) in {', '.join(sorted(set(systems)))} need "
+                f"{bin_names[fmt]}; nothing was compressed. {missing_tool(bin_names[fmt])}"
             )
         return bool(blocked)
 
@@ -185,9 +186,9 @@ class RomCompressor(WholeRunStep):
         """Discos soltos na raiz: sem a pasta do sistema, não dá para saber o formato."""
         loose = [p.name for p in self.walk(root, recursive=False) if p.suffix.lower() in _DISC_EXTS]
         if loose:
-            more = f" e mais {len(loose) - _NAMES}" if len(loose) > _NAMES else ""
+            more = f" and {len(loose) - _NAMES} more" if len(loose) > _NAMES else ""
             self.notes.append(
-                f"Soltos em {root}, fora da pasta do sistema (psx, gc…), não comprimidos: "
+                f"Loose in {root}, not in the folder of a system (psx, gc…), not compressed: "
                 f"{', '.join(loose[:_NAMES])}{more}"
             )
 
@@ -198,8 +199,8 @@ class RomCompressor(WholeRunStep):
         if not ignored:
             return
         kinds = ", ".join(f"{n} {ext}" for ext, n in sorted(ignored.items()))
-        hint = " (extraia os compactados antes)" if _ARCHIVES & set(ignored) else ""
-        self.notes.append(f"{system}: não comprimidos por este step: {kinds}{hint}")
+        hint = " (extract the archives first)" if _ARCHIVES & set(ignored) else ""
+        self.notes.append(f"{system}: not compressed by this step: {kinds}{hint}")
 
     def run(self, **kwargs: Any) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         self._start_step_metrics()
@@ -212,7 +213,7 @@ class RomCompressor(WholeRunStep):
         verify_level = str(getattr(compress_cfg, "verify_level", "basic"))
         reverify = reverify_requested()
 
-        input_roms = self._resolve_dir(self.config.get("paths", "input_roms"), "Diretório de ROMs")
+        input_roms = self._resolve_dir(self.config.get("paths", "input_roms"), "Folder of ROMs")
         if input_roms is None:
             return
 
@@ -240,7 +241,7 @@ class RomCompressor(WholeRunStep):
             if system not in _SYSTEM_MAP:
                 discs = sum(f.suffix.lower() in _DISC_EXTS for f in self.walk(sys_dir))
                 if discs:
-                    unknown.append(f"{sys_dir.name} ({discs} imagem(ns) de disco)")
+                    unknown.append(f"{sys_dir.name} ({discs} disc image(s))")
                 continue
 
             fmt, src_exts = _SYSTEM_MAP[system]
@@ -270,7 +271,7 @@ class RomCompressor(WholeRunStep):
                     self.update_stat("skipped_unsupported")
                     continue
                 if rom_file.suffix.lower() not in src_exts:
-                    ignored[rom_file.suffix.lower() or "sem extensão"] += 1
+                    ignored[rom_file.suffix.lower() or "no extension"] += 1
                     continue
                 # BIN com CUE de mesmo nome: será processado pelo CUE
                 if rom_file.suffix.lower() == ".bin" and rom_file.with_suffix(".cue").exists():
@@ -282,13 +283,13 @@ class RomCompressor(WholeRunStep):
             self._note_formats(sys_dir.name, ignored)
             if unreadable:
                 self.logger.warning(
-                    f"{system_name}: {unreadable} imagem(ns) em formato que o chdman não lê "
-                    f"({', '.join(sorted(_CHD_UNREADABLE))}); puladas. Converta para CUE/BIN "
-                    "ou GDI."
+                    f"{system_name}: {unreadable} image(s) in a format that chdman does not "
+                    f"read ({', '.join(sorted(_CHD_UNREADABLE))}); skipped. Convert them to "
+                    "CUE/BIN or GDI."
                 )
 
         if unknown:
-            self.logger.warning(f"Sem formato para comprimir: {', '.join(unknown)}")
+            self.logger.warning(f"No format to compress: {', '.join(unknown)}")
 
         self._note_ignored(input_roms, Counter(), folders)
         # a.iso e a.cue dariam no mesmo a.chd: só um vai, e o outro é citado.
@@ -302,7 +303,7 @@ class RomCompressor(WholeRunStep):
             return
 
         if not work:
-            self.logger.info("Nenhuma ROM para comprimir.")
+            self.logger.info("There are no ROMs to compress.")
             self._log_notes(logging.WARNING)
             self._update_playlists(playlists, {})
             self._finish_step_metrics()
@@ -323,10 +324,12 @@ class RomCompressor(WholeRunStep):
                     continue
                 checked = verify.disc_image(fmt, dest, rom_file, level=verify_level)
                 if checked:
-                    self.record_file(rom_file, "skipped_exists", detail=f"conferido: {checked}")
+                    self.record_file(rom_file, "skipped_exists", detail=f"checked: {checked}")
                     continue
-                self.logger.warning(f"{dest.name} falhou na conferência ({checked}); refazendo.")
-                self.discard(dest, reason=f"falhou na conferência: {checked}")
+                self.logger.warning(
+                    f"{dest.name} did not pass the check ({checked}); it is made again."
+                )
+                self.discard(dest, reason=f"did not pass the check: {checked}")
                 self.update_stat("reverified_bad")
 
             # Antes do programa: o chdman gira para sempre em vários destes, e três erros
@@ -334,7 +337,7 @@ class RomCompressor(WholeRunStep):
             dvd = system_for_folder(system_name, aliases) in _DVD_ISO_SYSTEMS
             broken = _disc_problem(rom_file, fmt, dvd=dvd)
             if broken:
-                self.logger.warning(f"{rom_file.name}: {broken}. Pulado; nada foi alterado.")
+                self.logger.warning(f"{rom_file.name}: {broken}. Skipped; nothing was changed.")
                 self.record_file(rom_file, "skipped_bad_disc", detail=broken)
                 continue
 
@@ -343,7 +346,7 @@ class RomCompressor(WholeRunStep):
                     action=f"compress_{fmt}",
                     source=str(rom_file),
                     dest=str(dest),
-                    reason=f"sistema={system_name}",
+                    reason=f"system={system_name}",
                 )
                 self.record_file(rom_file, "audit_recorded")
                 continue
@@ -381,13 +384,13 @@ class RomCompressor(WholeRunStep):
             seconds = time.monotonic() - start
             if failure is not None:
                 partial.unlink(missing_ok=True)
-                self.logger.error(f"{rom_file.name}: {failure}. O original foi mantido.")
+                self.logger.error(f"{rom_file.name}: {failure}. The original was kept.")
                 self.record_file(rom_file, "error", seconds=seconds, detail=failure)
                 continue
             partial.replace(dest)
             after = dest.stat().st_size
             self.logger.info(
-                f"{rom_file.name}: {size_change(before, after)} em {human_duration(seconds)}"
+                f"{rom_file.name}: {size_change(before, after)} in {human_duration(seconds)}"
             )
             self.record_file(
                 rom_file,
@@ -427,36 +430,38 @@ class RomCompressor(WholeRunStep):
                     self._audit_record(
                         action="update_playlist",
                         source=str(playlist),
-                        reason="os discos citados foram comprimidos",
+                        reason="the discs in the list were compressed",
                     )
                     continue
                 if self._mode == ExecutionMode.DRY_RUN:
-                    self.logger.info(f"[DRY] Lista de discos: {playlist.name} citaria os novos")
+                    self.logger.info(
+                        f"[DRY] List of discs: {playlist.name} would point to the new files"
+                    )
                     continue
                 self.replace_in_place(
                     playlist,
                     playlist,
                     lambda tmp, data=new: tmp.write_bytes(data),  # type: ignore[misc]  # — data fixa o valor desta volta
-                    reason="a lista cita os discos comprimidos",
+                    reason="the list points to the compressed discs",
                 )
             except (OSError, TrashError) as exc:
                 self.update_stat("error")
-                self.logger.error(f"{playlist.name}: a lista de discos não foi atualizada: {exc}")
+                self.logger.error(f"{playlist.name}: the list of discs was not updated: {exc}")
                 continue
             self.update_stat("playlists_updated")
-            self.logger.info(f"Lista de discos atualizada: {playlist.name}")
+            self.logger.info(f"List of discs updated: {playlist.name}")
 
     def _check_output(
         self, success: bool, fmt: str, partial: Path, src: Path, level: str
     ) -> str | None:
         """None se a saída parcial está boa; senão, o motivo (o original fica)."""
         if not success:
-            return f"a compressão para {fmt.upper()} falhou"
+            return f"the compression to {fmt.upper()} failed"
         if not partial.exists() or partial.stat().st_size == 0:
-            return "a ferramenta terminou sem erro, mas não gerou o arquivo"
+            return "the tool stopped without an error, but did not make the file"
         checked = verify.disc_image(fmt, partial, src, level=level)
         if not checked:
-            return f"a saída não passou na conferência: {checked}"
+            return f"the output did not pass the check: {checked}"
         return None
 
     # ------------------------------------------------------------------
@@ -482,7 +487,7 @@ class RomCompressor(WholeRunStep):
             if cmd is None:
                 return False
 
-            self.logger.info(f"Comprimindo [{fmt.upper()}]: {src.name}")
+            self.logger.info(f"Compressing [{fmt.upper()}]: {src.name}")
             if fmt != "rvz":
                 return self._run_tool(cmd, src, dest)
             with verify.dolphin_user_dir() as user:
@@ -549,7 +554,7 @@ class RomCompressor(WholeRunStep):
                 return [bin_path, "--format=zso", str(src), "-o", str(dest)]
             return [bin_path, str(src), "-o", str(dest)]
 
-        self.logger.error(f"Formato de compressão desconhecido: {fmt}")
+        self.logger.error(f"Unknown compression format: {fmt}")
         return None
 
     def _companions(self, src: Path) -> list[Path]:
@@ -566,13 +571,13 @@ class RomCompressor(WholeRunStep):
         """
         Guarda na pasta de originais o original e companions (BINs de um CUE, tracks de um GDI).
         """
-        reason = f"comprimido em {dest.name}" if dest is not None else "comprimido"
+        reason = f"compressed to {dest.name}" if dest is not None else "compressed"
         for f in self._companions(src):
             try:
                 self.discard(f, reason=reason)
-                self.logger.debug(f"Original guardado: {f.name}")
+                self.logger.debug(f"Original kept: {f.name}")
             except (OSError, TrashError) as exc:
-                self.logger.warning(f"Não foi possível descartar {f.name}: {exc}")
+                self.logger.warning(f"Cannot move {f.name} to the kept files: {exc}")
 
 
 def _updated_playlist(data: bytes, folder: Path, leaving: dict[Path, Path]) -> bytes:
@@ -603,17 +608,17 @@ def _disc_problem(path: Path, fmt: str, *, dvd: bool) -> str:
     try:
         size = path.stat().st_size
         if size == 0:
-            return "está vazio"
+            return "is empty"
         suffix = path.suffix.lower()
         if suffix in (".cue", ".gdi", ".bin"):
             return _loose_bin_problem(path) if suffix == ".bin" else _sheet_problem(path)
         if fmt == "rvz":
             return _dolphin_problem(path)
     except OSError as exc:
-        return f"não consegui ler: {exc}"
+        return f"cannot read it: {exc}"
     sectors = (_SECTOR,) if dvd else _CD_SECTORS
     if all(size % sector for sector in sectors):
-        return "o tamanho não fecha setores inteiros (cortado, ou não é uma ISO)"
+        return "the size is not a full number of sectors (cut, or not an ISO)"
     return ""
 
 
@@ -627,17 +632,17 @@ def _dolphin_problem(path: Path) -> str:
         return ""
     if head.startswith(_DOLPHIN_CONTAINERS):
         return ""
-    return "não é um disco de GameCube nem de Wii"
+    return "not a GameCube or Wii disc"
 
 
 def _loose_bin_problem(path: Path) -> str:
     """Por que um .bin sem .cue não pode virar disco, ou vazio."""
     if re.search(r"\(Track \d+\)", path.name, re.IGNORECASE):
-        return "é uma faixa, e o .cue do disco não está na pasta"
+        return "it is a track, and the .cue of the disc is not in the folder"
     if '"' in path.name:
-        return "o nome tem aspas, que um .cue não aceita; renomeie"
+        return "the name has quotation marks, and a .cue does not accept them; change the name"
     if _bin_track(path) is None:
-        return "não é a imagem de um disco (BIOS?), ou está cortado"
+        return "not the image of a disc (BIOS?), or cut"
     return ""
 
 
@@ -706,18 +711,18 @@ def _sheet_problem(sheet: Path) -> str:
     """Por que o CUE/GDI não pode ser comprimido (faixa que não está na pasta), ou vazio."""
     lines, cited = _read_sheet(sheet)
     if not cited:
-        return "não cita nenhuma faixa (arquivo estragado?)"
+        return "names no track (damaged file?)"
     if sheet.suffix.lower() == ".cue" and not any(
         line.split()[:1] == ["TRACK"] for line in (raw.upper() for raw in lines)
     ):
-        return "não tem nenhuma linha TRACK (arquivo estragado?)"
+        return "has no TRACK line (damaged file?)"
     found = {name: _find_track(sheet.parent, name) for _, _, name in cited}
     missing = [readable(name) for name, track in found.items() if track is None]
     if missing:
-        return f"cita {', '.join(missing[:_NAMES])}, que não está na pasta"
+        return f"names {', '.join(missing[:_NAMES])}, which is not in the folder"
     empty = [track.name for track in found.values() if track and track.stat().st_size == 0]
     if empty:
-        return f"cita {', '.join(empty[:_NAMES])}, que está vazio"
+        return f"names {', '.join(empty[:_NAMES])}, which is empty"
     return ""
 
 

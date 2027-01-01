@@ -15,11 +15,11 @@ if TYPE_CHECKING:
 BASH = shutil.which("bash")
 
 
-@pytest.mark.skipif(BASH is None, reason="bash não instalado")
+@pytest.mark.skipif(BASH is None, reason="bash is not installed")
 def test_autorun_runs_the_game_and_nothing_else(config_factory: Any, tmp_project: Path) -> None:
     """Pasta `Jogo $(touch PWNED) "x"`: o jogo roda a partir da pasta dele, e nada mais."""
     ports = tmp_project / "ports"
-    game = ports / 'Jogo $(touch PWNED) "x"'
+    game = ports / 'Game $(touch PWNED) "x"'
     game.mkdir(parents=True)
     exe = game / "mygame"
     exe.write_text('#!/bin/bash\ntouch "$PWD/ran"\n', encoding="utf-8")
@@ -40,15 +40,15 @@ def test_autorun_runs_the_game_and_nothing_else(config_factory: Any, tmp_project
     assert not list(tmp_project.rglob("PWNED"))  # o $(…) do nome não foi executado
 
 
-@pytest.mark.skipif(BASH is None, reason="bash não instalado")
+@pytest.mark.skipif(BASH is None, reason="bash is not installed")
 def test_the_exec_line_works_as_es_de_reads_it(config_factory: Any, tmp_project: Path) -> None:
     """O ES-DE entrega o Exec= ao shell sem desfazer o escape: o `comando` do nome rodava."""
     ports = tmp_project / "ports"
-    names = ["Jogo `touch PWNED`", "Preço $HOME", 'Diga "oi"', "barra\\n", "100%_Ação & Cia (2)"]
+    names = ["Game `touch PWNED`", "Price $HOME", 'Diga "oi"', "slash\\n", ("100%_Éclair & Co (2)")]
     for name in names:
         (ports / name).mkdir(parents=True)
         # Sem permissão de execução, como sai de um zip.
-        (ports / name / "jogo.sh").write_text("#!/bin/bash\ntouch ran\n", encoding="utf-8")
+        (ports / name / "game.sh").write_text("#!/bin/bash\ntouch ran\n", encoding="utf-8")
     out = tmp_project / "output" / "ports_launchers"
     config_factory({"ports": {"source_dir": str(ports), "output_dir": str(out)}})
     from emupipeline.steps.step_ports import PortsAutomator

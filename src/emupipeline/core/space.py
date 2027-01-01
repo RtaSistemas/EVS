@@ -54,8 +54,8 @@ def disk_full(exc: BaseException) -> str | None:
     if not full:
         return None
     return (
-        f"disco cheio (ou com defeito): {exc}. Libere espaço; os originais antigos saem com "
-        "emupipeline trash purge"
+        f"the disk is full (or defective): {exc}. Make disk space free; emupipeline trash "
+        "purge deletes the old kept files"
     )
 
 
@@ -86,10 +86,10 @@ def _check(folder: Path, need: int, others: int) -> None:
     """Levanta NotEnoughSpace se `need` mais o reservado por `others` tira a reserva."""
     free = free_bytes(folder)
     if free - others - need < RESERVE:
-        held = f" ({human_size(others)} já reservados por outras gravações)" if others else ""
+        held = f" ({human_size(others)} already reserved for other files)" if others else ""
         raise NotEnoughSpace(
-            f"sem espaço: precisa de {human_size(need)} (mais {human_size(RESERVE)} de "
-            f"reserva) e há {human_size(free)} livres em {folder}{held}"
+            f"no disk space: {human_size(need)} necessary (plus a reserve of "
+            f"{human_size(RESERVE)}) and {human_size(free)} free in {folder}{held}"
         )
 
 

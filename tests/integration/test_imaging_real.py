@@ -24,7 +24,7 @@ def _real_magick(config_factory: Any) -> None:
     try:
         imaging.run_magick(["-version"])
     except imaging.ImagingError as exc:
-        pytest.fail(f"ImageMagick real é obrigatório nos testes de integração: {exc}")
+        pytest.fail(f"The integration tests need the real ImageMagick: {exc}")
 
 
 def _copy(name: str, dest: Path) -> Path:
@@ -56,7 +56,7 @@ class TestDecode:
 
     def test_brackets_in_the_name_are_part_of_the_name(self, tmp_path: Path) -> None:
         """'Jogo (USA) [!].png' é comum em ROM sets; não pode virar seleção de quadro."""
-        img = _copy("valid.png", tmp_path / "Jogo (USA) [!].png")
+        img = _copy("valid.png", tmp_path / "Game (USA) [!].png")
         assert imaging.decode_check(img)
 
 
@@ -85,7 +85,7 @@ class TestConvert:
         out = tmp_path / "b.tmp"
         from emupipeline.core import presets
 
-        imaging.apply(src, out, presets.resolve("nitidez_upscale"), fmt="png")
+        imaging.apply(src, out, presets.resolve("sharpen_upscaled"), fmt="png")
         assert imaging.decode_check(out)
 
 

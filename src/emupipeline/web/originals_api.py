@@ -57,14 +57,14 @@ def restore(
     try:
         result = trash.restore(base_dir, run_id, dry_run=dry_run, replace_existing=replace_existing)
     except trash.TrashError as exc:
-        missing = "não encontrada" in str(exc)
+        missing = "Cannot find the run" in str(exc)
         return (404 if missing else 400), {"detail": str(exc)}
     except runlock.RunInProgress as exc:
         return 409, {"detail": str(exc)}
     except StateError as exc:
         return 500, {"detail": str(exc)}
     except OSError as exc:
-        return 500, {"detail": f"Erro de disco ao restaurar: {exc}"}
+        return 500, {"detail": f"Disk error in the restore: {exc}"}
     return 200, {**asdict(result), "dry_run": dry_run}
 
 
@@ -73,7 +73,7 @@ def purge(
 ) -> tuple[int, dict[str, Any]]:
     """Apaga de vez as execuções com mais de N dias. Zero dia exige `everything`."""
     if older_than_days <= 0 and not everything:
-        return 422, {"detail": "Para apagar tudo, confirme (everything)."}
+        return 422, {"detail": "To delete all of them, confirm (everything)."}
     try:
         runs = trash.purge(base_dir, older_than_days=older_than_days, dry_run=dry_run)
     except trash.TrashError as exc:

@@ -42,25 +42,27 @@ def resolve_user_path(base: Path, raw: str | Path) -> Path:
     return p.resolve()
 
 
-def ensure_not_root(target: Path, *, key: str = "caminho") -> Path:
+def ensure_not_root(target: Path, *, key: str = "path") -> Path:
     """Recusa `/` e a pasta home (depois de resolver links)."""
     resolved = Path(target).expanduser().resolve()
     if resolved == Path(resolved.anchor):
-        raise UnsafePathError(key, str(target), "é a raiz do sistema de arquivos")
+        raise UnsafePathError(key, str(target), "is the root of the file system")
     if resolved == Path.home().resolve():
-        raise UnsafePathError(key, str(target), "é a sua pasta home inteira")
+        raise UnsafePathError(key, str(target), "is your full home folder")
     return resolved
 
 
-def ensure_within(base: Path, target: Path, *, key: str = "caminho") -> Path:
+def ensure_within(base: Path, target: Path, *, key: str = "path") -> Path:
     """Recusa `target` fora de `base` ou igual a `base` (depois de resolver links)."""
     resolved = ensure_not_root(target, key=key)
     base_resolved = Path(base).expanduser().resolve()
     if resolved == base_resolved:
-        raise UnsafePathError(key, str(target), f"é a própria pasta base ({base_resolved})")
+        raise UnsafePathError(key, str(target), f"is the base folder ({base_resolved})")
     if base_resolved not in resolved.parents:
         raise UnsafePathError(
-            key, str(target), f"fica fora da pasta base ({base_resolved}); o step apaga esta pasta"
+            key,
+            str(target),
+            (f"is not in the base folder ({base_resolved}); the step deletes this folder"),
         )
     return resolved
 

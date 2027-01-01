@@ -33,7 +33,7 @@ class TestConnect:
         conn.close()
 
     def test_missing_file_without_create(self, tmp_path: Path) -> None:
-        with pytest.raises(CatalogError, match="não encontrado"):
+        with pytest.raises(CatalogError, match="Cannot find"):
             connect(tmp_path / "nope.db", create=False)
 
     def test_foreign_sqlite_is_refused(self, tmp_path: Path) -> None:
@@ -42,7 +42,7 @@ class TestConnect:
         other.execute("CREATE TABLE x (a)")
         other.commit()
         other.close()
-        with pytest.raises(CatalogError, match="não é um catálogo"):
+        with pytest.raises(CatalogError, match="not an EmuPipeline catalog"):
             connect(path)
 
     def test_newer_schema_is_refused(self, tmp_path: Path) -> None:
@@ -51,7 +51,7 @@ class TestConnect:
         raw = sqlite3.connect(path)
         raw.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
         raw.close()
-        with pytest.raises(CatalogError, match="mais nova"):
+        with pytest.raises(CatalogError, match="newer"):
             connect(path)
 
     def test_group_links_use_an_index(self, conn) -> None:
@@ -79,7 +79,7 @@ class TestConnect:
 
     def test_not_sqlite(self, tmp_path: Path) -> None:
         path = tmp_path / "text.db"
-        path.write_text("isto não é um banco " * 50, encoding="utf-8")
+        path.write_text("this is not a database " * 50, encoding="utf-8")
         with pytest.raises(CatalogError, match="SQLite"):
             connect(path)
 

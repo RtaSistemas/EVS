@@ -53,45 +53,47 @@ _LICENSE = re.compile(r"(.+?) \((.+) license\)")  # "Capcom (Romstar license)"
 class MetadataGenerator(WholeRunStep):
     meta = StepMeta(
         id="generate_metadata",
-        label="Gerar gamelist.xml",
-        group="Vídeo & Metadados",
-        description="Gera gamelist.xml com metadados para EmulationStation.",
+        label="Make gamelist.xml",
+        group="Videos & Metadata",
+        description="Makes gamelist.xml with metadata for EmulationStation.",
         requires_dat=True,
         pipeline_order=90,
         destructive=True,
         needs=("paths.dat_file",),
         after=(
-            After("rom_manager", "o gamelist lista as ROMs que esse step coloca"),
+            After(
+                "rom_manager", ("the game list shows the ROMs that this step puts in the folder")
+            ),
             After(
                 "organize_images",
-                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+                "the game list names the media files as they are when the step runs",
             ),
             After(
                 "upscale_images",
-                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+                "the game list names the media files as they are when the step runs",
             ),
             After(
                 "image_presets",
-                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+                "the game list names the media files as they are when the step runs",
             ),
             After(
                 "image_normalize",
-                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+                "the game list names the media files as they are when the step runs",
             ),
             After(
                 "convert_webp",
-                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+                "the game list names the media files as they are when the step runs",
             ),
             After(
                 "optimize_videos",
-                "o gamelist cita os arquivos de mídia como estão na hora em que é gerado",
+                "the game list names the media files as they are when the step runs",
             ),
         ),
     )
 
     default_stat_labels = {
-        "entries": "jogos na lista",
-        "kept_texts": "com textos seus mantidos",
+        "entries": "games in the list",
+        "kept_texts": "with your texts kept",
     }
 
     def __init__(
@@ -108,10 +110,11 @@ class MetadataGenerator(WholeRunStep):
         self._log_notes()
         if unknown:
             self.logger.warning(
-                f"{len(unknown)} zip(s) fora do DAT não entram no gamelist.xml: {_few(unknown)}"
+                f"{len(unknown)} zip(s) that are not in the DAT do not go into gamelist.xml: "
+                f"{_few(unknown)}"
             )
         if bios:
-            self.logger.info(f"{len(bios)} BIOS fora da lista (não são jogos): {_few(bios)}")
+            self.logger.info(f"{len(bios)} BIOS not in the list (they are not games): {_few(bios)}")
 
     def run(self, dat: DatMaster | None = None, **kwargs: Any) -> None:
         if not self._resolve_dat(dat) or (
@@ -124,8 +127,9 @@ class MetadataGenerator(WholeRunStep):
         if self._mode != ExecutionMode.NORMAL and not roms_dir.exists():
             # A primeira simulação do pipeline: nada foi criado ainda, e isso não é erro.
             self.logger.warning(
-                f"{roms_dir} ainda não existe: “Organizar ROMs” cria essa pasta na execução real. "
-                "Só depois dá para dizer quais jogos entram no gamelist.xml."
+                f"{roms_dir} does not exist yet: “Organize ROMs” makes this folder in the "
+                "real run. Only after that is it possible to know which games go into "
+                "gamelist.xml."
             )
             return
         root, legacy = self._games(roms_dir, xml_out)
@@ -140,14 +144,15 @@ class MetadataGenerator(WholeRunStep):
             except (ET.ParseError, OSError) as exc:
                 self.update_stat("error")
                 self.logger.error(
-                    f"{xml_out} não é um gamelist que dá para ler ({exc}). Não mexi nele: pode "
-                    "ter os seus favoritos. Conserte o arquivo, ou tire-o da pasta, e rode de novo."
+                    f"{xml_out} is not a gamelist that can be read ({exc}). It was not "
+                    "changed, because it can contain your favorites. Repair the file, or "
+                    "move it out of the folder, then run again."
                 )
                 return
             added = self._merge_existing(root, old_root, (roms_dir, xml_out.parent), legacy)
         data = _gamelist_bytes([*outside, root])
         same = xml_out.is_file() and xml_out.read_bytes() == data
-        summary = f"{count} jogos ({added} novo(s))"
+        summary = f"{count} games ({added} new)"
 
         if self._mode == ExecutionMode.AUDIT:
             if not same:
@@ -162,9 +167,9 @@ class MetadataGenerator(WholeRunStep):
 
         if self._mode == ExecutionMode.DRY_RUN:
             self.logger.info(
-                f"[DRY] gamelist.xml já está atualizado: {count} jogos ({xml_out})"
+                f"[DRY] gamelist.xml is up to date: {count} games ({xml_out})"
                 if same
-                else f"[DRY] Gravaria o gamelist.xml com {summary} → {xml_out}"
+                else f"[DRY] Would write gamelist.xml with {summary} → {xml_out}"
             )
             return
 
@@ -172,14 +177,14 @@ class MetadataGenerator(WholeRunStep):
         self.update_stat("entries", count)
         if same:
             # Nada mudou: não regrava nem guarda outra cópia igual nos originais.
-            self.logger.info(f"gamelist.xml já atualizado: {count} jogos ({xml_out})")
+            self.logger.info(f"gamelist.xml is up to date: {count} games ({xml_out})")
             return
         with atomic_write(
             xml_out,
-            discard_existing=lambda old: self.discard(old, reason="gamelist.xml gerado de novo"),
+            discard_existing=lambda old: self.discard(old, reason="gamelist.xml was made again"),
         ) as tmp:
             tmp.write_bytes(data)
-        self.logger.info(f"gamelist.xml gerado: {summary} → {xml_out}")
+        self.logger.info(f"gamelist.xml made: {summary} → {xml_out}")
 
     def _games(self, roms_dir: Path, xml_out: Path) -> tuple[ET.Element, dict[str, str]]:
         """
@@ -207,8 +212,8 @@ class MetadataGenerator(WholeRunStep):
             if not _is_utf8(entry):
                 self.update_stat("error")
                 self.logger.error(
-                    f"{entry!r}: o nome da pasta não está em UTF-8 e não cabe no gamelist.xml. "
-                    "Renomeie a pasta e rode de novo."
+                    f"{entry!r}: the folder name is not in UTF-8 and cannot go into "
+                    "gamelist.xml. Change the name of the folder and run again."
                 )
                 continue
             for old_base in (roms_dir.parent, xml_out.parent):
@@ -264,8 +269,8 @@ class MetadataGenerator(WholeRunStep):
         if kept:
             self.update_stat("kept_texts", kept)
             self.logger.info(
-                f"{kept} jogo(s) com textos ou imagem que já estavam no gamelist.xml "
-                "(diferentes dos do DAT). Para usar os do DAT, apague o campo."
+                f"{kept} game(s) with texts or a picture that were in gamelist.xml already "
+                "(different from the DAT). To use those of the DAT, delete the field."
             )
         return len(generated) - len(known)
 
@@ -274,12 +279,13 @@ class MetadataGenerator(WholeRunStep):
         if catver is None:
             return {}
         if not catver.is_file():
-            self.logger.warning(f"catver.ini não existe: {catver}. Os jogos ficam sem gênero.")
+            self.logger.warning(f"catver.ini does not exist: {catver}. The games have no category.")
             return {}
         genres = self._load_catver(catver)
         if not genres:
             self.logger.warning(
-                f"{catver}: nenhum gênero na seção [Category]. Os jogos ficam sem gênero."
+                f"{catver}: there are no categories in the section [Category]. The games have "
+                "no category."
             )
         return genres
 
@@ -302,7 +308,7 @@ class MetadataGenerator(WholeRunStep):
 
 def _few(names: list[str]) -> str:
     """Os primeiros nomes e quantos faltam."""
-    more = f" e mais {len(names) - _NAMES}" if len(names) > _NAMES else ""
+    more = f" and {len(names) - _NAMES} more" if len(names) > _NAMES else ""
     return f"{', '.join(names[:_NAMES])}{more}"
 
 
@@ -366,13 +372,13 @@ def _read_gamelist(data: bytes) -> tuple[ET.Element, list[ET.Element]]:
     except UnicodeDecodeError:  # outra codificação, dita na declaração: o expat a lê
         root = ET.fromstring(data)  # noqa: S314 — arquivo local do usuário; o expat não resolve entidades externas (Python >= 3.7.1)
         if root.tag != "gameList":
-            raise ET.ParseError("não tem <gameList>") from None
+            raise ET.ParseError("has no <gameList>") from None
         return root, []
     body = re.sub(r"^\s*<\?xml.*?\?>", "", text, count=1, flags=re.DOTALL)
     doc = ET.fromstring(f"<doc>{body}</doc>")  # noqa: S314 — arquivo local do usuário; o expat não resolve entidades externas (Python >= 3.7.1)
     games = doc.find("gameList")
     if games is None:
-        raise ET.ParseError("não tem <gameList>")
+        raise ET.ParseError("has no <gameList>")
     return games, [e for e in doc if e is not games]
 
 

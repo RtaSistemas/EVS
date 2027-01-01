@@ -38,16 +38,16 @@ def register(cls: type) -> type:
     """
     meta = getattr(cls, "meta", None)
     if meta is None:
-        raise TypeError(f"{cls.__name__} não tem atributo `meta` (StepMeta).")
+        raise TypeError(f"{cls.__name__} has no `meta` attribute (StepMeta).")
 
     step_id: str = meta.id
     if step_id in _REGISTRY:
         existing = _REGISTRY[step_id]
         if existing is not cls:
             raise ValueError(
-                f"Step ID duplicado: '{step_id}'.\n"
-                f"  Já registrado: {existing.__module__}.{existing.__name__}\n"
-                f"  Conflito com:  {cls.__module__}.{cls.__name__}"
+                f"Duplicate step ID: '{step_id}'.\n  Registered: "
+                f"{existing.__module__}.{existing.__name__}\n  Conflict with: "
+                f"{cls.__module__}.{cls.__name__}"
             )
     _REGISTRY[step_id] = cls
     return cls
@@ -69,7 +69,7 @@ def autodiscover() -> None:
         try:
             importlib.import_module(f"emupipeline.steps.{info.name}")
         except Exception as exc:  # noqa: BLE001 — plugin quebrado nunca derruba o programa
-            _log.warning(f"Falha ao carregar step '{info.name}': {exc}")
+            _log.warning(f"Cannot load the step '{info.name}': {exc}")
 
     _discovered = True
 
@@ -80,16 +80,16 @@ def autodiscover() -> None:
             try:
                 ep.load()
             except Exception as exc:  # noqa: BLE001 — plugin quebrado nunca derruba o programa
-                _log.warning(f"Falha ao carregar plugin '{ep.name}': {exc}")
+                _log.warning(f"Cannot load the plugin '{ep.name}': {exc}")
     except Exception as exc:  # noqa: BLE001 — falha de plugin nunca derruba o programa
-        _log.debug(f"entry_points indisponível: {exc}")
+        _log.debug(f"entry_points is not available: {exc}")
 
 
 def get_step(step_id: str) -> type[StepProtocol]:
     if not _discovered or not _REGISTRY:
         autodiscover()
     if step_id not in _REGISTRY:
-        raise KeyError(f"Step '{step_id}' não encontrado.\nDisponíveis: {sorted(_REGISTRY.keys())}")
+        raise KeyError(f"Cannot find the step '{step_id}'.\nAvailable: {sorted(_REGISTRY.keys())}")
     return _REGISTRY[step_id]
 
 
@@ -119,8 +119,8 @@ def find_step(name: str) -> type[StepProtocol]:
     if name in steps:
         return steps[name]
     if name in _OLD_NUMBERS:
-        raise ValueError(f"o step {name} agora se chama {_OLD_NUMBERS[name]}: use o nome")
-    raise ValueError(f"o step '{name}' não existe (veja emupipeline --list-steps)")
+        raise ValueError(f"the name of step {name} is now {_OLD_NUMBERS[name]}: use the name")
+    raise ValueError(f"the step '{name}' does not exist (see emupipeline --list-steps)")
 
 
 def steps_by_group() -> dict[str, list[type[StepProtocol]]]:

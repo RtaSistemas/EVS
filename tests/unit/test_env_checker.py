@@ -146,24 +146,26 @@ class TestNeededByComesFromTheManifest:
     def test_report_says_which_step_needs_it_not_optional(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if "upscayl" in x)
-        assert "sem ele não roda: Ampliar imagens (upscale)" in line and "opcional" not in line
+        assert "necessary for: Enlarge pictures" in line and "optional" not in line
 
     def test_tool_no_step_needs_is_optional(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if " wine " in x)
-        assert "opcional" in line and "não roda" not in line
+        assert "optional" in line and "necessary for" not in line
 
     def test_several_steps_are_all_named(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if "imagemagick" in x)
-        for label in ("Converter imagens → WebP", "Triagem de imagens", "Normalizar imagens"):
+        for label in ("Convert to WebP", "Image triage", "Normalize pictures"):
             assert label in line
-        assert "fora do pipeline" not in line  # o step convert_webp é do pipeline: obrigatório
+        assert (
+            "not in the automatic pipeline" not in line
+        )  # o step convert_webp é do pipeline: obrigatório
 
     def test_unregistered_step_id_is_shown_as_is(self) -> None:
         from emupipeline.core.env_checker import _step_labels
 
-        assert _step_labels(("upscale_images", "plugin_x")) == "Ampliar imagens (upscale), plugin_x"
+        assert _step_labels(("upscale_images", "plugin_x")) == "Enlarge pictures, plugin_x"
         assert _step_labels(()) == ""
 
     def test_igir_disabled_is_needed_by_nobody(self, checker):
@@ -173,7 +175,7 @@ class TestNeededByComesFromTheManifest:
     def test_required_line_names_the_steps(self, checker):
         self._missing_everything(checker)
         line = next(x for x in checker.report().splitlines() if "ffmpeg" in x)
-        assert "❌" in line and "Reduzir vídeos" in line
+        assert "❌" in line and "Optimize videos" in line
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +233,7 @@ class TestReport:
         checker._results = [DepStatus(name="ffmpeg", required=True, found=False, hint="install it")]
         report = checker.report()
         assert "❌" in report
-        assert "NÃO ENCONTRADO" in report
+        assert "NOT FOUND" in report
 
     def test_report_marks_found_with_check(self, checker):
         checker._results = [DepStatus(name="ffmpeg", required=True, found=True, version="6.1")]

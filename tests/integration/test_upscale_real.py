@@ -23,7 +23,9 @@ pytestmark = pytest.mark.integration
 def models() -> Path:
     raw = os.environ.get("EMUPIPELINE_TEST_UPSCAYL_MODELS")
     if not raw or not (Path(raw) / "realesrgan-x4plus.param").is_file():
-        pytest.fail("Defina EMUPIPELINE_TEST_UPSCAYL_MODELS (pasta models do upscayl instalado)")
+        pytest.fail(
+            "Set EMUPIPELINE_TEST_UPSCAYL_MODELS (the folder models of the installed upscayl)"
+        )
     return Path(raw)
 
 
@@ -38,7 +40,7 @@ def test_real_upscale_doubles_and_sharpens(
                 "model": "realesrgan-x4plus",
                 "models_dir": str(models),
                 "scale": 2,
-                "post_preset": "nitidez_upscale",
+                "post_preset": "sharpen_upscaled",
             },
         }
     )

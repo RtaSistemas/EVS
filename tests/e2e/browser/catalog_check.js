@@ -1,5 +1,5 @@
-// Catálogo e benchmark no painel (EVS-WO-007 T2/T4), num navegador de verdade.
-// Uso: node catalog_check.js <url> <pasta de roms>
+// Catalog and benchmark in the panel (EVS-WO-007 T2/T4), in a real browser.
+// Use: node catalog_check.js <url> <folder of roms>
 const { chromium } = require("playwright");
 
 (async () => {
@@ -15,7 +15,7 @@ const { chromium } = require("playwright");
       console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   });
   await page.goto(url);
-  await page.waitForFunction(() => /Ainda não existe/.test(document.querySelector("#cat-summary").textContent));
+  await page.waitForFunction(() => /There is no catalog yet/.test(document.querySelector("#cat-summary").textContent));
   out.before = await page.textContent("#cat-summary");
 
   await page.click("#nav-images");
@@ -29,7 +29,7 @@ const { chromium } = require("playwright");
   await page.fill("#cmd-path", roms);
   await page.fill("#cmd-device", "pc");
   await page.click("#btn-cmd-run");
-  await page.waitForFunction(() => /Concluído|Terminou com erro/.test(document.querySelector("#cmd-log").textContent), null, { timeout: 60000 });
+  await page.waitForFunction(() => /Completed|Stopped with an error/.test(document.querySelector("#cmd-log").textContent), null, { timeout: 60000 });
   out.log = await page.textContent("#cmd-log");
   await page.click("#btn-cmd-close");
   await page.waitForFunction(() => /volume/.test(document.querySelector("#cat-summary").textContent), null, { timeout: 15000 });
@@ -37,8 +37,8 @@ const { chromium } = require("playwright");
   out.rows = await page.locator("#cat-table tbody tr").count();
   out.head = await page.textContent("#cat-table thead");
 
-  // Nada some sem aviso (D31).
-  await page.waitForFunction(() => /de 502/.test(document.querySelector("#pv-count").textContent));
+  // Nothing goes away without a message (D31).
+  await page.waitForFunction(() => /of 502/.test(document.querySelector("#pv-count").textContent));
   out.triage = await page.textContent("#tri-summary");
   out.pvBefore = await page.textContent("#pv-count");
   await page.click("#nav-images");
@@ -60,7 +60,7 @@ const { chromium } = require("playwright");
   });
   await page.click("#nav-catalog");
   await page.click("#btn-cat-refresh");
-  await page.waitForFunction(() => /não terminou/.test(document.querySelector("#cat-summary").textContent));
+  await page.waitForFunction(() => /is not complete/.test(document.querySelector("#cat-summary").textContent));
   out.partial = await page.textContent("#cat-summary");
   await browser.close();
   console.log(JSON.stringify({ ...out, problems }));

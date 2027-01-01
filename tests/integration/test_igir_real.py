@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(shutil.which("igir") is None, reason="igir não instalado"),
+    pytest.mark.skipif(shutil.which("igir") is None, reason="igir is not installed"),
 ]
 
 # nome: (título, atributos, ROMs do DAT, ROMs no zip do usuário ou None)
@@ -57,7 +57,7 @@ def roms(tmp_project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         xml += '<rom name="pal.jed" size="4096" status="nodump"/>'
         xml += "</game>"
         if held is not None:
-            _zip(folder / f"baixado {name}.zip", held)
+            _zip(folder / f"downloaded {name}.zip", held)
     _zip(folder / "homebrew.zip", [("h", b"hb")])
     # Um original que outro step guardou: não é da biblioteca.
     kept = folder / ".emupipeline-original" / "r1"
@@ -136,9 +136,9 @@ def _damage(path: Path) -> None:
 
 def test_a_damaged_zip_is_not_copied(config_factory: Any, roms: Path, tmp_project: Path) -> None:
     """O igir confia no CRC escrito no zip: copiava o arquivo estragado como bom."""
-    _damage(tmp_project / "source" / "roms" / "baixado ffightu.zip")
-    _damage(tmp_project / "source" / "roms" / "baixado neogeo.zip")
-    (tmp_project / "source" / "roms" / "vazio.zip").write_bytes(b"")
+    _damage(tmp_project / "source" / "roms" / "downloaded ffightu.zip")
+    _damage(tmp_project / "source" / "roms" / "downloaded neogeo.zip")
+    (tmp_project / "source" / "roms" / "empty.zip").write_bytes(b"")
     for mode in (ExecutionMode.DRY_RUN, ExecutionMode.NORMAL, ExecutionMode.NORMAL):
         stats, names = _run(config_factory, roms, mode)
         assert stats["skipped_corrupt"] == 3
@@ -158,7 +158,7 @@ def test_a_wrong_file_in_the_output_is_replaced(
     if content == "old":
         _zip(target, [("p.bin", b"VERSAO ANTIGA")])
     elif content == "junk":
-        target.write_text("meu arquivo")
+        target.write_text("my file")
     else:
         _damage(target)
     wrong = target.read_bytes()
@@ -197,8 +197,8 @@ def test_what_stays_out_has_the_right_reason(
     config_factory: Any, roms: Path, tmp_project: Path
 ) -> None:
     folder = tmp_project / "source" / "roms"
-    _zip(folder / "outra copia.zip", GAMES["sf2"][2])
-    _zip(folder / "um pedaco.zip", [("f.bin", b"FF")])
+    _zip(folder / "other copy.zip", GAMES["sf2"][2])
+    _zip(folder / "one part.zip", [("f.bin", b"FF")])
     stats, _ = _run(config_factory, roms)
     assert (stats["skipped_duplicate"], stats["skipped_mismatch"]) == (1, 1)
     assert stats["skipped_not_in_dat"] == 1
@@ -207,6 +207,6 @@ def test_what_stays_out_has_the_right_reason(
 def test_a_latin1_name_is_told(config_factory: Any, roms: Path, tmp_project: Path) -> None:
     """O igir não abre esse nome: a ROM sumia sem uma palavra, com ✓."""
     folder = tmp_project / "source" / "roms"
-    (folder / "baixado sf2.zip").rename(folder / "A\udce7\udce3o.zip")
+    (folder / "downloaded sf2.zip").rename(folder / "A\udce7\udce3o.zip")
     stats, names = _run(config_factory, roms)
     assert stats["skipped_name"] == 1 and "sf2.zip" not in names

@@ -43,11 +43,11 @@ class TestValidation:
             Scanner(conn, ScanOptions(device=" ", root=tmp_path), LOG)
 
     def test_real_scan_needs_connection(self, tmp_path: Path) -> None:
-        with pytest.raises(ScanError, match="catálogo"):
+        with pytest.raises(ScanError, match="catalog"):
             Scanner(None, ScanOptions(device="pc", root=tmp_path), LOG)
 
     def test_missing_folder(self, conn, tmp_path: Path) -> None:
-        with pytest.raises(ScanError, match="não encontrada"):
+        with pytest.raises(ScanError, match="Cannot find"):
             _scan(conn, tmp_path / "missing")
 
 
@@ -82,8 +82,8 @@ class TestFirstScan:
         monkeypatch.setattr(scanner_mod, "PROGRESS_EVERY_S", 0.0)
         with caplog.at_level(logging.INFO, logger="test-catalog"):
             _scan(conn, library)
-        assert [r.message for r in caplog.records if r.message.startswith("Identificados")] == [
-            f"Identificados {n}/4 (0 MB lidos)" for n in (1, 2, 3, 4)
+        assert [r.message for r in caplog.records if r.message.startswith("Identified")] == [
+            f"Identified {n}/4 (0 MB read)" for n in (1, 2, 3, 4)
         ]
 
     def test_zip_members_and_group_link(self, conn, library: Path) -> None:
@@ -146,12 +146,12 @@ class TestOddFolders:
         self, conn, tmp_path: Path
     ) -> None:
         root = tmp_path / "roms"
-        (root / os.fsdecode(b"jap\xe3o")).mkdir(parents=True)
-        (root / os.fsdecode(b"jap\xe3o") / "a.sfc").write_bytes(b"a")
+        (root / os.fsdecode(b"pok\xe9mon")).mkdir(parents=True)
+        (root / os.fsdecode(b"pok\xe9mon") / "a.sfc").write_bytes(b"a")
         report = _scan(conn, root, detect_root=False)
         assert report.new == 1
         (system,) = conn.execute("SELECT system FROM file").fetchone()
-        assert system == "japão"  # Latin-1 lido como texto, não "\\xe3"
+        assert system == "pokémon"  # Latin-1 lido como texto, não "\\xe3"
 
     def test_a_cue_with_a_non_utf8_track_links_it(self, conn, tmp_path: Path) -> None:
         from emupipeline.catalog.db import path_from_db
@@ -221,7 +221,7 @@ class TestConcurrentScans:
 
         with patch.object(scanner_mod, "identify", side_effect=during):
             report = _scan(conn, library)
-        assert refused and "outra varredura" in refused[0]
+        assert refused and "different scan" in refused[0]
         assert report.status == "done" and report.removed == 0
         assert len(_files(conn)) == 5
 
@@ -231,7 +231,7 @@ class TestConcurrentScans:
 
     def test_the_lock_is_released_after_a_failure(self, conn, library: Path) -> None:
         with (
-            patch.object(Scanner, "_store", side_effect=RuntimeError("disco caiu")),
+            patch.object(Scanner, "_store", side_effect=RuntimeError("disk is gone")),
             pytest.raises(RuntimeError),
         ):
             _scan(conn, library)
@@ -267,7 +267,7 @@ class TestEmptyRoot:
             report = _scan(conn, lib, detect_root=False)
         assert report.seen == 0 and report.removed == 0
         assert "gb/a.gb" in _files(conn)
-        assert any("vazia" in r.getMessage() for r in caplog.records)
+        assert any("empty" in r.getMessage() for r in caplog.records)
 
     def test_a_root_with_files_still_removes_what_vanished(self, conn, tmp_path: Path) -> None:
         lib = tmp_path / "share"
@@ -287,7 +287,7 @@ class TestEmptyRoot:
         with caplog.at_level(logging.WARNING, logger=LOG.name):
             report = _scan(conn, lib, detect_root=False)
         assert report.status == "done" and report.removed == 0
-        assert not any("vazia" in r.getMessage() for r in caplog.records)
+        assert not any("empty" in r.getMessage() for r in caplog.records)
 
 
 class TestIncremental:
@@ -365,7 +365,7 @@ class TestIncremental:
 
     def test_unexpected_error_marks_scan_failed(self, conn, library: Path) -> None:
         with (
-            patch.object(Scanner, "_store", side_effect=RuntimeError("disco caiu")),
+            patch.object(Scanner, "_store", side_effect=RuntimeError("disk is gone")),
             pytest.raises(RuntimeError),
         ):
             _scan(conn, library)
@@ -391,31 +391,31 @@ class TestFiltersAndSystems:
 
     def test_config_aliases_and_extra_ignores(self, conn, tmp_path: Path) -> None:
         lib = tmp_path / "lib"
-        (lib / "Jogos PS1").mkdir(parents=True)
-        (lib / "Jogos PS1" / "g.bin").write_bytes(b"g")
-        (lib / "Jogos PS1" / "g.bak").write_bytes(b"b")
-        (lib / "lixo").mkdir()
-        (lib / "lixo" / "x.bin").write_bytes(b"x")
+        (lib / "PS1 games").mkdir(parents=True)
+        (lib / "PS1 games" / "g.bin").write_bytes(b"g")
+        (lib / "PS1 games" / "g.bak").write_bytes(b"b")
+        (lib / "junk").mkdir()
+        (lib / "junk" / "x.bin").write_bytes(b"x")
         _scan(
             conn,
             lib,
             detect_root=False,
-            aliases={"jogos ps1": "psx"},
-            ignore_dirs=frozenset({"lixo"}),
+            aliases={"ps1 games": "psx"},
+            ignore_dirs=frozenset({"junk"}),
             ignore_exts=frozenset({".bak"}),
         )
         files = _files(conn)
-        assert set(files) == {"Jogos PS1/g.bin"}
-        assert files["Jogos PS1/g.bin"]["system"] == "psx"
+        assert set(files) == {"PS1 games/g.bin"}
+        assert files["PS1 games/g.bin"]["system"] == "psx"
 
     def test_wildcards_in_the_ignore_lists(self, conn, tmp_path: Path) -> None:
         """`*` e `?` valem em pastas e nomes de arquivo; maiúsculas não importam."""
         lib = tmp_path / "lib"
-        (lib / "snes" / "Hacks (velhos)").mkdir(parents=True)
-        (lib / "snes" / "Hacks (velhos)" / "h.sfc").write_bytes(b"h")
-        (lib / "snes" / "Jogo.sfc").write_bytes(b"j")
-        (lib / "snes" / "Jogo (Beta).sfc").write_bytes(b"b")
-        (lib / "snes" / "Jogo (beta 2).sfc").write_bytes(b"b2")
+        (lib / "snes" / "Hacks (old)").mkdir(parents=True)
+        (lib / "snes" / "Hacks (old)" / "h.sfc").write_bytes(b"h")
+        (lib / "snes" / "Game.sfc").write_bytes(b"j")
+        (lib / "snes" / "Game (Beta).sfc").write_bytes(b"b")
+        (lib / "snes" / "Game (beta 2).sfc").write_bytes(b"b2")
         report = _scan(
             conn,
             lib,
@@ -423,7 +423,7 @@ class TestFiltersAndSystems:
             ignore_dirs=frozenset({"hacks*"}),
             ignore_files=("*(BETA*",),
         )
-        assert set(_files(conn)) == {"snes/Jogo.sfc"}
+        assert set(_files(conn)) == {"snes/Game.sfc"}
         assert report.ignored == 2  # os dois beta; a pasta inteira nem entra
 
     def test_brackets_are_plain_text(self, conn, tmp_path: Path) -> None:
@@ -431,7 +431,7 @@ class TestFiltersAndSystems:
         lib = tmp_path / "lib"
         (lib / "psx").mkdir(parents=True)
         (lib / "psx" / "scph1001 [BIOS].bin").write_bytes(b"bios")
-        (lib / "psx" / "Bomberman.bin").write_bytes(b"jogo")
+        (lib / "psx" / "Bomberman.bin").write_bytes(b"game")
         _scan(conn, lib, detect_root=False, ignore_files=("*[BIOS]*",))
         assert set(_files(conn)) == {"psx/Bomberman.bin"}
 
@@ -472,7 +472,7 @@ class TestFiltersAndSystems:
         report = _scan(conn, lib, detect_root=False)
         assert report.errors == 1
         assert "bad.zip" in report.error_samples[0]
-        assert "zip ilegível" in _files(conn)["gb/bad.zip"]["error"]
+        assert "cannot read the zip" in _files(conn)["gb/bad.zip"]["error"]
 
     def test_parallel_threads_give_same_result(self, conn, library: Path) -> None:
         report = _scan(conn, library, threads=4)
@@ -625,7 +625,7 @@ class TestWhatIsSkippedIsTold:
             },
         )
         report = _scan(conn, lib, ignore_files=("*.bak",))
-        assert report.ignored_by == {".png": 2, "ocultos": 1, "catalog.ignore_files": 1}
+        assert report.ignored_by == {".png": 2, "hidden": 1, "catalog.ignore_files": 1}
         assert report.ignored == 4
         assert report.skipped_dirs == {"titles": 2}
 
@@ -638,7 +638,7 @@ class TestWhatIsSkippedIsTold:
         lib = _lib(
             tmp_path / "lib",
             {"segacd/S.cue": cue, "segacd/S.bin": b"d", "segacd/S 02.OGG": b"m"}
-            | {"segacd/outra.ogg": b"o"},
+            | {"segacd/other.ogg": b"o"},
         )
         report = _scan(conn, lib)
         assert set(_files(conn)) == {"segacd/S.cue", "segacd/S.bin", "segacd/S 02.OGG"}
@@ -646,7 +646,7 @@ class TestWhatIsSkippedIsTold:
 
     def test_an_unreadable_cue_does_not_stop_the_scan(self, conn, tmp_path: Path) -> None:
         lib = _lib(tmp_path / "lib", {"segacd/S.cue": b"x", "segacd/m.ogg": b"m"})
-        with patch.object(scanner_mod, "read_index_refs", side_effect=OSError("ruim")):
+        with patch.object(scanner_mod, "read_index_refs", side_effect=OSError("bad")):
             assert _scan(conn, lib).ignored_by == {".ogg": 1}
 
 
@@ -684,18 +684,18 @@ class TestLinks:
         lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a"})
         (lib / "psx").symlink_to(sd / "psx")
         _scan(conn, lib)
-        sd.rename(tmp_path / "fora")
+        sd.rename(tmp_path / "outside")
         with caplog.at_level(logging.WARNING, logger="test-catalog"):
             report = _scan(conn, lib)
         assert set(_files(conn)) == {"psx/ff7.bin", "snes/a.sfc"}
-        assert report.removed == 0 and report.unfollowed == [("psx", "o destino não existe")]
+        assert report.removed == 0 and report.unfollowed == [("psx", "the target does not exist")]
         assert "psx" in caplog.text
 
     def test_a_broken_link_with_nothing_cataloged_does_not_stop_the_cleanup(
         self, conn, tmp_path: Path
     ) -> None:
         lib = _lib(tmp_path / "lib", {"snes/a.sfc": b"a", "snes/b.sfc": b"b"})
-        (lib / "velho").symlink_to(tmp_path / "nada")
+        (lib / "old").symlink_to(tmp_path / "nothing")
         _scan(conn, lib)
         (lib / "snes" / "b.sfc").unlink()
         assert _scan(conn, lib).removed == 1

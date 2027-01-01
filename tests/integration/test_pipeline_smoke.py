@@ -92,7 +92,7 @@ class TestDatSplitterIntegration:
 
         out_dir = full_project / "output" / "dats"
         dat_files = list(out_dir.glob("*.dat"))
-        assert len(dat_files) >= 1, f"Nenhum .dat gerado em {out_dir}"
+        assert len(dat_files) >= 1, f"No .dat made in {out_dir}"
 
     def test_dat_split_excludes_blacklist(self, full_project, sample_dat, config_factory):
         """Jogos na blacklist não devem aparecer nos DATs gerados."""
@@ -297,7 +297,7 @@ class TestFullPipelineSmoke:
 
         # Nenhum arquivo de entrada foi modificado
         for path, mtime in before.items():
-            assert after.get(path) == mtime, f"Arquivo modificado em modo AUDIT: {path}"
+            assert after.get(path) == mtime, f"File changed in AUDIT mode: {path}"
 
         # Mas o audit report deve ter registros
         assert report.total > 0

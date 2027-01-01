@@ -15,7 +15,7 @@ GIB = 1024**3
 
 class TestFree:
     def test_uses_the_nearest_existing_folder(self, tmp_path: Path) -> None:
-        assert space.free_bytes(tmp_path / "nao" / "existe" / "ainda") > 0
+        assert space.free_bytes(tmp_path / "no" / "exists" / "not-yet") > 0
 
     def test_reads_the_volume_of_the_path(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -59,14 +59,14 @@ class TestRequire:
         with pytest.raises(space.NotEnoughSpace) as info:
             space.require(tmp_path, 3 * GIB)
         text = str(info.value)
-        assert text.startswith("sem espaço:")
-        assert "3.0 GB" in text and "1.0 GB de reserva" in text and "2.0 GB livres" in text
+        assert text.startswith("no disk space:")
+        assert "3.0 GB" in text and "reserve of 1.0 GB" in text and "2.0 GB free" in text
         assert str(tmp_path) in text
 
     def test_is_an_os_error(self, free, tmp_path: Path) -> None:
         """Os steps já tratam OSError como erro do arquivo: nada fica pela metade."""
         free(0)
-        with pytest.raises(OSError, match="sem espaço"):
+        with pytest.raises(OSError, match="no disk space"):
             space.require(tmp_path, 1)
 
     def test_zero_bytes_needs_only_the_reserve(self, free, tmp_path: Path) -> None:
@@ -94,7 +94,7 @@ class TestReserve:
                 space.reserve(tmp_path / "s", 5 * GIB),
             ):
                 pass
-            assert "5.0 GB já reservados" in str(info.value)
+            assert "5.0 GB already reserved" in str(info.value)
             with space.reserve(tmp_path, 4 * GIB):  # 10 − 5 − 4 = 1: sobra a reserva
                 assert space.reserved_bytes(tmp_path) == 9 * GIB
             assert space.reserved_bytes(tmp_path) == 5 * GIB
@@ -115,13 +115,13 @@ class TestReserve:
 
     def test_a_reservation_without_a_file_counts_everything(self, free, tmp_path: Path) -> None:
         free(10 * GIB)
-        with space.reserve(tmp_path, 5000, writing=tmp_path / "ainda-nao-existe"):
+        with space.reserve(tmp_path, 5000, writing=tmp_path / "does-not-exist-yet"):
             assert space.reserved_bytes(tmp_path) == 5000
 
     def test_released_when_the_write_fails(self, free, tmp_path: Path) -> None:
         free(10 * GIB)
         with pytest.raises(RuntimeError), space.reserve(tmp_path, 5 * GIB):
-            raise RuntimeError("magick morreu")
+            raise RuntimeError("magick stopped")
         assert space.reserved_bytes(tmp_path) == 0
 
     def test_a_refused_reservation_holds_nothing(self, free, tmp_path: Path) -> None:
@@ -135,13 +135,13 @@ class TestReserve:
         with pytest.raises(space.NotEnoughSpace) as info, space.reserve(tmp_path, 3 * GIB):
             pass
         assert str(info.value) == (
-            f"sem espaço: precisa de 3.0 GB (mais 1.0 GB de reserva) e há 2.0 GB livres em "
+            "no disk space: 3.0 GB necessary (plus a reserve of 1.0 GB) and 2.0 GB free in "
             f"{tmp_path}"
         )
 
     def test_a_missing_folder_uses_the_nearest_existing_one(self, free, tmp_path: Path) -> None:
         free(10 * GIB)
-        with space.reserve(tmp_path / "ainda" / "nao", 2 * GIB):
+        with space.reserve(tmp_path / "not-yet" / "no", 2 * GIB):
             assert space.reserved_bytes(tmp_path) == 2 * GIB
 
 
@@ -155,7 +155,7 @@ class TestEstimate:
         assert need == 800 and where == tmp_path
 
     def test_missing_file_counts_zero(self, tmp_path: Path) -> None:
-        assert space.estimate([tmp_path / "sumiu.png"], lambda p: 1.0) == {}
+        assert space.estimate([tmp_path / "gone.png"], lambda p: 1.0) == {}
 
 
 class TestFactors:
@@ -187,7 +187,7 @@ class TestEstimateDetails:
         ok = tmp_path / "ok.png"
         ok.write_bytes(b"x" * 100)
         ((_dev, (need, _where)),) = space.estimate(
-            [tmp_path / "sumiu.png", ok], lambda p: 1.0
+            [tmp_path / "gone.png", ok], lambda p: 1.0
         ).items()
         assert need == 100
 
@@ -214,17 +214,17 @@ class TestDiskFull:
     def test_from_the_system(self, code: int) -> None:
         said = space.disk_full(OSError(code, "No space left on device"))
         assert said is not None
-        assert "disco cheio" in said and said.endswith(" emupipeline trash purge")
+        assert "the disk is full" in said and said.count("emupipeline trash purge")
 
     @pytest.mark.parametrize(
         "code", [sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_IOERR_WRITE]
     )
     def test_from_the_state_database(self, code: int) -> None:
         said = space.disk_full(self._sqlite(code))
-        assert said is not None and "disco cheio" in said
+        assert said is not None and "the disk is full" in said
 
     def test_other_errors_are_not(self) -> None:
         assert space.disk_full(OSError(errno.EACCES, "x")) is None
         assert space.disk_full(self._sqlite(sqlite3.SQLITE_BUSY)) is None
-        assert space.disk_full(sqlite3.OperationalError("sem código")) is None
+        assert space.disk_full(sqlite3.OperationalError("no code")) is None
         assert space.disk_full(ValueError("x")) is None

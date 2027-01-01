@@ -165,17 +165,15 @@ class AuditReport:
 
         match_section = ""
         if matches:
-            head = (
-                "<tr><th>Imagem</th><th>Destino</th><th>Match</th><th>Nota</th><th>Ação</th></tr>"
-            )
+            head = "<tr><th>Picture</th><th>Destination</th><th>Match</th><th>Score</th><th>Action</th></tr>"
             match_section = f"""
-<h2>Matches por nome ({len(exact)} exatos, {len(fuzzy)} aproximados)</h2>
-<h3>Aproximados (fuzzy) — confira estes, do menor para o maior</h3>
+<h2>Matches by name ({len(exact)} exact, {len(fuzzy)} close)</h2>
+<h3>Close matches (fuzzy) — examine these, from the lowest to the highest score</h3>
 <table>{head}{match_rows(fuzzy)}</table>
-<h3>Exatos</h3>
+<h3>Exact</h3>
 <table>{head}{match_rows(exact)}</table>"""
         html = f"""<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8">
+<html lang="en"><head><meta charset="UTF-8">
 <title>EmuPipeline — Audit Report</title>
 <style>
   body{{font-family:monospace;padding:20px;background:#1a1a1a;color:#e0e0e0}}
@@ -189,11 +187,11 @@ class AuditReport:
 </style></head><body>
 <h1>🔍 EmuPipeline — Audit Report</h1>
 <div class="summary">
-  <strong>Total:</strong> {self.total} operações &nbsp;|&nbsp;
-  <strong>Destrutivas:</strong> <span class="badge">{self.destructive_count}</span>
+  <strong>Total:</strong> {self.total} operations &nbsp;|&nbsp;
+  <strong>Destructive:</strong> <span class="badge">{self.destructive_count}</span>
 </div>
 <table>
-  <tr><th>Step</th><th>Ação</th><th>Fonte</th><th>Destino</th><th>Motivo</th></tr>
+  <tr><th>Step</th><th>Action</th><th>Source</th><th>Destination</th><th>Reason</th></tr>
   {rows}
 </table>{match_section}</body></html>"""
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -201,9 +199,9 @@ class AuditReport:
 
     def summary_text(self) -> str:
         """Resumo da auditoria para o terminal (quem imprime é o cli.py)."""
-        lines = [f"\n{'=' * 60}", f"AUDIT REPORT — {self.total} operações planejadas"]
+        lines = [f"\n{'=' * 60}", f"AUDIT REPORT — {self.total} planned operations"]
         if self.destructive_count:
-            lines.append(f"⚠️  {self.destructive_count} operações DESTRUTIVAS (deleção)")
+            lines.append(f"⚠️  {self.destructive_count} DESTRUCTIVE operations (deletion)")
         lines.append(f"{'=' * 60}")
         by_step: dict[str, dict[str, int]] = {}
         for e in self.entries():

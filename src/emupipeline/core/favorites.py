@@ -22,7 +22,7 @@ MAX_NAME = 60
 MAX_THREADS = 64
 
 # Nome do modo (o mesmo do painel) → como a tela o chama.
-MODE_LABELS = {"dry-run": "Simular", "audit": "Auditar", "normal": "Executar"}
+MODE_LABELS = {"dry-run": "Simulate", "audit": "Audit", "normal": "Run"}
 
 
 class FavoriteError(Exception):
@@ -100,8 +100,8 @@ def get(name: str) -> Favorite:
         if _key(fav.name) == _key(name):
             return fav
     saved = ", ".join(names())
-    hint = f"Salvos: {saved}." if saved else "Nenhum favorito salvo."
-    raise FavoriteError(f"o favorito '{name}' não existe. {hint}")
+    hint = f"Saved favorites: {saved}." if saved else "There are no saved favorites."
+    raise FavoriteError(f"the favorite '{name}' does not exist. {hint}")
 
 
 def step_classes(fav: Favorite) -> list[type]:
@@ -117,7 +117,7 @@ def step_classes(fav: Favorite) -> list[type]:
     registry = get_all_steps()
     unknown = [s for s in fav.steps if s not in registry]
     if unknown:
-        raise FavoriteError(f"step que não existe: {', '.join(unknown)}")
+        raise FavoriteError(f"this step does not exist: {', '.join(unknown)}")
     return [registry[s] for s in fav.steps]
 
 
@@ -125,17 +125,17 @@ def _checked(fav: Favorite) -> Favorite:
     """O favorito pronto para gravar, ou FavoriteError com o motivo."""
     name = unicodedata.normalize("NFC", fav.name.strip())
     if not name or not name.isprintable():
-        raise FavoriteError("escreva um nome para o favorito (sem quebra de linha)")
+        raise FavoriteError("write a name for the favorite (without a line break)")
     if len(name) > MAX_NAME:
-        raise FavoriteError(f"o nome tem {len(name)} letras; o limite é {MAX_NAME}")
+        raise FavoriteError(f"the name has {len(name)} letters; the limit is {MAX_NAME}")
     if not fav.steps:
-        raise FavoriteError("escolha pelo menos um step")
+        raise FavoriteError("select one step or more")
     if len(set(fav.steps)) != len(fav.steps):
-        raise FavoriteError("há um step repetido")
+        raise FavoriteError("a step is in the list two times")
     if fav.mode not in MODE_LABELS:
-        raise FavoriteError(f"modo desconhecido: '{fav.mode}'. Use: {', '.join(MODE_LABELS)}")
+        raise FavoriteError(f"unknown mode: '{fav.mode}'. Use: {', '.join(MODE_LABELS)}")
     if fav.threads is not None and not 1 <= fav.threads <= MAX_THREADS:
-        raise FavoriteError(f"arquivos ao mesmo tempo: de 1 a {MAX_THREADS}")
+        raise FavoriteError(f"files at the same time: from 1 to {MAX_THREADS}")
     step_classes(fav)
     return replace(fav, name=name)
 
@@ -162,7 +162,7 @@ def save(fav: Favorite, *, replace: bool = False) -> Favorite:
         )
         old = conn.execute("SELECT name FROM favorite WHERE key = ?", (_key(fav.name),)).fetchone()
         if old is not None and not replace:
-            raise FavoriteExists(f"já existe um favorito chamado '{old[0]}'")
+            raise FavoriteExists(f"a favorite with the name '{old[0]}' exists")
         conn.execute(
             "INSERT OR REPLACE INTO favorite VALUES (?, ?, ?, ?, ?, ?, ?)",
             (

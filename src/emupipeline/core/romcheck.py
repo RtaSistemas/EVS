@@ -124,7 +124,7 @@ def _accept(  # noqa: PLR0913 — o que se sabe do arquivo
     """O zip tem tudo do jogo: falta ver o disco (CHD) e os nomes dentro dele."""
     lost = [d for d in romset.disks_of(game) if d.lower() not in disks]
     if lost:
-        detail = f"falta o CHD: {', '.join(lost)}"
+        detail = f"the CHD is missing: {', '.join(lost)}"
         result.files.append(Found(path, "rom_no_disk", game, detail))
         return
     need = dat.needs[game]
@@ -159,13 +159,15 @@ def _other(  # noqa: PLR0913 — o que se sabe do arquivo
             return
         names = sorted({n for n, c in romset.named_crcs(game) if c in lost})
         more = "…" if len(names) > _SHOWN else ""
-        detail = f"faltam {len(lost)} de {len(dat.needs[game])}: {', '.join(names[:_SHOWN])}{more}"
+        detail = (
+            f"{len(lost)} of {len(dat.needs[game])} are missing: {', '.join(names[:_SHOWN])}{more}"
+        )
         result.files.append(Found(path, "rom_incomplete", game, detail))
     elif whole:
-        result.files.append(Found(path, "rom_duplicate", whole[0], f"igual a {whole[0].name}"))
+        result.files.append(Found(path, "rom_duplicate", whole[0], f"same as {whole[0].name}"))
     elif crcs & dat.users.keys():
         owner = dat.users[sorted(crcs & dat.users.keys())[0]][0]
-        result.files.append(Found(path, "rom_piece", None, f"pedaço de {owner.name}"))
+        result.files.append(Found(path, "rom_piece", None, f"part of {owner.name}"))
     else:
         result.files.append(Found(path, "rom_not_in_dat"))
 

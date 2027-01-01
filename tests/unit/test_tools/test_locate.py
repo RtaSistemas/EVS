@@ -179,7 +179,7 @@ class TestVersionAndStatus:
         tool = get_tool("ffmpeg")
         with patch("emupipeline.core.exec.subprocess.run", run):
             assert loc.read_version(tool, exe) == "7.1"
-            exe.write_text("#!/bin/sh\necho ok, mas maior\n", encoding="utf-8")
+            exe.write_text("#!/bin/sh\necho ok, but larger\n", encoding="utf-8")
             os.utime(exe, ns=(stamp, stamp))
             assert loc.read_version(tool, exe) == "8.1"
 
@@ -248,30 +248,30 @@ class TestMissingTool:
         with patch("shutil.which", return_value=None):
             msg = loc.missing_tool("imagemagick")
         assert msg == (
-            "ImageMagick 7 (magick) não encontrado. "
-            "Instale com: emupipeline tools install imagemagick"
+            "Cannot find ImageMagick 7 (magick). Install it with: emupipeline tools install "
+            "imagemagick"
         )
 
     def test_label_equal_to_the_binary_is_not_repeated(self, root: Path) -> None:
         """Antes: "chdman (chdman) não encontrado"."""
         with patch("shutil.which", return_value=None):
             msg = loc.missing_tool("chdman")
-        assert msg is not None and msg.startswith("chdman não encontrado. ")
+        assert msg is not None and msg.startswith("Cannot find chdman. ")
 
     def test_only_the_missing_binaries_are_named(self, root: Path) -> None:
         with patch(
             "shutil.which", side_effect=lambda n: "/usr/bin/ffmpeg" if n == "ffmpeg" else None
         ):
             msg = loc.missing_tool("ffmpeg")
-        assert msg is not None and msg.startswith("FFmpeg (ffprobe) não encontrado. ")
+        assert msg is not None and msg.startswith("Cannot find FFmpeg (ffprobe). ")
 
     def test_config_note_comes_before_the_hint(self, config_factory: Any, root: Path) -> None:
-        config_factory({"tools": {"upscayl": {"path": "/nao/existe/upscayl-bin"}}})
+        config_factory({"tools": {"upscayl": {"path": "/does/not/exist/upscayl-bin"}}})
         msg = loc.missing_tool("upscayl")
         assert msg is not None
         assert "  " not in msg
         assert msg.index("tools.upscayl.path") < msg.index("emupipeline tools install upscayl")
-        assert "executável. Instale com" in msg
+        assert "executed. Install it with" in msg
 
     def test_tool_the_program_cannot_install_names_the_system_package(self, root: Path) -> None:
         with patch("shutil.which", return_value=None):
@@ -287,13 +287,13 @@ class TestConfiguredName:
     def test_missing_name_is_reported_not_replaced(self, config_factory: Any, root: Path) -> None:
         """Antes: um nome errado era ignorado e outro chdman era usado, sem aviso."""
         _managed(root, "chdman", {"chdman": "chdman"})
-        config_factory({"tools": {"chdman": {"path": "chdman-errado"}}})
+        config_factory({"tools": {"chdman": {"path": "chdman-bad"}}})
         with patch(
             "shutil.which", side_effect=lambda n: "/usr/bin/chdman" if n == "chdman" else None
         ):
             found = loc.locate(get_tool("chdman").primary, get_tool("chdman"))
         assert (found.path, found.origin) == (None, "config")
-        assert "tools.chdman.path" in found.note and "chdman-errado" in found.note
+        assert "tools.chdman.path" in found.note and "chdman-bad" in found.note
 
     def test_the_name_wins_over_the_managed_one(self, config_factory: Any, root: Path) -> None:
         _managed(root, "chdman", {"chdman": "chdman"})

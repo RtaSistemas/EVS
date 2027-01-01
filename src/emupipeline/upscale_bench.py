@@ -37,10 +37,12 @@ from emupipeline.tools.locate import binary_path, installed_data_dir
 
 def _parse(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="emupipeline upscale-bench", description=__doc__)
-    p.add_argument("--models", help="Modelos separados por vírgula (padrão: todos)")
-    p.add_argument("--tiles", default="0", help="Tiles separados por vírgula (ex.: 0,128,256)")
-    p.add_argument("--images", type=int, default=5, help="Quantas imagens da entrada usar")
-    p.add_argument("--scale", type=int, choices=(2, 3, 4), help="Padrão: upscale.scale")
+    p.add_argument("--models", help="Models with a comma between them (default: all)")
+    p.add_argument(
+        "--tiles", default="0", help=("Tiles with a comma between them (example: 0,128,256)")
+    )
+    p.add_argument("--images", type=int, default=5, help="Number of input pictures to use")
+    p.add_argument("--scale", type=int, choices=(2, 3, 4), help="Default: upscale.scale")
     return p.parse_args(argv)
 
 
@@ -79,7 +81,7 @@ def _one(bench: _Bench, model: str, tile: int, img: Path) -> tuple[float, float]
     if result.returncode != 0 or not out.is_file():
         # O upscayl-bin escreve o erro no stderr (o stdout é só o andamento).
         why = (result.stderr or "").strip() or (result.stdout or "").strip()
-        raise imaging.ImagingError(f"upscayl-bin falhou em {img.name}: {why[-200:]}")
+        raise imaging.ImagingError(f"upscayl-bin failed on {img.name}: {why[-200:]}")
     same = run_dir / "same.png"
     imaging.resize(out, same, f"{info.width}x{info.height}!")
     return seconds, imaging.rmse(same, img.resolve())
@@ -96,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
     configured = getattr(up, "models_dir", None)
     models_dir = Path(str(configured)) if configured else installed_data_dir("upscayl", "models")
     if binary is None or models_dir is None:
-        print(f"upscayl-bin ou os modelos não encontrados. {INSTALL_HINT}", file=sys.stderr)
+        print(f"Cannot find upscayl-bin or its models. {INSTALL_HINT}", file=sys.stderr)
         return 1
     models = args.models.split(",") if args.models else available_models(models_dir)
     for model in models:
@@ -108,17 +110,17 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
     found = [p for p in walk_files(src) if p.suffix.lower() in IMAGE_EXTS]
     images = found[: args.images]
     if not images:
-        print(f"Nenhuma imagem em {src} (paths.images).", file=sys.stderr)
+        print(f"There are no pictures in {src} (paths.images).", file=sys.stderr)
         return 1
     scale = args.scale or int(getattr(up, "scale", 2))
     tiles = [int(t) for t in args.tiles.split(",")]
 
     rows: list[dict[str, str]] = []
     print(
-        f"{len(images)} de {len(found)} imagem(ns): {', '.join(p.name for p in images)}  "
-        "(--images muda quantas)"
+        f"{len(images)} of {len(found)} picture(s): {', '.join(p.name for p in images)}  "
+        "(--images changes the number)"
     )
-    print(f"\n{'Modelo':<30} {'tile':>5} {'s/imagem':>9} {'RMSE':>8}")
+    print(f"\n{'Model':<30} {'tile':>5} {'s/picture':>9} {'RMSE':>8}")
     with (
         tempfile.TemporaryDirectory(prefix="upscale-bench-") as tmp,
         models_folder(models_dir) as usable,
@@ -131,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
                 try:
                     runs = [_one(bench, model, tile, img) for img in images]
                 except (imaging.ImagingError, OSError, subprocess.TimeoutExpired) as exc:
-                    print(f"{model:<30} {tile:>5}  falhou: {exc}")
+                    print(f"{model:<30} {tile:>5}  failed: {exc}")
                     continue
                 secs = sum(r[0] for r in runs) / len(runs)
                 err = sum(r[1] for r in runs) / len(runs)
@@ -145,7 +147,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
                     }
                 )
     if not rows:
-        print("Nenhum modelo funcionou (motivos acima); sem relatório.", file=sys.stderr)
+        print(
+            "No model operated correctly (see the reasons above); there is no report.",
+            file=sys.stderr,
+        )
         return 1
     reports = Path(str(cfg.get("paths", "output_reports")))
     reports.mkdir(parents=True, exist_ok=True)
@@ -154,5 +159,5 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 — passos do coma
         writer = csv.DictWriter(fh, fieldnames=["model", "tile", "seconds", "rmse"])
         writer.writeheader()
         writer.writerows(rows)
-    print(f"\nRMSE menor = mais fiel à original. Relatório: {report}")
+    print(f"\nA lower RMSE is nearer to the original. Report: {report}")
     return 0

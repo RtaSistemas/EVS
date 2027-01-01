@@ -65,11 +65,11 @@ class TestEventLog:
             log.publish("x")
         inst = log.instance
         assert log.resume_point(f"{inst}:3", 0, None) == 3
-        assert log.resume_point("outra:3", 0, None) == 0
-        assert log.resume_point(f"{inst}:lixo", 0, None) == 0
+        assert log.resume_point("other:3", 0, None) == 0
+        assert log.resume_point(f"{inst}:junk", 0, None) == 0
         assert log.resume_point(None, 2, None) == 2
         assert log.resume_point(None, 2, inst) == 2
-        assert log.resume_point(None, 2, "outra") == 0
+        assert log.resume_point(None, 2, "other") == 0
         # cursor maior que o último evento: veio de outro processo
         assert log.resume_point(None, 50, None) == 0
         assert log.resume_point(f"{inst}:50", 0, None) == 0
@@ -86,17 +86,17 @@ class TestEventLog:
 class TestStartValidation:
     def test_unknown_mode_rejected(self, config_factory) -> None:
         config_factory()
-        with pytest.raises(JobRequestError, match="Modo"):
+        with pytest.raises(JobRequestError, match="mode"):
             JobManager().start(["compare_folders"], "fast")
 
     def test_empty_step_list_rejected(self, config_factory) -> None:
         config_factory()
-        with pytest.raises(JobRequestError, match="pelo menos"):
+        with pytest.raises(JobRequestError, match="one step or more"):
             JobManager().start([], "dry-run")
 
     def test_unknown_step_rejected(self, config_factory) -> None:
         config_factory()
-        with pytest.raises(JobRequestError, match="desconhecido"):
+        with pytest.raises(JobRequestError, match="Unknown"):
             JobManager().start(["nope"], "dry-run")
 
     def test_threads_out_of_range_rejected(self, config_factory) -> None:
@@ -233,13 +233,13 @@ class TestErrorsAndCancel:
         config_factory()
 
         def logs_error(self: Any, **kwargs: Any) -> None:
-            self.logger.error("igir não encontrado no PATH.")
+            self.logger.error("Cannot find igir in the PATH.")
 
         with patch.object(_step_class("dat_split"), "run", logs_error):
             job = JobManager().start(["dat_split", "compare_folders"], "dry-run", wait=True)
 
         assert job.steps[0].state == "error"
-        assert job.steps[0].error == "igir não encontrado no PATH."
+        assert job.steps[0].error == "Cannot find igir in the PATH."
         assert job.steps[1].state == "cancelled"
         assert job.status == "failed"
 
@@ -346,7 +346,7 @@ class TestProgressEvents:
         assert events[-1]["step"] == "compare_folders"
         assert events[-1]["progress"]["done"] == 1
         last_step = [e for e in mgr.events.since(0) if e["type"] == "step"][-1]["step"]
-        assert last_step["savings"].startswith("Economia")
+        assert last_step["savings"].startswith("Decrease")
 
 
 class TestReverify:
@@ -378,7 +378,7 @@ class TestRunLock:
         from emupipeline.core import runlock
 
         cfg = config_factory()
-        with runlock.hold(cfg.base_dir, "execução no terminal"):
+        with runlock.hold(cfg.base_dir, "run in the terminal"):
             job = JobManager().start(["compare_folders"], "normal", wait=True)
         assert job.status == "failed"
-        assert job.error is not None and "execução no terminal" in job.error
+        assert job.error is not None and "run in the terminal" in job.error

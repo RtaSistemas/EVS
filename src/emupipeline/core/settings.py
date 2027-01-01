@@ -73,8 +73,8 @@ def _check_version(conn: sqlite3.Connection, path: Path) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version > DB_VERSION:
         raise SettingsError(
-            f"{path} é de uma versão mais nova do EmuPipeline (banco {version}; este "
-            f"programa lê até {DB_VERSION}). Atualize o programa."
+            f"{path} is from a newer version of EmuPipeline (database {version}; this program "
+            f"reads up to {DB_VERSION}). Update the program."
         )
 
 
@@ -152,7 +152,7 @@ def get(revision_id: int) -> Revision:
         if conn is not None and _has_table(conn):
             row = conn.execute(f"{_COLUMNS} WHERE id = ?", (revision_id,)).fetchone()
     if row is None:
-        raise KeyError(f"versão {revision_id} não existe")
+        raise KeyError(f"version {revision_id} does not exist")
     return _row(row)
 
 
@@ -180,7 +180,7 @@ def save(data: dict[str, Any], *, source: str, expected: int | None = None) -> R
 
     raw = dict(data)
     raw.setdefault("schema_version", schema_version())
-    _schema, migrated, notes = parse(raw, "configuração")
+    _schema, migrated, notes = parse(raw, "configuration")
     return _store(migrated, source=source, notes=notes, expected=expected)
 
 
@@ -194,8 +194,8 @@ def _store(
             latest = row[0] or 0
             if latest != expected:
                 raise Conflict(
-                    f"a configuração mudou (versão {latest}) depois que você leu a versão "
-                    f"{expected}. Recarregue e grave de novo."
+                    f"the configuration changed (version {latest}) after you read version "
+                    f"{expected}. Load it again and save again."
                 )
         cur = conn.execute(
             "INSERT INTO revision (saved_at, source, data, notes) VALUES (?, ?, ?, ?)",
@@ -217,7 +217,7 @@ def _text(value: Any) -> str:
 def restore(revision_id: int) -> Revision:
     """Grava de novo os dados de uma versão antiga (vira a mais nova)."""
     old = get(revision_id)
-    return save(old.data, source=f"restaurada da versão {revision_id}")
+    return save(old.data, source=f"restored from version {revision_id}")
 
 
 def import_file(path: Path) -> Revision:
@@ -230,14 +230,14 @@ def import_file(path: Path) -> Revision:
 
     path = Path(path)
     _schema, migrated, notes = parse(read_file(path), path.name)
-    return _store(migrated, source=f"importada de {path}", notes=notes, expected=None)
+    return _store(migrated, source=f"imported from {path}", notes=notes, expected=None)
 
 
 def export_json(dest: Path) -> Path:
     """Grava a versão mais nova num arquivo JSON (cópia de segurança, outra máquina)."""
     rev = current()
     if rev is None:
-        raise SettingsError("nada para exportar: ainda não há configuração gravada")
+        raise SettingsError("nothing to export: there is no saved configuration yet")
     dest = Path(dest)
     dest.write_text(json.dumps(rev.data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return dest

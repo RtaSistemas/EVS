@@ -27,13 +27,13 @@ if TYPE_CHECKING:
 
 class TestLabels:
     def test_known_key(self) -> None:
-        assert stat_label("skipped_codec") == "pulados — já estão no codec alvo"
+        assert stat_label("skipped_codec") == "skipped — already in the target codec"
 
     def test_override_wins(self) -> None:
         assert stat_label("skipped_codec", {"skipped_codec": "x"}) == "x"
 
     def test_unknown_skip_key(self) -> None:
-        assert stat_label("skipped_too_big") == "pulados — too big"
+        assert stat_label("skipped_too_big") == "skipped — too big"
 
     def test_unknown_key(self) -> None:
         assert stat_label("foo_bar") == "foo bar"
@@ -62,10 +62,10 @@ class TestFormatting:
         assert savings_line({}) is None
         line = savings_line({"bytes_before": 2048, "bytes_after": 1024})
         assert line is not None
-        assert line.startswith("Economia: 1.0 KB")
+        assert line.startswith("Decrease: 1.0 KB")
         grew = savings_line({"bytes_before": 1024, "bytes_after": 2048})
         assert grew is not None
-        assert grew.startswith("Aumento: 1.0 KB")
+        assert grew.startswith("Increase: 1.0 KB")
 
 
 class TestFreedSize:
@@ -96,7 +96,7 @@ class TestTracker:
         assert snaps[-1]["counts"] == {"ok": 2} and len(snaps) == 2
 
     def test_snapshot_counts_and_current(self) -> None:
-        t = ProgressTracker("S", 3, labels={"ok": "feitos"})
+        t = ProgressTracker("S", 3, labels={"ok": "done"})
         t.start("/a/x.mp4")
         t.start("/a/y.mp4")
         t.finish("/a/x.mp4", "ok")
@@ -104,7 +104,7 @@ class TestTracker:
         assert snap["done"] == 1
         assert snap["total"] == 3
         assert snap["counts"] == {"ok": 1}
-        assert snap["labels"] == {"ok": "feitos"}
+        assert snap["labels"] == {"ok": "done"}
         assert snap["current"] == ["y.mp4"]
         assert snap["eta_s"] is not None
 
@@ -136,14 +136,14 @@ class TestTracker:
         log = logging.getLogger("test.progress")
         log.propagate = True
         with caplog.at_level(logging.INFO, logger="test.progress"):
-            t = ProgressTracker("S", 10, logger=log, labels={"ok": "feitos"})
-            t.start("/x/atual.mkv")
+            t = ProgressTracker("S", 10, logger=log, labels={"ok": "done"})
+            t.start("/x/current.mkv")
             for i in range(10):
                 t.finish(f"f{i}", "ok")
         lines = [r.getMessage() for r in caplog.records]
         assert len(lines) == 9  # 10%..90%; o fim fica com o resumo do step
-        assert lines[0].startswith("Andamento: 1/10 (10%) · 1 feitos")
-        assert "agora: atual.mkv" in lines[0]
+        assert lines[0].startswith("Progress: 1/10 (10%) · 1 done")
+        assert "now: current.mkv" in lines[0]
 
     def test_short_runs_do_not_log(self, caplog) -> None:
         log = logging.getLogger("test.progress.short")
@@ -187,21 +187,21 @@ class TestFileReport:
             dest,
             [
                 FileRecord("/v/a.mkv", "optimized", 1.5, 1000, 400, "h264 → H.265"),
-                FileRecord("/v/b.mp4", "skipped_codec", detail="codec atual: hevc"),
+                FileRecord("/v/b.mp4", "skipped_codec", detail="current codec: hevc"),
             ],
-            {"optimized": "reencodados"},
+            {"optimized": "encoded"},
         )
         rows = list(csv.reader(dest.read_text(encoding="utf-8").splitlines()))
         assert rows[0] == pg.CSV_COLUMNS
         assert rows[1] == [
             "/v/a.mkv",
             "optimized",
-            "reencodados",
+            "encoded",
             "1000",
             "400",
             "-60.0",
             "1.50",
             "h264 → H.265",
         ]
-        assert rows[2][1:3] == ["skipped_codec", "pulados — já estão no codec alvo"]
+        assert rows[2][1:3] == ["skipped_codec", "skipped — already in the target codec"]
         assert rows[2][3:6] == ["", "", ""]

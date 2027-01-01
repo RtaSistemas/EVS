@@ -29,19 +29,24 @@ def build_parser() -> argparse.ArgumentParser:
     """Parser de `emupipeline dats`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline dats",
-        description="Baixa os DATs (FBNeo, MAME, libretro), confere que são DATs e guarda as versões.",
+        description=(
+            "Downloads the DATs (FBNeo, MAME, libretro), checks that they are DATs, "
+            "and keeps the versions."
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("list", help="Fontes, ou os nomes que uma fonte oferece")
+    p = sub.add_parser("list", help="The sources, or the names that one source has")
     p.add_argument("source", nargs="?")
-    p = sub.add_parser("fetch", help="Baixa DATs de uma fonte")
+    p = sub.add_parser("fetch", help="Download DATs from a source")
     p.add_argument("source")
-    p.add_argument("names", nargs="*", metavar="nome")
+    p.add_argument("names", nargs="*", metavar="name")
     p.add_argument(
-        "--match", metavar="TEXTO", help=f"Baixa os nomes que contêm TEXTO (até {MAX_MATCH})"
+        "--match",
+        metavar="TEXT",
+        help=(f"Download the names that contain TEXT (up to {MAX_MATCH})"),
     )
-    sub.add_parser("status", help="O que foi baixado e se o arquivo continua igual")
-    p = sub.add_parser("check", help="Confere que as fontes respondem")
+    sub.add_parser("status", help="The downloaded files, and if each file is still the same")
+    p = sub.add_parser("check", help="Check that the sources answer")
     p.add_argument("source", nargs="?")
     return parser
 
@@ -58,9 +63,9 @@ def _cmd_list(args: argparse.Namespace) -> int:
     for s in manifest.SOURCES:
         print(f"  {s.id:<9} {s.label:<20} {s.kind:<14} {s.location}")
         if s.default_names:
-            print(f"  {'':<9} padrão: {', '.join(s.default_names)}")
+            print(f"  {'':<9} default: {', '.join(s.default_names)}")
         print(f"  {'':<9} {s.note}")
-    print("\n  Nomes de uma fonte: emupipeline dats list <fonte>")
+    print("\n  Names of a source: emupipeline dats list <source>")
     return 0
 
 
@@ -73,12 +78,12 @@ def _names(
         hits = [n for n in remote if args.match.lower() in n.lower()]
         if not hits:
             raise _Refused(
-                f"nenhum nome contém {args.match!r} (veja: emupipeline dats list {source.id})"
+                f"no name contains {args.match!r} (see: emupipeline dats list {source.id})"
             )
         if len(hits) > MAX_MATCH:
             raise _Refused(
-                f"{len(hits)} arquivos casam {args.match!r}; são no máximo {MAX_MATCH} por vez: "
-                "seja mais específico ou liste os nomes"
+                f"{len(hits)} files match {args.match!r}; the maximum is {MAX_MATCH} at a "
+                "time: use a more exact text or give the names"
             )
         names += hits
     return names or [None]
@@ -87,15 +92,16 @@ def _names(
 def _print_result(result: store.FetchResult) -> None:
     where = f"{result.source}/{result.name}"
     if result.status == "unchanged":
-        print(f"= sem mudança: {where}")
+        print(f"= no change: {where}")
         return
-    verb = "novo" if result.status == "new" else "atualizado"
+    verb = "new" if result.status == "new" else "updated"
     e = result.entry
     print(
-        f"✓ {verb}: {where}  ({e['games']} jogos, versão {e['dat_version'] or '?'}, {human_size(e['size'])})"
+        f"✓ {verb}: {where}  ({e['games']} games, version {e['dat_version'] or '?'}, "
+        f"{human_size(e['size'])})"
     )
     if result.status == "updated":
-        print("    a versão anterior ficou em versions/ ao lado")
+        print("    the version before it is in versions/, in the same folder")
 
 
 def _cmd_fetch(args: argparse.Namespace, dats: store.DatStore, base: Path) -> int:
@@ -103,7 +109,7 @@ def _cmd_fetch(args: argparse.Namespace, dats: store.DatStore, base: Path) -> in
     names = _names(args, dats, source)
     failed = False
     last: store.FetchResult | None = None
-    with runlock.hold(base, "baixar DATs"):
+    with runlock.hold(base, "download of DATs"):
         for name in names:
             try:
                 last = dats.fetch(source, name)
@@ -117,7 +123,8 @@ def _cmd_fetch(args: argparse.Namespace, dats: store.DatStore, base: Path) -> in
             _print_result(last)
     if last is not None and not failed:
         print(
-            f"\n  Para usar: aponte paths.dat_file para {last.path}\n  (Configurações, ou: emupipeline config set paths.dat_file=<caminho>)"
+            f"\n  To use it: set paths.dat_file to {last.path}\n  (Settings, or: emupipeline "
+            "config set paths.dat_file=<path>)"
         )
     return 2 if failed else 0
 
@@ -125,9 +132,9 @@ def _cmd_fetch(args: argparse.Namespace, dats: store.DatStore, base: Path) -> in
 def _cmd_status(dats: store.DatStore) -> int:
     rows = dats.status()
     if not rows:
-        print("Nenhum DAT baixado ainda. Use: emupipeline dats fetch <fonte>")
+        print("No DAT is downloaded yet. Use: emupipeline dats fetch <source>")
         return 0
-    print(f"  {'FONTE':<9} {'ESTADO':<9} {'JOGOS':>7}  {'VERSÃO':<14} {'BAIXADO':<21} ARQUIVO")
+    print(f"  {'SOURCE':<9} {'STATUS':<10} {'GAMES':>7}  {'VERSION':<14} {'DOWNLOADED':<21} FILE")
     for r in rows:
         print(
             f"  {r.source:<9} {r.state:<9} {r.games:>7}  {r.dat_version:<14} {r.fetched_at:<21} {r.name}"

@@ -71,60 +71,60 @@ def current_sink() -> Callable[[dict[str, Any]], None] | None:
 # ---------------------------------------------------------------------------
 
 STAT_LABELS: dict[str, str] = {
-    "error": "erros",
-    "skipped_no_space": "não processados (sem espaço)",
-    "skipped_collision": "pulados — outro arquivo vira o mesmo destino",
-    "dry_run": "simulados (nada mudou)",
-    "audit_recorded": "registrados na auditoria",
-    "not_applicable": "não se aplica",
-    "processed": "processados",
-    "optimized": "otimizados",
-    "converted": "convertidos",
-    "compressed": "comprimidos",
-    "post_processed": "pós-processados",
-    "deleted": "apagados",
-    "copied": "copiados",
-    "linked": "ligados",
-    "created": "criados",
-    "success": "concluídos",
-    "matched": "associados ao DAT",
-    "unmatched": "sem correspondência no DAT",
-    "no_match": "sem correspondência no DAT",
-    "missing": "faltando",
-    "found": "encontrados",
+    "error": "errors",
+    "skipped_no_space": "not processed (disk full)",
+    "skipped_collision": "skipped — a different file has the same destination",
+    "dry_run": "simulated (nothing changed)",
+    "audit_recorded": "recorded in the audit",
+    "not_applicable": "not applicable",
+    "processed": "processed",
+    "optimized": "optimized",
+    "converted": "converted",
+    "compressed": "compressed",
+    "post_processed": "post-processed",
+    "deleted": "deleted",
+    "copied": "copied",
+    "linked": "linked",
+    "created": "made",
+    "success": "completed",
+    "matched": "found in the DAT",
+    "unmatched": "no match in the DAT",
+    "no_match": "no match in the DAT",
+    "missing": "missing",
+    "found": "found",
     "extras": "extras",
-    "misc": "outros",
-    "no_webp": "sem WebP",
-    "dats_created": "DATs gerados",
-    "dat_total": "jogos no DAT",
-    "blacklisted": "na lista de exclusão",
-    "directories_analyzed": "pastas analisadas",
-    "invalid_webp": "mantidos — o WebP não decodifica",
-    "verify_failed": "mantidos — a saída não passou na verificação",
-    "reverified_bad": "refeitos — o destino existente falhou na conferência",
-    "skipped_better_match": "pulados — outra imagem tem match melhor",
-    "skipped_untracked": "pulados — o destino não foi colocado pelo programa",
-    "fuzzy_reported": "aproximados só relatados (images.fuzzy_action)",
-    "only_a": "só na pasta A",
-    "only_b": "só na pasta B",
-    "common": "em comum (mesmo nome e conteúdo)",
-    "different": "mesmo nome, conteúdo diferente",
-    "skipped_nothing_left": "o preset apagaria a imagem inteira (ficaram como estavam)",
-    "interrupted": "interrompidos (Ctrl+C)",
-    "skipped_bad_video": "não são vídeos inteiros (vazio, cortado, sem imagem…)",
-    "skipped_bad_picture": "não são imagens inteiras (vazio, cortada…)",
-    "renamed": "mesmo conteúdo, outro nome",
-    "skipped": "pulados",
-    "skipped_exists": "pulados — o destino já existe",
-    "kept_smaller": "ficaram como estavam — o novo não sairia menor",
-    "skipped_animated": "pulados — animação (ficaria só o primeiro quadro)",
-    "skipped_ext": "pulados — extensão não tratada",
-    "skipped_codec": "pulados — já estão no codec alvo",
-    "skipped_no_bin": "pulados — falta o programa",
-    "skipped_no_exec": "pulados — sem executável",
-    "skipped_bad_name": "pulados — nome de pasta que não dá para usar",
-    SIZE_BEFORE: "tamanho antes",
-    SIZE_AFTER: "tamanho depois",
+    "misc": "others",
+    "no_webp": "without WebP",
+    "dats_created": "Generated DATs",
+    "dat_total": "games in the DAT",
+    "blacklisted": "in the blacklist",
+    "directories_analyzed": "folders examined",
+    "invalid_webp": "kept — it is not possible to decode the WebP",
+    "verify_failed": "kept — the output did not pass the check",
+    "reverified_bad": "made again — the file at the destination did not pass the check",
+    "skipped_better_match": "skipped — a different picture has a better match",
+    "skipped_untracked": "skipped — EmuPipeline did not put the file at the destination",
+    "fuzzy_reported": "close matches, only reported (images.fuzzy_action)",
+    "only_a": "only in folder A",
+    "only_b": "only in folder B",
+    "common": "in the two folders (same name and contents)",
+    "different": "same name, different contents",
+    "skipped_nothing_left": "the preset would erase the full picture (not changed)",
+    "interrupted": "interrupted (Ctrl+C)",
+    "skipped_bad_video": "not complete videos (empty, cut, no picture…)",
+    "skipped_bad_picture": "not complete pictures (empty, cut…)",
+    "renamed": "same contents, different name",
+    "skipped": "skipped",
+    "skipped_exists": "skipped — the destination exists",
+    "kept_smaller": "not changed — the new file would not be smaller",
+    "skipped_animated": "skipped — animation (only the first frame would stay)",
+    "skipped_ext": "skipped — the step does not use this extension",
+    "skipped_codec": "skipped — already in the target codec",
+    "skipped_no_bin": "skipped — a program is missing",
+    "skipped_no_exec": "skipped — no program to start",
+    "skipped_bad_name": "skipped — the folder name cannot be used",
+    SIZE_BEFORE: "size before",
+    SIZE_AFTER: "size after",
 }
 
 
@@ -135,7 +135,7 @@ def stat_label(key: str, overrides: Mapping[str, str] | None = None) -> str:
     if key in STAT_LABELS:
         return STAT_LABELS[key]
     if key.startswith("skipped_"):
-        return "pulados — " + key[len("skipped_") :].replace("_", " ")
+        return "skipped — " + key[len("skipped_") :].replace("_", " ")
     return key.replace("_", " ")
 
 
@@ -196,7 +196,7 @@ def savings_line(stats: Mapping[str, int]) -> str | None:
     if not before:
         return None
     saved = before - after
-    word = "Economia" if saved >= 0 else "Aumento"
+    word = "Decrease" if saved >= 0 else "Increase"
     return f"{word}: {human_size(abs(saved))} — {size_change(before, after)}"
 
 
@@ -232,14 +232,14 @@ def printable(text: str) -> str:
 
 
 CSV_COLUMNS = [
-    "arquivo",
-    "resultado",
-    "descricao",
-    "tamanho_antes",
-    "tamanho_depois",
-    "variacao_pct",
-    "segundos",
-    "detalhe",
+    "file",
+    "result",
+    "description",
+    "size_before",
+    "size_after",
+    "change_pct",
+    "seconds",
+    "detail",
 ]
 
 
@@ -389,7 +389,9 @@ class ProgressTracker:
                 return None
             reason = None
             if self._consecutive >= b.max_consecutive_errors:
-                reason = f"{self._consecutive} erros seguidos (limite {b.max_consecutive_errors})"
+                reason = (
+                    f"{self._consecutive} errors in sequence (limit {b.max_consecutive_errors})"
+                )
             elif (
                 self._errors >= b.min_errors
                 and self._attempted
@@ -397,11 +399,11 @@ class ProgressTracker:
             ):
                 pct = self._errors * 100 / self._attempted
                 reason = (
-                    f"{self._errors} erros em {self._attempted} arquivos tentados "
-                    f"({pct:.0f}%, limite {b.max_error_ratio * 100:.0f}%)"
+                    f"{self._errors} errors in {self._attempted} files tried ({pct:.0f}%, "
+                    f"limit {b.max_error_ratio * 100:.0f}%)"
                 )
             if reason is not None:
-                self.tripped = f"{reason}; último: {PurePath(name).name}"
+                self.tripped = f"{reason}; the last one: {PurePath(name).name}"
             return self.tripped
 
     @property
@@ -488,7 +490,7 @@ class ProgressTracker:
 
     def _log_line_locked(self, now: float) -> str:
         pct = self._done * 100 // self.total if self.total else 100
-        parts = [f"Andamento: {self._done}/{self.total} ({pct}%)"]
+        parts = [f"Progress: {self._done}/{self.total} ({pct}%)"]
         counts = ", ".join(
             f"{v} {stat_label(k, self._labels)}" for k, v in sorted(self._counts.items())
         )
@@ -496,8 +498,8 @@ class ProgressTracker:
             parts.append(counts)
         eta = self._eta_locked(now)
         if eta is not None:
-            parts.append(f"faltam cerca de {human_duration(eta)}")
+            parts.append(f"approximately {human_duration(eta)} to go")
         if self._current:
             names = sorted(self._current.items(), key=lambda kv: kv[1])[:MAX_CURRENT]
-            parts.append("agora: " + ", ".join(PurePath(n).name for n, _ in names))
+            parts.append("now: " + ", ".join(PurePath(n).name for n, _ in names))
         return " · ".join(parts)

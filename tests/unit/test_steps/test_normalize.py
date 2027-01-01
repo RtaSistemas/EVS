@@ -89,14 +89,14 @@ class TestProfiles:
                                  "screenshots", "titlescreens"}  # fmt: skip
 
     def test_user_profile_overrides_the_folder_map(self, norm_env: Any) -> None:
-        step = norm_env.make(profiles={"fanart": "nitidez_suave"})()
+        step = norm_env.make(profiles={"fanart": "sharpen_light"})()
         step.run()
         assert step.get_stats()["normalized"] == 1
         assert _kept(norm_env) == ["x.png"]
 
     def test_unknown_preset_in_profiles_is_refused_at_load(self, norm_env: Any) -> None:
-        with pytest.raises(SystemExit, match="fantasma"):
-            norm_env.make(profiles={"covers": "fantasma"})
+        with pytest.raises(SystemExit, match="ghost"):
+            norm_env.make(profiles={"covers": "ghost"})
 
 
 class TestSameDestination:
@@ -104,7 +104,7 @@ class TestSameDestination:
         """Logo com fundo transparente vira PNG: mario.jpg → mario.png, que já existe."""
         from unittest.mock import patch
 
-        (norm_env.src / "snes" / "marquees" / "mario.png").write_bytes(b"outro logo")
+        (norm_env.src / "snes" / "marquees" / "mario.png").write_bytes(b"other logo")
         step = norm_env.make()()
         with patch.object(type(step), "run_parallel") as batch:
             step.run()
@@ -145,7 +145,7 @@ class TestNotTwice:
 
     def test_other_preset_runs_again(self, norm_env: Any) -> None:
         norm_env.make()().run()
-        step = norm_env.make(profiles={"covers": "nitidez_suave"})()
+        step = norm_env.make(profiles={"covers": "sharpen_light"})()
         step.run()
         assert step.get_stats()["normalized"] == 1
 
@@ -158,11 +158,11 @@ class TestAlreadyRight:
         norm_env.magick.seen = "1280 320 TopLeft sRGB"
         before = _visible(norm_env)
         report = AuditReport()
-        step = norm_env.make(profiles={"covers": "normalizar_tela"})(mode=mode, audit=report)
+        step = norm_env.make(profiles={"covers": "normalize_screen"})(mode=mode, audit=report)
         step.run()
         assert step.get_stats()["already_right"] == 1
         assert _visible(norm_env) == before and _kept(norm_env) == [] and not report.entries()
-        again = norm_env.make(profiles={"covers": "normalizar_tela"})()
+        again = norm_env.make(profiles={"covers": "normalize_screen"})()
         again.run()
         # Só a execução real lembra; simular não grava nada.
         known = "up_to_date" if mode == ExecutionMode.NORMAL else "already_right"

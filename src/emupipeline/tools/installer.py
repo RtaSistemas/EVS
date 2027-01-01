@@ -235,7 +235,7 @@ class Installer:
             plan.links.append((link, binary.name))
             if (link.exists() or link.is_symlink()) and not self._owns(link):
                 plan.conflicts.append(
-                    f"{link} já existe e não foi criado pelo EmuPipeline; não será substituído."
+                    f"{link} exists and EmuPipeline did not make it; it will not be replaced."
                 )
         return plan
 
@@ -274,11 +274,11 @@ class Installer:
             if plan.newer_than_pin:
                 self._log(
                     tool.id,
-                    f"{tool.label} {plan.installed_version} é mais nova que a testada "
-                    f"({rel.version}); mantida. Use --force para voltar à testada.",
+                    f"{tool.label} {plan.installed_version} is newer than the tested version "
+                    f"({rel.version}); kept. Use --force to go back to the tested version.",
                 )
             else:
-                self._log(tool.id, f"{tool.label} {rel.version} já está instalado.")
+                self._log(tool.id, f"{tool.label} {rel.version} is installed already.")
             return InstallResult(
                 tool.id,
                 str(plan.installed_version),
@@ -290,8 +290,8 @@ class Installer:
             )
         if self.prefix.needs_root:
             raise InstallError(
-                f"Sem permissão para gravar em {self.prefix.root} ou {self.prefix.bin_dir}. "
-                "Use o destino do usuário (--prefix user) ou rode como root."
+                f"No permission to write in {self.prefix.root} or {self.prefix.bin_dir}. Use "
+                "the destination of the user (--prefix user) or run as root."
             )
 
         self._emit("start", tool=tool.id, version=rel.version, url=rel.url)
@@ -302,7 +302,7 @@ class Installer:
         tool_dir.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=tool_dir))
         try:
-            self._log(tool.id, "Extraindo…")
+            self._log(tool.id, "Extracting…")
             self._emit("phase", tool=tool.id, phase="extract")
             self._extract(rel, archive, staging)
             binaries = self._find_binaries(tool, staging)
@@ -394,8 +394,7 @@ class Installer:
             self._switch_back(tool, current, previous, old_entry, old_lock)
             if isinstance(exc, OSError):
                 raise InstallError(
-                    f"Não consegui registrar a instalação ({exc}). "
-                    "A versão anterior continua em uso."
+                    f"Cannot record the installation ({exc}). The version before it stays in use."
                 ) from exc
             raise
         return links, skipped
@@ -409,7 +408,7 @@ class Installer:
         if entry is None and not tool_dir.exists():
             return False
         if self.prefix.needs_root:
-            raise InstallError(f"Sem permissão para remover de {self.prefix.root}.")
+            raise InstallError(f"No permission to remove from {self.prefix.root}.")
         for binary in tool.binaries:
             link = self.prefix.bin_dir / binary.name
             if self._owns(link):
@@ -423,7 +422,7 @@ class Installer:
 
     def _download(self, rel: Release) -> Path:
         dest = self.downloads / rel.tool_id / rel.filename
-        self._log(rel.tool_id, f"Baixando {rel.url}")
+        self._log(rel.tool_id, f"Downloading {rel.url}")
 
         def progress(done: int, total: int) -> None:
             self._emit("progress", tool=rel.tool_id, phase="download", done=done, total=total)
@@ -466,30 +465,32 @@ class Installer:
             try:
                 expected = checksum_from_list(fetch_text(rel.checksum_url), rel.filename)
             except SourceError as exc:
-                raise InstallError(f"Não consegui baixar a lista de checksums: {exc}") from exc
+                raise InstallError(f"Cannot download the list of checksums: {exc}") from exc
             if expected is None:
-                raise InstallError(f"{rel.filename} não está na lista de checksums publicada.")
+                raise InstallError(f"{rel.filename} is not in the published list of checksums.")
             checksum = ("sha256", expected)
         if checksum is None:
             if not self.allow_unverified:
                 archive.unlink(missing_ok=True)
                 raise InstallError(
-                    f"{rel.filename}: a fonte não publica checksum e esta versão não é a "
-                    "testada. Recusei instalar. No terminal, use --allow-unverified para "
-                    "aceitar mesmo assim, ou instale pelo gerenciador do sistema."
+                    f"{rel.filename}: the source does not publish a checksum and this is not "
+                    "the tested version. It was not installed. In the terminal, use "
+                    "--allow-unverified to accept it, or install with the package manager of "
+                    "the system."
                 )
             self._log(
-                rel.tool_id, "Sem checksum publicado: instalado com --allow-unverified.", "WARNING"
+                rel.tool_id, "No published checksum: installed with --allow-unverified.", "WARNING"
             )
             return
         algo, expected = checksum
         if file_digest(archive, algo) != expected:
             archive.unlink(missing_ok=True)
             raise InstallError(
-                f"Checksum não confere para {rel.filename} ({algo}). O arquivo foi apagado. "
-                "Tente de novo; se repetir, a fonte pode estar com problema."
+                f"The checksum is not correct for {rel.filename} ({algo}). The file was "
+                "deleted. Try again. If this occurs again, the source possibly has a "
+                "problem."
             )
-        self._log(rel.tool_id, f"Checksum {algo.upper()} conferido.")
+        self._log(rel.tool_id, f"Checksum {algo.upper()} is correct.")
 
     def _install_pack(self, tool: ToolSpec, pack: DataPack, staging: Path) -> None:
         """Baixa o pacote de dados fixado, confere o SHA-256 e copia a pasta `member`."""
@@ -511,11 +512,11 @@ class Installer:
             )
             if not found:
                 raise InstallError(
-                    f"{pack.filename} não contém a pasta '{pack.member}'. "
-                    "O formato do pacote pode ter mudado; avise o projeto."
+                    f"{pack.filename} does not contain the folder '{pack.member}'. The format "
+                    "of the package possibly changed; tell the project."
                 )
             shutil.copytree(found[0], staging / pack.dest)
-        self._log(tool.id, f"Dados instalados: {pack.dest}/ ({pack.filename}).")
+        self._log(tool.id, f"Data installed: {pack.dest}/ ({pack.filename}).")
 
     def _extract(self, rel: Release, archive: Path, dest: Path) -> None:
         if rel.format in ("tar", "npm"):
@@ -525,7 +526,7 @@ class Installer:
         elif rel.format == "appimage":
             self._extract_appimage(rel, archive, dest)
         else:
-            raise InstallError(f"Formato de arquivo desconhecido: {rel.format}")
+            raise InstallError(f"Unknown file format: {rel.format}")
 
     def _extract_appimage(self, rel: Release, archive: Path, dest: Path) -> None:
         target = dest / rel.filename
@@ -536,13 +537,13 @@ class Installer:
             extracted = dest / "squashfs-root" / "AppRun"
             if result.returncode == 0 and extracted.exists():
                 target.unlink()
-                self._log(rel.tool_id, "AppImage extraído (não precisa de FUSE).")
+                self._log(rel.tool_id, "AppImage extracted (FUSE is not necessary).")
                 return
         except (OSError, subprocess.TimeoutExpired):
             pass
         self._log(
             rel.tool_id,
-            "Não foi possível extrair o AppImage; ele será usado como está (precisa de FUSE).",
+            "Cannot extract the AppImage; it will be used as it is (it needs FUSE).",
             "WARNING",
         )
 
@@ -565,8 +566,8 @@ class Installer:
                 candidates = appimages
             if not candidates:
                 raise InstallError(
-                    f"O arquivo baixado não contém o executável '{binary.name}'. "
-                    "O formato da release pode ter mudado; avise o projeto."
+                    f"The downloaded file does not contain the program '{binary.name}'. The "
+                    "format of the release possibly changed; tell the project."
                 )
             path = candidates[0]
             path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -606,7 +607,7 @@ class Installer:
             if (link.exists() or link.is_symlink()) and not self._owns(link):
                 skipped.append(str(link))
                 self._log(
-                    tool.id, f"Não substituí {link}: não foi criado pelo EmuPipeline.", "WARNING"
+                    tool.id, f"{link} was not replaced: EmuPipeline did not make it.", "WARNING"
                 )
                 continue
             _switch_symlink(link, str(current / rel))
@@ -660,17 +661,17 @@ class Installer:
         problem = _not_runnable(path)
         if problem is not None:
             raise InstallError(
-                f"{tool.label}: o arquivo baixado {problem}. Não instalei; "
-                "a versão anterior continua em uso. Avise o projeto."
+                f"{tool.label}: the downloaded file {problem}. It was not installed; the "
+                "version before it stays in use. Tell the project."
             )
         version = read_version(tool, path)
         if version:
-            self._log(tool.id, f"{tool.label} respondeu: versão {version}.")
+            self._log(tool.id, f"{tool.label} answered: version {version}.")
         elif tool.version_args:
             raise InstallError(
-                f"{tool.label}: o programa baixado não respondeu a "
-                f"'{' '.join(tool.version_args)}'. Não instalei; a versão anterior "
-                "continua em uso. Avise o projeto."
+                f"{tool.label}: the downloaded program did not answer to "
+                f"'{' '.join(tool.version_args)}'. It was not installed; the version before "
+                "it stays in use. Tell the project."
             )
         return version
 
@@ -726,19 +727,19 @@ def _not_runnable(path: Path) -> str | None:
     """Por que `path` não pode ser um executável (None: é ELF ou script executável)."""
     try:
         if not path.is_file():
-            return f"não é um arquivo ({path.name})"
+            return f"is not a file ({path.name})"
         if not os.access(path, os.X_OK):
-            return f"não é executável ({path.name})"
+            return f"cannot be executed ({path.name})"
         with path.open("rb") as fh:
             head = fh.read(5)
     except OSError as exc:
-        return f"não pôde ser lido ({exc})"
+        return f"cannot be read ({exc})"
     if head.startswith(b"#!"):
         return None
     # ELF: assinatura e classe (1 = 32 bits, 2 = 64 bits).
     if head[:4] == b"\x7fELF" and head[4:5] in (b"\x01", b"\x02"):
         return None
-    return f"não é um executável Linux (ELF) nem um script ({path.name})"
+    return f"is not a Linux program (ELF) and not a script ({path.name})"
 
 
 def _switch_symlink(link: Path, target: str) -> None:
@@ -770,22 +771,22 @@ def _safe_untar(archive: Path, dest: Path) -> None:  # noqa: C901 — cada recus
                 # (ou o alvo de um link físico). Só pasta repetida é inofensiva.
                 norm = os.path.normpath(m.name)
                 if norm in seen and not (seen[norm] and m.isdir()):
-                    raise InstallError(f"Arquivo recusado: nome repetido ({m.name}).")
+                    raise InstallError(f"File refused: the name is there two times ({m.name}).")
                 seen[norm] = m.isdir()
                 # "a -> ." e depois "a/l -> ..": cada link sozinho fica dentro, mas o
                 # segundo passa pelo primeiro e sai. Nada pode ficar dentro de um link.
                 parents = Path(m.name).parents
                 if any(str(parent) in links for parent in parents):
-                    raise InstallError(f"Arquivo recusado: caminho dentro de um link ({m.name}).")
+                    raise InstallError(f"File refused: the path is in a link ({m.name}).")
                 if m.issym() or m.islnk():
                     links.add(str(Path(m.name)))
                 if m.name.startswith("/") or not _inside(dest, target):
-                    raise InstallError(f"Arquivo recusado: caminho fora da pasta ({m.name}).")
+                    raise InstallError(f"File refused: the path is not in the folder ({m.name}).")
                 # Link simbólico: relativo à pasta do membro. Link físico: relativo à
                 # raiz do arquivo (é assim que o tarfile o cria).
                 link_target = target.parent / m.linkname if m.issym() else dest / m.linkname
                 if (m.issym() or m.islnk()) and not _inside(dest, link_target):
-                    raise InstallError(f"Arquivo recusado: link para fora da pasta ({m.name}).")
+                    raise InstallError(f"File refused: the link goes out of the folder ({m.name}).")
                 if m.isdev():
                     continue
                 members.append(m)
@@ -794,7 +795,7 @@ def _safe_untar(archive: Path, dest: Path) -> None:  # noqa: C901 — cada recus
             else:  # Python 3.11.0–3.11.3: sem filtros; a validação acima é a proteção
                 tar.extractall(dest, members=members)  # noqa: S202 — membros validados acima (sem .. nem links para fora)
     except tarfile.TarError as exc:
-        raise InstallError(f"Arquivo .tar inválido: {exc}") from exc
+        raise InstallError(f"The .tar file is not valid: {exc}") from exc
 
 
 def _safe_unzip(archive: Path, dest: Path) -> None:
@@ -803,11 +804,11 @@ def _safe_unzip(archive: Path, dest: Path) -> None:
             for info in zf.infolist():
                 name = info.filename
                 if name.startswith("/") or not _inside(dest, dest / name):
-                    raise InstallError(f"Arquivo recusado: caminho fora da pasta ({name}).")
+                    raise InstallError(f"File refused: the path is not in the folder ({name}).")
                 # "a/../b" fica dentro, mas o zipfile grava "a/b": o nome conferido
                 # tem que ser o nome gravado.
                 if posixpath.normpath(name) != name.rstrip("/"):
-                    raise InstallError(f"Arquivo recusado: nome não normalizado ({name}).")
+                    raise InstallError(f"File refused: the name is not normalized ({name}).")
                 target = Path(zf.extract(info, dest))
                 mode = (info.external_attr >> 16) & 0o777
                 if mode and not info.is_dir():
@@ -815,4 +816,4 @@ def _safe_unzip(archive: Path, dest: Path) -> None:
                     # sem escrita para o grupo e os outros (nada gravável por todos em /opt).
                     target.chmod((mode & 0o755) | stat.S_IRUSR | stat.S_IWUSR)
     except zipfile.BadZipFile as exc:
-        raise InstallError(f"Arquivo .zip inválido: {exc}") from exc
+        raise InstallError(f"The .zip file is not valid: {exc}") from exc

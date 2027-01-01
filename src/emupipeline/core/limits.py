@@ -15,4 +15,7 @@ def seconds(minutes: int) -> float | None:
 
 def exceeded(minutes: int, key: str) -> str:
     """O motivo, para o log: que limite passou e onde mudar (`key`: o campo do config)."""
-    return f"passou do limite de {minutes} min e foi parado. Para mudar: {key} (0 = sem limite)"
+    return (
+        f"it took more than the limit of {minutes} min and was stopped. To change the "
+        f"limit: {key} (0 = no limit)"
+    )

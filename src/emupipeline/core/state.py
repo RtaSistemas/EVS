@@ -197,7 +197,7 @@ def _version(conn: sqlite3.Connection, path: Path) -> int:
     ((current,),) = conn.execute("PRAGMA user_version").fetchall()
     if current > SCHEMA_VERSION:
         raise StateError(
-            f"{path} foi criado por uma versão mais nova do EmuPipeline "
-            f"(esquema {current}, este programa conhece até {SCHEMA_VERSION})."
+            f"A newer version of EmuPipeline made {path} (schema {current}; this program "
+            f"reads up to {SCHEMA_VERSION})."
         )
     return int(current)

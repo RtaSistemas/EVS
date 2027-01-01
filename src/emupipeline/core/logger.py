@@ -135,8 +135,8 @@ def _warn_no_file(logger: logging.Logger, path: Path, exc: OSError) -> None:
     if path not in _no_file:
         _no_file.add(path)
         logger.warning(
-            f"não consigo gravar o arquivo de log {path}: {exc}. O log fica só na tela "
-            "(a pasta é paths.output_logs)."
+            f"cannot write the log file {path}: {exc}. The log is only on the screen (the "
+            "folder is paths.output_logs)."
         )
 
 

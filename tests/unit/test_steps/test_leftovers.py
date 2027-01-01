@@ -40,7 +40,7 @@ def test_old_partials_leave_in_a_real_run(  # noqa: PLR0913 — fixtures e parâ
     monkeypatch.setattr(Upscaler, "_check_tool", lambda self: True)
     monkeypatch.setattr(Upscaler, "_check_model", lambda self: True)
     monkeypatch.setattr(BaseProcessor, "run_parallel", lambda self, *a, **k: None)
-    config_factory({"imaging": {"apply": {"preset": "nitidez_suave"}}})
+    config_factory({"imaging": {"apply": {"preset": "sharpen_light"}}})
     folder = tmp_project / "output" / "images" / "snes" / "covers"
     folder.mkdir(parents=True)
     (folder / "a.png").write_bytes(b"x")

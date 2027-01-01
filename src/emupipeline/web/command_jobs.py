@@ -50,16 +50,16 @@ def self_command(*args: str) -> list[str]:
 
 def _int(value: Any, name: str, low: int, high: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise CommandError(f"{name} deve ser um número inteiro entre {low} e {high}.")
+        raise CommandError(f"{name} must be an integer from {low} to {high}.")
     return value
 
 
 def _existing(value: Any, name: str, *, folder: bool) -> str:
     path = Path(str(value or ""))  # pragma: no mutate — qualquer texto não absoluto recusa igual  # fmt: skip
     if not path.is_absolute():
-        raise CommandError(f"{name}: use um caminho absoluto.")
+        raise CommandError(f"{name}: use an absolute path.")
     if not (path.is_dir() if folder else path.is_file()):
-        found = "pasta não encontrada" if folder else "arquivo não encontrado"
+        found = "cannot find the folder" if folder else "cannot find the file"
         raise CommandError(f"{name}: {found}: {path}")
     return str(path)
 
@@ -71,12 +71,12 @@ def _bench_args(params: dict[str, Any]) -> list[str]:
         if not isinstance(models, list) or not all(
             isinstance(m, str) and _NAME.match(m) for m in models
         ):
-            raise CommandError("models: nomes de modelo inválidos.")
+            raise CommandError("models: the model names are not valid.")
         args.extend(["--models", ",".join(models)])
     if params.get("tiles"):
         tiles = [_int(t, "tiles", 0, 4096) for t in params["tiles"]]
         if any(0 < t < _MIN_TILE for t in tiles):
-            raise CommandError(f"tiles: 0 (automático) ou pelo menos {_MIN_TILE}.")
+            raise CommandError(f"tiles: 0 (automatic) or {_MIN_TILE} or more.")
         args += ["--tiles", ",".join(str(t) for t in tiles)]
     if params.get("images") is not None:
         args += ["--images", str(_int(params["images"], "images", 1, 50))]
@@ -89,12 +89,14 @@ def _scan_args(params: dict[str, Any]) -> list[str]:
     path = _existing(params.get("path"), "path", folder=True)
     device = str(params.get("device") or "")
     if not _DEVICE.match(device):
-        raise CommandError("device: use letras, números, ponto, traço ou sublinhado (até 40).")
+        raise CommandError(
+            "device: use letters, numbers, periods, hyphens, or underscores (up to 40)."
+        )
     args = [path, "--device", device]
     if params.get("system"):
         system = str(params["system"])
         if not _DEVICE.match(system):
-            raise CommandError("system: nome inválido.")
+            raise CommandError("system: the name is not valid.")
         args += ["--system", system]
     for flag, key in (("--full", "full"), ("--rescan", "rescan")):
         if params.get(key):
@@ -109,7 +111,7 @@ def _scan_args(params: dict[str, Any]) -> list[str]:
 def _dat_args(params: dict[str, Any]) -> list[str]:
     files = params.get("files")
     if not isinstance(files, list) or not 1 <= len(files) <= 10:  # noqa: PLR2004 — limite do painel
-        raise CommandError("files: de 1 a 10 arquivos DAT.")
+        raise CommandError("files: from 1 to 10 DAT files.")
     return [_existing(f, "files", folder=False) for f in files]  # pragma: no mutate — None também é falso  # fmt: skip
 
 
@@ -118,19 +120,19 @@ def _dats_args(params: dict[str, Any]) -> list[str]:
 
     source = params.get("source")
     if source not in [s.id for s in SOURCES]:
-        raise CommandError("source: fonte de DAT desconhecida.")
+        raise CommandError("source: unknown DAT source.")
     names = params.get("names") or []
     if (
         not isinstance(names, list)
         or len(names) > _MAX_NAMES
         or not all(isinstance(n, str) and _DAT_NAME.match(n) for n in names)
     ):
-        raise CommandError("names: até 10 nomes de arquivo DAT válidos.")
+        raise CommandError("names: up to 10 valid names of DAT files.")
     args = [str(source), *names]
     match = params.get("match")
     if match:
         if not isinstance(match, str) or not _MATCH.match(match):
-            raise CommandError("match: texto simples de até 100 caracteres.")
+            raise CommandError("match: simple text of up to 100 characters.")
         args += ["--match", match]
     return args
 
@@ -172,7 +174,7 @@ class CommandJobs:
             return self_command(
                 "archive", "pack", *(["--dry-run"] if params.get("dry_run") else [])
             )
-        raise CommandError(f"Comando desconhecido: {kind}")
+        raise CommandError(f"Unknown command: {kind}")
 
     def start(self, kind: str, params: dict[str, Any]) -> dict[str, Any]:
         """
@@ -185,7 +187,7 @@ class CommandJobs:
         cmd = self.build_command(kind, params)
         with self._lock:
             if self.running:
-                raise RuntimeError("Já existe um comando em andamento.")
+                raise RuntimeError("A command is in progress already.")
             job = {
                 "id": f"cmd-{int(time.time() * 1000)}",
                 "kind": kind,
@@ -251,7 +253,7 @@ class CommandJobs:
                 if stop_now:
                     self._stop(proc)
                 if proc.stdout is None:  # pragma: no cover — stdout=PIPE: só estreita o tipo
-                    raise RuntimeError("estado interno inválido: proc.stdout é None")  # pragma: no mutate — inalcançável  # fmt: skip
+                    raise RuntimeError("invalid internal state: proc.stdout is None")  # pragma: no mutate — inalcançável  # fmt: skip
                 for line in proc.stdout:
                     guard.touch()
                     text = line.rstrip()
@@ -261,7 +263,7 @@ class CommandJobs:
             if guard.expired:
                 self.events.publish("cmd", job=job["id"], line=guard.message())
         except OSError as exc:
-            self.events.publish("cmd", job=job["id"], line=f"Não foi possível iniciar: {exc}")
+            self.events.publish("cmd", job=job["id"], line=f"Cannot start: {exc}")
         with self._lock:
             self._proc = None
             self._launching = False  # pragma: no mutate — só lido como booleano

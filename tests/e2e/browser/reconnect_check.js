@@ -1,7 +1,7 @@
-// Eventos do servidor depois que a conexão fecha de vez (EventSource CLOSED).
-// "token": o painel na rede reiniciou com outro token; /api/events e /api/info dão 401.
-// "down":  o servidor responde erro (503) por um tempo e depois volta.
-// Uso: node reconnect_check.js <url> <token|down> [largura altura]
+// Events of the server after the connection closes fully (EventSource CLOSED).
+// "token": the panel on the network started again with a different token; /api/events and /api/info give 401.
+// "down":  the server gives an error (503) for some time, and then it is back.
+// Use: node reconnect_check.js <url> <token|down> [width height]
 const { chromium } = require("playwright");
 
 (async () => {
@@ -10,7 +10,7 @@ const { chromium } = require("playwright");
   const out = {};
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: Number(w) || 1366, height: Number(h) || 768 } });
-  // As recusas simuladas aparecem como erro de rede no console.
+  // The console shows the simulated refusals as network errors.
   const expected = /status of (401|503)|EventSource's response has a MIME type/;
   page.on("console", (m) => { if (m.type() === "error" && !expected.test(m.text())) problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -21,15 +21,15 @@ const { chromium } = require("playwright");
   const refuse = (route) => {
     eventTries += 1;
     return route.fulfill({ status, contentType: "application/json",
-                           body: JSON.stringify({ detail: "recusado" }) });
+                           body: JSON.stringify({ detail: "refused" }) });
   };
-  let loaded = false;  // a primeira leitura de /api/info (ao abrir) passa
+  let loaded = false;  // the first read of /api/info (when the page opens) is good
   const refuseInfo = (route) => (loaded ? route.fulfill({ status, contentType: "application/json",
-                                                          body: JSON.stringify({ detail: "recusado" }) })
+                                                          body: JSON.stringify({ detail: "refused" }) })
                                         : route.continue());
   await page.route("**/api/events?*", refuse);
-  // A recusa fecha o EventSource de vez (readyState CLOSED), como depois de o servidor
-  // reiniciar. Só os eventos: a página carrega; /api/info recusa depois de abrir.
+  // The refusal closes the EventSource fully (readyState CLOSED), as when the server
+  // starts again. Only the events: the page loads; /api/info refuses after that.
   await page.route("**/api/info", refuseInfo);
   await page.goto(url);
   await page.waitForSelector('.step-list input[value="compare_folders"]');
@@ -41,13 +41,13 @@ const { chromium } = require("playwright");
   out.bannerText = banner ? (await banner.textContent()).trim() : "";
   out.triesWhileRefused = eventTries;
 
-  // O servidor volta (ou o usuário abriu o endereço novo em outra aba: mesmo cookie).
+  // The server is back (or the user opened the new address in a different tab: same cookie).
   await page.unroute("**/api/events?*", refuse);
   await page.unroute("**/api/info", refuseInfo);
   try {
     await page.waitForFunction(
-      () => /Conectado/.test(document.querySelector("#server-status").textContent), null, { timeout: 20000 });
-  } catch { /* fica OFFLINE: o relatório mostra */ }
+      () => /Connected/.test(document.querySelector("#server-status").textContent), null, { timeout: 20000 });
+  } catch { /* it stays OFFLINE: the report shows it */ }
   out.badgeAfter = (await page.textContent("#server-status")).trim();
   out.bannerVisibleAfter = banner ? await banner.isVisible() : false;
   out.problems = problems;

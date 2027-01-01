@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     Content = frozenset[tuple[str, str, int]]
 
-_ROOT = "(raiz)"  # arquivo solto na raiz do volume, sem pasta de sistema
+_ROOT = "(root)"  # arquivo solto na raiz do volume, sem pasta de sistema
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,12 +98,12 @@ def compare(
         CatalogError: os dois são o mesmo, ou um deles nunca foi varrido.
     """
     if left == right:
-        raise CatalogError("Informe dois dispositivos diferentes.")
+        raise CatalogError("Give two different devices.")
     known = [r["name"] for r in conn.execute("SELECT name FROM device ORDER BY name")]
     for device in (left, right):
         if device not in known:
             raise CatalogError(
-                f"Dispositivo não varrido: {device}. Varridos: {', '.join(known) or 'nenhum'}"
+                f"The device is not scanned: {device}. Scanned: {', '.join(known) or 'none'}"
             )
     wanted = system_for_folder(system, aliases) if system else None
     ours = _games(conn, left, wanted)

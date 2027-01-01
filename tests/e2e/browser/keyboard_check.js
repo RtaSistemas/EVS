@@ -1,6 +1,6 @@
-// O que o axe-core não vê: percorre o painel inteiro só com Tab (nome legível, foco visível e
-// não coberto), confere a leitura por leitor de tela e o zoom de 200% e 400%.
-// Uso: node keyboard_check.js <url>
+// What axe-core does not see: go through the full panel with Tab only (clear name, visible focus,
+// not covered), and check the use with a screen reader and a zoom of 200% and 400%.
+// Use: node keyboard_check.js <url>
 const { chromium } = require("playwright");
 
 (async () => {
@@ -16,7 +16,7 @@ const { chromium } = require("playwright");
   await page.waitForSelector(".path-row .dot", { state: "attached" });
   await page.waitForTimeout(800);
 
-  // 1. Tab por tudo, em cada área.
+  // 1. Tab through all of it, in each area.
   let stops = 0;
   for (const area of ["images", "catalog", "results", "system", "run"]) {
   await page.click(`#nav-${area}`);
@@ -30,7 +30,7 @@ const { chromium } = require("playwright");
       e.dataset.tabSeen = "1";
       const label = e.labels && e.labels.length ? e.labels[0].textContent : "";
       const name = (e.getAttribute("aria-label") || label || e.textContent || e.title || "").trim();
-      // O foco pode estar desenhado no irmão visível (rádio escondido do seletor de modo).
+      // The focus can be drawn on the visible sibling (hidden radio button of the mode selector).
       const shown = e.matches(".seg input") ? e.nextElementSibling : e;
       const r = shown.getBoundingClientRect();
       const s = getComputedStyle(shown);
@@ -44,37 +44,37 @@ const { chromium } = require("playwright");
     });
     if (!at || at.first) break;
     stops += 1;
-    if (!/\p{L}{2,}/u.test(at.name)) problems.push(`sem nome legível: ${at.id} ("${at.name}")`);
-    if (!at.ring) problems.push(`foco invisível: ${at.id}`);
-    if (at.covered) problems.push(`foco coberto: ${at.id}`);
+    if (!/\p{L}{2,}/u.test(at.name)) problems.push(`no clear name: ${at.id} ("${at.name}")`);
+    if (!at.ring) problems.push(`focus not visible: ${at.id}`);
+    if (at.covered) problems.push(`focus covered: ${at.id}`);
   }
   }
 
-  // 2. Leitor de tela: títulos para navegar, log calado, andamento e fim anunciados.
+  // 2. Screen reader: headings to navigate, silent log, progress and end announced.
   const headings = await page.locator("h2").count();
-  if (headings < 10) problems.push(`só ${headings} títulos h2`);
-  if (await page.locator("#log-output[aria-live=polite]").count()) problems.push("o log anuncia cada linha");
+  if (headings < 10) problems.push(`only ${headings} h2 headings`);
+  if (await page.locator("#log-output[aria-live=polite]").count()) problems.push("the log announces each line");
   await page.click("#btn-preset-none");
   await page.check('.step-list input[value="compare_folders"]');
   await page.click("#btn-run");
-  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent));
+  await page.waitForFunction(() => /Completed|error/.test(document.querySelector("#job-badge").textContent));
   const bar = page.getByRole("progressbar");
-  if (await bar.count() !== 1) problems.push("sem progressbar");
-  else if (await bar.getAttribute("aria-valuenow") !== "100") problems.push("progressbar não chegou a 100");
-  await page.waitForFunction(() => /conclu|erro/i.test(document.querySelector("#announce").textContent + document.querySelector("#announce-error").textContent), null, { timeout: 3000 })
-    .catch(() => problems.push("o fim não foi anunciado"));
-  if (await page.locator('.tl-icon[role="img"][aria-label]').count() !== 1) problems.push("estado do step sem nome");
+  if (await bar.count() !== 1) problems.push("no progressbar");
+  else if (await bar.getAttribute("aria-valuenow") !== "100") problems.push("the progressbar did not get to 100");
+  await page.waitForFunction(() => /completed|error/i.test(document.querySelector("#announce").textContent + document.querySelector("#announce-error").textContent), null, { timeout: 3000 })
+    .catch(() => problems.push("the end was not announced"));
+  if (await page.locator('.tl-icon[role="img"][aria-label]').count() !== 1) problems.push("the status of the step has no name");
 
-  // 3. Um erro não some sozinho.
-  await page.evaluate(() => toast("Falhou de propósito", true));
+  // 3. An error does not go away by itself.
+  await page.evaluate(() => toast("Intentional failure", true));
   await page.waitForTimeout(7000);
-  if (!await page.isVisible("#toast")) problems.push("a mensagem de erro sumiu sozinha");
+  if (!await page.isVisible("#toast")) problems.push("the error message went away by itself");
   else {
     await page.click("#toast button");
-    if (await page.isVisible("#toast")) problems.push("a mensagem de erro não fecha");
+    if (await page.isVisible("#toast")) problems.push("the error message does not close");
   }
 
-  // 4. Zoom de 200% e 400% numa tela de 1366: nada sai pela direita.
+  // 4. Zoom of 200% and 400% on a screen of 1366: nothing goes out on the right.
   for (const width of [683, 342]) {
     await page.setViewportSize({ width, height: width === 683 ? 384 : 192 });
     for (const [area, open] of [["run", null], ["images", null], ["results", null], ["run", "#btn-settings-open"],
@@ -82,7 +82,7 @@ const { chromium } = require("playwright");
       await page.click(`#nav-${area}`);
       if (open) await page.click(open);
       await page.waitForTimeout(300);
-      // Um caminho longo sem ponto de quebra (o da máquina varia).
+      // A long path that cannot be divided (the one of the computer changes).
       await page.evaluate(() => { document.querySelector("#prefix-user-path").textContent = "/home/" + "x".repeat(60); });
       const wide = await page.evaluate(() => [...document.querySelectorAll("body, .overlay:not(.hidden) .modal")]
         .filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => `${e.id || e.className} ${e.scrollWidth}>${e.clientWidth}`));
@@ -95,7 +95,7 @@ const { chromium } = require("playwright");
           const r = last.getBoundingClientRect();
           return r.top >= 0 && r.bottom <= innerHeight + 1;
         });
-        if (!reachable) problems.push(`${width}px ${open}: o último botão não aparece`);
+        if (!reachable) problems.push(`${width}px ${open}: the last button is not visible`);
         await page.keyboard.press("Escape");
       }
     }

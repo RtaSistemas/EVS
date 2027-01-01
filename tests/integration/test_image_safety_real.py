@@ -57,7 +57,7 @@ def _animated(folder: Path, kind: str) -> Path:
 
 def _sideways(folder: Path) -> Path:
     """JPEG de 200x100 com a marca "gire 90 graus" (orientação 6), como o de um celular."""
-    path = _make(folder / "foto.jpg", "-size", "200x100", "gradient:#a00-#00a")
+    path = _make(folder / "photo.jpg", "-size", "200x100", "gradient:#a00-#00a")
     data = path.read_bytes()
     tiff = b"MM\0*\0\0\0\x08\0\x01" + struct.pack(">HHIHH", 0x112, 3, 1, 6, 0) + b"\0" * 4
     app1 = b"Exif\0\0" + tiff
@@ -118,7 +118,7 @@ class TestOrientation:
 class TestColor:
     def test_strip_keeps_the_color_profile(self, images: Path) -> None:
         src = _make(images / "a.png", "-size", "20x20", "xc:#a53")
-        fake = images.parent / "perfil.icc"
+        fake = images.parent / "profile.icc"
         fake.write_bytes(_icc())
         tagged = _make(images / "b.png", str(src), "-profile", str(fake))
         assert _ask(tagged, "%[profile:icc]") != ""

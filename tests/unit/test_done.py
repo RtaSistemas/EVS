@@ -53,7 +53,7 @@ class TestRegistry:
         """A chave é o conteúdo, não o caminho."""
         out = _file(tmp_path / "lib" / "sf2.webp")
         done.mark_done(tmp_path, "upscale_images", out, "k1")
-        moved = tmp_path / "lib" / "outra" / "sf2.webp"
+        moved = tmp_path / "lib" / "other" / "sf2.webp"
         moved.parent.mkdir()
         out.replace(moved)
         assert done.is_done(tmp_path, "upscale_images", moved, "k1")
@@ -74,7 +74,7 @@ class TestRegistry:
     def test_step_is_required(self, tmp_path: Path, step: str) -> None:
         with pytest.raises(ValueError) as info:
             done.mark_done(tmp_path, step, _file(tmp_path / "a"), "k")
-        assert str(info.value) == "step vazio: diga qual step produziu o arquivo"
+        assert str(info.value) == "empty step: give the step that made the file"
 
 
 class TestReadingChangesNothing:
@@ -137,7 +137,7 @@ class TestAnySettings:
         out = _file(tmp_path / "lib" / "sf2.webp")
         done.mark_done(tmp_path, "image_presets", out, "k1")
         assert not done.is_done(tmp_path, "upscale_images", out, None)
-        out.write_bytes(b"outra")
+        out.write_bytes(b"other")
         assert not done.is_done(tmp_path, "image_presets", out, None)
 
 
@@ -156,7 +156,7 @@ class TestInherit:
 
     def test_only_the_parent_records_are_copied(self, tmp_path: Path) -> None:
         parent = _file(tmp_path / "a.png", b"pai")
-        other = _file(tmp_path / "b.png", b"outro")
+        other = _file(tmp_path / "b.png", b"other")
         done.mark_done(tmp_path, "s", other, "k")
         new = _file(tmp_path / "c.png", b"filho")
         done.inherit(tmp_path, done.file_sha256(parent), new)

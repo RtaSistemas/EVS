@@ -43,7 +43,7 @@ def _inherit_from(path: Path, parent: bytes) -> None:
     from emupipeline.core.config import get_config
     from emupipeline.core.hashing import file_sha256
 
-    before = path.with_name(".antes")
+    before = path.with_name(".before")
     before.write_bytes(parent)
     done.inherit(Path(get_config().base_dir), file_sha256(before), path)
     before.unlink()
@@ -80,7 +80,7 @@ class TestInPlace:
         WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png")
         (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"do step convert_webp")
         _inherit_from(imgs / "sf2.webp", _VALID_WEBP)
-        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"nova")
+        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"new")
         assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(imgs / "sf2.png") == (
             "converted"
         )
@@ -191,12 +191,12 @@ class TestNotConverted:
         """O PNG ia para os originais como "já foi feito desta imagem"."""
         config_factory()
         (imgs / "sf2.png").write_bytes(_VALID_PNG)
-        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"outra")
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"other")
         fake_magick.difference = 0.5
         stats, said = self._run(imgs)
         assert stats == {"skipped_other_picture": 1}
         assert _visible(imgs) == ["sf2.png", "sf2.webp"] and not _kept(imgs)
-        assert "sf2.webp é outra imagem" in said
+        assert "sf2.webp is a different picture" in said
 
     def test_the_pair_left_out_stays_out_in_the_next_run(self, config_factory, imgs, fake_magick):
         """Na segunda execução, o PNG pulado na primeira trocava o WebP feito do JPG."""
@@ -205,25 +205,25 @@ class TestNotConverted:
         (imgs / "sf2.png").write_bytes(_VALID_PNG + b"png")
         for _ in range(2):
             stats, said = self._run(imgs)
-            assert stats["skipped_collision"] == 1 and "renomeie um dos dois" in said
+            assert stats["skipped_collision"] == 1 and "change the name of one of the two" in said
             assert _visible(imgs) == ["sf2.png", "sf2.webp"] and _kept(imgs) == ["sf2.jpg"]
-        (imgs / "sf2.png").rename(imgs / "outra.png")
+        (imgs / "sf2.png").rename(imgs / "other.png")
         assert self._run(imgs)[0]["converted"] == 1
 
     @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
     def test_bad_files(self, config_factory, imgs, fake_magick, mode):
         """A simulação contava como "converteria"."""
         config_factory()
-        (imgs / "vazia.png").write_bytes(b"")
-        (imgs / "pagina.png").write_bytes(b"<html>404</html>")
+        (imgs / "blank.png").write_bytes(b"")
+        (imgs / "page.png").write_bytes(b"<html>404</html>")
         stats, said = self._run(imgs, mode)
         assert stats == {"skipped_bad_picture": 2}
-        assert "vazia.png: vazio" in said and "pagina.png: não é uma imagem" in said
-        assert _visible(imgs) == ["pagina.png", "vazia.png"]
+        assert "blank.png: empty" in said and "page.png: not a picture" in said
+        assert _visible(imgs) == ["blank.png", "page.png"]
 
     def test_larger_than_webp_allows(self, config_factory, imgs, fake_magick, programs):
         config_factory()
-        (imgs / "larga.png").write_bytes(_VALID_PNG)
+        (imgs / "wide.png").write_bytes(_VALID_PNG)
 
         def refuse(cmd):
             if cmd[-1].startswith("webp:"):
@@ -234,13 +234,13 @@ class TestNotConverted:
 
         programs.on("magick", refuse)
         stats, said = self._run(imgs)
-        assert stats == {"skipped_too_large": 1} and _visible(imgs) == ["larga.png"]
-        assert "larga.png: 200x16384; o WebP vai até 16383" in said
+        assert stats == {"skipped_too_large": 1} and _visible(imgs) == ["wide.png"]
+        assert "wide.png: 200x16384; the maximum side of a WebP is 16383" in said
 
 
 class TestFailures:
     def test_missing_magick_returns_error(self, config_factory, imgs):
-        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
+        config_factory({"tools": {"imagemagick": {"path": "/does/not/exist/magick"}}})
         img = imgs / "test.png"
         img.write_bytes(_VALID_PNG)
         converter = WebPConverter(mode=ExecutionMode.NORMAL)
@@ -277,7 +277,7 @@ class TestFailures:
         with patch.object(converter.logger, "error") as error:
             result = converter.process_file(img)
         assert result == "error"
-        assert "não decodifica" in error.call_args.args[0]
+        assert "cannot decode" in error.call_args.args[0]
         assert sorted(p.name for p in imgs.iterdir()) == ["test.png"]
 
 
@@ -362,7 +362,7 @@ class TestNoSpace:
         assert not [c for c in programs.called("magick") if c[-1].startswith("webp:")]
         assert not list(many[0].parent.glob(".emupipeline-original/*/files/*"))
         messages = " | ".join(str(c.args[0]) for c in error.call_args_list)
-        assert "sem espaço" in messages and "Parou por falta de espaço" in messages
+        assert "no disk space" in messages and "Stopped because the disk is full" in messages
         assert conv.aborted_no_space is not None
         assert conv.aborted_by_breaker is None  # não é o disjuntor
 
@@ -420,7 +420,7 @@ class TestNoSpace:
         from emupipeline.core import space
 
         config_factory()
-        img = imgs / "um.png"
+        img = imgs / "one.png"
         img.write_bytes(_VALID_PNG)
         size = img.stat().st_size
         monkeypatch.setattr(space, "free_bytes", lambda path: space.RESERVE + size - 1)
@@ -440,8 +440,8 @@ class TestNoSpace:
         ):
             conv.run()
         lines = [str(c.args[0]) for c in info.call_args_list]
-        assert any(line.startswith("Espaço: a execução real grava até") for line in lines)
-        assert not [c for c in warn.call_args_list if "falta de espaço" in str(c.args[0])]
+        assert any(line.startswith("Disk space: the real run writes up to") for line in lines)
+        assert not [c for c in warn.call_args_list if "the disk is full" in str(c.args[0])]
 
     def test_dry_run_warns_when_it_would_not_fit(
         self, config_factory, many, fake_magick, monkeypatch
@@ -453,4 +453,4 @@ class TestNoSpace:
         conv = WebPConverter(mode=ExecutionMode.DRY_RUN)
         with patch.object(conv.logger, "warning") as warn:
             conv.run()
-        assert any("falta de espaço" in str(c.args[0]) for c in warn.call_args_list)
+        assert any("the disk is full" in str(c.args[0]) for c in warn.call_args_list)

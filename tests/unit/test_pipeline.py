@@ -75,14 +75,14 @@ class TestPipeline:
         config_factory()
 
         def boom(self: Any, **kw: Any) -> None:
-            self.logger.error("igir não encontrado")
+            self.logger.error("cannot find igir")
 
         with patch.object(_cls("dat_split"), "run", boom):
             result = Pipeline(
                 [_cls("dat_split"), _cls("compare_folders")], ExecutionMode.DRY_RUN
             ).run()
         assert [s.state for s in result.steps] == ["error", "cancelled"]
-        assert result.steps[0].error == "igir não encontrado"
+        assert result.steps[0].error == "cannot find igir"
         assert result.status == "failed"
 
     def test_decide_continue_overrides_stop_on_error(self, config_factory: Any) -> None:
@@ -142,7 +142,7 @@ class TestPipeline:
 
         class Broken:
             def export_json(self, path: Any) -> None:
-                raise OSError("disco cheio")
+                raise OSError("the disk is full")
 
         p = Pipeline([], ExecutionMode.DRY_RUN)
         assert p._export(Broken()) == []
@@ -158,7 +158,7 @@ class TestPipeline:
         with patch.object(p.log, "warning") as warn:
             assert p._export(Broken()) == []
         (msg,) = warn.call_args.args
-        assert msg.startswith("Não foi possível gravar relatórios em ")
+        assert msg.startswith("Cannot write the reports to ")
         assert "surrogates not allowed" in msg
 
     def test_audit_with_a_non_utf8_name_finishes(
@@ -219,7 +219,7 @@ class TestCliFunctions:
         result = _run_step(_cls("compare_folders"), ExecutionMode.DRY_RUN, threads=3)
         assert result.status == "done"
         out = capsys.readouterr().out
-        assert "Comparar duas pastas" in out and "concluída" in out
+        assert "Compare folders" in out and "completed" in out
 
     def test_full_pipeline_aborts_on_missing_tools(self, config_factory: Any) -> None:
         config_factory()
@@ -312,9 +312,9 @@ class TestProgress:
             result = p.run()
         assert progress[-1]["done"] == 2
         step = result.steps[0]
-        assert step.labels["skipped_codec"] == "pulados — já estão no codec alvo"
+        assert step.labels["skipped_codec"] == "skipped — already in the target codec"
         assert step.savings is not None
-        assert step.savings.startswith("Economia: 60 B")
+        assert step.savings.startswith("Decrease: 60 B")
         assert step.file_report is not None
         assert step.file_report in result.reports
         d = step.to_dict()
@@ -415,11 +415,11 @@ class TestStepConfigComesFromRun:
         import emupipeline.core.config as cfg_module
         from emupipeline.core import pipeline as pipeline_module
 
-        run_reports = tmp_path / "relatorios-da-execucao"
+        run_reports = tmp_path / "reports-of-the-run"
         run_cfg = config_factory(
             {"paths": {"dat_file": str(sample_dat), "output_reports": str(run_reports)}}
         )
-        config_factory({"paths": {"dat_file": str(tmp_path / "outro.dat")}})
+        config_factory({"paths": {"dat_file": str(tmp_path / "other.dat")}})
         cfg_module.reload_config()  # o processo agora aponta para outro DAT e outra pasta
         seen: list[Any] = []
         real = pipeline_module.load_dat
@@ -466,7 +466,7 @@ class TestRunLock:
             return original(self, *args, **kwargs)
 
         with (
-            runlock.hold(cfg.base_dir, "outro terminal"),
+            runlock.hold(cfg.base_dir, "other terminal"),
             patch.object(step_cls, "run", spy),
             pytest.raises(runlock.RunInProgress),
         ):
@@ -481,7 +481,7 @@ class TestRunLock:
         from emupipeline.core.registry import get_all_steps
 
         cfg = config_factory()
-        with runlock.hold(cfg.base_dir, "outro terminal"):
+        with runlock.hold(cfg.base_dir, "other terminal"):
             result = Pipeline([get_all_steps()["compare_folders"]], ExecutionMode[mode]).run()
         assert result.status == "done"
 
@@ -493,7 +493,7 @@ class TestRunLock:
 
         cfg = config_factory()
         Pipeline([get_all_steps()["compare_folders"]], ExecutionMode.NORMAL).run()
-        with runlock.hold(cfg.base_dir, "depois"):
+        with runlock.hold(cfg.base_dir, "after"):
             pass
 
 
@@ -534,5 +534,5 @@ class TestSequence:
         assert [s.id for s in pipe.steps] == ["generate_metadata", "organize_images"]
         with patch.object(pipe.log, "warning") as warning:
             pipe.run()
-        (said,) = [c.args[0] for c in warning.call_args_list if "deve vir antes" in c.args[0]]
-        assert said.startswith("Ordem: “Organizar imagens pelo DAT” deve vir antes de “Gerar")
+        (said,) = [c.args[0] for c in warning.call_args_list if "must be before" in c.args[0]]
+        assert said.startswith("Sequence: “Organize pictures” must be before “Make")

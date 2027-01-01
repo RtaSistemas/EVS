@@ -148,7 +148,7 @@ class TestMetricsCollector:
         m.bytes_out = 150
         m.finish()
         out = collector.summary_text()  # o cli.py imprime (sem print em core/)
-        assert "MÉTRICAS" in out
+        assert "METRICS" in out
         assert "step1" in out
 
     def test_summary_shows_dash_when_no_bytes(self):

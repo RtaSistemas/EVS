@@ -16,13 +16,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _fav(name: str = "Só imagens", *steps: str, **kw: Any) -> Favorite:
+def _fav(name: str = "Only pictures", *steps: str, **kw: Any) -> Favorite:
     return Favorite(name, steps or ("organize_images", "convert_webp"), **kw)
 
 
 @pytest.fixture(autouse=True)
 def _db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "novo" / "settings.db"
+    path = tmp_path / "new" / "settings.db"
     monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(path))
     return path
 
@@ -30,7 +30,7 @@ def _db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 class TestStore:
     def test_keeps_order_and_options(self) -> None:
         fav = _fav(
-            "  Noite  ",
+            "  Night  ",
             "convert_webp",
             "organize_images",
             mode="normal",
@@ -39,12 +39,12 @@ class TestStore:
             reverify=True,
         )
         saved = favorites.save(fav)
-        assert saved.name == "Noite"  # sem os espaços das pontas
+        assert saved.name == "Night"  # sem os espaços das pontas
         assert saved.steps == ("convert_webp", "organize_images")
-        assert favorites.get("noite") == saved
-        assert favorites.names() == ["Noite"]
+        assert favorites.get("night") == saved
+        assert favorites.names() == ["Night"]
         assert saved.to_dict() == {
-            "name": "Noite",
+            "name": "Night",
             "steps": ["convert_webp", "organize_images"],
             "mode": "normal",
             "threads": 3,
@@ -63,17 +63,17 @@ class TestStore:
 
     def test_asking_does_not_create_the_database(self, _db: Path) -> None:
         assert favorites.all_favorites() == []
-        with pytest.raises(FavoriteError, match="não existe"):
+        with pytest.raises(FavoriteError, match="does not exist"):
             favorites.get("x")
         assert not _db.exists()
 
     def test_same_name_needs_replace(self) -> None:
         """Maiúsculas e acento composto não fazem outro favorito."""
-        favorites.save(_fav("Ação"))
-        other = _fav("AC\u0327A\u0303O", "convert_webp")
-        with pytest.raises(FavoriteExists, match="Ação"):
+        favorites.save(_fav("Éclair"))
+        other = _fav("E\u0301CLAIR", "convert_webp")
+        with pytest.raises(FavoriteExists, match="Éclair"):
             favorites.save(other)
-        assert len(favorites.get("ação").steps) == 2
+        assert len(favorites.get("éclair").steps) == 2
         favorites.save(other, replace=True)
         (only,) = favorites.all_favorites()
         assert only.steps == ("convert_webp",)
@@ -88,7 +88,7 @@ class TestStore:
         favorites.save(_fav("b"))
         favorites.delete("A")
         assert favorites.names() == ["b"]
-        with pytest.raises(FavoriteError, match="não existe"):
+        with pytest.raises(FavoriteError, match="does not exist"):
             favorites.delete("a")
 
     def test_the_settings_are_not_touched(self, config_factory, _db: Path) -> None:
@@ -105,15 +105,15 @@ class TestStore:
     @pytest.mark.parametrize(
         ("fav", "said"),
         [
-            (_fav("   "), "nome"),
+            (_fav("   "), "name"),
             (_fav("x" * 61), "60"),
-            (_fav("a\nb"), "nome"),
-            (Favorite("a", ()), "pelo menos um step"),
-            (_fav("a", "convert_webp", "convert_webp"), "repetido"),
-            (_fav("a", "nao_existe"), "nao_existe"),
-            (_fav("a", mode="apagar"), "apagar"),
-            (_fav("a", threads=0), "1 a 64"),
-            (_fav("a", threads=65), "1 a 64"),
+            (_fav("a\nb"), "name"),
+            (Favorite("a", ()), "one step or more"),
+            (_fav("a", "convert_webp", "convert_webp"), "two times"),
+            (_fav("a", "does_not_exist"), "does_not_exist"),
+            (_fav("a", mode="delete"), "delete"),
+            (_fav("a", threads=0), "1 to 64"),
+            (_fav("a", threads=65), "1 to 64"),
         ],
     )
     def test_refused_and_nothing_saved(self, fav: Favorite, said: str) -> None:
@@ -125,10 +125,10 @@ class TestStore:
         """Favorito de uma versão que tinha outro step: aparece na lista; rodar diz qual falta."""
         favorites.save(_fav("a"))
         with sqlite3.connect(_db) as conn:
-            conn.execute('UPDATE favorite SET steps = \'["antigo", "convert_webp"]\'')
+            conn.execute('UPDATE favorite SET steps = \'["old", "convert_webp"]\'')
         fav = favorites.get("a")
-        assert fav.steps == ("antigo", "convert_webp")
-        with pytest.raises(FavoriteError, match="antigo"):
+        assert fav.steps == ("old", "convert_webp")
+        with pytest.raises(FavoriteError, match="old"):
             favorites.step_classes(fav)
 
     def test_step_classes_in_order(self) -> None:
@@ -145,10 +145,10 @@ def _cli(*args: str) -> int:
 class TestFavoritesCommand:
     def test_save_list_delete(self, capsys) -> None:
         assert _cli("list") == 0
-        assert "Nenhum favorito" in capsys.readouterr().out
+        assert "no saved favorites" in capsys.readouterr().out
         args = (
             "save",
-            "Noite",
+            "Night",
             "--steps",
             "convert_webp,organize_images",
             "--mode",
@@ -158,16 +158,16 @@ class TestFavoritesCommand:
         )
         assert _cli(*args, "--continue-on-error", "--reverify") == 0
         out = capsys.readouterr().out
-        assert 'emupipeline --favorite "Noite"' in out
-        assert "deve vir antes" in out  # ordem ruim: avisa, e grava
-        fav = favorites.get("Noite")
+        assert 'emupipeline --favorite "Night"' in out
+        assert "must be before" in out  # ordem ruim: avisa, e grava
+        fav = favorites.get("Night")
         assert fav == Favorite(
-            "Noite", ("convert_webp", "organize_images"), "normal", 2, False, True
+            "Night", ("convert_webp", "organize_images"), "normal", 2, False, True
         )
         assert _cli("list") == 0
         out = capsys.readouterr().out
-        assert "Noite" in out and "convert_webp → organize_images" in out and "Executar" in out
-        assert _cli("delete", "noite") == 0
+        assert "Night" in out and "convert_webp → organize_images" in out and "Run" in out
+        assert _cli("delete", "night") == 0
         assert favorites.names() == []
 
     def test_errors_go_to_stderr_with_code_2(self, capsys) -> None:
@@ -179,14 +179,14 @@ class TestFavoritesCommand:
         assert "99" in capsys.readouterr().err
         assert _cli("save", "b", "--steps", "convert_webp,convert_webp") == 2
         assert _cli("delete", "b") == 2
-        assert "não existe" in capsys.readouterr().err
+        assert "does not exist" in capsys.readouterr().err
 
     def test_list_shows_a_removed_step(self, _db: Path, capsys) -> None:
         favorites.save(_fav("a"))
         with sqlite3.connect(_db) as conn:
-            conn.execute("UPDATE favorite SET steps = '[\"antigo\"]'")
+            conn.execute("UPDATE favorite SET steps = '[\"old\"]'")
         assert _cli("list") == 0
-        assert "antigo (não existe mais)" in capsys.readouterr().out
+        assert "old (does not exist now)" in capsys.readouterr().out
 
 
 class TestRunFromTheTerminal:
@@ -241,8 +241,8 @@ class TestRunFromTheTerminal:
 
     def test_unknown_name_lists_the_saved_ones(self, config_factory, capsys) -> None:
         config_factory()
-        favorites.save(_fav("Noite"))
+        favorites.save(_fav("Night"))
         pipe, code = self._run("--favorite", "Dia")
         assert code == 2 and not pipe.called
         err = capsys.readouterr().err
-        assert "Dia" in err and "Noite" in err
+        assert "Dia" in err and "Night" in err

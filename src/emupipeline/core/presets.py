@@ -40,20 +40,24 @@ class Param:
         where = f"{op}.{self.name}"
         if self.choices:
             if value not in self.choices:
-                raise ValueError(f"{where}: use um de {', '.join(self.choices)} (veio {value!r})")
+                raise ValueError(
+                    f"{where}: use one of {', '.join(self.choices)} (the value was {value!r})"
+                )
             return value
         if self.kind is bool:
             if not isinstance(value, bool):
-                raise ValueError(f"{where}: use true ou false (veio {value!r})")
+                raise ValueError(f"{where}: use true or false (the value was {value!r})")
             return value
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{where}: precisa ser número (veio {value!r})")
+            raise ValueError(f"{where}: must be a number (the value was {value!r})")
         if self.kind is int and int(value) != value:
-            raise ValueError(f"{where}: precisa ser inteiro (veio {value!r})")
+            raise ValueError(f"{where}: must be an integer (the value was {value!r})")
         if not self.minimum <= value <= self.maximum:
-            raise ValueError(f"{where}: entre {self.minimum:g} e {self.maximum:g} (veio {value!r})")
+            raise ValueError(
+                f"{where}: from {self.minimum:g} to {self.maximum:g} (the value was {value!r})"
+            )
         if self.odd and int(value) % 2 == 0:
-            raise ValueError(f"{where}: precisa ser ímpar (veio {value!r})")
+            raise ValueError(f"{where}: must be an odd number (the value was {value!r})")
         return self.kind(value)
 
 
@@ -233,7 +237,7 @@ def parse(spec: Sequence[str | Mapping[str, Mapping[str, Any]]]) -> Chain:
         ValueError: operação desconhecida, parâmetro desconhecido ou valor fora da faixa.
     """
     if not spec:
-        raise ValueError("preset vazio: liste ao menos uma operação")
+        raise ValueError("empty preset: give one operation or more")
     steps = []
     for item in spec:
         if isinstance(item, str):
@@ -242,16 +246,18 @@ def parse(spec: Sequence[str | Mapping[str, Mapping[str, Any]]]) -> Chain:
             name, raw = next(iter(item.items()))
             given = dict(raw or {})
         else:
-            raise ValueError(f"item de preset inválido: {item!r} (use 'nome' ou {{nome: {{…}}}})")
+            raise ValueError(
+                f"this preset item is not valid: {item!r} (use 'name' or {{name: {{…}}}})"
+            )
         op = OPERATIONS.get(name)
         if op is None:
             raise ValueError(
-                f"operação desconhecida: {name!r}. Conhecidas: {', '.join(sorted(OPERATIONS))}"
+                f"unknown operation: {name!r}. Known operations: {', '.join(sorted(OPERATIONS))}"
             )
         known = {p.name: p for p in op.params}
         extra = sorted(set(given) - set(known))
         if extra:
-            raise ValueError(f"{name}: parâmetro desconhecido {', '.join(extra)}")
+            raise ValueError(f"{name}: unknown parameter {', '.join(extra)}")
         values = tuple((p.name, p.check(given.get(p.name, p.default), name)) for p in op.params)
         steps.append((name, values))
     return Chain(tuple(steps))
@@ -259,32 +265,53 @@ def parse(spec: Sequence[str | Mapping[str, Mapping[str, Any]]]) -> Chain:
 
 # Presets prontos (o config pode criar outros com nomes novos).
 BUILTIN: dict[str, list[Any]] = {
-    "nitidez_suave": [{"unsharp": {"sigma": 0.8, "amount": 0.8, "threshold": 0.01}}],
-    "nitidez_forte": [{"unsharp": {"sigma": 1.2, "amount": 1.5, "threshold": 0.01}}],
-    "nitidez_upscale": [{"unsharp": {"sigma": 1.0, "amount": 1.0, "threshold": 0.02}}],
+    "sharpen_light": [{"unsharp": {"sigma": 0.8, "amount": 0.8, "threshold": 0.01}}],
+    "sharpen_strong": [{"unsharp": {"sigma": 1.2, "amount": 1.5, "threshold": 0.01}}],
+    "sharpen_upscaled": [{"unsharp": {"sigma": 1.0, "amount": 1.0, "threshold": 0.02}}],
     "pixel_art": [{"nearest_scale": {"factor": 2}}],
-    "logo_transparente": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}}, "strip"],
+    "transparent_logo": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}}, "strip"],
     # Restauração: escolhidas pelo erro contra a imagem limpa, em arte real estragada de
     # propósito (docs/EVIDENCE.md, step image_presets) e em desenhos (test_presets_real.py).
     # Contraste POR CANAL tira a dominante amarela; white-balance e wavelet pioravam.
     # despeckle, não mediana: ela apagava o detalhe e piorava um JPEG comum.
-    # deskew fica de fora do scan_antigo: numa imagem reta ele gira ~0,2° e aumenta a tela
+    # deskew fica de fora do old_scan: numa imagem reta ele gira ~0,2° e aumenta a tela
     # (medido: piora). Quem tem scan torto acrescenta `deskew` num preset próprio.
-    "scan_antigo": [
+    "old_scan": [
         {"trim": {"fuzz": 5}}, "despeckle",
         {"contrast_stretch": {"black": 0.1, "white": 0.1, "per_channel": True}}, "srgb", "strip",
     ],
-    "capa_desbotada": [
+    "faded_cover": [
         {"contrast_stretch": {"black": 0.1, "white": 0.1, "per_channel": True}}, "srgb", "strip",
     ],
-    "jpeg_ruim": ["despeckle", "strip"],
+    "bad_jpeg": ["despeckle", "strip"],
     # Normalizar para o frontend (step image_normalize), para uma tela de 1920x1080.
     # Logo: corta a margem e deixa o fundo branco transparente (sai em PNG).
-    "normalizar_capa": [{"resize": {"width": 1024, "height": 1024}}, "srgb", "strip"],
-    "normalizar_logo": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}},
+    "normalize_cover": [{"resize": {"width": 1024, "height": 1024}}, "srgb", "strip"],
+    "normalize_logo": [{"trim": {"fuzz": 5}}, {"transparent": {"color": "white"}},
                         {"resize": {"width": 800, "height": 320}}, "strip"],
-    "normalizar_tela": [{"resize": {"width": 1280, "height": 960}}, "srgb", "strip"],
+    "normalize_screen": [{"resize": {"width": 1280, "height": 960}}, "srgb", "strip"],
 }  # fmt: skip
+
+
+# The names before version 5.2 (D41). The configuration migrates (schema 10). The record of the
+# files that are done keeps the old name: a new one would apply each preset a second time.
+RENAMED: dict[str, str] = {
+    "nitidez_suave": "sharpen_light",
+    "nitidez_forte": "sharpen_strong",
+    "nitidez_upscale": "sharpen_upscaled",
+    "logo_transparente": "transparent_logo",
+    "scan_antigo": "old_scan",
+    "capa_desbotada": "faded_cover",
+    "jpeg_ruim": "bad_jpeg",
+    "normalizar_capa": "normalize_cover",
+    "normalizar_logo": "normalize_logo",
+    "normalizar_tela": "normalize_screen",
+}
+
+
+def done_name(name: str) -> str:
+    """The name that identifies the preset in the record of the files that are done."""
+    return {new: old for old, new in RENAMED.items()}.get(name, name)
 
 
 def resolve(name: str) -> Chain:
@@ -295,5 +322,5 @@ def resolve(name: str) -> Chain:
     spec = user.get(name) or BUILTIN.get(name)
     if spec is None:
         known = sorted({*BUILTIN, *user})
-        raise ValueError(f"preset {name!r} não existe. Disponíveis: {', '.join(known)}")
+        raise ValueError(f"the preset {name!r} does not exist. Available: {', '.join(known)}")
     return parse(spec)

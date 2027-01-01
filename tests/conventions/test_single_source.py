@@ -97,7 +97,7 @@ def test_no_optional_fallbacks() -> None:
                 ]
                 if names:
                     bad.append(f"{rel}:{node.lineno} except {names[0]}")
-    assert not bad, f"Sem caminho alternativo quando falta uma dependência (D13): {bad}"
+    assert not bad, f"No alternative path when a dependency is missing (D13): {bad}"
 
 
 def test_open_folder_uses_only_xdg_open() -> None:
@@ -108,7 +108,7 @@ def test_open_folder_uses_only_xdg_open() -> None:
                 first = node.elts[0]
                 if isinstance(first, ast.Constant) and first.value == "open":
                     bad.append(f"{_rel(path)}:{node.lineno}")
-    assert not bad, f"macOS está fora do escopo; só xdg-open (D13): {bad}"
+    assert not bad, f"macOS is out of scope; only xdg-open (D13): {bad}"
 
 
 def test_no_pillow_anywhere() -> None:
@@ -143,14 +143,16 @@ def test_magick_only_in_core_imaging() -> None:
                 in ("binary_path", "binary_or_name")
             ):
                 bad.append(f"{rel}:{node.lineno}")
-    assert not bad, f"Chame o ImageMagick só por core.imaging (D14): {bad}"
+    assert not bad, f"Call ImageMagick only with core.imaging (D14): {bad}"
 
 
 # Varreduras recursivas que não são de pastas do usuário (EVS-WO-004 T0).
 ALLOW_RECURSIVE_WALK = {
-    "src/emupipeline/core/paths.py": "o varredor único",
-    "src/emupipeline/tools/installer.py": "pasta temporária do próprio instalador",
-    "src/emupipeline/catalog/scanner.py": "os.walk com poda própria (pula ocultas e ignoradas)",
+    "src/emupipeline/core/paths.py": "the only walker",
+    "src/emupipeline/tools/installer.py": "temporary folder of the installer",
+    "src/emupipeline/catalog/scanner.py": (
+        "os.walk with its own pruning (it skips hidden and ignored folders)"
+    ),
 }
 
 

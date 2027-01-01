@@ -112,15 +112,15 @@ def _root_helper(root: Path, action: str, tools: list[str]) -> str:
     helper = privilege_helper()
     if helper is None:
         raise ToolJobError(
-            f"Instalar em {root} precisa de senha de administrador, mas o pkexec "
-            f'não está disponível. Escolha "Este usuário" ou rode no terminal: {terminal}'
+            f"To install in {root}, the administrator password is necessary, but pkexec is "
+            f'not available. Select "This user" or run in the terminal: {terminal}'
         )
     writable = user_writable_code()
     if writable:
         raise ToolJobError(
-            f"O painel não instala em {root} como administrador: o código que rodaria como "
-            f"root pode ser alterado por este usuário ({', '.join(map(str, writable))}). "
-            f'Escolha "Este usuário" ou rode no terminal: {terminal}'
+            f"The panel does not install in {root} as administrator: this user can change the "
+            f'code that would run as root ({", ".join(map(str, writable))}). Select "This '
+            f'user" or run in the terminal: {terminal}'
         )
     return helper
 
@@ -153,9 +153,9 @@ class ToolJobs:
             ToolJobError: ação ou ferramenta desconhecida, ou root necessário sem pkexec.
         """
         if action not in ACTIONS:
-            raise ToolJobError(f"Ação desconhecida: {action}")
+            raise ToolJobError(f"Unknown action: {action}")
         if not tools and action != "update":
-            raise ToolJobError("Escolha pelo menos uma ferramenta.")
+            raise ToolJobError("Select one tool or more.")
         try:
             for tool_id in tools:
                 get_tool(tool_id)
@@ -197,7 +197,7 @@ class ToolJobs:
         cmd, elevate = self.build_command(action, tools, prefix, force, latest)
         with self._lock:
             if self.running:
-                raise RuntimeError("Já existe uma instalação em andamento.")
+                raise RuntimeError("An installation is in progress already.")
             job = {
                 "id": f"tools-{int(time.time() * 1000)}",
                 "action": action,
@@ -258,7 +258,7 @@ class ToolJobs:
                     "type": "log",
                     "tool": "",
                     "level": "INFO",
-                    "msg": "Pedindo a senha de administrador…",
+                    "msg": "Waiting for the administrator password…",
                 },
             )
         code = -1
@@ -271,7 +271,7 @@ class ToolJobs:
                 if stop_now:
                     self._stop(proc)
                 if proc.stdout is None:
-                    raise RuntimeError("estado interno inválido: proc.stdout é None")
+                    raise RuntimeError("invalid internal state: proc.stdout is None")
                 for line in proc.stdout:
                     guard.touch()
                     self._relay(line)
@@ -283,12 +283,16 @@ class ToolJobs:
         except OSError as exc:
             self.events.publish(
                 "tool",
-                event={"type": "error", "tool": "", "msg": f"Não foi possível iniciar: {exc}"},
+                event={"type": "error", "tool": "", "msg": f"Cannot start: {exc}"},
             )
         if job["elevate"] and code in PKEXEC_CANCELLED:
             self.events.publish(
                 "tool",
-                event={"type": "error", "tool": "", "msg": "Senha cancelada ou não autorizada."},
+                event={
+                    "type": "error",
+                    "tool": "",
+                    "msg": ("The password was cancelled or was not accepted."),
+                },
             )
         with self._lock:
             self._proc = None

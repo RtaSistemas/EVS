@@ -1,17 +1,17 @@
 /* ============================================================
    EmuPipeline Control Center — sequence.js
-   A sequência dos steps escolhidos (mudar a ordem) e os favoritos.
-   Usa $, el, api, toast, announce e state do app.js (só chamados em uso).
+   The sequence of the selected steps (to change it) and the favorites.
+   Uses $, el, api, toast, announce, and state from app.js (only called in use).
    ============================================================ */
 "use strict";
 
-const favState = { items: [], current: "" };  // current: nome do favorito carregado
+const favState = { items: [], current: "" };  // current: name of the loaded favorite
 
-/* ── sequência ──────────────────────────────────────────────────── */
+/* ── sequence ───────────────────────────────────────────────────── */
 
 const stepById = (id) => state.steps.find((s) => s.id === id);
 
-/* Na ordem recomendada pelo servidor (StepMeta.place). */
+/* In the sequence that the server recommends (StepMeta.place). */
 function byPlace(ids) {
   const order = (id) => { const s = stepById(id); return s.place; };
   return ids.filter(stepById).sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1));
@@ -20,7 +20,7 @@ function byPlace(ids) {
 const sameOrder = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
 const isRecommended = (ids) => sameOrder(ids, byPlace(ids));
 
-/* Avisos de ordem: os mesmos de core.pipeline.order_warnings. */
+/* Sequence warnings: the same as core.pipeline.order_warnings. */
 function orderWarnings(ids) {
   const found = [];
   ids.forEach((id, i) => {
@@ -28,7 +28,7 @@ function orderWarnings(ids) {
     for (const hint of s.after) {
       if (ids.indexOf(hint.step) > i) {
         const first = stepById(hint.step);
-        found.push(`“${first.label}” deve vir antes de “${s.label}”: ${hint.why}.`);
+        found.push(`“${first.label}” must be before “${s.label}”: ${hint.why}.`);
       }
     }
   });
@@ -48,7 +48,7 @@ function sequenceChanged() {
   refreshRunButton();
 }
 
-/* Marcar: entra no lugar recomendado, ou no fim se a ordem já foi mudada à mão. */
+/* Select: the step goes to its recommended position, or to the end if the user changed the sequence. */
 function toggleStep(id, on) {
   const rest = state.sequence.filter((s) => s !== id);
   if (!on) state.sequence = rest;
@@ -62,10 +62,10 @@ function moveStep(id, to) {
   state.sequence.splice(from, 1);
   state.sequence.splice(to, 0, id);
   sequenceChanged();
-  announce(`${stepById(id).label}: posição ${to + 1} de ${state.sequence.length}`);
+  announce(`${stepById(id).label}: position ${to + 1} of ${state.sequence.length}`);
 }
 
-/* Move pelo botão e mantém o foco no mesmo step (o botão da ponta fica desligado). */
+/* Moves with the button and keeps the focus on the same step (at the ends, a button is off). */
 function moveByButton(id, delta) {
   moveStep(id, state.sequence.indexOf(id) + delta);
   const row = $(`#seq-list [data-id="${id}"]`);
@@ -89,9 +89,9 @@ function seqRow(s, i, total) {
     el("span", { class: "seq-pos", text: i + 1 }),
     el("span", { class: "seq-label", text: s.label }),
     el("span", { class: "seq-actions" },
-      button("seq-up", "↑", "Subir", i === 0, () => moveByButton(s.id, -1)),
-      button("seq-down", "↓", "Descer", i === total - 1, () => moveByButton(s.id, 1)),
-      button("seq-remove", "✕", "Tirar", false, () => removeStep(s.id))));
+      button("seq-up", "↑", "Move up", i === 0, () => moveByButton(s.id, -1)),
+      button("seq-down", "↓", "Move down", i === total - 1, () => moveByButton(s.id, 1)),
+      button("seq-remove", "✕", "Remove", false, () => removeStep(s.id))));
 }
 
 function renderSequence() {
@@ -103,7 +103,7 @@ function renderSequence() {
   renderFavorites();
 }
 
-/* Arrastar com o mouse; pelo teclado, os botões ↑ e ↓ fazem o mesmo. */
+/* Drag with the mouse; with the keyboard, the buttons ↑ and ↓ do the same. */
 function bindDrag() {
   const list = $("#seq-list");
   let dragged = null;
@@ -136,15 +136,15 @@ function bindDrag() {
     e.preventDefault();
     const from = state.sequence.indexOf(dragged);
     let to = state.sequence.indexOf(at.row.dataset.id) + (at.after ? 1 : 0);
-    if (from < to) to -= 1;  // ele sai do lugar antes de entrar no outro
+    if (from < to) to -= 1;  // it leaves its position before it goes to the other one
     moveStep(dragged, to);
   });
   list.addEventListener("dragend", () => { dragged = null; clear(); });
 }
 
-/* ── favoritos ──────────────────────────────────────────────────── */
+/* ── favorites ──────────────────────────────────────────────────── */
 
-/* O que um favorito guarda, como está na tela agora. */
+/* What a favorite saves, as it is on the screen now. */
 function currentFavorite(name) {
   const p = buildPayload();
   return { name, steps: p.steps, mode: p.mode, threads: p.threads, stop_on_error: p.stop_on_error, reverify: p.reverify };
@@ -166,13 +166,13 @@ function renderFavorites() {
   const fav = favState.items.find((f) => f.name === favState.current);
   if (!fav) favState.current = "";
   select.replaceChildren(
-    el("option", { value: "", text: favState.items.length ? "Escolha um favorito" : "Nenhum favorito salvo" }),
+    el("option", { value: "", text: favState.items.length ? "Select a favorite" : "There are no saved favorites" }),
     ...favState.items.map((f) => el("option", { value: f.name, text: f.name })));
   select.value = favState.current;
   select.disabled = state.running || !favState.items.length;
   $("#btn-fav-delete").disabled = state.running || !fav;
   $("#btn-fav-save").disabled = state.running || !state.sequence.length;
-  $("#fav-status").textContent = fav && favoriteChanged(fav) ? "Alterado: salve de novo para guardar a mudança." : "";
+  $("#fav-status").textContent = fav && favoriteChanged(fav) ? "Changed: save again to keep the change." : "";
 }
 
 function applyFavorite(name) {
@@ -185,25 +185,25 @@ function applyFavorite(name) {
   $("#opt-reverify").checked = fav.reverify;
   setSequence(fav.steps);
   const gone = fav.steps.filter((id) => !stepById(id));
-  if (gone.length) toast(`O favorito cita steps que não existem mais: ${gone.join(", ")}.`, true);
-  else toast(`Favorito carregado: ${fav.name}.`);
+  if (gone.length) toast(`The favorite has steps that do not exist now: ${gone.join(", ")}.`, true);
+  else toast(`Favorite loaded: ${fav.name}.`);
 }
 
 function favoriteSummary() {
   const now = currentFavorite("");
-  const mode = { "dry-run": "Simular", audit: "Auditar", normal: "Executar" }[now.mode];
+  const mode = { "dry-run": "Simulate", audit: "Audit", normal: "Run" }[now.mode];
   return [
     now.steps.map((id) => stepById(id).label).join(" → "),
-    `Modo ${mode}`,
-    now.threads ? `${now.threads} arquivo(s) ao mesmo tempo` : "arquivos ao mesmo tempo: o da configuração",
-    now.stop_on_error ? "para se um step falhar" : "continua se um step falhar",
-    ...(now.reverify ? ["confere de novo os comprimidos"] : []),
+    `Mode: ${mode}`,
+    now.threads ? `${now.threads} file(s) at the same time` : "files at the same time: from the configuration",
+    now.stop_on_error ? "stops if a step fails" : "continues if a step fails",
+    ...(now.reverify ? ["checks the compressed files again"] : []),
   ].join(" · ");
 }
 
 function resetFavoriteForm() {
   $("#fav-error").textContent = "";
-  $("#btn-fav-ok").textContent = "Salvar";
+  $("#btn-fav-ok").textContent = "Save";
   delete $("#btn-fav-ok").dataset.replace;
 }
 
@@ -234,11 +234,11 @@ async function saveFavorite(e) {
     closeFavorite();
     savePrefs();
     await loadFavorites();
-    toast(`Favorito salvo: ${saved.name}.`);
+    toast(`Favorite saved: ${saved.name}.`);
   } catch (err) {
     if (err.status === 409) {
-      $("#fav-error").textContent = `${err.message}. Substituir pelo que está na tela?`;
-      ok.textContent = "Substituir";
+      $("#fav-error").textContent = `${err.message}. Replace it with what is on the screen?`;
+      ok.textContent = "Replace";
       ok.dataset.replace = "1";
     } else {
       $("#fav-error").textContent = err.message;
@@ -251,7 +251,7 @@ async function saveFavorite(e) {
 
 function openDeleteFavorite() {
   rememberOpener("favdel");
-  $("#favdel-text").textContent = `Apagar o favorito "${favState.current}"? Nenhum outro arquivo muda.`;
+  $("#favdel-text").textContent = `Delete the favorite "${favState.current}"? No other file changes.`;
   $("#favdel-overlay").classList.remove("hidden");
   $("#btn-favdel-cancel").focus();
 }
@@ -271,7 +271,7 @@ async function deleteFavorite() {
   savePrefs();
   await loadFavorites();
   ($("#fav-select").disabled ? $("#btn-fav-save") : $("#fav-select")).focus();
-  toast(`Favorito apagado: ${name}.`);
+  toast(`Favorite deleted: ${name}.`);
 }
 
 function bindSequence() {

@@ -56,8 +56,8 @@ class TestSystemForFolder:
         assert system_for_folder("mame2003plus") == "mame2003plus"
 
     def test_config_aliases_win(self) -> None:
-        aliases = {"Jogos PS1": "psx", "psx": "ps1-custom"}
-        assert system_for_folder("jogos ps1", aliases) == "psx"
+        aliases = {"PS1 games": "psx", "psx": "ps1-custom"}
+        assert system_for_folder("ps1 games", aliases) == "psx"
         assert system_for_folder("PSX", aliases) == "ps1custom"
 
     def test_normalize_key_and_list(self) -> None:
@@ -69,8 +69,8 @@ class TestNonUtf8FolderNames:
     """Pasta com nome Latin-1/cp1252 (bytes que não são UTF-8): o sistema é texto legível."""
 
     def test_latin1_bytes_become_the_letter(self) -> None:
-        folder = b"Jogos Pok\xe9mon".decode("utf-8", "surrogateescape")  # como o os.listdir dá
-        assert system_for_folder(folder) == "jogospokémon"
+        folder = b"Games Pok\xe9mon".decode("utf-8", "surrogateescape")  # como o os.listdir dá
+        assert system_for_folder(folder) == "gamespokémon"
 
     def test_cp1252_only_bytes_too(self) -> None:
         folder = b"Rock\x92n Roll".decode("utf-8", "surrogateescape")  # 0x92 = ’ no cp1252
@@ -81,14 +81,14 @@ class TestNonUtf8FolderNames:
         assert normalize_key(folder) == "x\x81y"
 
     def test_utf8_names_are_unchanged(self) -> None:
-        assert system_for_folder("Jogos Pokémon") == "jogospokémon"
+        assert system_for_folder("Games Pokémon") == "gamespokémon"
 
     def test_lone_surrogate_that_is_not_a_byte_is_kept(self) -> None:
         assert normalize_key("a\ud800b") == "a\ud800b"
 
     def test_config_alias_matches_the_latin1_folder(self) -> None:
-        folder = b"Jogos Pok\xe9mon".decode("utf-8", "surrogateescape")
-        assert system_for_folder(folder, {"Jogos Pokémon": "gb"}) == "gb"
+        folder = b"Games Pok\xe9mon".decode("utf-8", "surrogateescape")
+        assert system_for_folder(folder, {"Games Pokémon": "gb"}) == "gb"
 
 
 class TestDetectRomsRoot:

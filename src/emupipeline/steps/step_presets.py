@@ -23,25 +23,30 @@ from emupipeline.steps.preset_step import EXTS, PresetStep, Recipe
 class ImagePresets(PresetStep):
     meta = StepMeta(
         id="image_presets",
-        label="Aplicar preset de imagem (ImageMagick)",
-        group="Imagens",
-        description="Nitidez, restauração, transparência… numa pasta de imagens.",
+        label="Apply a preset",
+        group="Pictures",
+        description=(
+            "Sharpness, restoration, transparency… on a folder of pictures (ImageMagick)."
+        ),
         pipeline_order=999,
         destructive=True,
         needs=("paths.images",),
         position=56,
         after=(
-            After("organize_images", "as imagens novas só entram na biblioteca nesse step"),
-            After("upscale_images", "ampliar depois desfaz o tamanho e a nitidez do preset"),
+            After("organize_images", "the new pictures go into the library only in that step"),
+            After(
+                "upscale_images",
+                ("an enlargement after this step undoes the size and the sharpness of the preset"),
+            ),
         ),
     )
     default_stat_labels = {
-        "applied": "processadas",
-        "already_done": "já tinham este preset",
-        "skipped_other_folder": "fora das pastas escolhidas",
+        "applied": "processed",
+        "already_done": "had this preset already",
+        "skipped_other_folder": "not in the selected folders",
     }
     default_skip_hints = {
-        "skipped_other_folder": "só as pastas de imaging.apply.folders (vazio = todas)",
+        "skipped_other_folder": "only the folders of imaging.apply.folders (empty = all)",
     }
 
     def __init__(
@@ -59,14 +64,14 @@ class ImagePresets(PresetStep):
         if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
             return
         folder = self._resolve_dir(
-            self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
+            self.config.get("paths", "images"), "Folder of pictures (paths.images)"
         )
         if folder is None:
             return
         self._src = folder.resolve()
         chain = presets.resolve(self._name)
         # O preset é a configuração: mudar as operações dele faz aplicar de novo.
-        key = done.settings_key({"preset": self._name, "args": chain.args()})
+        key = done.settings_key({"preset": presets.done_name(self._name), "args": chain.args()})
         self._recipe = Recipe(self._name, chain, key)
         found = self.scan(self._src, extensions=EXTS)
         files = [f for f in found if self._in_chosen_folder(f)]
@@ -75,7 +80,7 @@ class ImagePresets(PresetStep):
         files = self.unique_outputs(files, self._dest_of)  # logo.jpg e logo.png → logo.png
         self.remove_leftovers(files)
         self.announce_space(files)
-        self.logger.info(f"Preset {self._name}: {len(files)} imagem(ns), no lugar")
+        self.logger.info(f"Preset {self._name}: {len(files)} picture(s), in place")
         self.run_parallel(files)
 
     def _in_chosen_folder(self, file_path: Path) -> bool:

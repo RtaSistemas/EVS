@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-pytest.importorskip("fastapi", reason="extra [web] não instalado")
-pytest.importorskip("httpx", reason="httpx não instalado")
+pytest.importorskip("fastapi", reason="the extra [web] is not installed")
+pytest.importorskip("httpx", reason="httpx is not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
@@ -44,7 +44,7 @@ class TestInfo:
         data = client.get("/api/info").json()
         assert data["config_error"] is None
         assert data["configured"] is True
-        assert "settings.db (versão " in data["config_origin"]
+        assert "settings.db (version " in data["config_origin"]
         assert data["threads"] == 2
         paths = {p["key"]: p for p in data["paths"]}
         assert paths["input_roms"]["status"] == "ok"
@@ -62,9 +62,9 @@ class TestInfo:
         assert paths["images"] == "missing"
 
     def test_info_without_config_reports_error(self, client) -> None:
-        with patch("emupipeline.web.server._load_cfg", return_value=(None, "sem config")):
+        with patch("emupipeline.web.server._load_cfg", return_value=(None, "no config")):
             data = client.get("/api/info").json()
-        assert data["config_error"] == "sem config"
+        assert data["config_error"] == "no config"
         assert data["paths"] == []
 
     def test_info_without_any_config_says_not_configured(
@@ -73,11 +73,11 @@ class TestInfo:
         """Sem configuração o painel abre na tela de Configurações (EVS-WO-006)."""
         from emupipeline.core.config import reset_config
 
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         reset_config()
         data = client.get("/api/info").json()
         assert data["configured"] is False
-        assert "Configurações" in data["config_error"]
+        assert "Settings" in data["config_error"]
 
     def test_steps_lists_all_registered_steps(self, client) -> None:
         data = client.get("/api/steps").json()
@@ -94,7 +94,7 @@ class TestInfo:
         (dats,) = steps["dat_split"]["warnings"]  # grava DATs, não "ROMs, imagens e vídeos"
         assert "DATs" in dats and ".emupipeline-original" in dats
         (roms,) = steps["rom_manager"]["warnings"]
-        assert "só lida" in roms and ".emupipeline-original" in roms
+        assert "only read" in roms and ".emupipeline-original" in roms
 
     def test_a_step_says_which_input_it_lacks(self, client, tmp_project: Path) -> None:
         import shutil
@@ -108,7 +108,7 @@ class TestInfo:
         assert lacks()["rom_manager"] == ["paths.input_roms", "paths.dat_file"]
         assert lacks()["ports_launchers"] == ["ports.source_dir"]  # não configurado
         labels = {s["id"]: s["missing_paths"] for s in client.get("/api/steps").json()["steps"]}
-        assert labels["dat_split"] == [{"key": "paths.dat_file", "label": "DAT mestre"}]
+        assert labels["dat_split"] == [{"key": "paths.dat_file", "label": "Master DAT"}]
 
     def test_every_step_input_is_a_real_field(self) -> None:
         from emupipeline.core.config_labels import LABELS
@@ -126,7 +126,7 @@ class TestInfo:
         assert {"ffmpeg", "igir"} <= names
         assert data["critical"] is True  # ffmpeg é obrigatório e não foi achado
         upscayl = next(t for t in data["tools"] if t["name"] == "upscayl")
-        assert upscayl["needed_for"] == "Ampliar imagens (upscale)"  # o nome da tela
+        assert upscayl["needed_for"] == "Enlarge pictures"  # o nome da tela
 
     def test_reload_config(self, client) -> None:
         r = client.post("/api/config/reload")
@@ -161,7 +161,7 @@ class TestSettings:
         r = client.post("/api/settings", json={"values": values, "expected": before["revision"]})
         assert r.status_code == 200
         assert r.json()["revision"] == before["revision"] + 1
-        assert settings.current().source == "painel"
+        assert settings.current().source == "panel"
         assert get_config().get("videos", "crf") == 22  # próximas execuções
 
     @pytest.mark.parametrize("route", ["save", "restore", "reload"])
@@ -220,7 +220,7 @@ class TestSettings:
         from emupipeline.core.config import reset_config
 
         values = client.get("/api/settings").json()["values"]
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         reset_config()
         empty = client.get("/api/settings").json()
         assert (empty["revision"], empty["values"], empty["effective"]) == (None, {}, None)
@@ -234,7 +234,7 @@ class TestSettings:
         values["videos"]["crf"] = 30
         client.post("/api/settings", json={"values": values, "expected": first["revision"]})
         history = client.get("/api/settings/history").json()["revisions"]
-        assert [h["source"] for h in history[:2]] == ["painel", "teste"]
+        assert [h["source"] for h in history[:2]] == ["panel", "test"]
         old = client.get(f"/api/settings/revision/{first['revision']}").json()
         assert old["values"]["videos"]["crf"] == 28
         r = client.post("/api/settings/restore", json={"revision": first["revision"]})
@@ -256,10 +256,10 @@ class TestFolderPicker:
     """Escolher pasta no painel: lista só subpastas, sem as ocultas."""
 
     def test_lists_subfolders(self, client, tmp_path: Path) -> None:
-        root = tmp_path / "escolha"
-        for sub in ("roms", "Bios", ".oculta"):
+        root = tmp_path / "select"
+        for sub in ("roms", "Bios", ".hidden"):
             (root / sub).mkdir(parents=True)
-        (root / "arquivo.txt").write_text("x", encoding="utf-8")
+        (root / "file.txt").write_text("x", encoding="utf-8")
         data = client.get("/api/fs/dirs", params={"path": str(root)}).json()
         assert data["path"] == str(root)
         assert data["parent"] == str(tmp_path)
@@ -267,21 +267,21 @@ class TestFolderPicker:
 
     def test_files_and_hidden_are_opt_in(self, client, tmp_path: Path) -> None:
         root = tmp_path / "escolha2"
-        (root / "pasta").mkdir(parents=True)
-        (root / ".oculta").mkdir()
+        (root / "folder").mkdir(parents=True)
+        (root / ".hidden").mkdir()
         (root / "a.dat").write_text("x", encoding="utf-8")
         plain = client.get("/api/fs/dirs", params={"path": str(root)}).json()
-        assert "files" not in plain and plain["dirs"] == ["pasta"]
+        assert "files" not in plain and plain["dirs"] == ["folder"]
         full = client.get(
             "/api/fs/dirs", params={"path": str(root), "files": "true", "hidden": "true"}
         ).json()
-        assert full["dirs"] == [".oculta", "pasta"] and full["files"] == ["a.dat"]
+        assert full["dirs"] == [".hidden", "folder"] and full["files"] == ["a.dat"]
 
     def test_make_a_folder(self, client, tmp_path: Path) -> None:
-        r = client.post("/api/fs/mkdir", json={"parent": str(tmp_path), "name": "Nova"})
-        assert r.status_code == 200 and (tmp_path / "Nova").is_dir()
+        r = client.post("/api/fs/mkdir", json={"parent": str(tmp_path), "name": "New"})
+        assert r.status_code == 200 and (tmp_path / "New").is_dir()
         assert (
-            client.post("/api/fs/mkdir", json={"parent": str(tmp_path), "name": "Nova"}).status_code
+            client.post("/api/fs/mkdir", json={"parent": str(tmp_path), "name": "New"}).status_code
             == 409
         )
         assert (
@@ -299,13 +299,13 @@ class TestFolderPicker:
 
     def test_shortcuts_start_with_the_home(self, client) -> None:
         first = client.get("/api/fs/shortcuts").json()["shortcuts"][0]
-        assert first == {"label": "Início", "path": str(Path.home())}
+        assert first == {"label": "Home", "path": str(Path.home())}
 
     def test_default_is_home(self, client) -> None:
         assert client.get("/api/fs/dirs").json()["path"] == str(Path.home())
 
     def test_missing_folder(self, client, tmp_path: Path) -> None:
-        r = client.get("/api/fs/dirs", params={"path": str(tmp_path / "nao")})
+        r = client.get("/api/fs/dirs", params={"path": str(tmp_path / "no")})
         assert r.status_code == 404
 
     def test_relative_path_refused(self, client) -> None:
@@ -336,7 +336,7 @@ class TestRun:
     def test_unknown_step_is_bad_request(self, client) -> None:
         r = client.post("/api/run", json={"steps": ["nope"], "mode": "dry-run"})
         assert r.status_code == 400
-        assert "desconhecido" in r.json()["detail"]
+        assert "Unknown" in r.json()["detail"]
 
     def test_invalid_mode_is_validation_error(self, client) -> None:
         r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "turbo"})
@@ -352,7 +352,7 @@ class TestRun:
             assert client.post("/api/config/reload").status_code == 409
 
     def test_run_without_config_is_bad_request(self, client) -> None:
-        with patch("emupipeline.web.server._load_cfg", return_value=(None, "sem config")):
+        with patch("emupipeline.web.server._load_cfg", return_value=(None, "no config")):
             r = client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         assert r.status_code == 400
 
@@ -406,7 +406,7 @@ class TestEvents:
         client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
         r = client.get(
-            "/api/events", params={"follow": "false"}, headers={"Last-Event-ID": "velho:999"}
+            "/api/events", params={"follow": "false"}, headers={"Last-Event-ID": "old:999"}
         )
         assert '"from": 0' in r.text
         assert "event: job" in r.text
@@ -414,7 +414,7 @@ class TestEvents:
     def test_since_from_previous_instance_replays_everything(self, client) -> None:
         client.post("/api/run", json={"steps": ["compare_folders"], "mode": "dry-run"})
         client.manager.wait(5)
-        r = client.get("/api/events", params={"follow": "false", "since": 3, "instance": "velho"})
+        r = client.get("/api/events", params={"follow": "false", "since": 3, "instance": "old"})
         assert "event: job" in r.text
         assert f"id: {client.manager.events.instance}:1\n" in r.text
 
@@ -440,7 +440,7 @@ class TestReports:
     def test_hidden_and_missing_files_are_not_served(self, client, tmp_project: Path) -> None:
         (tmp_project / "output" / "reports" / ".secret").write_text("x", encoding="utf-8")
         assert client.get("/api/reports/.secret").status_code == 404
-        assert client.get("/api/reports/nada.txt").status_code == 404
+        assert client.get("/api/reports/nothing.txt").status_code == 404
 
     def test_path_traversal_is_rejected(self, client) -> None:
         assert client.get("/api/reports/..%2Fconfig.yaml").status_code == 404
@@ -481,13 +481,13 @@ class TestReports:
 
     def test_other_error_opening_the_folder_is_explained(self, client) -> None:
         with patch(
-            "emupipeline.core.exec.subprocess.Popen", side_effect=PermissionError(13, "negado")
+            "emupipeline.core.exec.subprocess.Popen", side_effect=PermissionError(13, "denied")
         ):
             r = client.post("/api/open-folder", json={"key": "output_reports"})
         body = r.json()
         assert body["opened"] is False
-        assert body["detail"].startswith("Não foi possível abrir a pasta")
-        assert "negado" in body["detail"]
+        assert body["detail"].startswith("Cannot open the folder")
+        assert "denied" in body["detail"]
 
 
 class TestReportIsolation:
@@ -520,7 +520,7 @@ class TestReportIsolation:
         assert "img-src data:" in directives  # as miniaturas embutidas da triagem
         assert r.headers["x-content-type-options"] == "nosniff"
 
-    @pytest.mark.parametrize("name", ["evil.js", "page.htm", "x.svg", "sem_extensao"])
+    @pytest.mark.parametrize("name", ["evil.js", "page.htm", "x.svg", "no_extension"])
     def test_other_files_in_the_reports_folder_are_not_served(
         self, client, tmp_project: Path, name: str
     ) -> None:
@@ -569,7 +569,7 @@ class TestUiSyntax:
 
         node = shutil.which("node")
         if node is None:
-            pytest.skip("node não instalado")
+            pytest.skip("node is not installed")
         app_js = Path(__file__).parents[2] / "src" / "emupipeline" / "web" / "ui" / "app.js"
         r = subprocess.run([node, "--check", str(app_js)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
@@ -619,7 +619,7 @@ class TestOriginAndHeaders:
         assert not origin_allowed("https://evil.example", "127.0.0.1:8765", 8765)
         assert not origin_allowed("null", "127.0.0.1:8765", 8765)
 
-    @pytest.mark.parametrize("path", ["/", "/api/info", "/nao-existe"])
+    @pytest.mark.parametrize("path", ["/", "/api/info", "/does-not-exist"])
     def test_headers_on_every_response(self, client, path: str) -> None:
         r = client.get(path)
         csp = r.headers["content-security-policy"]
@@ -630,7 +630,7 @@ class TestOriginAndHeaders:
 
     def test_headers_on_500(self, client) -> None:
         async def boom(request) -> None:
-            raise RuntimeError("falha interna")
+            raise RuntimeError("internal error")
 
         from starlette.routing import Route
 
@@ -639,7 +639,7 @@ class TestOriginAndHeaders:
         r = client.get("/api/boom")
         assert r.status_code == 500
         assert "default-src 'self'" in r.headers["content-security-policy"]
-        assert "falha interna" not in r.text  # nada de detalhes internos
+        assert "internal error" not in r.text  # nada de detalhes internos
 
     def test_ui_has_no_external_or_inline_resources(self) -> None:
         ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
@@ -755,9 +755,9 @@ class TestNetworkMode:
         [
             # Outro painel (outra porta) do mesmo host gravou o mesmo nome: a cópia velha vem
             # primeiro e a boa era ignorada.
-            ("emupipeline_token_8765=velho; emupipeline_token_8765={t}", 200),
-            ("emupipeline_token_8765={t}; emupipeline_token_8765=velho", 200),
-            ("emupipeline_token_8765=velho; emupipeline_token_8765=outro", 401),
+            ("emupipeline_token_8765=old; emupipeline_token_8765={t}", 200),
+            ("emupipeline_token_8765={t}; emupipeline_token_8765=old", 200),
+            ("emupipeline_token_8765=old; emupipeline_token_8765=other", 401),
             ("emupipeline_token_9000={t}", 401),  # cookie de outra porta não vale aqui
             ("emupipeline_token={t}", 401),  # o nome antigo, de antes da porta no nome
             ("x_emupipeline_token_8765={t}", 401),
@@ -777,7 +777,7 @@ class TestNetworkMode:
         sent: list[dict[str, Any]] = []
 
         async def app(scope: Any, receive: Any, send: Any) -> None:
-            raise AssertionError("a troca do token responde sozinha")
+            raise AssertionError("the change of the token answers alone")
 
         async def send(message: Any) -> None:
             sent.append(message)
@@ -800,7 +800,7 @@ class TestNetworkMode:
             ("//evil.example/x", "/evil.example/x?y=1"),
             ("///evil.example", "/evil.example?y=1"),
             ("/\\evil.example/x", "/%5Cevil.example/x?y=1"),
-            ("/pasta/a b", "/pasta/a%20b?y=1"),
+            ("/folder/a b", "/folder/a%20b?y=1"),
         ],
     )
     def test_token_exchange_redirects_only_inside_the_panel(self, path: str, location: str) -> None:
@@ -825,14 +825,14 @@ class TestNetworkMode:
         from emupipeline.web import server
 
         with (
-            patch.object(server.socket, "gethostname", return_value="meupc"),
+            patch.object(server.socket, "gethostname", return_value="mypc"),
             patch.object(server, "machine_addresses", return_value=["192.168.0.10"]),
         ):
             wildcard = server.network_hosts("0.0.0.0")  # noqa: S104 — só o texto; nada é aberto
             specific = server.network_hosts("10.0.0.5")
             v6 = server.network_hosts("FD00::5")
         assert "*" not in wildcard and "0.0.0.0" not in wildcard  # noqa: S104 — idem
-        assert {"127.0.0.1", "localhost", "meupc", "meupc.local", "192.168.0.10"} <= set(wildcard)
+        assert {"127.0.0.1", "localhost", "mypc", "mypc.local", "192.168.0.10"} <= set(wildcard)
         assert "10.0.0.5" in specific and "10.0.0.5" not in wildcard
         assert "[fd00::5]" in v6
 
@@ -884,7 +884,7 @@ class TestNetworkMode:
                 "[fd00::2]",
             ]
         with (
-            patch.object(server.socket, "getaddrinfo", side_effect=OSError("sem rede")),
+            patch.object(server.socket, "getaddrinfo", side_effect=OSError("no network")),
             patch.object(server, "_interface_addresses", return_value=[]),
             patch.object(server, "_primary_address", return_value="10.1.2.3"),
         ):
@@ -906,7 +906,7 @@ class TestNetworkMode:
             assert request == server.SIOCGIFADDR
             name = arg[:16].rstrip(b"\0").decode()
             if name == "wlan0":
-                raise OSError("sem IPv4")
+                raise OSError("no IPv4")
             ip = {"lo": "127.0.0.1", "eth0": "192.168.0.10", "tun0": "10.8.0.2"}[name]
             return arg[:20] + real_socket.inet_aton(ip) + arg[24:]
 
@@ -929,7 +929,7 @@ class TestNetworkMode:
         from emupipeline.web import server
 
         with (
-            patch.object(server.socket, "if_nameindex", side_effect=OSError("sem")),
+            patch.object(server.socket, "if_nameindex", side_effect=OSError("no")),
             patch.object(server, "IF_INET6", tmp_path / "missing"),
         ):
             assert server._interface_addresses() == []
@@ -947,7 +947,7 @@ class TestNetworkMode:
         made.assert_called_once_with(server.socket.AF_INET, server.socket.SOCK_DGRAM)
         probe.connect.assert_called_once_with(("192.0.2.1", 9))
         probe.send.assert_not_called()
-        probe.connect.side_effect = OSError("sem rota")
+        probe.connect.side_effect = OSError("no route")
         with patch.object(server.socket, "socket", return_value=probe):
             assert server._primary_address() is None
 
@@ -970,7 +970,7 @@ class TestNetworkMode:
         assert "*" not in made.call_args.kwargs["allowed_hosts"]
         text = "\n".join(lines)
         assert f"http://192.168.0.10:8765/?token={tokens[1]}" in text
-        assert "token" in text.lower() and "ATENÇÃO" in text
+        assert "token" in text.lower() and "CAUTION" in text
 
     def test_serve_on_loopback_has_no_token(self) -> None:
         from emupipeline.web import server
@@ -1017,7 +1017,7 @@ class TestPortInUse:
             server.serve(host, busy_port, open_browser=True, announce=lines.append)
         assert info.value.code == 2
         text = "\n".join(lines)
-        assert f"porta {busy_port} em uso; use --port {busy_port + 1}" in text
+        assert f"the port {busy_port} is in use; use --port {busy_port + 1}" in text
         assert "token" not in text and "http" not in text
         browser.assert_not_called()
         srv.assert_not_called()
@@ -1055,11 +1055,11 @@ class TestPortInUse:
         from emupipeline.web import server
 
         if not socket.has_ipv6:
-            pytest.skip("sem IPv6")
+            pytest.skip("no IPv6")
         try:
             sock = server._bind("::1", 0)
         except OSError:
-            pytest.skip("sem ::1 nesta máquina")
+            pytest.skip("no ::1 on this computer")
         assert sock.family == socket.AF_INET6
         sock.close()
 
@@ -1080,7 +1080,7 @@ class TestOriginals:
         src = tmp_project / "output" / "images" / "sf2.png"
         src.parent.mkdir(parents=True, exist_ok=True)
         src.write_bytes(b"x" * 2048)
-        Trash(tmp_project, self.RUN).discard(src, step="Converter", reason="convertido")
+        Trash(tmp_project, self.RUN).discard(src, step="Convert", reason="converted")
         return src
 
     def test_empty(self, client) -> None:
@@ -1104,16 +1104,16 @@ class TestOriginals:
         assert client.get("/api/originals").json()["runs"] == []
 
     def test_restore_conflict_is_reported_not_overwritten(self, client, kept: Path) -> None:
-        kept.write_bytes(b"novo")
+        kept.write_bytes(b"new")
         r = client.post("/api/originals/restore", json={"run_id": self.RUN})
-        assert r.json()["conflicts"] == [str(kept)] and kept.read_bytes() == b"novo"
+        assert r.json()["conflicts"] == [str(kept)] and kept.read_bytes() == b"new"
         r = client.post(
             "/api/originals/restore", json={"run_id": self.RUN, "replace_existing": True}
         )
         assert r.json()["replaced"] == [str(kept)] and kept.read_bytes() == b"x" * 2048
 
     def test_restore_unknown_run(self, client) -> None:
-        r = client.post("/api/originals/restore", json={"run_id": "nao-existe"})
+        r = client.post("/api/originals/restore", json={"run_id": "does-not-exist"})
         assert r.status_code == 404
 
     def test_purge_by_age(self, client, kept: Path, tmp_project: Path) -> None:
@@ -1149,9 +1149,9 @@ class TestOriginals:
     ) -> None:
         from emupipeline.core import runlock
 
-        with runlock.hold(tmp_project, "execução no terminal"):
+        with runlock.hold(tmp_project, "run in the terminal"):
             r = client.post("/api/originals/restore", json={"run_id": self.RUN})
-            assert r.status_code == 409 and "execução no terminal" in r.json()["detail"]
+            assert r.status_code == 409 and "run in the terminal" in r.json()["detail"]
             r = client.post("/api/originals/purge", json={"older_than_days": 0, "everything": True})
             assert r.status_code == 409
         assert not kept.exists()
@@ -1159,8 +1159,8 @@ class TestOriginals:
     @pytest.mark.parametrize(
         ("name", "path", "body", "word"),
         [
-            ("restore", "/api/originals/restore", {"run_id": RUN}, "restauração"),
-            ("purge", "/api/originals/purge", {"older_than_days": 1}, "limpeza"),
+            ("restore", "/api/originals/restore", {"run_id": RUN}, "restore"),
+            ("purge", "/api/originals/purge", {"older_than_days": 1}, "deletion of kept files"),
         ],
     )
     def test_nothing_else_starts_while_originals_change(
@@ -1203,7 +1203,7 @@ class TestOriginals:
         assert r.status_code == 200
 
     def test_a_refused_request_does_not_leave_the_panel_busy(self, client) -> None:
-        r = client.post("/api/originals/restore", json={"run_id": "nao-existe"})
+        r = client.post("/api/originals/restore", json={"run_id": "does-not-exist"})
         assert r.status_code == 404
         r = client.post("/api/originals/purge", json={"older_than_days": 1, "dry_run": True})
         assert r.status_code == 200
@@ -1220,7 +1220,7 @@ class TestOriginals:
 class TestFavorites:
     """Favoritos no painel: os mesmos do terminal (core.favorites)."""
 
-    FAV = {"name": "Noite", "steps": ["convert_webp", "organize_images"], "mode": "normal"}
+    FAV = {"name": "Night", "steps": ["convert_webp", "organize_images"], "mode": "normal"}
 
     def test_save_list_replace_delete(self, client) -> None:
         assert client.get("/api/favorites").json() == {"favorites": []}
@@ -1230,22 +1230,22 @@ class TestFavorites:
         assert fav["threads"] == 2 and fav["stop_on_error"] is True and fav["reverify"] is True
         again = {**self.FAV, "steps": ["convert_webp"]}
         r = client.post("/api/favorites", json=again)
-        assert r.status_code == 409 and "Noite" in r.json()["detail"]
+        assert r.status_code == 409 and "Night" in r.json()["detail"]
         assert client.post("/api/favorites", json={**again, "replace": True}).status_code == 200
-        assert client.post("/api/favorites/delete", json={"name": "noite"}).status_code == 200
-        assert client.post("/api/favorites/delete", json={"name": "noite"}).status_code == 404
+        assert client.post("/api/favorites/delete", json={"name": "night"}).status_code == 200
+        assert client.post("/api/favorites/delete", json={"name": "night"}).status_code == 404
         assert client.get("/api/favorites").json() == {"favorites": []}
 
     def test_bad_favorite_is_refused(self, client) -> None:
-        r = client.post("/api/favorites", json={**self.FAV, "steps": ["nao_existe"]})
-        assert r.status_code == 400 and "nao_existe" in r.json()["detail"]
+        r = client.post("/api/favorites", json={**self.FAV, "steps": ["does_not_exist"]})
+        assert r.status_code == 400 and "does_not_exist" in r.json()["detail"]
 
     def test_database_problem_is_told(self, client) -> None:
         from emupipeline.core.settings import SettingsError
 
-        with patch("emupipeline.core.favorites.all_favorites", side_effect=SettingsError("novo")):
+        with patch("emupipeline.core.favorites.all_favorites", side_effect=SettingsError("new")):
             r = client.get("/api/favorites")
-        assert r.status_code == 500 and r.json()["detail"] == "novo"
+        assert r.status_code == 500 and r.json()["detail"] == "new"
 
     def test_run_keeps_the_order_sent(self, client) -> None:
         body = {"steps": ["compare_folders", "dat_split"], "mode": "dry-run", "keep_order": True}

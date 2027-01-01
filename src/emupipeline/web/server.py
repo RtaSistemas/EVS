@@ -67,16 +67,16 @@ UI_DIR = Path(__file__).resolve().parent / "ui"
 
 # Pastas do config mostradas no painel. (chave, rótulo, tipo)
 PATH_FIELDS: list[tuple[str, str, str]] = [
-    ("dat_file", "DAT mestre", "file"),
+    ("dat_file", "Master DAT", "file"),
     ("catver_ini", "catver.ini", "file"),
-    ("input_roms", "ROMs (entrada)", "dir"),
-    ("images", "Imagens", "dir"),
-    ("images_inbox", "Imagens (caixa de entrada)", "dir"),
-    ("videos", "Vídeos", "dir"),
-    ("output_roms", "ROMs (saída)", "dir"),
-    ("output_dats", "DATs gerados", "dir"),
+    ("input_roms", "ROMs (input)", "dir"),
+    ("images", "Pictures", "dir"),
+    ("images_inbox", "Pictures (inbox)", "dir"),
+    ("videos", "Videos", "dir"),
+    ("output_roms", "ROMs (output)", "dir"),
+    ("output_dats", "Generated DATs", "dir"),
     ("output_xml", "gamelist.xml", "file"),
-    ("output_reports", "Relatórios", "dir"),
+    ("output_reports", "Reports", "dir"),
     ("output_logs", "Logs", "dir"),
 ]
 
@@ -131,9 +131,9 @@ def _missing_paths(needs: tuple[str, ...], cfg: Any) -> list[dict[str, str]]:
 
 # /api/open-folder sem o xdg-open: o que instalar, e a pasta para abrir à mão.
 _NO_XDG_OPEN = (
-    "Não achei o xdg-open, que abre a pasta no gerenciador de arquivos. Ele vem no pacote "
+    "Cannot find xdg-open, which opens the folder in the file manager. It is in the package "
     "xdg-utils: sudo dnf install xdg-utils (Fedora), sudo apt install xdg-utils "
-    "(Debian/Ubuntu) ou sudo pacman -S xdg-utils (Arch). A pasta é: {path}"
+    "(Debian/Ubuntu), or sudo pacman -S xdg-utils (Arch). The folder is: {path}"
 )
 
 
@@ -148,24 +148,25 @@ def _step_warnings(step_id: str, cfg: Any) -> list[str]:
     warnings: list[str] = []
     if step_id in IN_PLACE_STEPS:
         warnings.append(
-            "Grava no lugar; o arquivo anterior fica em .emupipeline-original (restaurável)."
+            "Writes in place; the old file stays in .emupipeline-original (you can restore it)."
         )
     if step_id == "dat_split":
         warnings.append(
-            "Grava os DATs de novo. Os que mudarem ficam em .emupipeline-original (restaurável); "
-            "o DAT mestre não muda."
+            "Writes the DATs again. Those that change stay in .emupipeline-original (you can "
+            "restore them); the master DAT does not change."
         )
     if step_id == "rom_manager":
         warnings.append(
-            "Copia para ROMs (saída); a pasta de entrada é só lida. Uma ROM errada ou estragada "
-            "na saída é trocada, e a anterior fica em .emupipeline-original (restaurável)."
+            "Copies to ROMs (output); the input folder is only read. An incorrect or damaged "
+            "ROM in the output is replaced, and the old one stays in .emupipeline-original "
+            "(you can restore it)."
         )
     if cfg is None:
         return warnings
     if step_id == "compress_roms" and cfg.get("compress", "delete_original", False):
         warnings.append(
-            "Depois de conferir, tira a imagem de disco original; ela fica em "
-            ".emupipeline-original (restaurável)."
+            "After the check, moves the original disc image; it stays in "
+            ".emupipeline-original (you can restore it)."
         )
     return warnings
 
@@ -178,7 +179,7 @@ def _step_warnings(step_id: str, cfg: Any) -> list[str]:
 class RunRequest(BaseModel):
     """Pedido de execução vindo do painel."""
 
-    steps: list[str] = Field(..., min_length=1, description="IDs dos steps")
+    steps: list[str] = Field(..., min_length=1, description="IDs of the steps")
     mode: Literal["normal", "dry-run", "audit"] = "dry-run"
     stop_on_error: bool = True
     threads: int | None = Field(None, ge=1, le=64)
@@ -302,7 +303,7 @@ class MakeDirRequest(BaseModel):
 class OpenFolderRequest(BaseModel):
     """Pedido para abrir uma pasta conhecida do config no gerenciador de arquivos."""
 
-    key: str = Field(..., description="Chave em paths (ex.: output_reports)")
+    key: str = Field(..., description="Key in paths (example: output_reports)")
 
 
 # ---------------------------------------------------------------------------
@@ -346,7 +347,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         """422 como o do FastAPI; um texto que não é UTF-8 ganha uma frase que se entende."""
         errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
         if any(e["type"] == "string_unicode" for e in errors):
-            told = "O nome do arquivo não é UTF-8 (veio de um disco antigo). Renomeie-o."
+            told = "The name of the file is not UTF-8 (it is from an old disk). Change its name."
             return JSONResponse({"detail": told}, status_code=422)
         return JSONResponse({"detail": errors}, status_code=422)
 
@@ -376,15 +377,15 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     def _busy() -> JSONResponse | None:
         """409 se alguma tarefa está rodando; None se o painel está livre."""
         if jobs.running:
-            detail = "Espere a execução de steps terminar."
+            detail = "Wait until the run of steps stops."
         elif tool_jobs.running:
-            detail = "Espere a instalação de ferramentas terminar."
+            detail = "Wait until the installation of tools stops."
         elif command_jobs.running:
-            detail = "Espere o comando em andamento terminar."
+            detail = "Wait until the current command stops."
         elif originals_task["running"] == "restore":
-            detail = "Espere a restauração dos originais terminar."
+            detail = "Wait until the restore of kept files stops."
         elif originals_task["running"] == "purge":
-            detail = "Espere a limpeza dos originais terminar."
+            detail = "Wait until the deletion of kept files stops."
         else:
             return None
         return JSONResponse({"detail": detail}, status_code=409)
@@ -435,7 +436,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         # Sob start_lock: uma tarefa que começasse agora teria os handlers de log fechados.
         with start_lock:
             if jobs.running:
-                return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
+                return JSONResponse({"detail": "Wait until the run stops."}, status_code=409)
             cfg, error = _load_cfg()
             if cfg is None:
                 return JSONResponse({"detail": error}, status_code=500)
@@ -751,7 +752,9 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         """Inicia uma execução. Responde 409 se já existe uma em andamento."""
         cfg, error = _load_cfg()
         if cfg is None:
-            return JSONResponse({"detail": f"Config não carregado: {error}"}, status_code=400)
+            return JSONResponse(
+                {"detail": f"The configuration is not loaded: {error}"}, status_code=400
+            )
         try:
             with start_lock:
                 if (busy := _busy()) is not None:
@@ -850,7 +853,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         for tool_id in payload.tools:
             try:
                 if not get_tool(tool_id).installable:
-                    raise SourceError("sem download automático; instale pelo sistema.")
+                    raise SourceError("no automatic download; install it with the system.")
                 plans.append(installer.plan(tool_id).to_dict())
             except (KeyError, SourceError) as exc:
                 errors.append({"tool": tool_id, "msg": str(exc.args[0] if exc.args else exc)})
@@ -968,13 +971,13 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         folder = _reports_dir()
         safe = Path(name).name
         if folder is None or safe != name or safe.startswith("."):
-            return JSONResponse({"detail": "Arquivo inválido."}, status_code=404)
+            return JSONResponse({"detail": "The file is not valid."}, status_code=404)
         media = REPORT_TYPES.get(Path(safe).suffix.lower())
         if media is None:  # um .js ou .svg ao lado não vira recurso do painel
-            return JSONResponse({"detail": "Tipo de arquivo não servido."}, status_code=404)
+            return JSONResponse({"detail": "This type of file is not available."}, status_code=404)
         target = folder / safe
         if not target.is_file():
-            return JSONResponse({"detail": "Arquivo não encontrado."}, status_code=404)
+            return JSONResponse({"detail": "Cannot find the file."}, status_code=404)
         return FileResponse(target, media_type=media)
 
     @app.get("/api/imaging/presets")
@@ -1032,7 +1035,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         cfg, _ = _load_cfg()
         path = preview.cached_file(cfg, name) if cfg is not None else None
         if path is None:
-            return JSONResponse({"detail": "Prévia não encontrada."}, status_code=404)
+            return JSONResponse({"detail": "Cannot find the preview."}, status_code=404)
         return FileResponse(path)
 
     @app.post("/api/open-folder")
@@ -1040,7 +1043,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         """Abre no gerenciador de arquivos uma pasta conhecida do config (não um caminho livre)."""
         known = {key for key, _, _ in PATH_FIELDS}
         if payload.key not in known:
-            return JSONResponse({"opened": False, "detail": "Pasta desconhecida."}, status_code=400)
+            return JSONResponse({"opened": False, "detail": "Unknown folder."}, status_code=400)
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"opened": False, "detail": error}, status_code=400)
@@ -1049,14 +1052,14 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if target is not None and not target.is_dir():
             target = target.parent
         if target is None or not target.is_dir():
-            return JSONResponse({"opened": False, "detail": "A pasta não existe."})
+            return JSONResponse({"opened": False, "detail": "The folder does not exist."})
         try:
             # Só Linux (escopo do projeto): xdg-open, sem alternativa (D13).
             spawn([binary_or_name("xdg-open"), str(target)])
         except FileNotFoundError:
             return JSONResponse({"opened": False, "detail": _NO_XDG_OPEN.format(path=target)})
         except OSError as exc:
-            detail = f"Não foi possível abrir a pasta {target}: {exc.strerror or exc}"
+            detail = f"Cannot open the folder {target}: {exc.strerror or exc}"
             return JSONResponse({"opened": False, "detail": detail})
         return JSONResponse({"opened": True, "path": str(target)})
 
@@ -1171,9 +1174,9 @@ def _bind_or_exit(host: str, port: int, announce: Callable[[str], object] | None
         return _bind(host, port)
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE:
-            message = f"porta {port} em uso; use --port {port + 1} (ou outra porta livre)"
+            message = f"the port {port} is in use; use --port {port + 1} (or a different free port)"
         else:
-            message = f"não foi possível abrir a porta {port} em {host}: {exc.strerror or exc}"
+            message = f"cannot open the port {port} on {host}: {exc.strerror or exc}"
         if announce is not None:
             announce(f"❌  {message}")
         raise SystemExit(2) from None
@@ -1206,12 +1209,13 @@ def serve(
     if announce is not None:
         announce(f"\n  EmuPipeline Control Center: {urls[0]}")
         for other in urls[1:]:
-            announce(f"                    na rede: {other}")
-        announce("  Pare com Ctrl+C.\n")
+            announce(f"                    on the network: {other}")
+        announce("  Press Ctrl+C to stop.\n")
         if host not in LOOPBACK_HOSTS:
             announce(
-                "  ATENÇÃO: quem tiver o endereço com o token usa o painel (sem outra senha). "
-                "Não o compartilhe; o token muda a cada execução.\n"
+                "  CAUTION: a person who has the address with the token can use the panel "
+                "(there is no other password). Do not share it; the token changes in each "
+                "run.\n"
             )
     if open_browser:
         import threading

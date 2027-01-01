@@ -1,7 +1,7 @@
-// Rodada de correções da interface (auditoria 3): erros sem campo, conflito 409,
-// JSON pela metade, cliques duplos, erro geral da execução, foco nos diálogos,
-// comando rodando e relatórios isolados.
-// Uso: node fixes_check.js <url> <settings|panel|focus|reports> [largura altura]
+// Corrections of the interface (audit 3): errors without a field, 409 conflict,
+// incomplete JSON, double clicks, general error of the run, focus in the dialogs,
+// a command in progress, and isolated reports.
+// Use: node fixes_check.js <url> <settings|panel|focus|reports> [width height]
 const { chromium } = require("playwright");
 
 (async () => {
@@ -10,7 +10,7 @@ const { chromium } = require("playwright");
   const out = {};
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: Number(w) || 1366, height: Number(h) || 768 } });
-  // Recusas esperadas (409, 422, 404 de relatório) aparecem como erro de rede no console.
+  // The console shows the expected refusals (409, 422, 404 of a report) as network errors.
   const expected = /status of (409|422|404)/;
   page.on("console", (m) => { if (m.type() === "error" && !expected.test(m.text())) problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -24,19 +24,19 @@ const { chromium } = require("playwright");
 
   if (mode === "settings") {
     await page.click("#btn-settings-open");
-    await page.waitForFunction(() => /^Versão \d+ /.test(document.querySelector("#settings-where").textContent));
+    await page.waitForFunction(() => /^Version \d+ /.test(document.querySelector("#settings-where").textContent));
 
-    // 1 e 2: erro sem campo (banner), erro de grupo e erro abaixo de um campo JSON.
+    // 1 and 2: error without a field (banner), error of a group, and error below a JSON field.
     await page.route("**/api/settings", (route) => {
       if (route.request().method() !== "POST") return route.continue();
       return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ errors: [
-        { field: "(config)", message: "configuração inteira recusada" },
-        { field: "imaging", message: "grupo imaging recusado" },
-        { field: "imaging.presets.meu", message: "operação desconhecida no preset" },
+        { field: "(config)", message: "full configuration refused" },
+        { field: "imaging", message: "group imaging refused" },
+        { field: "imaging.presets.mine", message: "unknown operation in the preset" },
       ] }) });
     });
-    await page.click('.nav-item:has-text("Pastas")');
-    await page.fill("#cfg-paths-images", "/srv/outra-pasta");
+    await page.click('.nav-item:has-text("Folders")');
+    await page.fill("#cfg-paths-images", "/srv/other-folder");
     await page.press("#cfg-paths-images", "Tab");
     await page.click("#btn-settings-save");
     await page.waitForSelector(".cfg-banner");
@@ -47,7 +47,7 @@ const { chromium } = require("playwright");
     out.bannerInImaging = await page.textContent(".cfg-banner");
     await page.unroute("**/api/settings");
 
-    // 6: JSON pela metade não some; a tela continua "com mudanças".
+    // 6: incomplete JSON stays; the screen still has changes.
     await page.click("#btn-settings-discard");
     await page.fill("#cfg-imaging-presets", '{"meu": [');
     await page.press("#cfg-imaging-presets", "Tab");
@@ -59,12 +59,12 @@ const { chromium } = require("playwright");
     await page.evaluate(() => { cfgState.section = "paths"; renderSettings(); cfgState.section = "imaging"; renderSettings(); });
     out.draftAfterRedraw = await page.inputValue("#cfg-imaging-presets");
     dialogs.length = 0;
-    await page.click("#btn-settings-close");  // confirma "descartar?" (aceito)
+    await page.click("#btn-settings-close");  // confirms "discard?" (accepted)
     out.closeAsked = dialogs.length === 1;
     await page.click("#btn-settings-open");
-    await page.waitForFunction(() => /^Versão \d+ /.test(document.querySelector("#settings-where").textContent));
+    await page.waitForFunction(() => /^Version \d+ /.test(document.querySelector("#settings-where").textContent));
 
-    // 5: 409 (outra aba gravou): relê, mantém o que o usuário editou, a segunda tentativa grava.
+    // 5: 409 (a different tab saved): read again, keep the changes of the user, the second save is good.
     await page.evaluate(() => { cfgState.section = "videos"; renderSettings(); });
     await page.fill("#cfg-videos-crf", "21");
     await page.press("#cfg-videos-crf", "Tab");
@@ -74,30 +74,30 @@ const { chromium } = require("playwright");
       values.global = { ...(values.global || {}), logging_level: "DEBUG" };
       const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ values, expected: cur.revision }) });
-      if (!r.ok) throw new Error(`outra aba: ${r.status}`);
+      if (!r.ok) throw new Error(`other tab: ${r.status}`);
     });
     await page.click("#btn-settings-save");
-    await page.waitForFunction(() => /revise/i.test(document.querySelector("#toast").textContent));
+    await page.waitForFunction(() => /examine them/.test(document.querySelector("#toast").textContent));
     out.conflictToast = await page.textContent("#toast");
     out.keptAfterConflict = await page.inputValue("#cfg-videos-crf");
     await page.click("#btn-settings-save");
-    await page.waitForFunction(() => /gravada/.test(document.querySelector("#toast").textContent));
+    await page.waitForFunction(() => /is saved/.test(document.querySelector("#toast").textContent));
     out.secondSave = await page.textContent("#toast");
     out.mergedLogLevel = await page.evaluate(async () =>
       ((await (await fetch("/api/settings")).json()).values.global || {}).logging_level);
 
-    // 7: duplo clique em "restaurar" grava uma versão só.
+    // 7: a double click on "restore" saves one version only.
     const before = await page.evaluate(async () => (await (await fetch("/api/settings/history")).json()).revisions.length);
-    await page.click('.nav-item:has-text("Histórico")');
-    await page.waitForSelector('.cfg-rev button:has-text("restaurar")');
-    await page.locator('.cfg-rev button:has-text("restaurar")').first().dblclick();
+    await page.click('.nav-item:has-text("History")');
+    await page.waitForSelector('.cfg-rev button:has-text("restore")');
+    await page.locator('.cfg-rev button:has-text("restore")').first().dblclick();
     await page.waitForTimeout(1500);
     out.restoreAdded = await page.evaluate(async (b) =>
       (await (await fetch("/api/settings/history")).json()).revisions.length - b, before);
   }
 
   if (mode === "panel") {
-    // 10: uma recusa (409) não apaga o log da execução anterior.
+    // 10: a refusal (409) does not erase the log of the last run.
     await page.locator('input[name="mode"][value="dry-run"]').check({ force: true });
     await page.click("#btn-preset-none");
     await page.locator('#step-list input[value="compare_folders"]').check({ force: true });
@@ -106,34 +106,34 @@ const { chromium } = require("playwright");
     await page.waitForTimeout(300);
     const linesBefore = await page.locator("#log-output > *").count();
     await page.route("**/api/run", (route) => route.fulfill({ status: 409, contentType: "application/json",
-      body: JSON.stringify({ detail: "Espere a instalação de ferramentas terminar." }) }));
+      body: JSON.stringify({ detail: "Wait until the installation of tools stops." }) }));
     await page.click("#btn-run");
     await page.waitForTimeout(500);
     out.logKept = linesBefore > 0 && (await page.locator("#log-output > *").count()) >= linesBefore;
     await page.unroute("**/api/run");
 
-    // 10: com um comando rodando, Executar fica desligado.
+    // 10: when a command is in progress, Run is off.
     await page.evaluate(() => { cmdState.running = true; refreshCommandButton(); refreshRunButton(); });
     out.runDisabledWhileCommand = await page.isDisabled("#btn-run");
     await page.evaluate(() => { cmdState.running = false; refreshRunButton(); });
     out.runEnabledAfter = await page.isEnabled("#btn-run");
 
-    // 12: reabrir o diálogo de um comando que roda não apaga o log nem o formulário.
+    // 12: to open the dialog of a command in progress again does not erase the log or the form.
     await page.click("#nav-catalog");
     await page.click("#btn-cat-scan");
-    await page.fill("#cmd-path", "/srv/roms-que-rodam");
-    await page.evaluate(() => { cmdState.running = true; refreshCommandButton(); $("#cmd-log").textContent = "linha viva\n"; });
+    await page.fill("#cmd-path", "/srv/roms-that-run");
+    await page.evaluate(() => { cmdState.running = true; refreshCommandButton(); $("#cmd-log").textContent = "live line\n"; });
     await page.click("#btn-cmd-close");
     await page.click("#btn-cat-scan");
     out.cmdLog = await page.textContent("#cmd-log");
     out.cmdPath = await page.inputValue("#cmd-path");
     await page.click("#btn-cmd-close");
-    await page.click("#btn-dats-fetch");  // outro comando, com este rodando: mostra o que roda
+    await page.click("#btn-dats-fetch");  // a different command while this one runs: it shows the one in progress
     out.cmdTitleOther = await page.textContent("#cmd-title");
     await page.evaluate(() => { cmdState.running = false; refreshCommandButton(); refreshRunButton(); });
     await page.click("#btn-cmd-close");
 
-    // 8: duplo clique em Instalar manda um pedido só.
+    // 8: a double click on Install sends one request only.
     let installs = 0;
     await page.route("**/api/tools/run", async (route) => {
       installs += 1;
@@ -155,7 +155,7 @@ const { chromium } = require("playwright");
     await page.click("#btn-tools-close");
     await page.click("#nav-run");
 
-    // 9: execução que falha inteira (lock da biblioteca) mostra o motivo.
+    // 9: a run that fails fully (lock of the library) shows the reason.
     await page.locator('input[name="mode"][value="normal"]').check({ force: true });
     await page.click("#btn-run");
     await page.waitForSelector("#confirm-overlay:not(.hidden), #missing-overlay:not(.hidden)");
@@ -169,10 +169,10 @@ const { chromium } = require("playwright");
 
   if (mode === "focus") {
     const inside = (sel) => page.evaluate((s) => document.querySelector(s).contains(document.activeElement), sel);
-    // Seletor de pasta: o foco entra, Esc fecha só o seletor e o foco volta ao botão da pasta.
+    // Folder picker: it takes the focus, Esc closes only the picker, and the focus goes back to its button.
     await page.click("#btn-settings-open");
-    await page.click('.nav-item:has-text("Pastas")');
-    const opener = 'button[aria-label="Escolher pasta para paths.images"]';
+    await page.click('.nav-item:has-text("Folders")');
+    const opener = 'button[aria-label="Select a folder for paths.images"]';
     await page.focus(opener);
     await page.keyboard.press("Enter");
     await page.waitForSelector("#picker-overlay:not(.hidden) .picker-dir");
@@ -187,20 +187,20 @@ const { chromium } = require("playwright");
     out.pickerClosed = await page.evaluate(() => document.querySelector("#picker-overlay").classList.contains("hidden"));
     out.settingsStillOpen = await page.evaluate(() => !document.querySelector("#settings-overlay").classList.contains("hidden"));
     out.pickerFocusBack = await page.evaluate((s) => document.activeElement === document.querySelector(s), opener);
-    // Escolher pela tela: o foco volta ao campo (o botão foi redesenhado).
+    // A selection on the screen: the focus goes back to the field (the button was drawn again).
     await page.click(opener);
     await page.waitForSelector("#picker-overlay:not(.hidden) .picker-dir");
     await page.click("#btn-picker-choose");
     await page.waitForTimeout(100);
     out.chooseFocus = await page.evaluate(() => document.activeElement && document.activeElement.closest("#settings-body") !== null);
-    // Tab nas Configurações não sai do diálogo.
+    // In the settings, Tab stays in the dialog.
     for (let i = 0; i < 80; i += 1) await page.keyboard.press("Tab");
     out.settingsTabInside = await inside("#settings-overlay");
     if (await page.isEnabled("#btn-settings-discard")) await page.click("#btn-settings-discard");
     await page.keyboard.press("Escape");
     await page.waitForSelector("#settings-overlay.hidden", { state: "attached" });
 
-    // Faltam ferramentas: Voltar devolve o foco ao botão Executar; Tab fica no diálogo.
+    // Tools are missing: Back gives the focus to the Run button; Tab stays in the dialog.
     await page.click("#btn-preset-none");
     await page.locator('#step-list input[value="compare_folders"]').check({ force: true });
     await page.focus("#btn-run");
@@ -212,7 +212,7 @@ const { chromium } = require("playwright");
   }
 
   if (mode === "reports") {
-    for (const name of ["audit_report.html", "triagem-teste.html", "evil.html"]) {
+    for (const name of ["audit_report.html", "triage-test.html", "evil.html"]) {
       const p = await browser.newPage({ viewport: { width: Number(w) || 1366, height: Number(h) || 768 } });
       const msgs = [];
       p.on("console", (m) => msgs.push(m.text()));

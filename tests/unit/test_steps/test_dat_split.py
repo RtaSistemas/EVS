@@ -38,7 +38,7 @@ class TestDatSplitter:
             root = ET.parse(dat_file).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
             for machine in root:
                 desc = (machine.findtext("description") or "").lower()
-                assert "mahjong" not in desc, f"Jogo blacklistado encontrado em {dat_file.name}"
+                assert "mahjong" not in desc, f"Game in the blacklist found in {dat_file.name}"
 
     def test_clones_stay_for_step_2_to_choose(self, config_factory, sample_dat, tmp_project):
         """Tirados aqui, quem só tinha o clone ficava sem jogo nenhum (D30)."""
@@ -171,7 +171,7 @@ class TestDatSplitterEdgeCases:
 
         out_dir = tmp_project / "output" / "dats"
         bios_dat = out_dir / "00_BIOS_Global.dat"
-        assert bios_dat.exists(), "DAT de BIOS deve ser criado"
+        assert bios_dat.exists(), "The DAT of BIOS must be made"
         root = ET.parse(bios_dat).getroot()  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
         names = [m.get("name") for m in root.findall("game")]
         assert "neogeo" in names
@@ -231,19 +231,19 @@ class TestOutputIsExactlyThisRun:
     def test_other_files_are_left_alone(self, config_factory, sample_dat, tmp_project):
         out = tmp_project / "output" / "dats"
         out.mkdir(parents=True, exist_ok=True)
-        (out / "notas.txt").write_text("do usuário")
+        (out / "notes.txt").write_text("of the user")
         config_factory()
         DatSplitter().run()
-        assert (out / "notas.txt").read_text() == "do usuário"
+        assert (out / "notes.txt").read_text() == "of the user"
 
     def test_dry_run_and_audit_keep_stale_dats(self, config_factory, sample_dat, tmp_project):
         out = tmp_project / "output" / "dats"
         out.mkdir(parents=True, exist_ok=True)
-        (out / "velho.dat").write_text("<datafile/>")
+        (out / "old.dat").write_text("<datafile/>")
         config_factory()
         DatSplitter(mode=ExecutionMode.DRY_RUN).run()
         DatSplitter(mode=ExecutionMode.AUDIT, audit=AuditReport()).run()
-        assert (out / "velho.dat").exists()
+        assert (out / "old.dat").exists()
 
 
 class TestOnlyOwnDatsAreDiscarded:
@@ -284,32 +284,32 @@ class TestOnlyOwnDatsAreDiscarded:
     def test_unreadable_manifest_discards_nothing(self, config_factory, sample_dat, tmp_project):
         out = self._out(tmp_project)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "velho.dat").write_text("<datafile/>")
-        (out / self.MANIFEST).write_text("{não é json")
+        (out / "old.dat").write_text("<datafile/>")
+        (out / self.MANIFEST).write_text("{not json")
         config_factory()
         DatSplitter().run()
-        assert (out / "velho.dat").exists()
+        assert (out / "old.dat").exists()
 
     def test_manifest_with_odd_names_is_ignored(self, config_factory, sample_dat, tmp_project):
         """Só nomes simples de *.dat da própria pasta: nada de subpasta nem caminho."""
         out = self._out(tmp_project)
         (out / "sub").mkdir(parents=True)
         (out / "sub" / "x.dat").write_text("<datafile/>")
-        (out / "notas.txt").write_text("do usuário")
+        (out / "notes.txt").write_text("of the user")
         (out / self.MANIFEST).write_text('{"written": ["sub/x.dat", "notas.txt", 3]}')
         config_factory()
         DatSplitter().run()
         assert (out / "sub" / "x.dat").exists()
-        assert (out / "notas.txt").exists()
+        assert (out / "notes.txt").exists()
 
     def test_manifest_not_a_list_is_ignored(self, config_factory, sample_dat, tmp_project):
         out = self._out(tmp_project)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "velho.dat").write_text("<datafile/>")
-        (out / self.MANIFEST).write_text('{"written": "velho.dat"}')
+        (out / "old.dat").write_text("<datafile/>")
+        (out / self.MANIFEST).write_text('{"written": "old.dat"}')
         config_factory()
         DatSplitter().run()
-        assert (out / "velho.dat").exists()
+        assert (out / "old.dat").exists()
 
     def test_master_dat_is_never_discarded(
         self, config_factory, sample_dat, tmp_project, monkeypatch
@@ -317,12 +317,12 @@ class TestOnlyOwnDatsAreDiscarded:
         """Mesmo listado no manifesto (o config recusa essa pasta; aqui a guarda do step)."""
         monkeypatch.setattr("emupipeline.core.config._check_safe_paths", lambda *a: None)
         dats = tmp_project / "dats"
-        (dats / self.MANIFEST).write_text('{"written": ["test.dat", "velho.dat"]}')
-        (dats / "velho.dat").write_text("<datafile/>")
+        (dats / self.MANIFEST).write_text('{"written": ["test.dat", "old.dat"]}')
+        (dats / "old.dat").write_text("<datafile/>")
         config_factory({"paths": {"output_dats": str(dats)}})
         DatSplitter().run()
         assert (dats / "test.dat").exists()
-        assert not (dats / "velho.dat").exists()
+        assert not (dats / "old.dat").exists()
 
 
 _TWO_GAMES = (
@@ -352,7 +352,7 @@ class TestSimulationTellsTheTruth:
         written = {f.name for f in (tmp_project / "output" / "dats").glob("*.dat")}
         assert {Path(e.dest).name for e in audit.entries()} == written
         said = " ".join(str(c.args[0]) for c in info.call_args_list)
-        assert f"Geraria {len(written)} DAT" in said
+        assert f"Would make {len(written)} DAT" in said
 
 
 class TestBigDat:
@@ -420,14 +420,14 @@ class TestBadMaster:
     @pytest.mark.parametrize(
         ("content", "says"),
         [
-            (b"<html><body>404 Not Found</body></html>", "página da internet"),
-            (b"<!DOCTYPE html>\n<html><br></html>", "página da internet"),
-            (b"clrmamepro (\n)\ngame (\n)", "formato antigo"),
-            (b"PK\x03\x04lixo", "compactado"),
-            (b"7z\xbc\xaf\x27\x1clixo", "compactado"),
-            (b"", "vazio"),
-            (b'<datafile><game name="a">', "cortado"),
-            (b"<datafile><header/></datafile>", "nenhum jogo"),
+            (b"<html><body>404 Not Found</body></html>", "web page"),
+            (b"<!DOCTYPE html>\n<html><br></html>", "web page"),
+            (b"clrmamepro (\n)\ngame (\n)", "old ClrMamePro format"),
+            (b"PK\x03\x04lixo", "compressed"),
+            (b"7z\xbc\xaf\x27\x1clixo", "compressed"),
+            (b"", "empty"),
+            (b'<datafile><game name="a">', "not complete"),
+            (b"<datafile><header/></datafile>", "has no games"),
         ],
     )
     def test_is_an_error_and_keeps_the_old_dats(
@@ -450,7 +450,7 @@ class TestBadMaster:
         step = DatSplitter()
         with patch.object(step.logger, "error") as error:
             step.run()
-        assert "test.dat é uma pasta" in error.call_args.args[0]
+        assert "test.dat is a folder" in error.call_args.args[0]
 
     def test_a_blacklist_that_takes_everything(self, config_factory, sample_dat, tmp_project):
         config_factory()

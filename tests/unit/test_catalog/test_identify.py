@@ -59,7 +59,7 @@ class TestZip:
         r = identify(bad, full_hash_max_bytes=BIG)
         assert r.kind == "archive"
         assert r.sha1 == sha1(b"not a zip")
-        assert "zip ilegível" in (r.error or "")
+        assert "cannot read the zip" in (r.error or "")
 
 
 class TestNeverRaises:
@@ -68,7 +68,7 @@ class TestNeverRaises:
     def test_zip_with_an_invalid_utf8_name(self, tmp_path: Path) -> None:
         import zipfile
 
-        bad = tmp_path / "estranho.zip"
+        bad = tmp_path / "strange.zip"
         with zipfile.ZipFile(bad, "w") as zf:
             zf.writestr("x.gb", b"rom")
         raw = bytearray(bad.read_bytes())
@@ -84,9 +84,9 @@ class TestNeverRaises:
     def test_any_unexpected_error_is_reported(self, tmp_path: Path) -> None:
         rom = tmp_path / "a.zip"
         rom.write_bytes(b"x")
-        with patch.object(ident, "_read_zip", side_effect=RuntimeError("biblioteca quebrou")):
+        with patch.object(ident, "_read_zip", side_effect=RuntimeError("library failed")):
             report = identify(rom, full_hash_max_bytes=BIG)
-        assert report.error == "RuntimeError: biblioteca quebrou"
+        assert report.error == "RuntimeError: library failed"
 
 
 class Test7z:
@@ -143,7 +143,7 @@ class Test7z:
                 side_effect=subprocess.TimeoutExpired("7z", 1),
             ),
         ):
-            assert "demorou" in (identify(f, full_hash_max_bytes=BIG).error or "")
+            assert "too much time" in (identify(f, full_hash_max_bytes=BIG).error or "")
 
     def test_binary_lookup(self) -> None:
         with patch("shutil.which", side_effect=lambda n: "/x/7z" if n == "7z" else None):
@@ -163,11 +163,11 @@ class TestChd:
     def test_not_a_chd(self, tmp_path: Path) -> None:
         f = tmp_path / "g.chd"
         f.write_bytes(b"garbage" * 30)
-        assert "não é um CHD" in (identify(f, full_hash_max_bytes=BIG).error or "")
+        assert "not a CHD" in (identify(f, full_hash_max_bytes=BIG).error or "")
 
     def test_unsupported_version(self, tmp_path: Path) -> None:
         r = identify(make_chd(tmp_path / "g.chd", 2), full_hash_max_bytes=BIG)
-        assert "versão" in (r.error or "")
+        assert "version" in (r.error or "")
 
 
 class TestRawAndOpaque:
@@ -233,7 +233,7 @@ class TestIndexFiles:
 
     def test_m3u_is_playlist_without_hash(self, tmp_path: Path) -> None:
         m3u = tmp_path / "g.m3u"
-        m3u.write_text("# discos\nDisc 1.chd\nsub\\Disc 2.chd\n", encoding="utf-8")
+        m3u.write_text("# discs\nDisc 1.chd\nsub\\Disc 2.chd\n", encoding="utf-8")
         r = identify(m3u, full_hash_max_bytes=BIG)
         assert (r.kind, r.hash_quality, r.sha1) == ("playlist", "none", None)
         assert r.refs == ["Disc 1.chd", "sub/Disc 2.chd"]

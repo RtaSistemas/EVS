@@ -35,7 +35,7 @@ class TestNormalizeString:
         assert normalize_string("") == ""
 
     def test_removes_accents(self):
-        assert normalize_string("Três Mosqueteiros") == "tres mosqueteiros"
+        assert normalize_string("Três Musketeers") == "tres musketeers"
 
     def test_ampersand_to_and(self):
         assert normalize_string("Tom & Jerry") == "tom and jerry"
@@ -179,7 +179,7 @@ class TestDatMasterCache:
         """O cache antigo só olhava início e fim de DATs > 10 MB."""
         filler = "<!-- " + "x" * (11 * 1024 * 1024) + " -->"
         head = '<?xml version="1.0"?><datafile><header><name>t</name></header>'
-        game = '<game name="g1"><description>Jogo Um</description><rom name="a" size="1"/></game>'
+        game = '<game name="g1"><description>Game One</description><rom name="a" size="1"/></game>'
         p = tmp_path / "big.dat"
         p.write_text(head + game + filler + "</datafile>", encoding="utf-8")
         DatMaster(p)
@@ -207,7 +207,7 @@ class TestDatMasterCache:
 
     def test_planted_pickle_is_never_opened(self, sample_dat, monkeypatch):
         planted = sample_dat.with_suffix(".pickle")
-        planted.write_bytes(b"nao sou um cache confiavel")
+        planted.write_bytes(b"not a cache to trust")
         opened: list[str] = []
         real_open = Path.open
 
@@ -280,7 +280,7 @@ class TestDatMasterCache:
     def test_without_config_there_is_no_cache(self, tmp_path, monkeypatch):
         from emupipeline.core import dat_manager
 
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         warnings: list[str] = []
         monkeypatch.setattr(dat_manager.log, "warning", warnings.append)
         assert dat_manager._default_cache_db() is None
@@ -293,12 +293,12 @@ class TestDatMasterCache:
 
         bad = tmp_path / "config.yaml"
         bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
         warnings: list[str] = []
         monkeypatch.setattr(dat_manager.log, "warning", warnings.append)
         assert dat_manager._default_cache_db() is None
-        assert len(warnings) == 1 and "crf" in warnings[0] and "sem cache" in warnings[0]
+        assert len(warnings) == 1 and "crf" in warnings[0] and "without the cache" in warnings[0]
 
     def test_identity(self, sample_dat):
         from emupipeline.core.hashing import file_sha256

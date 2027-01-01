@@ -24,33 +24,35 @@ def build_parser() -> argparse.ArgumentParser:
     """Parser de `emupipeline archive`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline archive",
-        description="Empacota o que o EmuPipeline baixou (ferramentas e DATs). Não envia nada.",
+        description=(
+            "Packs the files that EmuPipeline downloaded (tools and DATs). It sends nothing."
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("pack", help="Monta o pacote numa pasta")
+    p = sub.add_parser("pack", help="Make the pack in a folder")
     p.add_argument(
-        "--out", metavar="PASTA", help="Pasta do pacote (padrão: <base_dir>/archive/<nome>)"
+        "--out", metavar="FOLDER", help="Folder of the pack (default: <base_dir>/archive/<name>)"
     )
-    p.add_argument("--dry-run", action="store_true", help="Só mostra o que entraria")
-    sub.add_parser("verify", help="Confere um pacote contra o manifesto").add_argument("folder")
+    p.add_argument("--dry-run", action="store_true", help=("Only show what the pack would contain"))
+    sub.add_parser("verify", help="Check a pack against its manifest").add_argument("folder")
     return parser
 
 
 def _summary(items: list[pack.Item]) -> None:
-    print(f"  {'TIPO':<9} {'ARQUIVOS':>8} {'TAMANHO':>10}")
+    print(f"  {'TYPE':<9} {'FILES':>8} {'SIZE':>10}")
     for kind in ("tool", "dat", "registry"):
         chosen = [i for i in items if i.kind == kind]
         if chosen:
             print(f"  {kind:<9} {len(chosen):>8} {human_size(sum(i.size for i in chosen)):>10}")
-    print(f"\n  {len(items)} arquivo(s), {human_size(sum(i.size for i in items))}")
+    print(f"\n  {len(items)} file(s), {human_size(sum(i.size for i in items))}")
     for item in items:
         if item.kind == "tool" and not item.meta["registered"]:
-            print(f"  ⚠ sem registro de origem (tools.lock.json): {item.rel}")
+            print(f"  ⚠ no record of the source (tools.lock.json): {item.rel}")
 
 
 def _print_skipped(skipped: list[str]) -> None:
     for line in skipped:
-        print(f"  ⚠ pulado: {line}")
+        print(f"  ⚠ skipped: {line}")
 
 
 def _cmd_pack(args: argparse.Namespace) -> int:
@@ -61,9 +63,9 @@ def _cmd_pack(args: argparse.Namespace) -> int:
     items = pack.collect(dats_root(cfg), skipped)
     _print_skipped(skipped)
     for lock in pack.unreadable_registries(dats_root(cfg)):
-        print(f"  ⚠ registro ilegível: {lock} — os arquivos dele vão sem a origem anotada")
+        print(f"  ⚠ cannot read the record: {lock} — its files go without their source")
     if not items:
-        print("Nada baixado ainda (nem ferramentas, nem DATs).")
+        print("Nothing is downloaded yet (no tools and no DATs).")
         return 0
     if args.dry_run:
         _summary(items)
@@ -74,10 +76,10 @@ def _cmd_pack(args: argparse.Namespace) -> int:
         pack.build(items, out, created=created)
     problems = pack.verify(out)
     if problems:
-        print("✗ o pacote não confere:\n  " + "\n  ".join(problems), file=sys.stderr)
+        print("✗ the pack is not correct:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 2
     _summary(items)
-    print(f"\n✓ verificado: {out}\n  Nada foi enviado: este comando só empacota.")
+    print(f"\n✓ checked: {out}\n  Nothing was sent: this command only makes the pack.")
     return 0
 
 
@@ -85,12 +87,12 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     folder = Path(args.folder)
     problems = pack.verify(folder)
     if problems:
-        print("✗ o pacote não confere:\n  " + "\n  ".join(problems), file=sys.stderr)
+        print("✗ the pack is not correct:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
     import json
 
     count = len(json.loads((folder / pack.MANIFEST).read_text(encoding="utf-8"))["items"])
-    print(f"✓ {count} arquivo(s) conferidos contra o manifesto")
+    print(f"✓ {count} file(s) checked against the manifest")
     return 0
 
 

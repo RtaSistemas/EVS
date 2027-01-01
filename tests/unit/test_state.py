@@ -46,7 +46,7 @@ class TestMigrationRace:
                     try:
                         other_process()
                     except sqlite3.OperationalError:
-                        raced.append("bloqueado")  # esta conexão já tem a trava de escrita
+                        raced.append("locked")  # esta conexão já tem a trava de escrita
                 if "user_version" in sql and "=" not in sql:
                     seen.append(sql)
 
@@ -64,7 +64,7 @@ class TestMigrationRace:
         path.parent.mkdir(parents=True)
         with closing_db(path) as conn:
             conn.execute(state._MIGRATIONS[1])
-            conn.execute("INSERT INTO trash_dirs VALUES ('r1', '/x', 'agora')")
+            conn.execute("INSERT INTO trash_dirs VALUES ('r1', '/x', 'now')")
         with state.connect(tmp_path) as conn:
             assert conn.execute("SELECT run_id FROM trash_dirs").fetchall() == [("r1",)]
             assert conn.execute("PRAGMA user_version").fetchone()[0] == state.SCHEMA_VERSION
@@ -92,7 +92,7 @@ class TestMigrationRace:
         path.parent.mkdir(parents=True)
         with closing_db(path) as conn:
             conn.execute(f"PRAGMA user_version = {state.SCHEMA_VERSION + 1}")
-        with pytest.raises(state.StateError, match="versão mais nova"), state.connect(tmp_path):
+        with pytest.raises(state.StateError, match="newer version"), state.connect(tmp_path):
             pass
 
     def test_current_database_is_not_migrated_again(self, tmp_path):

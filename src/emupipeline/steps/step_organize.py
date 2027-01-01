@@ -134,17 +134,17 @@ class _Candidate:
 class ImageOrganizer(BaseProcessor):
     meta = StepMeta(
         id="organize_images",
-        label="Organizar imagens pelo DAT",
-        group="Imagens",
-        description="Associa imagens a ROMs via DAT. Cria symlinks ou cópias.",
+        label="Organize pictures",
+        group="Pictures",
+        description="Gives pictures to ROMs with the DAT. Makes symlinks or copies.",
         requires_dat=True,
         pipeline_order=50,
         destructive=True,
         needs=("paths.images_inbox", "paths.dat_file"),
     )
     default_stat_labels = {
-        "placed_for_clones": "imagens para clones e cópias da biblioteca",
-        "skipped_other_kind": "de outro tipo (logo, tela…)",
+        "placed_for_clones": "pictures for clones and copies in the library",
+        "skipped_other_kind": "of a different type (logo, screenshot…)",
     }
 
     def __init__(
@@ -155,10 +155,12 @@ class ImageOrganizer(BaseProcessor):
     ) -> None:
         super().__init__("ImageOrganizer", mode=mode, audit=audit)
         self.skip_hints["skipped_exists"] = (
-            "a imagem já está lá (a que o programa não colocou só muda com images.overwrite=true)"
+            "the picture is there already (a picture that EmuPipeline did not put there "
+            "changes only with images.overwrite=true)"
         )
         self.skip_hints["skipped_other_kind"] = (
-            "o nome diz que não é do tipo de images.media_folder (ex.: sf2-marquee.png é um logo)"
+            "the name shows that it is not of the type of images.media_folder (example: "
+            "sf2-marquee.png is a logo)"
         )
         self._dat = dat
 
@@ -191,17 +193,17 @@ class ImageOrganizer(BaseProcessor):
 
         src_dir = self._resolve_dir(
             self.config.get("paths", "images_inbox"),
-            "Caixa de entrada de imagens (paths.images_inbox)",
+            "Inbox of pictures (paths.images_inbox)",
         )
         if src_dir is None:
             return
         out_dir = self._out_dir = self._layout.folder
         self.logger.debug(
-            f"ROMs na biblioteca: {len(self._layout.library)}"
+            f"ROMs in the library: {len(self._layout.library)}"
         )  # lê antes das threads
         files = self.scan(src_dir, extensions=self._valid_exts)
         if not files:
-            self.logger.warning("Nenhum arquivo para processar.")
+            self.logger.warning("There are no files to process.")
             return
 
         # 1) Planejar (só leitura)
@@ -217,8 +219,8 @@ class ImageOrganizer(BaseProcessor):
                 if current is None or plan.rank() < current.rank():
                     best[plan.spot] = plan
         close = [f"{c.source.name} → {c.rom_name}" for c in best.values() if not c.exact]
-        self._note_names("Pelo nome parecido, confira", close)
-        self._note_names("Não são imagens inteiras", sorted(self._bad))
+        self._note_names("Found by a similar name, examine them", close)
+        self._note_names("Not complete pictures", sorted(self._bad))
 
         # 3) Colocar (um escritor por destino)
         self._start_step_metrics(len(files))
@@ -311,7 +313,7 @@ class ImageOrganizer(BaseProcessor):
         if file_path.suffix.lower() not in self._valid_exts:
             return "skipped_ext"
         if self._dat is None:
-            self.logger.error("DatMaster não disponível em _match_and_place.")
+            self.logger.error("DatMaster is not available in _match_and_place.")
             return "error"
         if refused := self._refuse_source(file_path):
             return refused
@@ -323,8 +325,8 @@ class ImageOrganizer(BaseProcessor):
         stem = self._layout.stem(game)
         if stem is None:
             self.logger.warning(
-                f"{file_path.name}: o DAT dá um nome que sairia da pasta de imagens "
-                f"({game.parent or game.name!r}); não coloquei."
+                f"{file_path.name}: the DAT gives a name that would go out of the folder of "
+                f"pictures ({game.parent or game.name!r}); it was not put there."
             )
             return "skipped_unsafe_name"
         dest = stem.with_name(f"{stem.name}{file_path.suffix.lower()}")
@@ -370,7 +372,7 @@ class ImageOrganizer(BaseProcessor):
                 score=c.score,
             )
         if report_only:
-            self.logger.info(f"[fuzzy {c.score:.2f}] {c.source.name} → {c.dest.name} (só relato)")
+            self.logger.info(f"[fuzzy {c.score:.2f}] {c.source.name} → {c.dest.name} (report only)")
             return "fuzzy_reported"
         if self._mode == ExecutionMode.DRY_RUN:
             self.logger.debug(f"[DRY] {c.match_type}: {c.source.name} → {c.dest.name}")
@@ -386,12 +388,12 @@ class ImageOrganizer(BaseProcessor):
                 shutil.copy2(c.source, tmp)
                 result = "copied"
             for old in there:
-                self.discard(old, reason=f"substituído por {c.source.name} ({c.describe()})")
+                self.discard(old, reason=f"replaced by {c.source.name} ({c.describe()})")
             tmp.replace(c.dest)
         except Exception as exc:  # noqa: BLE001 — erro de um item vira estado 'error'; nunca derruba o lote
             if tmp.exists() or tmp.is_symlink():
                 tmp.unlink()
-            self.logger.error(f"Erro ao processar {c.source.name}: {exc}")
+            self.logger.error(f"Error in {c.source.name}: {exc}")
             return "error"
         self._remember(c, file_sha256(c.source))
         return result
@@ -460,7 +462,7 @@ class ImageOrganizer(BaseProcessor):
                         raw = json.loads(path.read_text(encoding="utf-8"))
                         data = dict(raw.get("entries", {}))
                     except (OSError, ValueError, AttributeError):
-                        self.logger.warning(f"Registro ilegível, ignorado: {path}")
+                        self.logger.warning(f"Cannot read the record, ignored: {path}")
                 self._sidecars[folder] = data
             return self._sidecars[folder]
 
@@ -513,7 +515,7 @@ class ImageOrganizer(BaseProcessor):
             report.write_text(
                 "\n".join(sorted(self._unmatched)), encoding="utf-8", errors="surrogateescape"
             )
-            self.logger.info(f"Imagens sem match: {len(self._unmatched)} → {report}")
+            self.logger.info(f"Pictures without a match: {len(self._unmatched)} → {report}")
 
 
 # Formatos em que uma imagem colocada pode estar depois dos outros steps (WebP do step convert_webp).

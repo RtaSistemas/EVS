@@ -31,27 +31,27 @@ class TestContent:
     def test_crcs_come_from_the_index(self, tmp_path: Path) -> None:
         with zipfile.ZipFile(tmp_path / "a.zip", "w") as zf:
             zf.writestr("x", b"abc")
-            zf.mkdir("pasta")
+            zf.mkdir("folder")
         assert archives.crcs(tmp_path / "a.zip") == {"352441c2"}
 
     def test_crcs_of_what_is_not_a_zip(self, tmp_path: Path) -> None:
-        (tmp_path / "a.zip").write_text("nada")
+        (tmp_path / "a.zip").write_text("nothing")
         assert archives.crcs(tmp_path / "a.zip") is None
-        assert archives.crcs(tmp_path / "sumiu.zip") is None
+        assert archives.crcs(tmp_path / "gone.zip") is None
 
     def test_good_and_damaged(self, tmp_path: Path) -> None:
         good = _zip(tmp_path / "a.zip", x=b"conteudo" * 9)
         assert archives.problem(good) is None
-        assert archives.problem(_damage(good)) == "estragado: x não confere"
+        assert archives.problem(_damage(good)) == "damaged: x is not correct"
 
     def test_cut_and_empty(self, tmp_path: Path) -> None:
         cut = _zip(tmp_path / "a.zip", x=b"conteudo" * 9)
         cut.write_bytes(cut.read_bytes()[:50])
-        assert archives.problem(cut) == "estragado: não abre inteiro"
-        assert archives.problem(_zip(tmp_path / "b.zip")) == "vazio"
+        assert archives.problem(cut) == "damaged: it does not open fully"
+        assert archives.problem(_zip(tmp_path / "b.zip")) == "empty"
 
     def test_unreadable(self, tmp_path: Path) -> None:
-        assert "não consegui ler" in str(archives.problem(tmp_path / "sumiu.zip"))
+        assert "cannot read it" in str(archives.problem(tmp_path / "gone.zip"))
 
     def test_unknown_compression_is_not_called_bad(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -82,7 +82,7 @@ class TestContent:
 
         programs.on("7zz", seven_zip)
         assert archives.problem(file) is None
-        assert archives.problem(file) == "estragado: não abre inteiro"
+        assert archives.problem(file) == "damaged: it does not open fully"
         # "-p" vazio: um 7z com senha dá erro em vez de ficar esperando alguém digitar.
         assert calls == [["/usr/bin/7zz", "t", "-p", "-bd", str(file)]] * 2
 
@@ -105,7 +105,7 @@ class TestReadOnce:
         bad = _damage(_zip(tmp_path / "b.zip", x=b"x" * 9))
         for _ in range(2):
             found = archives.problems([good, bad], tmp_path, threads=1, remember=True)
-            assert found == {bad: "estragado: x não confere"}
+            assert found == {bad: "damaged: x is not correct"}
         assert reads == ["a.zip", "b.zip", "b.zip"]  # o estragado é lido de novo: pode ter mudado
         os.utime(good, ns=(1, 1))
         archives.problems([good], tmp_path, threads=1, remember=True)

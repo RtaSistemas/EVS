@@ -38,7 +38,7 @@ def _not_utf8(path: Path) -> bool:
 
 
 def _names(paths: list[Path]) -> str:
-    more = f" e mais {len(paths) - _NAMES}" if len(paths) > _NAMES else ""
+    more = f" and {len(paths) - _NAMES} more" if len(paths) > _NAMES else ""
     return ", ".join(p.name for p in paths[:_NAMES]) + more
 
 
@@ -46,34 +46,40 @@ def _names(paths: list[Path]) -> str:
 class RomManager(WholeRunStep):
     meta = StepMeta(
         id="rom_manager",
-        label="Organizar ROMs (IGIR)",
+        label="Organize ROMs (IGIR)",
         group="ROMs & DATs",
-        description="Usa IGIR para organizar, verificar e renomear ROMs.",
+        description="Uses IGIR to organize, check, and rename ROMs.",
         pipeline_order=20,
         destructive=True,
         needs=("paths.input_roms", "paths.dat_file"),
     )
     default_stat_labels = {
-        "in_library": "na pasta de saída",
-        "skipped_clone": "clones de jogos que já vão",
-        "skipped_blacklist": "com palavra proibida",
-        "skipped_mismatch": "com conteúdo diferente do DAT",
-        "skipped_no_disk": "sem o disco (CHD)",
-        "skipped_corrupt": "estragadas",
-        "skipped_name": "com nome que o igir não abre",
-        "replaced": "trocadas na saída",
-        "skipped_not_in_dat": "fora do DAT",
-        "skipped_duplicate": "repetidas",
+        "in_library": "in the output folder",
+        "skipped_clone": "clones of games that are copied",
+        "skipped_blacklist": "with a forbidden word",
+        "skipped_mismatch": "with contents different from the DAT",
+        "skipped_no_disk": "without the disc (CHD)",
+        "skipped_corrupt": "damaged",
+        "skipped_name": "with a name that igir cannot open",
+        "replaced": "replaced in the output",
+        "skipped_not_in_dat": "not in the DAT",
+        "skipped_duplicate": "duplicates",
     }
     default_skip_hints = {
-        "skipped_clone": "para copiar todos: roms.exclude_clones=false",
-        "skipped_blacklist": "a lista fica em roms.blacklist",
-        "skipped_mismatch": "a versão é outra, falta arquivo no zip ou os nomes dentro dele mudaram",
-        "skipped_no_disk": "o zip está certo, mas o jogo precisa do CHD: ponha em <jogo>/<disco>.chd",
-        "skipped_name": "o acento está num formato antigo (latin-1): renomeie o arquivo",
-        "skipped_corrupt": "o zip não abre inteiro: baixe de novo",
-        "skipped_not_in_dat": "o igir só copia o que o DAT tem (homebrew e hack: copie à mão)",
-        "skipped_duplicate": "o mesmo jogo já foi achado em outro arquivo",
+        "skipped_clone": "to copy all of them: roms.exclude_clones=false",
+        "skipped_blacklist": "the list is in roms.blacklist",
+        "skipped_mismatch": (
+            "it is a different version, a file is missing in the zip, or the names in it changed"
+        ),
+        "skipped_no_disk": (
+            "the zip is correct, but the game needs the CHD: put it in <game>/<disc>.chd"
+        ),
+        "skipped_name": "the accent is in an old format (latin-1): change the name of the file",
+        "skipped_corrupt": "the zip does not open fully: download it again",
+        "skipped_not_in_dat": (
+            "igir copies only the games of the DAT (homebrew and hacks: copy them yourself)"
+        ),
+        "skipped_duplicate": "the same game was found in a different file already",
     }
 
     def __init__(
@@ -94,11 +100,11 @@ class RomManager(WholeRunStep):
         self._start_step_metrics()
         self._began = time.monotonic()
         if not self._roms.enable_igir:
-            self.logger.info("IGIR desabilitado no config (roms.enable_igir=false). Pulando.")
+            self.logger.info("IGIR is off in the configuration (roms.enable_igir=false). Skipped.")
             return
         igir = binary_path("igir")
         if igir is None:
-            self.logger.error("igir não encontrado. Instale com: emupipeline tools install igir")
+            self.logger.error("Cannot find igir. Install it with: emupipeline tools install igir")
             return
         self._igir = str(igir)
         if self._mode == ExecutionMode.AUDIT and not self._require_audit():
@@ -111,7 +117,9 @@ class RomManager(WholeRunStep):
             with tempfile.TemporaryDirectory(prefix="emupipeline-igir-") as tmp:
                 self._organize(games, Path(tmp))
         else:
-            self.logger.error("Nenhum jogo nos DATs (paths.output_dats ou paths.dat_file).")
+            self.logger.error(
+                "There are no games in the DATs (paths.output_dats or paths.dat_file)."
+            )
             self.update_stat("error")
         self._finish_step_metrics()
 
@@ -126,7 +134,7 @@ class RomManager(WholeRunStep):
             try:
                 games += romset.read_games(path)[0]
             except (OSError, DatParseError) as exc:
-                self.logger.error(f"DAT ilegível: {path}: {exc}")
+                self.logger.error(f"Cannot read the DAT: {path}: {exc}")
         return games
 
     def _organize(self, games: list[Game], tmp: Path) -> None:
@@ -136,14 +144,14 @@ class RomManager(WholeRunStep):
         replaced: dict[Path, str] = {}
         if one_per_family:
             # Primeiro só lê: quais o usuário tem, para nunca trocar um clone por nada.
-            plan = self._run_igir(wanted, by_name, tmp / "plano", alone=True, copy=False)
+            plan = self._run_igir(wanted, by_name, tmp / "plan", alone=True, copy=False)
             if plan is None:
                 return
             owned = {g: row for row, g in plan if g is not None and row.complete}
             regions = self._roms.filter_regions.split(",")
             wanted, instead = romset.choose_one_per_family(wanted, owned.keys(), regions)
             replaced = {
-                f: f"{g.name}: vai {instead[g].name}"
+                f: f"{g.name}: {instead[g].name} goes"
                 for g, row in owned.items()
                 if g in instead
                 for f in row.files
@@ -156,11 +164,15 @@ class RomManager(WholeRunStep):
             self._clean_pieces(by_name)
         wrong = self._wrong_outputs(result, by_name)
         if wrong and copy:
-            result = self._replace(wrong, wanted, by_name, tmp / "troca", alone=one_per_family)
+            result = self._replace(
+                wrong, wanted, by_name, tmp / "replacement", alone=one_per_family
+            )
             if result is None:
                 return
         elif wrong:
-            self.logger.info(f"Seriam trocadas na saída (conteúdo errado): {_names(wrong)}")
+            self.logger.info(
+                f"Would be replaced in the output (incorrect contents): {_names(wrong)}"
+            )
         self._tell(result, games, by_name, replaced)
 
     # ── o conteúdo confere? ────────────────────────────────────────────────
@@ -177,8 +189,8 @@ class RomManager(WholeRunStep):
         files = [p for p in found if archives.can_check(p)]
         if len(files) < len(found):
             self.logger.warning(
-                f"{len(found) - len(files)} arquivo(s) .7z não conferidos por dentro. "
-                "Para conferir: emupipeline tools install 7zip"
+                f"{len(found) - len(files)} .7z file(s), contents not checked. To check them: "
+                "emupipeline tools install 7zip"
             )
         self._bad = self._problems(files)
 
@@ -190,7 +202,7 @@ class RomManager(WholeRunStep):
             nonlocal shown
             if total >= _MANY and done * 10 // total > shown:
                 shown = done * 10 // total
-                self.logger.info(f"Conferindo o conteúdo dos zips: {done} de {total}")
+                self.logger.info(f"Checking the contents of the zips: {done} of {total}")
 
         return archives.problems(
             files,
@@ -230,8 +242,10 @@ class RomManager(WholeRunStep):
             done = archives.crcs(path.with_name(f"{found[1]}.zip"))
             copied = any(c.isdigit() for c in found[2]) and archives.crcs(path) == done
             if copied or archives.problem(path):
-                self.discard(path, reason="pedaço de uma cópia interrompida")
-                self.logger.info(f"Pedaço de uma cópia interrompida, tirado da saída: {path.name}")
+                self.discard(path, reason="part of an interrupted copy")
+                self.logger.info(
+                    f"Part of an interrupted copy, removed from the output: {path.name}"
+                )
 
     def _tell_damaged(self, going: set[Path]) -> None:
         """Zips estragados na saída que esta execução não tinha com que trocar."""
@@ -241,9 +255,7 @@ class RomManager(WholeRunStep):
         others = [p for p in self.walk(out) if p.suffix.lower() == ".zip" and p not in going]
         damaged = sorted(self._problems(others))
         if damaged:
-            self.logger.warning(
-                f"Estragadas na saída, sem outra para pôr no lugar: {_names(damaged)}"
-            )
+            self.logger.warning(f"Damaged in the output, with no replacement: {_names(damaged)}")
 
     def _replace(
         self,
@@ -256,16 +268,18 @@ class RomManager(WholeRunStep):
     ) -> list[tuple[ReportRow, Game | None]] | None:
         """Guarda os errados nos originais e copia os certos no lugar."""
         for path in wrong:
-            self.discard(path, reason="conteúdo diferente do DAT ou estragado")
+            self.discard(path, reason="contents different from the DAT, or damaged")
         result = self._run_igir(wanted, by_name, work, alone=alone, copy=True)
         if result is None:
             return None
         still = self._wrong_outputs(result, by_name)
         if still:
-            self.logger.error(f"A cópia não confere com o DAT: {_names(still)}")
+            self.logger.error(f"The copy does not agree with the DAT: {_names(still)}")
             self.update_stat("error", len(still))
         self.update_stat("replaced", len(wrong) - len(still))
-        self.logger.info(f"Trocadas na saída (o conteúdo não era o do DAT): {_names(wrong)}")
+        self.logger.info(
+            f"Replaced in the output (the contents were not those of the DAT): {_names(wrong)}"
+        )
         return result
 
     def _run_igir(
@@ -307,8 +321,8 @@ class RomManager(WholeRunStep):
             cmd += ["--output", str(self.config.get("paths", "output_roms"))]
             if subfolders:
                 cmd.append("--dir-dat-name")
-        slow = f" {self._found} zips: leva alguns minutos." if self._found >= _SLOW else ""
-        self.logger.info(("IGIR: copiando…" if copy else "IGIR: lendo a pasta de ROMs…") + slow)
+        slow = f" {self._found} zips: this takes some minutes." if self._found >= _SLOW else ""
+        self.logger.info(("IGIR: copying…" if copy else "IGIR: reading the folder of ROMs…") + slow)
         if not self.run_subprocess(
             cmd,
             timeout=self._timeout,
@@ -321,7 +335,7 @@ class RomManager(WholeRunStep):
         try:
             rows = romset.read_report(report)
         except (OSError, KeyError) as exc:
-            self.logger.error(f"O igir não gravou o relatório que diz o que foi feito: {exc!r}")
+            self.logger.error(f"igir did not write the report that shows what it did: {exc!r}")
             self.update_stat("error")
             return None
         return [(row, groups.get(row.dat, {}).get(row.game)) for row in rows]
@@ -374,13 +388,13 @@ class RomManager(WholeRunStep):
             self.record_file(path, status, detail=detail)
             names.setdefault(status, []).append(path.name)
         for status, files in sorted(names.items()):
-            more = f" e mais {len(files) - _NAMES}" if len(files) > _NAMES else ""
+            more = f" and {len(files) - _NAMES} more" if len(files) > _NAMES else ""
             self.notes.append(
-                f"Ficaram de fora, {self.stat_label(status)}: {', '.join(files[:_NAMES])}{more}"
+                f"Not copied, {self.stat_label(status)}: {', '.join(files[:_NAMES])}{more}"
             )
         self.end_files()
         if not result or not (going or left):
-            self.logger.warning(f"Nenhuma ROM em {self.config.get('paths', 'input_roms')}.")
+            self.logger.warning(f"There are no ROMs in {self.config.get('paths', 'input_roms')}.")
         self._warn_missing_bios([g for _, g in going], by_name)
         self._warn_loose(going)
         if self._mode == ExecutionMode.NORMAL:
@@ -395,9 +409,9 @@ class RomManager(WholeRunStep):
             and any(f.suffix.lower() not in {*archives.EXTENSIONS, ".chd"} for f in row.files)
         ]
         if loose:
-            more = f" e mais {len(loose) - _NAMES}" if len(loose) > _NAMES else ""
+            more = f" and {len(loose) - _NAMES} more" if len(loose) > _NAMES else ""
             self.logger.warning(
-                f"ROMs soltas, sem zip (o emulador de arcade não abre): "
+                "Loose ROMs, without a zip (the arcade emulator does not open them): "
                 f"{', '.join(loose[:_NAMES])}{more}"
             )
 
@@ -447,7 +461,9 @@ class RomManager(WholeRunStep):
         try:
             games = games + romset.read_games(Path(self.config.get("paths", "dat_file")))[0]
         except (OSError, DatParseError):
-            self.logger.warning("DAT mestre ilegível: não sei quais ROMs a blacklist barrou.")
+            self.logger.warning(
+                "Cannot read the master DAT: the ROMs that the blacklist removed are not known."
+            )
         return {g.name for g in games if romset.blacklisted(g, words)}
 
     def _warn_missing_bios(self, going: list[Game], by_name: dict[str, Game]) -> None:
@@ -459,5 +475,6 @@ class RomManager(WholeRunStep):
                 needed[bios.name] = needed.get(bios.name, 0) + 1
         for name, count in sorted(needed.items()):
             self.logger.warning(
-                f"Falta a BIOS {name}.zip na pasta de ROMs: {count} jogo(s) não abrem sem ela."
+                f"The BIOS {name}.zip is not in the folder of ROMs: {count} game(s) do not "
+                "open without it."
             )

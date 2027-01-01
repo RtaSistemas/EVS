@@ -75,7 +75,7 @@ class IdleGuard:
     def message(self) -> str:
         """O que o painel mostra quando o guarda encerra o processo."""
         minutes = round(self.limit_s / 60)
-        return f"Parado: {minutes} min sem nenhuma saída (travado?). O processo foi encerrado."
+        return f"Stopped: {minutes} min with no output. The process was stopped."
 
     def __enter__(self) -> IdleGuard:
         self._last = time.monotonic()

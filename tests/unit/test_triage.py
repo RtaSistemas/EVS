@@ -148,7 +148,7 @@ def triage_env(tmp_project: Path, config_factory: Any, programs: Any, fake_magic
     imgs = tmp_project / "output" / "images"  # paths.images
     imgs.mkdir(parents=True, exist_ok=True)
     png = (FIXTURES / "valid.png").read_bytes()
-    for name in ("sf2.png", "sf2_copia.png", "vazia.png"):
+    for name in ("sf2.png", "sf2_copy.png", "blank.png"):
         (imgs / name).write_bytes(png + name.encode())  # conteúdos diferentes
     config_factory()
 
@@ -156,7 +156,7 @@ def triage_env(tmp_project: Path, config_factory: Any, programs: Any, fake_magic
         if cmd[1] == "-version":
             return (0, "Version: ImageMagick 7.1.2-35 Q16-HDRI x86_64", "")
         name = Path(next(a for a in cmd[1:] if a.startswith("/")).split("[")[0]).name
-        sd = 0.0 if name == "vazia.png" else 0.2
+        sd = 0.0 if name == "blank.png" else 0.2
         return measured(cmd, size=(800, 600), spread=sd, contrast=sd) or fake_magick(cmd)
 
     programs.on("magick", answer)
@@ -187,7 +187,7 @@ class TestHtmlThumbnails:
         self, triage_env: Path, tmp_project: Path, programs: Any
     ) -> None:
         _run()
-        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
+        (page,) = (tmp_project / "output" / "reports").glob("triage-*.html")
         html = page.read_text(encoding="utf-8")
         assert "file:" not in html
         expected = base64.b64encode((FIXTURES / "valid.webp").read_bytes()).decode()
@@ -204,11 +204,11 @@ class TestHtmlThumbnails:
     ) -> None:
         monkeypatch.setattr("emupipeline.steps.step_triage.MAX_THUMBS", 2)
         _run()
-        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
+        (page,) = (tmp_project / "output" / "reports").glob("triage-*.html")
         html = page.read_text(encoding="utf-8")
         assert html.count('src="data:') == 2 and len(_thumbs(programs)) == 2
-        assert "vazia.png" in html  # a terceira aparece pelo nome
-        assert "sem miniatura" in html
+        assert "blank.png" in html  # a terceira aparece pelo nome
+        assert "no thumbnail" in html
 
     def test_failed_thumbnail_is_listed_by_name(
         self, triage_env: Path, tmp_project: Path, programs: Any
@@ -217,15 +217,15 @@ class TestHtmlThumbnails:
 
         def answer(cmd: list[str]) -> Any:
             if cmd[-1].startswith("webp:"):
-                return (1, "", "magick: falhou")
+                return (1, "", "magick: failed")
             return previous(cmd)
 
         programs.on("magick", answer)
         _run()
-        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
+        (page,) = (tmp_project / "output" / "reports").glob("triage-*.html")
         html = page.read_text(encoding="utf-8")
         assert 'src="data:' not in html
-        assert html.count("sem miniatura") == 3 and "sf2_copia.png" in html
+        assert html.count("no thumbnail") == 3 and "sf2_copy.png" in html
 
 
 class TestStep:
@@ -233,15 +233,15 @@ class TestStep:
         self, triage_env: Path, tmp_project: Path
     ) -> None:
         step = _run()
-        (report,) = (tmp_project / "output" / "reports").glob("triagem-*.csv")
-        rows = {Path(r["arquivo"]).name: r for r in csv.DictReader(report.open(encoding="utf-8"))}
-        assert rows["vazia.png"]["classes"] == "blank"
-        assert rows["sf2.png"]["grupo_duplicado"] == rows["sf2_copia.png"]["grupo_duplicado"] != ""
-        assert rows["vazia.png"]["grupo_duplicado"] == ""
+        (report,) = (tmp_project / "output" / "reports").glob("triage-*.csv")
+        rows = {Path(r["file"]).name: r for r in csv.DictReader(report.open(encoding="utf-8"))}
+        assert rows["blank.png"]["classes"] == "blank"
+        assert rows["sf2.png"]["duplicate_group"] == rows["sf2_copy.png"]["duplicate_group"] != ""
+        assert rows["blank.png"]["duplicate_group"] == ""
         assert step.get_stats()["blank"] == 1
         assert step.get_stats()["duplicate"] == 2
         html = report.with_suffix(".html").read_text(encoding="utf-8")
-        assert "sf2_copia.png" in html and "<script" not in html
+        assert "sf2_copy.png" in html and "<script" not in html
 
     def test_metrics_count_files_not_classes(self, triage_env: Path) -> None:
         """metrics.json somava as classes (blank, small…) aos arquivos processados."""
@@ -275,7 +275,7 @@ class TestStep:
     ) -> None:
         step = _run(mode, AuditReport() if mode == ExecutionMode.AUDIT else None)
         assert programs.called("magick") == []
-        assert not list((tmp_project / "output").rglob("triagem-*"))
+        assert not list((tmp_project / "output").rglob("triage-*"))
         assert not (tmp_project / ".emupipeline" / "state.db").exists()
         assert step.get_stats()  # contou os arquivos
 
@@ -284,39 +284,39 @@ class TestWhatCannotBeRead:
     """Uma imagem estragada derrubava o step e não aparecia no relatório."""
 
     def _rows(self, tmp_project: Path) -> tuple[dict[str, dict[str, str]], str]:
-        (report,) = (tmp_project / "output" / "reports").glob("triagem-*.csv")
+        (report,) = (tmp_project / "output" / "reports").glob("triage-*.csv")
         with report.open(encoding="utf-8", errors="surrogateescape") as fh:
-            rows = {Path(r["arquivo"]).name: r for r in csv.DictReader(fh)}
+            rows = {Path(r["file"]).name: r for r in csv.DictReader(fh)}
         return rows, report.with_suffix(".html").read_text(encoding="utf-8")
 
     def test_it_is_in_the_report_with_the_reason(self, triage_env: Path, tmp_project: Path) -> None:
-        (triage_env / "cortada.png").write_bytes(PNG[: len(PNG) // 2])
-        (triage_env / "pagina.png").write_bytes(b"<html>404</html>")
+        (triage_env / "cut.png").write_bytes(PNG[: len(PNG) // 2])
+        (triage_env / "page.png").write_bytes(b"<html>404</html>")
         step = _run()
         assert step.get_stats()["skipped_bad_picture"] == 2 and "error" not in step.get_stats()
         rows, page = self._rows(tmp_project)
-        assert rows["cortada.png"]["classes"] == "broken"
-        assert rows["cortada.png"]["motivo"] == "cortada"
-        assert rows["pagina.png"]["motivo"] == "não é uma imagem"
-        assert "Estragadas (2)" in page and "não é uma imagem" in page
+        assert rows["cut.png"]["classes"] == "broken"
+        assert rows["cut.png"]["reason"] == "cut"
+        assert rows["page.png"]["reason"] == "not a picture"
+        assert "Damaged (2)" in page and "not a picture" in page
 
     def test_magick_cannot_read_it(
         self, triage_env: Path, tmp_project: Path, programs: Any
     ) -> None:
         previous = programs.handlers["magick"]
-        programs.on("magick", lambda cmd: (1, b"", b"dados ruins")
-                    if "-separate" in cmd and "copia" in cmd[1] else previous(cmd))  # fmt: skip
+        programs.on("magick", lambda cmd: (1, b"", b"bad data")
+                    if "-separate" in cmd and "copy" in cmd[1] else previous(cmd))  # fmt: skip
         step = _run()
         assert step.get_stats()["error"] == 1
         rows, _ = self._rows(tmp_project)
-        assert rows["sf2_copia.png"]["classes"] == "broken"
-        assert rows["sf2_copia.png"]["motivo"] == "dados ruins"
+        assert rows["sf2_copy.png"]["classes"] == "broken"
+        assert rows["sf2_copy.png"]["reason"] == "bad data"
 
     def test_only_broken_files(self, triage_env: Path, tmp_project: Path) -> None:
         for path in triage_env.glob("*.png"):
             path.write_bytes(b"")
         _run()
-        assert {r["motivo"] for r in self._rows(tmp_project)[0].values()} == {"vazio"}
+        assert {r["reason"] for r in self._rows(tmp_project)[0].values()} == {"empty"}
 
     def test_a_latin1_name(self, triage_env: Path, tmp_project: Path) -> None:
         """Um nome de um HD antigo derrubava o relatório inteiro."""
@@ -326,7 +326,7 @@ class TestWhatCannotBeRead:
         (triage_env / name).write_bytes(PNG + b"latin")
         _run()
         rows, page = self._rows(tmp_project)
-        assert rows[name]["grupo_duplicado"] != "" and "lat?.png" in page
+        assert rows[name]["duplicate_group"] != "" and "lat?.png" in page
 
 
 class TestReportPage:
@@ -336,22 +336,22 @@ class TestReportPage:
             (triage_env / folder).mkdir()
             (triage_env / folder / "x.png").write_bytes(PNG + folder.encode())
         _run()
-        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
+        (page,) = (tmp_project / "output" / "reports").glob("triage-*.html")
         html = page.read_text(encoding="utf-8")
         assert "covers/x.png<br>800x600" in html and "titlescreens/x.png" in html
-        assert "Duplicadas (1 grupos)" in html and "Vazias (1)" in html
-        assert "Borradas" not in html and "Nada a apontar" not in html
+        assert "Duplicates (1 groups)" in html and "Blank (1)" in html
+        assert "Blurry" not in html and "Nothing to report" not in html
 
     def test_nothing_to_report(self, triage_env: Path, tmp_project: Path) -> None:
-        for name in ("sf2_copia.png", "vazia.png"):
+        for name in ("sf2_copy.png", "blank.png"):
             (triage_env / name).unlink()
         _run()
-        (page,) = (tmp_project / "output" / "reports").glob("triagem-*.html")
-        assert "Nada a apontar." in page.read_text(encoding="utf-8")
+        (page,) = (tmp_project / "output" / "reports").glob("triage-*.html")
+        assert "Nothing to report." in page.read_text(encoding="utf-8")
 
     def test_blank_pictures_are_not_duplicates(self, triage_env: Path) -> None:
         (triage_env / "sub").mkdir()
-        (triage_env / "sub" / "vazia.png").write_bytes(PNG + b"outra vazia")
+        (triage_env / "sub" / "blank.png").write_bytes(PNG + b"outra vazia")
         step = _run()
         assert step.get_stats()["blank"] == 2 and step.get_stats()["duplicate"] == 2
 
@@ -371,7 +371,7 @@ class TestFactsWithoutStoring:
         base = triage_env.parents[1]
         triage.facts(triage_env / "sf2.png", base)
         for _ in range(2):  # a segunda vez também: a primeira não gravou
-            assert triage.facts(triage_env / "vazia.png", base, store=False)[1] is False
+            assert triage.facts(triage_env / "blank.png", base, store=False)[1] is False
 
     def test_a_database_without_the_table(self, triage_env: Path) -> None:
         """Banco de uma versão antiga: mede, sem migrar."""

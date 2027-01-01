@@ -102,7 +102,7 @@ The step never enlarges the same picture two times. To use another model, put ba
 
 ### Compare the models
 
-To find the best model for your GPU, use **Medir…** in the **Imagens** area, or this command:
+To find the best model for your GPU, use **Measure…** in the **Pictures** area, or this command:
 
 ```bash
 emupipeline upscale-bench --images 5 --tiles 0,128,256
@@ -128,9 +128,9 @@ It makes some of your pictures smaller, enlarges them again, and compares the re
 
 A preset is a list of operations. This step applies one preset to your pictures.
 
-First, use the preview in the **Imagens** area of the Control Center. It changes nothing.
+First, use the preview in the **Pictures** area of the Control Center. It changes nothing.
 
-![A faded cover, before and after the preset capa_desbotada](images/images.webp)
+![A faded cover, before and after the preset faded_cover](images/images.webp)
 
 | Setting | Meaning |
 |---|---|
@@ -141,14 +141,14 @@ First, use the preview in the **Imagens** area of the Control Center. It changes
 
 | Preset | Use it for |
 |---|---|
-| `capa_desbotada` | A faded or yellow cover |
-| `jpeg_ruim` | Noise and JPEG blocks |
-| `scan_antigo` | An old scan: cut the margin, remove noise, and correct the colors |
-| `logo_transparente` | A logo with a white background. White inside the logo stays. |
-| `nitidez_suave`, `nitidez_forte` | Light or strong sharpening |
-| `nitidez_upscale` | Sharpening after you enlarge a picture |
+| `faded_cover` | A faded or yellow cover |
+| `bad_jpeg` | Noise and JPEG blocks |
+| `old_scan` | An old scan: cut the margin, remove noise, and correct the colors |
+| `transparent_logo` | A logo with a white background. White inside the logo stays. |
+| `sharpen_light`, `sharpen_strong` | Light or strong sharpening |
+| `sharpen_upscaled` | Sharpening after you enlarge a picture |
 | `pixel_art` | Enlarge pixel art 2 times |
-| `normalizar_capa`, `normalizar_logo`, `normalizar_tela` | Normalize pictures uses them |
+| `normalize_cover`, `normalize_logo`, `normalize_screen` | Normalize pictures uses them |
 
 The step does not apply the same preset two times to a picture.
 
@@ -189,7 +189,7 @@ This step finds the pictures that have a problem. **It only reads.** You decide 
 | `pixel_art` | The picture has few colors and hard edges. | `pixel_art_max_colors` (256) |
 | duplicate | The same picture, also in another size, format, or quality. | `dhash_distance` (6) |
 
-It writes `triagem-<date>.csv` and `triagem-<date>.html` in the reports folder. The next run measures only the new pictures.
+It writes `triage-<date>.csv` and `triage-<date>.html` in the reports folder. The next run measures only the new pictures.
 
 The classes are not perfect. A small drawing with straight edges can be `pixel_art`. A picture that was enlarged only a little can pass as sharp.
 

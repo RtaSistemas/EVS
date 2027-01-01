@@ -204,7 +204,7 @@ class TestParts:
              "garou densetsu 3 tatakai"],
             ["fatal fury 3", "garou densetsu 3"],
         )  # fmt: skip
-        assert variants("(tudo entre parênteses)") == ([], [])
+        assert variants("(all in parentheses)") == ([], [])
 
     @pytest.mark.parametrize(
         ("a", "b", "same"),

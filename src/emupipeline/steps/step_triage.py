@@ -36,16 +36,16 @@ EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 THUMB_SIDE = 160
 MAX_THUMBS = 300
 REPORT_CLASSES = (
-    ("broken", "Estragadas"),
-    ("blank", "Vazias"),
-    ("blurry", "Borradas"),
-    ("small", "Pequenas"),
+    ("broken", "Damaged"),
+    ("blank", "Blank"),
+    ("blurry", "Blurred"),
+    ("small", "Small"),
     ("pixel_art", "Pixel art"),
 )
 CLASS_LABELS = {
-    "small": "pequenas",
-    "blank": "vazias",
-    "blurry": "borradas",
+    "small": "small",
+    "blank": "blank",
+    "blurry": "blurred",
     "pixel_art": "pixel art",
 }
 
@@ -54,15 +54,18 @@ CLASS_LABELS = {
 class ImageTriage(BaseProcessor):
     meta = StepMeta(
         id="image_triage",
-        label="Triagem de imagens (só relata)",
-        group="Imagens",
-        description="Acha imagens estragadas, pequenas, vazias, borradas, pixel art e duplicadas.",
+        label="Image triage",
+        group="Pictures",
+        description=(
+            "Finds damaged, small, blank, blurred, pixel art, and duplicate "
+            "pictures. It only makes a report."
+        ),
         pipeline_order=999,
         needs=("paths.images",),
         position=52,
-        after=(After("organize_images", "as imagens novas só entram na biblioteca nesse step"),),
+        after=(After("organize_images", "the new pictures go into the library only in that step"),),
     )
-    default_stat_labels = {"measured": "medidas", "cached": "do cache", **CLASS_LABELS}
+    default_stat_labels = {"measured": "measured", "cached": "from the cache", **CLASS_LABELS}
 
     def __init__(
         self,
@@ -81,12 +84,12 @@ class ImageTriage(BaseProcessor):
     def run(self, **kwargs: Any) -> None:
         if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
             return
-        folder = self._resolve_dir(self._folder, "Pasta de imagens (paths.images)")
+        folder = self._resolve_dir(self._folder, "Folder of pictures (paths.images)")
         if folder is None:
             return
         files = self.scan(folder, extensions=EXTS)
         if not files:
-            self.logger.info("Nenhuma imagem para a triagem.")
+            self.logger.info("There are no pictures for the triage.")
             return
         self.run_parallel(files)
         if self._mode == ExecutionMode.NORMAL and (self._results or self._broken):
@@ -94,7 +97,7 @@ class ImageTriage(BaseProcessor):
 
     def process_file(self, file_path: Path) -> str:
         if self._mode == ExecutionMode.AUDIT:
-            return self._audit_record(action="triage", source=str(file_path), reason="só leitura")
+            return self._audit_record(action="triage", source=str(file_path), reason="read only")
         if self._mode == ExecutionMode.DRY_RUN:
             return "dry_run"
         if problem := verify.quick_problem(file_path):
@@ -126,10 +129,10 @@ class ImageTriage(BaseProcessor):
         group_of = {path: n for n, g in enumerate(groups, 1) for path in g}
         self.update_stat("duplicate", len(group_of))
         if groups:
-            self.logger.info(f"Duplicadas: {len(group_of)} imagens em {len(groups)} grupo(s).")
+            self.logger.info(f"Duplicates: {len(group_of)} pictures in {len(groups)} group(s).")
         out = Path(str(self.config.get("paths", "output_reports")))
         out.mkdir(parents=True, exist_ok=True)
-        stem = out / f"triagem-{datetime.now():%Y%m%d-%H%M%S}"
+        stem = out / f"triage-{datetime.now():%Y%m%d-%H%M%S}"
         rows = [self._row(p, group_of) for p in sorted([*self._results, *self._broken])]
         # surrogateescape: um nome que não é UTF-8 (HD antigo) fica igual ao do disco.
         with stem.with_suffix(".csv").open(
@@ -140,7 +143,7 @@ class ImageTriage(BaseProcessor):
             writer.writerows(rows)
         shown = [p for g in groups for p in g]
         shown += [
-            r["arquivo"]
+            r["file"]
             for c, _ in REPORT_CLASSES
             for r in rows
             if c in r["classes"].split() and c != "broken"
@@ -148,25 +151,25 @@ class ImageTriage(BaseProcessor):
         thumbs = self._thumbnails(list(dict.fromkeys(shown))[:MAX_THUMBS])
         page = self._html(folder, rows, groups, thumbs)
         stem.with_suffix(".html").write_text(page, encoding="utf-8", errors="replace")
-        self.logger.info(f"Triagem: {stem.with_suffix('.csv')} e .html")
+        self.logger.info(f"Triage: {stem.with_suffix('.csv')} and .html")
 
     def _row(self, path: Path, group_of: dict[str, int]) -> dict[str, str]:
         """A linha de `path` no CSV."""
-        row = {"arquivo": str(path), "classes": "broken", "grupo_duplicado": ""}
+        row = {"file": str(path), "classes": "broken", "duplicate_group": ""}
         if path in self._broken:
-            blank = dict.fromkeys(("largura", "altura", "cores", "desvio", "nitidez"), "")
-            return {**row, **blank, "motivo": self._broken[path]}
+            blank = dict.fromkeys(("width", "height", "colors", "deviation", "sharpness"), "")
+            return {**row, **blank, "reason": self._broken[path]}
         s, classes = self._results[path]
         return {
-            "arquivo": str(path),
+            "file": str(path),
             "classes": " ".join(classes),
-            "grupo_duplicado": str(group_of.get(str(path), "")),
-            "largura": str(s.width),
-            "altura": str(s.height),
-            "cores": str(s.colors),
-            "desvio": f"{s.stddev:.4f}",
-            "nitidez": f"{s.sharpness:.2f}",
-            "motivo": "",
+            "duplicate_group": str(group_of.get(str(path), "")),
+            "width": str(s.width),
+            "height": str(s.height),
+            "colors": str(s.colors),
+            "deviation": f"{s.stddev:.4f}",
+            "sharpness": f"{s.sharpness:.2f}",
+            "reason": "",
         }
 
     def _thumbnail(self, path: str, dest: Path, chain: presets.Chain) -> str | None:
@@ -175,7 +178,7 @@ class ImageTriage(BaseProcessor):
             imaging.apply(Path(path).absolute(), dest, chain, fmt="webp", parallel=True)
             data = base64.b64encode(dest.read_bytes()).decode("ascii")
         except (imaging.ImagingError, OSError) as exc:
-            self.logger.warning(f"Miniatura de {Path(path).name}: {exc}")
+            self.logger.warning(f"Thumbnail of {Path(path).name}: {exc}")
             return None
         return f"data:image/webp;base64,{data}"
 
@@ -211,14 +214,14 @@ class ImageTriage(BaseProcessor):
         def img(path: str) -> str:
             uri = thumbs.get(path)
             if uri is None:
-                return "<span class='none'>sem miniatura</span>"
+                return "<span class='none'>no thumbnail</span>"
             return f'<img src="{uri}" alt="">'
 
-        by_path = {r["arquivo"]: r for r in rows}
+        by_path = {r["file"]: r for r in rows}
 
         def cell(path: str) -> str:
             row = by_path[path]
-            size = row["motivo"] or f"{row['largura']}x{row['altura']}"
+            size = row["reason"] or f"{row['width']}x{row['height']}"
             name = e(str(Path(path).relative_to(folder)))
             return f"<td>{img(path)}<br>{name}<br>{e(size)}</td>"
 
@@ -226,23 +229,23 @@ class ImageTriage(BaseProcessor):
             return f"<table><tr>{''.join(map(cell, paths))}</tr></table>"
 
         parts = [
-            "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>",
-            "<title>Triagem de imagens</title>",
+            "<!doctype html><html lang='en'><meta charset='utf-8'>",
+            "<title>Image triage</title>",
             "<style>body{font-family:sans-serif}img{max-width:160px;max-height:160px;"
             "background:#888}table,tr{display:flex;flex-wrap:wrap}"
             "td{width:170px;padding:4px;word-break:break-all;font-size:.85em}"
             ".none{color:#666}</style>",
-            f"<h1>Triagem: {e(str(folder))}</h1>",
-            "<p>Nada foi alterado. Decida você o que fazer com cada imagem.</p>",
+            f"<h1>Triage: {e(str(folder))}</h1>",
+            "<p>Nothing was changed. You decide what to do with each picture.</p>",
         ]
         if groups:
-            parts.append(f"<h2>Duplicadas ({len(groups)} grupos)</h2>")
+            parts.append(f"<h2>Duplicates ({len(groups)} groups)</h2>")
         for n, group in enumerate(groups, 1):
-            parts.append(f"<p>Grupo {n}</p>{table(group)}")
+            parts.append(f"<p>Group {n}</p>{table(group)}")
         for cls, title in REPORT_CLASSES:
-            hits = [r["arquivo"] for r in rows if cls in r["classes"].split()]
+            hits = [r["file"] for r in rows if cls in r["classes"].split()]
             if hits:
                 parts.append(f"<h2>{title} ({len(hits)})</h2>{table(hits)}")
         if len(parts) == 5:
-            parts.append("<p>Nada a apontar.</p>")
+            parts.append("<p>Nothing to report.</p>")
         return "\n".join(parts)

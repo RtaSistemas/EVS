@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 FFMPEG, FFPROBE = shutil.which("ffmpeg") or "", shutil.which("ffprobe") or ""
-pytestmark = pytest.mark.skipif(not (FFMPEG and FFPROBE), reason="ffmpeg não instalado")
+pytestmark = pytest.mark.skipif(not (FFMPEG and FFPROBE), reason="ffmpeg is not installed")
 
 _PICTURE = ["-f", "lavfi", "-i", "testsrc2=size=160x120:rate=15:duration=2"]
 _SOUND = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=22050:duration=2"]
@@ -93,7 +93,7 @@ def test_bad_files_do_not_stop_the_good_ones(videos: Path, config_factory: Any) 
     (videos / "a.mp4").write_bytes(b"")
     (videos / "b.mp4").write_text("<html>404</html>")
     _ffmpeg(*_SOUND, "-c:a", "aac", videos / "c.mp4")
-    (videos / "d.avi").write_bytes(b"lixo" * 99)
+    (videos / "d.avi").write_bytes(b"junk" * 99)
     for name in ("e.mkv", "f.mkv"):  # cortado no meio: o cabeçalho diz 20 s
         _ffmpeg("-stream_loop", "9", "-i", good, *_OLD, videos / name)
         whole = (videos / name).read_bytes()
@@ -124,7 +124,7 @@ def test_av1_is_already_better_than_h265(
 ) -> None:
     encoders = subprocess.run([FFMPEG, "-v", "error", "-encoders"], capture_output=True).stdout
     if b"libsvtav1" not in encoders:
-        pytest.skip("este ffmpeg não grava AV1")
+        pytest.skip("this ffmpeg does not write AV1")
     _ffmpeg(*_PICTURE, "-c:v", "libsvtav1", "-preset", "12", "-crf", "5", videos / "a.webm")
     stats = _run(videos, config_factory, codec=codec)
     assert ("skipped_codec" in stats) is (state == "skipped_codec")

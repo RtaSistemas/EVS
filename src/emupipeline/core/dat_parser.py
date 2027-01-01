@@ -155,7 +155,7 @@ def _game_from_element(elem: ET.Element) -> DatGame | None:
     return game
 
 
-NO_GAMES = "não tem nenhum jogo"
+NO_GAMES = "has no games"
 _ARCHIVE_MAGIC = (b"PK\x03\x04", b"7z\xbc\xaf\x27\x1c", b"Rar!", b"\x1f\x8b")
 
 
@@ -165,19 +165,19 @@ def why_not_a_dat(path: Path, detail: object) -> str:
         raw = fh.read(512)
     head = raw.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
     if raw.startswith(_ARCHIVE_MAGIC):
-        problem = "está compactado. Extraia o DAT de dentro dele"
+        problem = "is compressed. Extract the DAT from it"
     elif not head:
-        problem = "está vazio. Baixe de novo"
+        problem = "is empty. Download it again"
     elif head.startswith((b"<html", b"<!doctype html")):
-        problem = "é uma página da internet, não um DAT. Baixe o arquivo de novo"
+        problem = "is a web page, not a DAT. Download the file again"
     elif head.startswith((b"clrmamepro", b"game (")):
-        problem = "está no formato antigo do ClrMamePro (texto). Baixe a versão em XML"
+        problem = "is in the old ClrMamePro format (text). Download the XML version"
     elif "no element found" in str(detail) or "unclosed token" in str(detail):
-        problem = f"está cortado no meio ({detail}). Baixe de novo"
+        problem = f"is not complete ({detail}). Download it again"
     elif str(detail) == NO_GAMES:
-        problem = "não tem nenhum jogo. Confira se é o DAT certo"
+        problem = "has no games. Make sure that it is the correct DAT"
     else:
-        problem = f"não é um DAT em XML ({detail})"
+        problem = f"is not an XML DAT ({detail})"
     return f"{path.name} {problem}."
 
 

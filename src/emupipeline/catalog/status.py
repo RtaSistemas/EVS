@@ -87,7 +87,7 @@ def system_summary(conn: sqlite3.Connection, device: str | None = None) -> list[
     rows = conn.execute(
         f"""
         WITH files AS (
-            SELECT d.name AS device, coalesce(f.system, '(raiz)') AS system,
+            SELECT d.name AS device, coalesce(f.system, '(root)') AS system,
                    count(*) AS files, sum(f.size) AS bytes,
                    sum(f.hash_quality = 'quick') AS quick_only,
                    sum(f.error IS NOT NULL) AS errors
@@ -98,7 +98,7 @@ def system_summary(conn: sqlite3.Connection, device: str | None = None) -> list[
              GROUP BY 1, 2
         ),
         units AS (
-            SELECT d.name AS device, coalesce(u.system, '(raiz)') AS system,
+            SELECT d.name AS device, coalesce(u.system, '(root)') AS system,
                    count(*) AS units,
                    sum(EXISTS (SELECT 1 FROM dat_rom r WHERE r.sha1 = u.sha1)
                        OR EXISTS (SELECT 1 FROM dat_rom r

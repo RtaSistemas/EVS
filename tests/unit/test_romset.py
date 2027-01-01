@@ -25,8 +25,8 @@ class TestRegion:
             ("Robusta (World)", ["USA", "WORLD"], 1),  # "us" só como palavra
             ("World Heroes (Japan)", ["WORLD", "JPN"], 1),  # só dentro dos parênteses
             ("Puck (Hong Kong)", ["HK"], 0),
-            ("Jogo (Xyz)", ["XYZ"], 0),  # código que não está na tabela
-            ("Jogo", ["WORLD"], 1),
+            ("Game (Xyz)", ["XYZ"], 0),  # código que não está na tabela
+            ("Game", ["WORLD"], 1),
         ],
     )
     def test_rank(self, title: str, order: list[str], rank: int) -> None:
@@ -90,7 +90,7 @@ class TestSmall:
     def test_blacklist_never_takes_the_bios(self) -> None:
         assert romset.blacklisted(_game("a", "Super MAHJONG"), ["Mahjong"])
         assert not romset.blacklisted(_game("a", "Mahjong", isbios="yes"), ["mahjong"])
-        assert not romset.blacklisted(_game("a", "Outro"), ["mahjong"])
+        assert not romset.blacklisted(_game("a", "Other"), ["mahjong"])
 
     @pytest.mark.parametrize(
         ("source", "folder"),

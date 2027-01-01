@@ -34,7 +34,7 @@ from emupipeline.tools.installer import cache_dir
 from emupipeline.tools.locate import LOCK_FILE as TOOLS_LOCK
 from emupipeline.tools.prefix import resolve_prefix
 
-LOCK_WHAT = "empacotar backup"
+LOCK_WHAT = "creation of a backup pack"
 MANIFEST = "MANIFEST.json"
 SUMS = "SHA256SUMS"
 README = "README.txt"
@@ -108,13 +108,13 @@ def _tool_items(skipped: list[str]) -> list[Item]:
     items = []
     for tool_dir in sorted(p for p in root.iterdir() if p.is_dir()):
         if tool_dir.is_symlink():
-            skipped.append(f"tools/{tool_dir.name} (link simbólico)")
+            skipped.append(f"tools/{tool_dir.name} (symbolic link)")
             continue
         for path in walk_files(tool_dir, recursive=False):  # pragma: no mutate — None e False são o mesmo  # fmt: skip
             if path.suffix == ".part":
                 continue  # download que não terminou
             if path.is_symlink():
-                skipped.append(f"tools/{tool_dir.name}/{path.name} (link simbólico)")
+                skipped.append(f"tools/{tool_dir.name}/{path.name} (symbolic link)")
                 continue
             sha = file_sha256(path)
             match = next(
@@ -147,7 +147,7 @@ def _dat_items(root: Path, skipped: list[str]) -> list[Item]:
     for path in walk_files(root):  # não entra em pasta que é link
         rel = path.relative_to(root).as_posix()
         if path.is_symlink():
-            skipped.append(f"dats/{rel} (link simbólico)")
+            skipped.append(f"dats/{rel} (symbolic link)")
             continue
         if rel == DATS_LOCK:
             kind, meta = "registry", {}
@@ -215,12 +215,12 @@ def build(items: list[Item], out: Path, *, created: str) -> dict[str, Any]:
         NotEnoughSpace: não cabe (a conta é a de uma cópia inteira, com a reserva do sistema).
     """
     if out.exists() and any(out.iterdir()):
-        raise PackError(f"a pasta {out} já existe e não está vazia; escolha outro nome")
+        raise PackError(f"the folder {out} exists and is not empty; select a different name")
     for item in items:  # nada é colocado antes de conferir tudo
         if item.source.is_symlink():
-            raise PackError(f"{item.source} é um link simbólico; refaça o pacote")
+            raise PackError(f"{item.source} is a symbolic link; make the pack again")
         if file_sha256(item.source) != item.sha256:
-            raise PackError(f"{item.source} mudou depois de listado; refaça o pacote")
+            raise PackError(f"{item.source} changed after it was listed; make the pack again")
     total = sum(i.size for i in items)
     space.require(out.parent, total)
     out.mkdir(parents=True, exist_ok=True)
@@ -256,7 +256,7 @@ def verify(out: Path) -> list[str]:
     try:
         manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise PackError(f"{out / MANIFEST} não pôde ser lido: {exc}") from exc
+        raise PackError(f"cannot read {out / MANIFEST}: {exc}") from exc
     entries = _manifest_items(manifest, out)
     problems = []
     listed: set[str] = set()
@@ -264,16 +264,16 @@ def verify(out: Path) -> list[str]:
     for rel, sha in entries:
         parts = PurePosixPath(rel)
         if parts.is_absolute() or ".." in parts.parts:
-            problems.append(f"fora do pacote: {rel}")
+            problems.append(f"not in the pack: {rel}")
             continue
         listed.add(parts.as_posix())
         path = out / rel
         if path.is_symlink() or not path.resolve().is_relative_to(base):
-            problems.append(f"link simbólico: {rel}")
+            problems.append(f"symbolic link: {rel}")
         elif not path.is_file():
-            problems.append(f"ausente: {rel}")
+            problems.append(f"missing: {rel}")
         elif file_sha256(path) != sha:
-            problems.append(f"alterado: {rel}")
+            problems.append(f"changed: {rel}")
     return problems + _check_sums(out, entries) + _unexpected(out, listed)
 
 
@@ -285,9 +285,9 @@ def _unexpected(out: Path, listed: set[str]) -> list[str]:
         rel = path.relative_to(out).as_posix()
         if path.is_symlink():
             if rel not in listed:  # o listado já foi acusado no verify
-                problems.append(f"link simbólico: {rel}")
+                problems.append(f"symbolic link: {rel}")
         elif rel not in listed and rel not in own:
-            problems.append(f"a mais: {rel}")
+            problems.append(f"not in the manifest: {rel}")
     return problems
 
 
@@ -304,10 +304,10 @@ def _check_sums(out: Path, entries: list[tuple[str, str]]) -> list[str]:
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return [f"ausente: {SUMS}"]
+        return [f"missing: {SUMS}"]
     except (OSError, ValueError):
         text = None
-    return [] if text == _sums_text(entries) else [f"{SUMS} não confere com o manifesto"]
+    return [] if text == _sums_text(entries) else [f"{SUMS} does not agree with the manifest"]
 
 
 def _manifest_items(manifest: Any, out: Path) -> list[tuple[str, str]]:
@@ -317,5 +317,5 @@ def _manifest_items(manifest: Any, out: Path) -> list[tuple[str, str]]:
         isinstance(i, dict) and isinstance(i.get("path"), str) and isinstance(i.get("sha256"), str)
         for i in items
     ):
-        raise PackError(f"{out / MANIFEST} não tem o formato esperado.")
+        raise PackError(f"{out / MANIFEST} does not have the correct format.")
     return [(i["path"], i["sha256"]) for i in items]

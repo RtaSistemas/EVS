@@ -214,16 +214,16 @@ class TestWhatGoes:
         folder = env.base / "output" / "dats"
         folder.mkdir(parents=True, exist_ok=True)
         text = (env.base / "dats" / "test.dat").read_text()
-        (folder / "capcom.dat").write_text(text.replace('name="sf2"', 'name="outro"'))
+        (folder / "capcom.dat").write_text(text.replace('name="sf2"', 'name="other"'))
         env.rom("sf2.zip", "s")
         env.run()
-        assert env.out() == ["outro.zip"]
+        assert env.out() == ["other.zip"]
 
 
 class TestWhatStaysIsTold:
     def test_each_reason_in_the_log_and_in_the_report(self, env: Env, log: Any) -> None:
         env.rom("sf2.zip", "s")
-        env.rom("kof97.zip", "versao_antiga")
+        env.rom("kof97.zip", "old_version")
         env.rom("homebrew.zip", "hb")
         env.rom("mj.zip", "m")
         assert env.run(blacklist=["Mahjong"]) == {
@@ -232,8 +232,8 @@ class TestWhatStaysIsTold:
             "skipped_mismatch": 1,
             "skipped_not_in_dat": 1,
         }
-        assert "Ficaram de fora, fora do DAT: homebrew.zip" in log.text
-        assert "Ficaram de fora, com conteúdo diferente do DAT: kof97.zip" in log.text
+        assert "Not copied, not in the DAT: homebrew.zip" in log.text
+        assert "Not copied, with contents different from the DAT: kof97.zip" in log.text
         (report,) = (env.base / "output" / "reports").glob("rom_manager-*.csv")
         text = report.read_text(encoding="utf-8")
         assert all(name in text for name in ("homebrew.zip", "kof97.zip", "mj.zip", "sf2.zip"))
@@ -249,7 +249,7 @@ class TestWhatStaysIsTold:
 
     def test_repeated_game(self, env: Env, programs: Any) -> None:
         env.rom("sf2.zip", "s")
-        env.rom("sf2 copia.zip", "s")
+        env.rom("sf2 copy.zip", "s")
 
         def igir(cmd: list[str]) -> Any:
             out = env.igir(cmd)
@@ -266,22 +266,24 @@ class TestWhatStaysIsTold:
         (env.base / "dats" / "test.dat").rename(folder / "a.dat")
         env.rom("homebrew.zip", "hb")
         assert env.run(blacklist=["mahjong"]) == {"skipped_not_in_dat": 1}
-        assert "DAT mestre ilegível" in log.text
+        assert "Cannot read the master DAT" in log.text
 
     def test_long_lists_are_cut_in_the_log(self, env: Env, log: Any) -> None:
         for i in range(17):
             env.rom(f"hb{i:02}.zip", f"hb{i}")
         env.run()
-        assert "hb14.zip e mais 2" in log.text and "hb15.zip" not in log.text.split("e mais 2")[0]
+        assert (
+            "hb14.zip and 2 more" in log.text and "hb15.zip" not in log.text.split("and 2 more")[0]
+        )
 
     def test_missing_bios(self, env: Env, log: Any) -> None:
         env.rom("kof97.zip", "k")
         env.run()
-        assert "Falta a BIOS neogeo.zip na pasta de ROMs: 1 jogo(s)" in log.text
+        assert "The BIOS neogeo.zip is not in the folder of ROMs: 1 game(s)" in log.text
 
     def test_empty_folder(self, env: Env, log: Any) -> None:
         assert env.run() == {}
-        assert "Nenhuma ROM em" in log.text
+        assert "There are no ROMs in" in log.text
 
 
 class TestSafeModes:
@@ -356,7 +358,7 @@ class TestFailures:
 
     def test_the_reason_comes_from_stdout(self, env: Env, programs: Any, log: Any) -> None:
         """O igir escreve o erro na saída normal; o log mostrava só "falhou (código 1)"."""
-        programs.on("igir", lambda cmd: (1, "ajuda\nERROR: Unknown command: USA\n", ""))
+        programs.on("igir", lambda cmd: (1, "help\nERROR: Unknown command: USA\n", ""))
         assert env.run() == {"error": 1}
         assert "Unknown command: USA" in log.text
 
@@ -364,12 +366,12 @@ class TestFailures:
         programs.on("igir", lambda cmd: (0, "", ""))
         assert env.run() == {"error": 1}
 
-    @pytest.mark.parametrize("text", [None, "isto não é XML", "<datafile/>"])
+    @pytest.mark.parametrize("text", [None, "this is not XML", "<datafile/>"])
     def test_dat_without_games(self, env: Env, text: str | None, log: Any) -> None:
         dat = env.base / "dats" / "test.dat"
         dat.unlink() if text is None else dat.write_text(text)
         assert env.run() == {"error": 1}
-        assert "Nenhum jogo nos DATs" in log.text and env.igir.calls == []
+        assert "There are no games in the DATs" in log.text and env.igir.calls == []
 
 
 class TestWithoutIgir:
@@ -383,7 +385,7 @@ class TestWithoutIgir:
     ) -> None:
         monkeypatch.setattr("shutil.which", lambda name, **kw: None)
         env.run(enable_igir=False)
-        assert "não encontrado" not in log.text and "desabilitado" in log.text
+        assert "Cannot find igir" not in log.text and "is off" in log.text
 
 
 @pytest.mark.parametrize(("minutes", "seconds"), [(None, 7200), (0, None), (10, 600)])
@@ -410,7 +412,7 @@ class TestOutputFolder:
         # Morto entre copiar e renomear: inteiro, igual ao que vai.
         (out / "sf2.zip.syrb5h").write_bytes((env.roms / "sf2.zip").read_bytes())
         (out / "sf2.zip.backup").write_bytes((env.roms / "sf2.zip").read_bytes())  # inteiro
-        (out / "meu.zip.1eu7o97").write_bytes(b"nao e de um jogo")
+        (out / "meu.zip.1eu7o97").write_bytes(b"not of a game")
         env.run(mode=ExecutionMode.DRY_RUN)
         assert (out / "sf2.zip.1eu7o97").exists()
         env.run()
@@ -419,25 +421,25 @@ class TestOutputFolder:
 
     def test_a_damaged_zip_that_cannot_be_replaced_is_told(self, env: Env, log: Any) -> None:
         env.rom("sf2.zip", "s")
-        (self._out(env) / "ffight.zip").write_bytes(b"estragado")
+        (self._out(env) / "ffight.zip").write_bytes(b"damaged")
         env.run()
         assert (self._out(env) / "ffight.zip").exists()
-        assert "Estragadas na saída, sem outra para pôr no lugar: ffight.zip" in log.text
+        assert "Damaged in the output, with no replacement: ffight.zip" in log.text
 
     @pytest.mark.parametrize("mode", list(ExecutionMode))
     def test_a_wrong_rom_is_replaced(self, env: Env, log: Any, mode: ExecutionMode) -> None:
-        env.rom("baixado.zip", "s")
+        env.rom("downloaded.zip", "s")
         target = self._out(env) / "sf2.zip"
-        target.write_bytes(b"versao antiga")
+        target.write_bytes(b"old version")
         stats = env.run(mode=mode, audit=AuditReport())
         if mode == ExecutionMode.NORMAL:
             assert stats == {"in_library": 1, "replaced": 1}
-            assert target.read_bytes() == (env.roms / "baixado.zip").read_bytes()
+            assert target.read_bytes() == (env.roms / "downloaded.zip").read_bytes()
             (kept,) = (self._out(env) / ".emupipeline-original").rglob("sf2.zip")
-            assert kept.read_bytes() == b"versao antiga"
+            assert kept.read_bytes() == b"old version"
         else:
-            assert target.read_bytes() == b"versao antiga"
-            assert "Seriam trocadas na saída (conteúdo errado): sf2.zip" in log.text
+            assert target.read_bytes() == b"old version"
+            assert "Would be replaced in the output (incorrect contents): sf2.zip" in log.text
 
     def test_a_copy_that_does_not_check_is_an_error(
         self, env: Env, programs: Any, log: Any
@@ -448,24 +450,24 @@ class TestOutputFolder:
         def igir(cmd: list[str]) -> Any:
             result = env.igir(cmd)
             if "copy" in cmd:
-                target.write_bytes(b"cortado")
+                target.write_bytes(b"cut")
             return result
 
         programs.on("igir", igir)
         assert env.run()["error"] == 1
-        assert "A cópia não confere com o DAT: sf2.zip" in log.text
+        assert "The copy does not agree with the DAT: sf2.zip" in log.text
 
     def test_igir_failing_on_the_second_copy(self, env: Env, programs: Any) -> None:
         env.rom("sf2.zip", "s")
         target = self._out(env) / "sf2.zip"
-        target.write_bytes(b"antiga")
+        target.write_bytes(b"old")
         programs.on(
             "igir",
             lambda cmd: env.igir(cmd) if target.exists() or "copy" not in cmd else (1, "", "x"),
         )
         assert env.run()["error"] == 1
         (kept,) = (self._out(env) / ".emupipeline-original").rglob("sf2.zip")
-        assert kept.read_bytes() == b"antiga"
+        assert kept.read_bytes() == b"old"
 
 
 class TestInputContent:
@@ -476,9 +478,9 @@ class TestInputContent:
 
         monkeypatch.setattr(archives, "binary_path", lambda name: None)
         env.rom("sf2.zip", "s")
-        (env.roms / "jogo.7z").write_bytes(b"7z")
+        (env.roms / "game.7z").write_bytes(b"7z")
         env.run()
-        assert "1 arquivo(s) .7z não conferidos por dentro" in log.text
+        assert "1 .7z file(s), contents not checked" in log.text
 
     def test_progress_of_a_big_folder(
         self, env: Env, log: Any, monkeypatch: pytest.MonkeyPatch
@@ -490,8 +492,8 @@ class TestInputContent:
         for i in range(20):
             env.rom(f"{i}.zip", "s")
         env.run(mode=ExecutionMode.DRY_RUN)
-        assert "Conferindo o conteúdo dos zips: 2 de 20" in log.text
-        assert "20 zips: leva alguns minutos" in log.text
+        assert "Checking the contents of the zips: 2 of 20" in log.text
+        assert "20 zips: this takes some minutes" in log.text
 
     def test_cancelled_while_reading_copies_nothing(
         self, env: Env, monkeypatch: pytest.MonkeyPatch
@@ -514,4 +516,4 @@ class TestInputContent:
 
         programs.on("igir", igir)
         env.run(mode=ExecutionMode.DRY_RUN)
-        assert "ROMs soltas, sem zip (o emulador de arcade não abre): sf2" in log.text
+        assert "Loose ROMs, without a zip (the arcade emulator does not open them): sf2" in log.text

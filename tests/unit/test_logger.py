@@ -125,7 +125,7 @@ class TestSetupLogger:
         config_factory()
         from emupipeline.core.logger import setup_logger
 
-        name = self._unique_name("idem")
+        name = self._unique_name("ditto")
         l1 = setup_logger(name)
         l2 = setup_logger(name)
         assert l1 is l2
@@ -166,12 +166,12 @@ class TestSetupLogger:
         from emupipeline.core.logger import setup_logger
 
         config_factory()
-        with patch("emupipeline.core.logger.RotatingFileHandler", side_effect=OSError("cheio")):
+        with patch("emupipeline.core.logger.RotatingFileHandler", side_effect=OSError("full")):
             setup_logger(self._unique_name("a"))
             setup_logger(self._unique_name("b"))
         out = capsys.readouterr().out
-        assert out.count("não consigo gravar o arquivo de log") == 1
-        assert "pipeline.log" in out and "cheio" in out and "paths.output_logs" in out
+        assert out.count("cannot write the log file") == 1
+        assert "pipeline.log" in out and "full" in out and "paths.output_logs" in out
 
     def test_structured_logging_uses_json_formatter(self, config_factory):
         """structured_logging=True deve usar JsonFormatter no handler de arquivo."""
@@ -219,34 +219,34 @@ class TestNonUtf8Names:
 
     def test_console_and_text_file(self, monkeypatch, config_factory):
         logger, out, err = self._logger(monkeypatch, config_factory)
-        logger.info("Processando " + self.NAME)
+        logger.info("Processing " + self.NAME)
         out.flush()
         assert err.getvalue() == ""  # sem "--- Logging error ---"
-        assert out.buffer.getvalue().decode("utf-8").endswith("Processando caf\\xe9.png\n")
+        assert out.buffer.getvalue().decode("utf-8").endswith("Processing caf\\xe9.png\n")
         fh = self._file(logger)
         assert fh.errors == "backslashreplace"
         from pathlib import Path
 
         data = Path(fh.baseFilename).read_bytes()
-        assert data.endswith(b"Processando caf\\xe9.png\n")
+        assert data.endswith(b"Processing caf\\xe9.png\n")
 
     def test_json_file(self, monkeypatch, config_factory):
         logger, _out, err = self._logger(
             monkeypatch, config_factory, {"global": {"structured_logging": True}}
         )
-        logger.info("Processando " + self.NAME)
+        logger.info("Processing " + self.NAME)
         fh = self._file(logger)
         from pathlib import Path
 
         line = Path(fh.baseFilename).read_text(encoding="utf-8").splitlines()[-1]
-        assert json.loads(line)["msg"] == "Processando caf\\xe9.png"
+        assert json.loads(line)["msg"] == "Processing caf\\xe9.png"
         assert err.getvalue() == ""
 
     def test_utf8_text_is_unchanged(self, monkeypatch, config_factory):
         logger, out, _err = self._logger(monkeypatch, config_factory)
-        logger.info("ação ok")
+        logger.info("éclair ok")
         out.flush()
-        assert out.buffer.getvalue().decode("utf-8").endswith("| ação ok\n")
+        assert out.buffer.getvalue().decode("utf-8").endswith("| éclair ok\n")
 
 
 # ---------------------------------------------------------------------------
@@ -301,16 +301,16 @@ class TestResetLoggers:
 
         config_factory()
         log = setup_logger("ResetProbe")
-        log.info("primeiro")
+        log.info("first")
         first = tmp_project / "output" / "logs" / "pipeline.log"
-        assert "primeiro" in first.read_text(encoding="utf-8")
+        assert "first" in first.read_text(encoding="utf-8")
 
-        new_logs = tmp_project / "outros-logs"
+        new_logs = tmp_project / "other-logs"
         config_factory({"paths": {"output_logs": str(new_logs)}})
         reset_loggers()
-        setup_logger("ResetProbe").info("segundo")
-        assert "segundo" in (new_logs / "pipeline.log").read_text(encoding="utf-8")
-        assert "segundo" not in first.read_text(encoding="utf-8")
+        setup_logger("ResetProbe").info("second")
+        assert "second" in (new_logs / "pipeline.log").read_text(encoding="utf-8")
+        assert "second" not in first.read_text(encoding="utf-8")
 
     def test_global_handlers_survive_plain_reset(self, config_factory):
         import logging

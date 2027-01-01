@@ -118,7 +118,9 @@ def _default_cache_db() -> Path | None:
 
         return Path(cfg.base_dir) / ".cache" / "dat-cache.db"
     except ConfigError as exc:
-        log.warning(f"Configuração inválida; o DAT será lido sem cache.{exc.code}")
+        log.warning(
+            f"The configuration is not valid. The DAT will be read without the cache.{exc.code}"
+        )
         return None
     except (FileNotFoundError, OSError, AttributeError):
         return None
@@ -175,11 +177,11 @@ class DatMaster:
 
     def _load(self) -> None:
         if not self.dat_path.exists():
-            log.error(f"DAT não encontrado: {self.dat_path}")
+            log.error(f"Cannot find the DAT: {self.dat_path}")
             return
         legacy = self.dat_path.with_suffix(".pickle")
         if legacy.exists():
-            log.info(f"Cache antigo ignorado (nunca é aberto); pode apagar: {legacy}")
+            log.info(f"Old cache ignored (the program never opens it). You can delete it: {legacy}")
         self.sha256 = file_sha256(self.dat_path)
         try:
             self.header_version = read_header(self.dat_path).version
@@ -191,7 +193,10 @@ class DatMaster:
                 for g in cached:
                     self._index_game(GameInfo(**g))
                 self._build_title_index()
-                log.info(f"Cache válido — {len(self.rom_map)} ROMs carregadas sem ler o XML.")
+                log.info(
+                    f"The cache is valid — {len(self.rom_map)} ROMs loaded and the XML "
+                    "was not read."
+                )
                 return
         self._parse_xml()
 
@@ -200,10 +205,10 @@ class DatMaster:
 
     def _parse_xml(self) -> None:
         if not self.dat_path.exists():
-            log.error(f"DAT não encontrado: {self.dat_path}")
+            log.error(f"Cannot find the DAT: {self.dat_path}")
             return
 
-        log.info(f"Lendo XML: {self.dat_path.name} …")
+        log.info(f"Reading the XML: {self.dat_path.name} …")
         try:
             for entry in iter_dat(self.dat_path):
                 clone_of = entry.cloneof
@@ -227,7 +232,7 @@ class DatMaster:
 
         self._build_title_index()
         self._save_cache()
-        log.info(f"Índice: {len(self.rom_map)} ROMs, {len(self.title_map)} títulos.")
+        log.info(f"Index: {len(self.rom_map)} ROMs, {len(self.title_map)} titles.")
 
     def _build_title_index(self) -> None:
         """Um jogo por título: o oficial antes do hack, o parent antes do clone, sf2 antes de sf2ce."""
@@ -292,7 +297,7 @@ class DatMaster:
                 games=list(self.rom_map.values()),
             )
         except (OSError, sqlite3.Error) as exc:
-            log.warning(f"Não foi possível salvar o cache do DAT: {exc}")
+            log.warning(f"Cannot save the cache of the DAT: {exc}")
 
     # ------------------------------------------------------------------
     # Consultas
@@ -317,9 +322,9 @@ class DatMaster:
         if self._sha1_index is None or self._crc_index is None:
             self._build_hash_index()
         if self._sha1_index is None:
-            raise RuntimeError("estado interno inválido: self._sha1_index é None")
+            raise RuntimeError("invalid internal state: self._sha1_index is None")
         if self._crc_index is None:
-            raise RuntimeError("estado interno inválido: self._crc_index é None")
+            raise RuntimeError("invalid internal state: self._crc_index is None")
         if sha1:
             return list(self._sha1_index.get(sha1.lower(), []))
         if crc32 and size is not None:

@@ -32,11 +32,11 @@ class TestDigests:
         assert hashing.file_sha256(blob) == hashlib.sha256(blob.read_bytes()).hexdigest()
 
     def test_unknown_algorithm(self, blob: Path) -> None:
-        with pytest.raises(ValueError, match="algoritmo"):
-            hashing.file_digest(blob, "nao-existe")
+        with pytest.raises(ValueError, match="algorithm"):
+            hashing.file_digest(blob, "does-not-exist")
 
     def test_empty_file(self, tmp_path: Path) -> None:
-        empty = tmp_path / "vazio"
+        empty = tmp_path / "empty"
         empty.write_bytes(b"")
         assert hashing.file_sha256(empty) == hashlib.sha256(b"").hexdigest()
 

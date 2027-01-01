@@ -27,13 +27,13 @@ class TestParse:
     @pytest.mark.parametrize(
         ("spec", "message"),
         [
-            (["nao_existe"], "operação desconhecida"),
+            (["does_not_exist"], "unknown operation"),
             ([{"unsharp": {"sigma": 999}}], "sigma"),
-            ([{"unsharp": {"raio": 1}}], "raio"),
+            ([{"unsharp": {"blur": 1}}], "blur"),
             ([{"extent": {"width": 10, "height": 10, "background": "url(x)"}}], "background"),
             ([{"resize": {"width": 10, "height": 10, "fit": "inside;rm"}}], "fit"),
             ([{"unsharp": {"sigma": "1; rm"}}], "sigma"),
-            ([], "vazio"),
+            ([], "empty"),
         ],
     )
     def test_invalid_specs(self, spec: Any, message: str) -> None:
@@ -80,9 +80,9 @@ class TestConfig:
     def test_user_preset_and_builtins(self, config_factory: Any) -> None:
         config_factory({"imaging": {"presets": {"meu": ["strip"]}}})
         assert presets.resolve("meu").args() == ["-strip"]
-        assert presets.resolve("nitidez_suave").args()
-        with pytest.raises(ValueError, match="não existe"):
-            presets.resolve("fantasma")
+        assert presets.resolve("sharpen_light").args()
+        with pytest.raises(ValueError, match="does not exist"):
+            presets.resolve("ghost")
 
 
 class TestRunConfig:
@@ -97,18 +97,25 @@ class TestRunConfig:
         assert presets.resolve("meu").args() == ["-colorspace", "sRGB"]  # próximas execuções
 
 
+class TestNewNames:
+    def test_the_record_of_done_files_keeps_the_old_name(self) -> None:
+        """A new name must not make a step process the same pictures a second time (D41)."""
+        assert presets.done_name("normalize_cover") == "normalizar_capa"
+        assert presets.done_name("pixel_art") == "pixel_art"
+
+
 class TestMoreInvalid:
     def test_bool_param_rejects_numbers(self) -> None:
-        with pytest.raises(ValueError, match="true ou false"):
+        with pytest.raises(ValueError, match="true or false"):
             presets.parse([{"contrast_stretch": {"per_channel": 1}}])
 
     def test_int_param_rejects_fraction(self) -> None:
-        with pytest.raises(ValueError, match="inteiro"):
+        with pytest.raises(ValueError, match="integer"):
             presets.parse([{"nearest_scale": {"factor": 2.5}}])
 
     @pytest.mark.parametrize("item", [42, {"a": {}, "b": {}}, ["strip"]])
     def test_item_shape(self, item: Any) -> None:
-        with pytest.raises(ValueError, match="item de preset inválido"):
+        with pytest.raises(ValueError, match="this preset item is not valid"):
             presets.parse([item])
 
 
@@ -127,8 +134,8 @@ def test_transparent_clears_only_what_touches_the_border() -> None:
 def test_apply_failure_raises(fake_magick: Any, programs: Any, tmp_path: Any) -> None:
     from emupipeline.core import imaging
 
-    programs.on("magick", lambda cmd: (1, "", "falhou o preset"))
-    with pytest.raises(imaging.ImagingError, match="falhou o preset"):
+    programs.on("magick", lambda cmd: (1, "", "the preset failed"))
+    with pytest.raises(imaging.ImagingError, match="the preset failed"):
         imaging.apply(tmp_path / "a.png", tmp_path / "b", presets.parse(["strip"]), fmt="png")
 
 
@@ -157,16 +164,16 @@ class TestExactMessages:
     @pytest.mark.parametrize(
         ("spec", "message"),
         [
-            ([], "preset vazio: liste ao menos uma operação"),
+            ([], "empty preset: give one operation or more"),
             (
                 [{"resize": {"fit": "x"}}],
-                "resize.fit: use um de inside, cover, exact (veio 'x')",
+                "resize.fit: use one of inside, cover, exact (the value was 'x')",
             ),
-            ([{"unsharp": {"sigma": 99}}], "unsharp.sigma: entre 0.1 e 10 (veio 99)"),
-            ([{"unsharp": {"b": 1, "a": 2}}], "unsharp: parâmetro desconhecido a, b"),
+            ([{"unsharp": {"sigma": 99}}], "unsharp.sigma: from 0.1 to 10 (the value was 99)"),
+            ([{"unsharp": {"b": 1, "a": 2}}], "unsharp: unknown parameter a, b"),
             (
-                ["fantasma"],
-                "operação desconhecida: 'fantasma'. Conhecidas: "
+                ["ghost"],
+                "unknown operation: 'ghost'. Known operations: "
                 + ", ".join(sorted(presets.OPERATIONS)),
             ),
         ],
@@ -179,6 +186,6 @@ class TestExactMessages:
     def test_resolve_lists_what_exists(self, config_factory: Any) -> None:
         config_factory({"imaging": {"presets": {"meu": ["strip"]}}})
         with pytest.raises(ValueError) as info:
-            presets.resolve("fantasma")
+            presets.resolve("ghost")
         known = ", ".join(sorted({*presets.BUILTIN, "meu"}))
-        assert str(info.value) == f"preset 'fantasma' não existe. Disponíveis: {known}"
+        assert str(info.value) == f"the preset 'ghost' does not exist. Available: {known}"

@@ -50,20 +50,20 @@ def problem(path: Path) -> str | None:
             return _problem_7z(path)
         with zipfile.ZipFile(path) as zf:
             if not zf.infolist():
-                return "vazio"
+                return "empty"
             broken = zf.testzip()
     except NotImplementedError:
         return None  # compressão que o Python não lê (ex.: zstd): não dá para dizer que é ruim
     except _BAD_ZIP:
-        return "estragado: não abre inteiro"
+        return "damaged: it does not open fully"
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:  # RuntimeError: com senha
-        return f"não consegui ler: {exc}"
-    return f"estragado: {broken} não confere" if broken else None
+        return f"cannot read it: {exc}"
+    return f"damaged: {broken} is not correct" if broken else None
 
 
 def _problem_7z(path: Path) -> str | None:
     result = run_program([str(binary_path("7zz")), "t", "-p", "-bd", str(path)], timeout=None)
-    return "estragado: não abre inteiro" if result.returncode else None
+    return "damaged: it does not open fully" if result.returncode else None
 
 
 def can_check(path: Path) -> bool:

@@ -32,24 +32,31 @@ from emupipeline.core.step_interface import After, StepMeta
 class WebPConverter(BaseProcessor):
     meta = StepMeta(
         id="convert_webp",
-        label="Converter imagens → WebP",
-        group="Imagens",
-        description="Converte PNG/JPG para WebP no lugar; o original vai para .emupipeline-original.",
+        label="Convert to WebP",
+        group="Pictures",
+        description=(
+            "Converts PNG/JPG to WebP in place; the original goes to .emupipeline-original."
+        ),
         pipeline_order=60,
         destructive=True,
         needs=("paths.images",),
         after=(
-            After("organize_images", "as imagens novas só entram na biblioteca nesse step"),
-            After("upscale_images", "ampliar um WebP parte de uma imagem que já perdeu qualidade"),
-            After("image_presets", "o preset num WebP comprime a imagem duas vezes"),
-            After("image_normalize", "normalizar um WebP comprime a imagem duas vezes"),
+            After("organize_images", "the new pictures go into the library only in that step"),
+            After(
+                "upscale_images",
+                ("to enlarge a WebP is to start from a picture that lost quality already"),
+            ),
+            After("image_presets", "a preset on a WebP compresses the picture two times"),
+            After("image_normalize", "to normalize a WebP compresses the picture two times"),
         ),
     )
     default_stat_labels = {
-        "converted": "convertidas",
-        "already_converted": "já tinham WebP desta imagem (original guardado)",
-        "skipped_other_picture": "pulados — há um WebP com o mesmo nome e outra imagem",
-        "skipped_too_large": "pulados — maiores que o WebP aceita",
+        "converted": "converted",
+        "already_converted": "already had a WebP of this picture (original kept)",
+        "skipped_other_picture": (
+            "skipped — there is a WebP with the same name and a different picture"
+        ),
+        "skipped_too_large": "skipped — larger than the maximum size of WebP",
     }
 
     # O trabalho pesado é do `magick` (outro processo): threads bastam.
@@ -70,7 +77,7 @@ class WebPConverter(BaseProcessor):
         if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
             return
         source_dir = self._resolve_dir(
-            self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
+            self.config.get("paths", "images"), "Folder of pictures (paths.images)"
         )
         if source_dir is None:
             return
@@ -114,7 +121,7 @@ class WebPConverter(BaseProcessor):
     def _refuse(self, file_path: Path) -> str | None:
         """O status de um arquivo que não vira WebP (estragado, animação), ou None."""
         if problem := verify.quick_problem(file_path):
-            self.logger.warning(f"{file_path.name}: {problem}; não convertida.")
+            self.logger.warning(f"{file_path.name}: {problem}; not converted.")
             self.note(detail=problem)
             return "skipped_bad_picture"
         if imaging.is_animated(file_path):  # viraria o primeiro quadro
@@ -125,37 +132,40 @@ class WebPConverter(BaseProcessor):
         """O WebP que já existe fica? O status (o PNG foi guardado, ou ficam os dois), ou None."""
         checked = verify.image(dest)
         if not checked:
-            self.logger.warning(f"{dest.name} não decodifica ({checked}); refazendo.")
+            self.logger.warning(f"cannot decode {dest.name} ({checked}); it is made again.")
         elif (known := self.already_done(dest, key)) or not self._has_records(dest):
             # Sem registro nenhum: WebP de uma versão anterior (talvez ampliado e com
             # preset) ou do usuário. Ele fica; refazer perderia esse trabalho.
             if not known and not self._same(file_path, dest):
                 self.logger.warning(
-                    f"{file_path.name}: {dest.name} é outra imagem; deixei as duas "
-                    "(renomeie ou apague uma)."
+                    f"{file_path.name}: {dest.name} is a different picture; the two were kept "
+                    "(change the name of one or delete it)."
                 )
                 return "skipped_other_picture"
-            self.discard(file_path, reason=f"{dest.name} já foi feito desta imagem")
-            self.note(detail=f"{dest.name} já existia; original guardado")
+            self.discard(file_path, reason=f"{dest.name} was made from this picture already")
+            self.note(detail=f"{dest.name} existed already; original kept")
             return "already_converted"
         elif self.already_done(file_path, self._left_out(file_path)):
             self.logger.warning(
-                f"{file_path.name}: {dest.name} foi feito de outro arquivo com este nome; pulei "
-                "este (renomeie um dos dois)."
+                f"{file_path.name}: {dest.name} was made from a different file with this "
+                "name; this one was skipped (change the name of one of the two)."
             )
             return "skipped_collision"
         else:
-            self.logger.info(f"{file_path.name} é diferente do que gerou {dest.name}; refazendo.")
+            self.logger.info(
+                f"{file_path.name} is different from the source of {dest.name}; it is made again."
+            )
         return None
 
     def _failed(self, file_path: Path, exc: Exception) -> str:
         """O status de uma conversão que falhou, com o motivo no log."""
         if size := self._too_large(file_path):
             self.logger.warning(
-                f"{file_path.name}: {size}; o WebP vai até {imaging.WEBP_MAX_SIDE} pixels de lado."
+                f"{file_path.name}: {size}; the maximum side of a WebP is "
+                f"{imaging.WEBP_MAX_SIDE} pixels."
             )
             return "skipped_too_large"
-        self.logger.error(f"Erro ao converter {file_path.name}: {exc}")
+        self.logger.error(f"Error in the conversion of {file_path.name}: {exc}")
         self.note(detail=f"{type(exc).__name__}: {exc}")
         return "error"
 
@@ -172,7 +182,7 @@ class WebPConverter(BaseProcessor):
                 would_delete=True,
             )
         if self._mode == ExecutionMode.DRY_RUN:
-            self.logger.debug(f"[DRY] Converteria: {file_path.name}")
+            self.logger.debug(f"[DRY] Would convert: {file_path.name}")
             return "dry_run"
 
         # O WebP lembra de qual PNG (conteúdo) e com qual qualidade foi feito.
@@ -186,7 +196,7 @@ class WebPConverter(BaseProcessor):
             )
             checked = imaging.decode_check(tmp.absolute(), parallel=True)
             if not checked:
-                raise imaging.ImagingError(f"saída não decodifica: {checked}")
+                raise imaging.ImagingError(f"cannot decode the output: {checked}")
 
         before = freed_size(
             file_path
@@ -194,13 +204,13 @@ class WebPConverter(BaseProcessor):
         was_link = file_path.is_symlink()
         try:
             self.replace_in_place(
-                file_path, dest, write, reason=f"convertido para WebP q={self.quality}"
+                file_path, dest, write, reason=f"converted to WebP q={self.quality}"
             )
         except Exception as exc:  # noqa: BLE001 — erro de um item vira estado 'error'; nunca derruba o lote
             return self._failed(file_path, exc)
         self.mark_done(dest, key)
         after = dest.stat().st_size
-        link = " (era link: nada liberado)" if was_link else ""
+        link = " (it was a link: no space was made free)" if was_link else ""
         self.note(before=before, after=after, detail=f"→ {dest.name}{link}")
         self.logger.debug(f"{file_path.name}: {size_change(before, after)}")
         return "converted"

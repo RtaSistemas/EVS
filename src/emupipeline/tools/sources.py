@@ -72,7 +72,7 @@ class Release:
 
 def _request(url: str) -> urllib.request.Request:
     if not url.startswith("https://"):
-        raise SourceError(f"Só HTTPS é aceito: {url}")
+        raise SourceError(f"Only HTTPS is accepted: {url}")
     headers = {"User-Agent": USER_AGENT}
     token = os.environ.get("GITHUB_TOKEN")
     if token and urllib.parse.urlparse(url).hostname == "api.github.com":
@@ -94,7 +94,7 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
     ) -> urllib.request.Request | None:
         """O pedido para `newurl`, ou SourceError se não for HTTPS."""
         if not newurl.startswith("https://"):
-            raise SourceError(f"Só HTTPS é aceito: {req.full_url} redirecionou para {newurl}")
+            raise SourceError(f"Only HTTPS is accepted: {req.full_url} redirected to {newurl}")
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         old_host = urllib.parse.urlparse(req.full_url).hostname
         if new is not None and urllib.parse.urlparse(newurl).hostname != old_host:
@@ -115,7 +115,7 @@ def fetch_text(url: str) -> str:
             data: bytes = resp.read(8 * 1024 * 1024)
             return data.decode("utf-8", errors="replace")
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-        raise SourceError(f"Falha ao acessar {url}: {exc}") from exc
+        raise SourceError(f"Cannot get {url}: {exc}") from exc
 
 
 CHUNK = 256 * 1024
@@ -156,7 +156,8 @@ def download_file(
                     done += len(chunk)
                     if limit is not None and done > limit:
                         raise SourceError(
-                            f"Download de {url} maior que o anunciado ({total} bytes); parei."
+                            f"The download of {url} is larger than its announced size "
+                            f"({total} bytes); it was stopped."
                         )
                     fh.write(chunk)
                     now = time.monotonic()
@@ -165,14 +166,15 @@ def download_file(
                         on_progress(done, total)
             if announced and done != announced:
                 raise SourceError(
-                    f"Download de {url} incompleto: {done} de {announced} bytes. Tente de novo."
+                    f"The download of {url} is not complete: {done} of {announced} bytes. Try "
+                    "again."
                 )
     except SourceError:
         tmp.unlink(missing_ok=True)
         raise
     except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         tmp.unlink(missing_ok=True)
-        raise SourceError(f"Falha no download de {url}: {exc}") from exc
+        raise SourceError(f"The download of {url} failed: {exc}") from exc
     except BaseException:  # Ctrl-C, cancelamento: nada pela metade
         tmp.unlink(missing_ok=True)
         raise
@@ -187,7 +189,7 @@ def fetch_json(url: str) -> Any:
     try:
         return json.loads(fetch_text(url))
     except ValueError as exc:
-        raise SourceError(f"Resposta inválida de {url}") from exc
+        raise SourceError(f"The answer from {url} is not valid") from exc
 
 
 def _version_tuple(text: str) -> tuple[int, ...]:
@@ -213,7 +215,7 @@ def latest_asset(
     """
     releases = fetch_json(f"https://api.github.com/repos/{location}/releases?per_page=10")
     if not isinstance(releases, list):
-        raise SourceError(f"Resposta inesperada da API do GitHub para {location}")
+        raise SourceError(f"Unexpected answer from the GitHub API for {location}")
     for rel in releases:
         if rel.get("draft") or rel.get("prerelease"):
             continue
@@ -233,9 +235,9 @@ def _github(tool: ToolSpec, src: Source) -> Release:
         raise
     if found is None:
         if src.fallback_url:
-            return _fallback(tool, src, reason="nenhum arquivo compatível nas últimas releases")
+            return _fallback(tool, src, reason="no compatible file in the latest releases")
         raise SourceError(
-            f"Nenhum arquivo para esta máquina nas últimas releases de {src.location}."
+            f"There is no file for this computer in the latest releases of {src.location}."
         )
     rel, asset = found
     name = asset["name"]
@@ -258,7 +260,7 @@ def _github(tool: ToolSpec, src: Source) -> Release:
 
 def _fallback(tool: ToolSpec, src: Source, reason: str) -> Release:
     if src.fallback_url is None:
-        raise RuntimeError("estado interno inválido: src.fallback_url é None")
+        raise RuntimeError("invalid internal state: src.fallback_url is None")
     base = src.fallback_url.rsplit("/", 1)[0]
     return Release(
         tool_id=tool.id,
@@ -267,7 +269,7 @@ def _fallback(tool: ToolSpec, src: Source, reason: str) -> Release:
         filename=src.fallback_url.rsplit("/", 1)[1],
         format=src.format,
         checksum_url=f"{base}/{src.checksums_asset}" if src.checksums_asset else None,
-        note=f"Usando a URL fixa da última versão ({reason}).",
+        note=f"The fixed URL of the latest version is in use ({reason}).",
     )
 
 
@@ -284,7 +286,7 @@ def _npm(tool: ToolSpec, src: Source) -> Release:
         url = dist["tarball"]
         version = meta["version"]
     except (KeyError, TypeError) as exc:
-        raise SourceError(f"Metadados npm incompletos para {src.location}") from exc
+        raise SourceError(f"The npm metadata is not complete for {src.location}") from exc
     checksum = None
     integrity = str(dist.get("integrity") or "")
     if integrity.startswith("sha512-"):
@@ -312,7 +314,7 @@ def pinned_release(tool: ToolSpec) -> Release | None:
         filename=pin.filename,
         format=tool.source.format,
         checksum=("sha256", pin.sha256),
-        note="versão testada (pin do manifesto)",
+        note="tested version (set in the manifest)",
     )
 
 
@@ -325,12 +327,12 @@ def latest_release(tool: ToolSpec) -> Release:
     """
     src = tool.source
     if src is None:
-        raise SourceError(f"{tool.label} não tem download automático. Instale pelo sistema.")
+        raise SourceError(f"{tool.label} has no automatic download. Install it with the system.")
     if src.kind == "github":
         return _github(tool, src)
     if src.kind == "npm":
         return _npm(tool, src)
-    raise SourceError(f"Tipo de fonte desconhecido: {src.kind}")
+    raise SourceError(f"Unknown type of source: {src.kind}")
 
 
 def checksum_from_list(text: str, filename: str) -> str | None:

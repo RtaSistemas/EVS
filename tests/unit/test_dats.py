@@ -92,8 +92,8 @@ class TestManifest:
         assert (FBNEO.kind, MAME.kind) == ("repo-files", "release-asset")
 
     def test_unknown_source(self) -> None:
-        with pytest.raises(KeyError, match="nada"):
-            manifest.get_source("nada")
+        with pytest.raises(KeyError, match="nothing"):
+            manifest.get_source("nothing")
 
     def test_every_location_is_a_github_repository(self) -> None:
         import re
@@ -110,8 +110,8 @@ class TestNames:
             "..",
             "a/b.dat",
             "a\\b.dat",
-            "sem-extensao",
-            ".oculto.dat",
+            "no-extension",
+            ".hidden.dat",
             "x" * 300 + ".dat",
             "a;b.dat",
             "../x.dat",
@@ -120,7 +120,7 @@ class TestNames:
     def test_refused_without_touching_the_network(
         self, dats: store.DatStore, net: Net, name: str
     ) -> None:
-        with pytest.raises(store.DatError, match="nome inválido"):
+        with pytest.raises(store.DatError, match="name is not valid"):
             dats.fetch(FBNEO, name)
         assert net.asked == []
 
@@ -245,13 +245,13 @@ class TestFetchRepoFile:
         net.files[_url()] = _dat()
         dats.fetch(FBNEO)
         lock = tmp_path / "dats" / "dats.lock.json"
-        lock.write_text("{ isto não é json", encoding="utf-8")
+        lock.write_text("{ this is not json", encoding="utf-8")
         with pytest.raises(store.DatError) as info:
             dats.fetch(FBNEO)
         assert str(info.value) == (
-            f"{lock} está ilegível; conserte ou apague o arquivo antes de baixar de novo."
+            f"cannot read {lock}; repair or delete the file before you download again."
         )
-        assert lock.read_text(encoding="utf-8") == "{ isto não é json"
+        assert lock.read_text(encoding="utf-8") == "{ this is not json"
 
     def test_two_updates_keep_both_old_versions(
         self, dats: store.DatStore, net: Net, tmp_path: Path
@@ -295,13 +295,13 @@ class TestRefusals:
 
     def test_html_instead_of_a_dat(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
         net.files[_url()] = b"<html><body>Rate limit</body></html>"
-        with pytest.raises(store.DatError, match=r"não é um DAT válido"):
+        with pytest.raises(store.DatError, match=r"not a valid DAT"):
             dats.fetch(FBNEO)
         self._nothing_changed(tmp_path)
 
     def test_a_dat_without_games(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
         net.files[_url()] = b"<datafile><header><name>x</name></header></datafile>"
-        with pytest.raises(store.DatError, match="nenhum jogo"):
+        with pytest.raises(store.DatError, match="has no games"):
             dats.fetch(FBNEO)
         self._nothing_changed(tmp_path)
 
@@ -310,15 +310,15 @@ class TestRefusals:
     ) -> None:
         net.files[_url()] = _dat("1.0")
         dats.fetch(FBNEO)
-        net.files[_url()] = b"isto nao e xml"
+        net.files[_url()] = b"this is not xml"
         with pytest.raises(store.DatError):
             dats.fetch(FBNEO)
         assert (tmp_path / "dats" / "fbneo" / NAME).read_bytes() == _dat("1.0")
         assert not (tmp_path / "dats" / "fbneo" / "versions").exists()
 
     def test_download_failure(self, dats: store.DatStore, net: Net, tmp_path: Path) -> None:
-        net.fail = "Falha no download de x: rede caiu"
-        with pytest.raises(store.DatError, match="rede caiu"):
+        net.fail = "The download of x failed: network down"
+        with pytest.raises(store.DatError, match="network down"):
             dats.fetch(FBNEO)
         self._nothing_changed(tmp_path)
 
@@ -345,7 +345,7 @@ class TestFetchMame:
         self, dats: store.DatStore, net: Net, tmp_path: Path
     ) -> None:
         net.assets = self._asset()
-        net.files[self.URL] = _zip({"mame0271.xml": _listxml(), "LEIAME.txt": b"x"})
+        net.files[self.URL] = _zip({"mame0271.xml": _listxml(), "README.txt": b"x"})
         result = dats.fetch(MAME)
         assert result.status == "new" and result.path == tmp_path / "dats" / "mame" / "mame.xml"
         assert result.path.read_bytes() == _listxml()
@@ -360,14 +360,14 @@ class TestFetchMame:
 
     def test_a_zip_without_a_dat(self, dats: store.DatStore, net: Net) -> None:
         net.assets = self._asset()
-        net.files[self.URL] = _zip({"LEIAME.txt": b"x"})
-        with pytest.raises(store.DatError, match="o zip não tem .xml nem .dat"):
+        net.files[self.URL] = _zip({"README.txt": b"x"})
+        with pytest.raises(store.DatError, match="the zip has no .xml and no .dat"):
             dats.fetch(MAME)
 
     def test_a_broken_zip(self, dats: store.DatStore, net: Net) -> None:
         net.assets = self._asset()
-        net.files[self.URL] = b"nao e zip"
-        with pytest.raises(store.DatError, match="zip inválido"):
+        net.files[self.URL] = b"not a zip"
+        with pytest.raises(store.DatError, match="the zip is not valid"):
             dats.fetch(MAME)
 
     def test_an_oversized_member_is_refused(
@@ -376,17 +376,17 @@ class TestFetchMame:
         net.assets = self._asset()
         net.files[self.URL] = _zip({"mame.xml": _listxml()})
         monkeypatch.setattr(store, "MAX_UNZIPPED", 10)
-        with pytest.raises(store.DatError, match="grande demais"):
+        with pytest.raises(store.DatError, match="too large"):
             dats.fetch(MAME)
 
     def test_a_github_api_failure(
         self, dats: store.DatStore, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         def boom(loc: str, pat: Any) -> Any:
-            raise store.SourceError("limite da API")
+            raise store.SourceError("API limit")
 
         monkeypatch.setattr(store, "latest_asset", boom)
-        with pytest.raises(store.DatError, match="limite da API"):
+        with pytest.raises(store.DatError, match="API limit"):
             dats.fetch(MAME)
 
 
@@ -411,31 +411,31 @@ class TestRemote:
         net.api["https://api.github.com/repos/finalburnneo/FBNeo/contents/dats?ref=master"] = {
             "message": "x"
         }
-        with pytest.raises(store.DatError, match="resposta inesperada"):
+        with pytest.raises(store.DatError, match="unexpected answer"):
             store.list_remote(FBNEO)
 
     def test_check_reports_each_source(self, dats: store.DatStore, net: Net) -> None:
         net.api["https://api.github.com/repos/finalburnneo/FBNeo/contents/dats?ref=master"] = [
             {"name": NAME, "type": "file"},
-            {"name": "outro.dat", "type": "file"},
+            {"name": "other.dat", "type": "file"},
         ]
         row = store.check(FBNEO)
-        assert (row.ok, row.detail) == (True, "2 arquivo(s); o padrão está na lista")
+        assert (row.ok, row.detail) == (True, "2 file(s); the default is in the list")
         net.api["https://api.github.com/repos/finalburnneo/FBNeo/contents/dats?ref=master"] = [
             {"name": "z.dat", "type": "file"}
         ]
         row = store.check(FBNEO)
-        assert (row.ok, row.detail) == (False, "1 arquivo(s), mas o padrão não está na lista")
-        net.fail = "sem rede"
+        assert (row.ok, row.detail) == (False, "1 file(s), but the default is not in the list")
+        net.fail = "no network"
         row = store.check(FBNEO)
-        assert (row.ok, row.detail) == (False, "sem rede")
+        assert (row.ok, row.detail) == (False, "no network")
 
     def test_check_a_release_source(self, dats: store.DatStore, net: Net) -> None:
         net.assets = TestFetchMame()._asset()
         assert store.check(MAME) == store.CheckRow("mame", True, "mame0271lx.zip (mame0271)")
         net.assets = None
         row = store.check(MAME)
-        assert row.ok is False and "nenhum arquivo" in row.detail
+        assert row.ok is False and "no file" in row.detail
 
 
 class TestStatus:
@@ -445,17 +445,17 @@ class TestStatus:
         (row,) = dats.status()
         assert (row.source, row.name, row.state) == ("fbneo", NAME, "ok")
         assert row.dat_version == "1.0" and row.games == 2
-        (tmp_path / "dats" / "fbneo" / NAME).write_bytes(b"alterado")
-        assert dats.status()[0].state == "alterado"
+        (tmp_path / "dats" / "fbneo" / NAME).write_bytes(b"changed")
+        assert dats.status()[0].state == "changed"
         (tmp_path / "dats" / "fbneo" / NAME).unlink()
-        assert dats.status()[0].state == "ausente"
+        assert dats.status()[0].state == "missing"
 
     def test_empty(self, dats: store.DatStore) -> None:
         assert dats.status() == []
 
     def test_a_broken_lock_file_reads_as_empty(self, dats: store.DatStore, tmp_path: Path) -> None:
         (tmp_path / "dats").mkdir()
-        (tmp_path / "dats" / "dats.lock.json").write_text("{nao json", encoding="utf-8")
+        (tmp_path / "dats" / "dats.lock.json").write_text("{not json", encoding="utf-8")
         assert dats.entries() == {}  # o status diz que está ilegível (test_dats_details)
 
 
@@ -463,5 +463,5 @@ class TestRoot:
     def test_default_and_configured(self, config_factory: Any, tmp_project: Path) -> None:
         cfg = config_factory()
         assert store.dats_root(cfg) == tmp_project / "dats"
-        cfg = config_factory({"paths": {"dats_dir": str(tmp_project / "meus-dats")}})
-        assert store.dats_root(cfg) == tmp_project / "meus-dats"
+        cfg = config_factory({"paths": {"dats_dir": str(tmp_project / "my-dats")}})
+        assert store.dats_root(cfg) == tmp_project / "my-dats"

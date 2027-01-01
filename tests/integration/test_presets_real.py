@@ -35,7 +35,7 @@ def test_logo_preset_makes_the_background_transparent(tmp_path: Path, config_fac
          "-fill", "white", "-draw", "rectangle 90,45 110,55", f"png:{src}"]
     )  # fmt: skip
     out = tmp_path / "logo_t.png"
-    imaging.apply(src, out, presets.resolve("logo_transparente"), fmt="png")
+    imaging.apply(src, out, presets.resolve("transparent_logo"), fmt="png")
     info = imaging.identify(out)
     assert (info.width, info.height) == (101, 41)  # margem branca cortada
 
@@ -76,23 +76,23 @@ def test_only_the_background_becomes_transparent(
 def test_a_white_logo_without_background_stays_whole(tmp_path: Path, config_factory: Any) -> None:
     """Visto com a arte do box3d: o logo branco sumia inteiro."""
     config_factory()
-    src, out = tmp_path / "branco.png", tmp_path / "o.png"
+    src, out = tmp_path / "white.png", tmp_path / "o.png"
     imaging.run_magick(
         ["-size", "200x80", "xc:none", "-fill", "white", "-draw", "rectangle 20,20 179,59",
          f"png:{src}"]
     )  # fmt: skip
-    imaging.apply(src, out, presets.resolve("logo_transparente"), fmt="png")
+    imaging.apply(src, out, presets.resolve("transparent_logo"), fmt="png")
     assert _ask(out, "%w %h %[opaque]") == "160 40 True"
 
 
-@pytest.mark.parametrize("preset", ["logo_transparente", "scan_antigo", "normalizar_logo"])
+@pytest.mark.parametrize("preset", ["transparent_logo", "old_scan", "normalize_logo"])
 @pytest.mark.parametrize("color", ["white", "navy", "none"])
 def test_a_plain_picture_is_refused(
     tmp_path: Path, config_factory: Any, preset: str, color: str
 ) -> None:
     """O corte da margem de uma imagem de uma cor só deixava 1 pixel vazio."""
     config_factory()
-    src = tmp_path / "lisa.png"
+    src = tmp_path / "plain.png"
     imaging.run_magick(["-size", "200x80", f"xc:{color}", f"png:{src}"])
     with pytest.raises(imaging.NothingLeftError):
         imaging.apply(src, tmp_path / "o.png", presets.resolve(preset), fmt="png")
@@ -131,7 +131,7 @@ def test_step_saves_the_transparent_logo_where_it_can_be_transparent(
     _red_circle(folder / f"a.{ext}")
     config_factory(
         {"paths": {"images": str(tmp_path / "imgs")},
-         "imaging": {"apply": {"preset": "logo_transparente"}}}
+         "imaging": {"apply": {"preset": "transparent_logo"}}}
     )  # fmt: skip
     step = ImagePresets()
     step.run()
@@ -173,10 +173,10 @@ def _damaged(tmp_path: Path) -> dict[str, Path]:
 @pytest.mark.parametrize(
     ("preset", "damage", "must_reach"),
     [
-        ("capa_desbotada", "faded", 0.02),  # erro de 0,088 → abaixo de 0,02
-        ("jpeg_ruim", "noisy", 0.03),  # 0,044 → abaixo de 0,03
-        ("jpeg_ruim", "jpeg", 0.039),  # 0,040 → abaixo de 0,039
-        ("scan_antigo", "scan", 0.07),  # 0,11 → abaixo de 0,07
+        ("faded_cover", "faded", 0.02),  # erro de 0,088 → abaixo de 0,02
+        ("bad_jpeg", "noisy", 0.03),  # 0,044 → abaixo de 0,03
+        ("bad_jpeg", "jpeg", 0.039),  # 0,040 → abaixo de 0,039
+        ("old_scan", "scan", 0.07),  # 0,11 → abaixo de 0,07
     ],
 )
 def test_restoration_gets_closer_to_the_clean_image(
@@ -205,7 +205,7 @@ def test_jpeg_preset_helps_a_picture_with_detail(
          "-auto-level", "-posterize", "4", "-blur", "0x0.5", f"png:{clean}"]
     )  # fmt: skip
     imaging.run_magick([str(clean), "-quality", quality, str(bad)])
-    imaging.apply(bad, out, presets.resolve("jpeg_ruim"), fmt="png")
+    imaging.apply(bad, out, presets.resolve("bad_jpeg"), fmt="png")
     assert imaging.rmse(clean, out) < imaging.rmse(clean, bad)
 
 
@@ -214,7 +214,7 @@ def test_faded_preset_changes_a_good_cover_little(tmp_path: Path, config_factory
     config_factory()
     clean, out = tmp_path / "c.png", tmp_path / "o.png"
     imaging.run_magick(["-size", "300x300", "gradient:", f"png:{clean}"])
-    imaging.apply(clean, out, presets.resolve("capa_desbotada"), fmt="png")
+    imaging.apply(clean, out, presets.resolve("faded_cover"), fmt="png")
     assert imaging.rmse(clean, out) < 0.001
 
 

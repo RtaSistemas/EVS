@@ -94,18 +94,18 @@ _TEXT = ("dat_version", "fetched_at")
 def _entry_problem(entry: object) -> str | None:
     """O que impede de usar uma linha do registro (None: a linha serve)."""
     if not isinstance(entry, dict):
-        return "não é um registro"
+        return "it is not a record"
     for key in _REQUIRED:
         if not isinstance(entry.get(key), str):
-            return f"falta {key}"
+            return f"{key} is missing"
     rel = Path(entry["path"])
     if not entry["path"] or rel.is_absolute() or ".." in rel.parts:
-        return "caminho fora da pasta dos DATs"
+        return "the path is not in the folder of the DATs"
     if "games" in entry and type(entry["games"]) is not int:  # bool não é número de jogos
-        return "games não é um número"
+        return "games is not a number"
     for key in _TEXT:
         if key in entry and not isinstance(entry[key], str):
-            return f"{key} não é texto"
+            return f"{key} is not text"
     return None
 
 
@@ -133,7 +133,8 @@ def _valid_name(name: str) -> str:
         or not name.lower().endswith(_DAT_SUFFIXES)
     ):
         raise DatError(
-            f"nome inválido: {name!r} (letras, números, espaço e ()[].,'&+_-!~; termina em .dat ou .xml)"
+            f"this name is not valid: {name!r} (letters, numbers, space, and ()[].,'&+_-!~; "
+            "it ends in .dat or .xml)"
         )
     return name
 
@@ -164,7 +165,7 @@ def list_remote(source: DatSource) -> list[str]:
     except SourceError as exc:
         raise DatError(str(exc)) from exc
     if not isinstance(listing, list):
-        raise DatError(f"resposta inesperada da API do GitHub para {source.location}")
+        raise DatError(f"unexpected answer from the GitHub API for {source.location}")
     names = [str(e["name"]) for e in listing if _is_dat_file(e)]
     return sorted(names, key=str.casefold)
 
@@ -178,15 +179,13 @@ def check(source: DatSource) -> CheckRow:
     if source.kind == "release-asset":
         found = _latest(source)
         if found is None:
-            return CheckRow(
-                source.id, False, f"nenhum arquivo como {source.asset} nas últimas releases"
-            )
+            return CheckRow(source.id, False, f"no file like {source.asset} in the latest releases")
         return CheckRow(source.id, True, f"{names[0]} ({found[0].get('tag_name')})")
     if not source.default_names:
-        return CheckRow(source.id, True, f"{len(names)} arquivo(s)")
+        return CheckRow(source.id, True, f"{len(names)} file(s)")
     if all(n in names for n in source.default_names):
-        return CheckRow(source.id, True, f"{len(names)} arquivo(s); o padrão está na lista")
-    return CheckRow(source.id, False, f"{len(names)} arquivo(s), mas o padrão não está na lista")
+        return CheckRow(source.id, True, f"{len(names)} file(s); the default is in the list")
+    return CheckRow(source.id, False, (f"{len(names)} file(s), but the default is not in the list"))
 
 
 def _latest(source: DatSource) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -222,8 +221,8 @@ class DatStore:
         """O registro para atualizar; um lock que existe mas não se lê é recusado."""
         if self.unreadable():
             raise DatError(
-                f"{self.lock_path} está ilegível; conserte ou apague o arquivo antes de "
-                "baixar de novo."
+                f"cannot read {self.lock_path}; repair or delete the file before you download "
+                "again."
             )
         return self.entries()
 
@@ -247,25 +246,25 @@ class DatStore:
         """Cada DAT registrado: o arquivo está igual (ok), mudou (alterado) ou sumiu (ausente)?"""
         if self.unreadable():
             detail = (
-                f"{self.lock_path} está ilegível: não sei o que foi baixado. Conserte ou apague "
-                "o arquivo e baixe de novo; os DATs que estão na pasta não são apagados."
+                f"cannot read {self.lock_path}: the downloaded files are not known. Repair or "
+                "delete the file and download again; the DATs in the folder are not deleted."
             )
-            return [StatusRow("?", LOCK_FILE, "ilegível", "", 0, "", self.lock_path, detail)]
+            return [StatusRow("?", LOCK_FILE, "unreadable", "", 0, "", self.lock_path, detail)]
         rows = []
         for key, entry in self.entries().items():
             problem = _entry_problem(entry)
             if problem is not None:
                 detail = (
-                    f"registro inválido em {LOCK_FILE} ({problem}); baixe de novo com: "
+                    f"a record in {LOCK_FILE} is not valid ({problem}); download again with: "
                     "emupipeline dats fetch"
                 )
-                rows.append(StatusRow("?", key, "inválido", "", 0, "", self.lock_path, detail))
+                rows.append(StatusRow("?", key, "not valid", "", 0, "", self.lock_path, detail))
                 continue
             path = self.root / entry["path"]
             if not path.is_file():
-                state = "ausente"
+                state = "missing"
             else:
-                state = "ok" if file_sha256(path) == entry["sha256"] else "alterado"
+                state = "ok" if file_sha256(path) == entry["sha256"] else "changed"
             rows.append(
                 StatusRow(
                     source=entry["source"],
@@ -320,8 +319,8 @@ class DatStore:
             found = _latest(source)
             if found is None:
                 raise DatError(
-                    f"nenhum arquivo como {source.asset} nas últimas releases de "
-                    f"{source.location}; confira com: emupipeline dats check"
+                    f"no file like {source.asset} in the latest releases of "
+                    f"{source.location}; check with: emupipeline dats check"
                 )
             release, asset = found
             match = re.compile(source.asset).search(asset["name"])
@@ -336,7 +335,7 @@ class DatStore:
         )
         if name is None and not chosen:
             raise DatError(
-                f"informe o nome do DAT de {source.id} (veja: emupipeline dats list {source.id})"
+                f"give the name of the DAT of {source.id} (see: emupipeline dats list {source.id})"
             )
         _valid_name(chosen)
         folder = f"{source.folder}/" if source.folder else ""
@@ -356,9 +355,9 @@ class DatStore:
                     None,
                 )
                 if member is None:
-                    raise DatError("o zip não tem .xml nem .dat")
+                    raise DatError("the zip has no .xml and no .dat")
                 if member.file_size > MAX_UNZIPPED:
-                    raise DatError("o arquivo dentro do zip é grande demais para um DAT")
+                    raise DatError("the file in the zip is too large for a DAT")
                 space.require(self.root, member.file_size)  # antes de descompactar
                 out = into / "member"  # pragma: no mutate — o nome do temporário não aparece  # fmt: skip
                 # O zipfile não lê além do tamanho declarado (e confere o CRC): o limite
@@ -366,7 +365,7 @@ class DatStore:
                 with zf.open(member) as src, out.open("wb") as dst:
                     shutil.copyfileobj(src, dst, 1024 * 1024)  # pragma: no mutate — tamanho do pedaço  # fmt: skip
         except zipfile.BadZipFile as exc:
-            raise DatError(f"zip inválido: {exc}") from exc
+            raise DatError(f"the zip is not valid: {exc}") from exc
         return out, stem + Path(member.filename).suffix.lower()
 
     def _validate(self, payload: Path, name: str) -> tuple[int, Any]:
@@ -374,13 +373,13 @@ class DatStore:
         try:
             root = next(ET.iterparse(payload, events=("start",)))[1].tag  # noqa: S314 — XML baixado, só lê a raiz; expat não resolve entidades externas
             if root not in _ROOTS:
-                raise DatError(f"{name}: não é um DAT válido (a raiz é <{root}>)")
+                raise DatError(f"{name}: not a valid DAT (the root is <{root}>)")
             games = sum(1 for _ in iter_dat(payload))
             header = read_header(payload)
         except (ET.ParseError, DatParseError, StopIteration) as exc:
-            raise DatError(f"{name}: não é um DAT válido ({exc})") from exc
+            raise DatError(f"{name}: not a valid DAT ({exc})") from exc
         if games == 0:
-            raise DatError(f"{name}: o DAT não tem nenhum jogo")
+            raise DatError(f"{name}: the DAT has no games")
         return games, header
 
     def _store(  # noqa: PLR0913 — os campos do registro; um objeto só os trocaria de lugar

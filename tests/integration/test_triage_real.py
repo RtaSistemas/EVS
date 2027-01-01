@@ -42,54 +42,54 @@ CLEAR = ["-size", "800x600", "xc:none", "-fill", "white", "-draw"]
 
 # nome → (comando para gerar, classes esperadas)
 LABELS: dict[str, tuple[list[str], str]] = {
-    "nitida.png": (["-size", "800x600", "xc:white", *SHAPES], ""),
-    "nitida_metade.png": (["-size", "800x600", "xc:white", *SHAPES, "-resize", "50%"], "small"),
-    "borrada.png": (["-size", "800x600", "xc:white", *SHAPES, "-blur", "0x12"], "blurry"),
+    "sharp.png": (["-size", "800x600", "xc:white", *SHAPES], ""),
+    "sharp_half.png": (["-size", "800x600", "xc:white", *SHAPES, "-resize", "50%"], "small"),
+    "blurred.png": (["-size", "800x600", "xc:white", *SHAPES, "-blur", "0x12"], "blurry"),
     "degrade.png": (["-size", "800x600", "gradient:navy-orange"], "blurry"),
-    "vazia.png": (["-size", "800x600", "xc:gray50"], "blank"),
+    "blank.png": (["-size", "800x600", "xc:gray50"], "blank"),
     "sprite.png": (SPRITE, "pixel_art small"),
     "sprite_20x.png": ([*SPRITE, "-scale", "2000%"], "pixel_art"),
     # Casos reais que saíam errados (step image_triage com as artes do box3d, docs/EVIDENCE.md):
-    "capa.png": (COVER, ""),
-    "capa_borrada.png": ([*COVER, "-blur", "0x6"], "blurry"),  # a nitidez antiga dizia que não
-    "capa_ampliada.png": ([*COVER, "-resize", "12%", "-resize", "800x600!"], "blurry"),
-    "capa_cinza.png": ([*COVER, "-colorspace", "gray", "-depth", "8"], ""),  # era pixel art
-    "capa_256.png": ([*COVER, "-colors", "256"], ""),  # era pixel art
-    "logo_branco.png": ([*CLEAR, "rectangle 100,200 700,400"], ""),
-    "marca_esquerda.png": ([*CLEAR, "rectangle 40,40 160,120"], ""),
-    "marca_direita.png": ([*CLEAR, "circle 700,500 740,540"], ""),
-    "transparente.png": (["-size", "800x600", "xc:none"], "blank"),
+    "cover.png": (COVER, ""),
+    "cover_blurred.png": ([*COVER, "-blur", "0x6"], "blurry"),  # a nitidez antiga dizia que não
+    "cover_enlarged.png": ([*COVER, "-resize", "12%", "-resize", "800x600!"], "blurry"),
+    "cover_gray.png": ([*COVER, "-colorspace", "gray", "-depth", "8"], ""),  # era pixel art
+    "cover_256.png": ([*COVER, "-colors", "256"], ""),  # era pixel art
+    "logo_white.png": ([*CLEAR, "rectangle 100,200 700,400"], ""),
+    "mark_left.png": ([*CLEAR, "rectangle 40,40 160,120"], ""),
+    "mark_right.png": ([*CLEAR, "circle 700,500 740,540"], ""),
+    "transparent.png": (["-size", "800x600", "xc:none"], "blank"),
 }
 
 
 def test_calibration_set(tmp_project: Path, config_factory: Any) -> None:
-    folder = tmp_project / "calibracao"
+    folder = tmp_project / "calibration"
     folder.mkdir()
     config_factory({"paths": {"images": str(folder)}})
     for name, (cmd, _) in LABELS.items():
         r = imaging.run_magick([*cmd, f"png:{folder / name}"])
         assert r.returncode == 0, r.stderr
 
-    whole = (folder / "capa.png").read_bytes()
-    (folder / "cortada.png").write_bytes(whole[: len(whole) // 2])
+    whole = (folder / "cover.png").read_bytes()
+    (folder / "cut.png").write_bytes(whole[: len(whole) // 2])
 
     from emupipeline.steps.step_triage import ImageTriage
 
     ImageTriage().run()
 
-    (report,) = (tmp_project / "output" / "reports").glob("triagem-*.csv")
-    rows = {Path(r["arquivo"]).name: r for r in csv.DictReader(report.open(encoding="utf-8"))}
+    (report,) = (tmp_project / "output" / "reports").glob("triage-*.csv")
+    rows = {Path(r["file"]).name: r for r in csv.DictReader(report.open(encoding="utf-8"))}
     got = {name: rows[name]["classes"] for name in rows}
     assert got == {**{name: expected for name, (_, expected) in LABELS.items()},
-                   "cortada.png": "broken"}  # fmt: skip
-    # A mesma imagem em outro tamanho, em cinza ou com menos cores é duplicata; formas
+                   "cut.png": "broken"}  # fmt: skip
+    # A mesma imagem em other size, em cinza ou com menos cores é duplicata; formas
     # diferentes em fundo transparente não são (64 moldes do box3d formavam um grupo só).
     groups: dict[str, set[str]] = {}
     for name, row in rows.items():
-        groups.setdefault(row["grupo_duplicado"], set()).add(name)
+        groups.setdefault(row["duplicate_group"], set()).add(name)
     alone = groups.pop("")
-    assert {"marca_esquerda.png", "marca_direita.png", "logo_branco.png", "vazia.png",
-            "transparente.png", "degrade.png"} <= alone  # fmt: skip
-    assert any({"nitida.png", "nitida_metade.png"} <= g for g in groups.values())
-    assert any({"capa.png", "capa_256.png"} <= g for g in groups.values())
+    assert {"mark_left.png", "mark_right.png", "logo_white.png", "blank.png",
+            "transparent.png", "degrade.png"} <= alone  # fmt: skip
+    assert any({"sharp.png", "sharp_half.png"} <= g for g in groups.values())
+    assert any({"cover.png", "cover_256.png"} <= g for g in groups.values())
     assert {"sprite.png", "sprite_20x.png"} in groups.values()

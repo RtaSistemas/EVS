@@ -25,28 +25,28 @@ class ImageNormalize(PresetStep):
     applied, known, action = "normalized", "up_to_date", "normalize"
     meta = StepMeta(
         id="image_normalize",
-        label="Normalizar imagens para a tela",
-        group="Imagens",
-        description="Capas, logos e telas no tamanho da tela (1920x1080).",
+        label="Normalize pictures",
+        group="Pictures",
+        description="Covers, logos, and screenshots in the size of the screen (1920x1080).",
         pipeline_order=999,
         destructive=True,
         needs=("paths.images",),
         position=58,
         after=(
-            After("organize_images", "as imagens novas só entram na biblioteca nesse step"),
-            After("upscale_images", "ampliar depois desfaz o tamanho da tela"),
-            After("image_presets", "o preset muda o tamanho que a normalização acertou"),
+            After("organize_images", "the new pictures go into the library only in that step"),
+            After("upscale_images", "an enlargement after this step undoes the screen size"),
+            After("image_presets", "the preset changes the size that the normalization set"),
         ),
     )
     default_stat_labels = {
-        "normalized": "normalizadas",
-        "up_to_date": "já normalizadas",
-        "already_right": "já estavam no tamanho (não tocadas)",
-        "no_profile": "sem perfil (não tocadas)",
+        "normalized": "normalized",
+        "up_to_date": "normalized already",
+        "already_right": "had the correct size (not changed)",
+        "no_profile": "no profile (not changed)",
     }
     default_skip_hints = {
-        "no_profile": "só pastas com estes nomes: covers, marquees, screenshots… "
-        "(a lista está em imaging.normalize.profiles)",
+        "no_profile": "only folders with these names: covers, marquees, screenshots… (the "
+        "list is in imaging.normalize.profiles)",
     }
 
     def __init__(
@@ -64,20 +64,20 @@ class ImageNormalize(PresetStep):
         if not self.require_tools():  # D13: sem a ferramenta, para aqui (todo modo)
             return
         folder = self._resolve_dir(
-            self.config.get("paths", "images"), "Pasta de imagens (paths.images)"
+            self.config.get("paths", "images"), "Folder of pictures (paths.images)"
         )
         if folder is None:
             return
         self._src = folder.resolve()
         for media, name in self._profiles.items():
             chain = presets.resolve(name)
-            key = done.settings_key({"preset": name, "args": chain.args()})
+            key = done.settings_key({"preset": presets.done_name(name), "args": chain.args()})
             self._chains[media] = Recipe(name, chain, key)
         files = self.scan(self._src, extensions=EXTS)
         files = self.unique_outputs(files, self._dest_of)  # mario.jpg e mario.png → mario.png
         self.remove_leftovers(files)
         self.announce_space(files)
-        self.logger.info(f"Normalizar: {len(files)} imagem(ns), no lugar")
+        self.logger.info(f"Normalize: {len(files)} picture(s), in place")
         self.run_parallel(files)
 
     def _profile(self, file_path: Path) -> Recipe | None:

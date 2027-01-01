@@ -21,9 +21,10 @@ PY = sys.executable
 class TestRun:
     def test_captures_text_and_code(self) -> None:
         r = ex.run(
-            [PY, "-c", "import sys; print('oi'); sys.stderr.write('erro'); sys.exit(3)"], timeout=30
+            [PY, "-c", "import sys; print('hi'); sys.stderr.write('error'); sys.exit(3)"],
+            timeout=30,
         )
-        assert (r.returncode, r.stdout.strip(), r.stderr) == (3, "oi", "erro")
+        assert (r.returncode, r.stdout.strip(), r.stderr) == (3, "hi", "error")
 
     def test_bytes_mode(self) -> None:
         r = ex.run(
@@ -42,11 +43,11 @@ class TestRun:
         assert (cwd, value) == (str(tmp_path), "42")
 
     def test_env_is_added_to_the_current_environment(self, monkeypatch) -> None:
-        monkeypatch.setenv("EVS_KEEP", "sim")
+        monkeypatch.setenv("EVS_KEEP", "yes")
         r = ex.run(
             [PY, "-c", "import os; print(os.environ['EVS_KEEP'])"], timeout=30, env={"EVS_X": "1"}
         )
-        assert r.stdout.strip() == "sim"
+        assert r.stdout.strip() == "yes"
 
     def test_timeout_raises_and_kills(self) -> None:
         with pytest.raises(subprocess.TimeoutExpired):
@@ -54,7 +55,7 @@ class TestRun:
 
     def test_missing_program_raises_oserror(self) -> None:
         with pytest.raises(OSError):
-            ex.run(["/nao/existe/programa"], timeout=5)
+            ex.run(["/does/not/exist/program"], timeout=5)
 
     def test_command_is_logged_at_debug(self, caplog) -> None:
         logger = logging.getLogger("emupipeline.exec")
@@ -128,7 +129,7 @@ def test_stopped_by_the_user(code: int, yes: bool) -> None:
 class TestSpawn:
     def test_detached_and_not_waited(self) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen") as popen:
-            ex.spawn(["xdg-open", "pasta"])
+            ex.spawn(["xdg-open", "folder"])
         kwargs = popen.call_args.kwargs
         assert kwargs["start_new_session"] is True
         assert kwargs["stdin"] is subprocess.DEVNULL
@@ -146,7 +147,7 @@ class TestMutationGaps:
         ("call", "expected"),
         [
             (lambda: ex.run([PY, "-c", "pass"], timeout=30), f"exec: {PY} -c pass"),
-            (lambda: ex.spawn([PY, "-c", "pass"]), f"exec (solto): {PY} -c pass"),
+            (lambda: ex.spawn([PY, "-c", "pass"]), f"exec (spawn): {PY} -c pass"),
         ],
     )
     def test_log_line(self, caplog: pytest.LogCaptureFixture, call: Any, expected: str) -> None:
@@ -158,5 +159,5 @@ class TestMutationGaps:
 
     def test_spawn_silences_stderr(self) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen") as popen:
-            ex.spawn(["xdg-open", "pasta"])
+            ex.spawn(["xdg-open", "folder"])
         assert popen.call_args.kwargs["stderr"] is subprocess.DEVNULL

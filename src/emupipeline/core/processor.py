@@ -190,7 +190,7 @@ class BaseProcessor(ABC):
 
     def run(self, **kwargs: Any) -> None:
         """Entry point do step — subclasses podem sobrescrever."""
-        raise NotImplementedError(f"{self.__class__.__name__} deve implementar run()")
+        raise NotImplementedError(f"{self.__class__.__name__} must implement run()")
 
     # ------------------------------------------------------------------
     # Stats thread-safe
@@ -336,7 +336,7 @@ class BaseProcessor(ABC):
         outs = list(dests)
         folders = sorted({f.parent for f in files})
         if n := sum(remove_stale_partials(d, legacy_dests=outs) for d in folders):
-            self.logger.info(f"{n} temporário(s) antigo(s) de execuções interrompidas removido(s).")
+            self.logger.info(f"Removed {n} old temporary file(s) of runs that were interrupted.")
 
     def announce_space(self, files: list[Path]) -> None:
         """
@@ -349,14 +349,14 @@ class BaseProcessor(ABC):
         for need, where in space.estimate(files, self.space_factor).values():
             free = space.free_bytes(where)
             line = (
-                f"Espaço: a execução real grava até {human_size(need)} em {where} "
-                f"({human_size(free)} livres; o que já foi feito antes não conta)"
+                f"Disk space: the real run writes up to {human_size(need)} in {where} "
+                f"({human_size(free)} free; files that are already done do not count)"
             )
             if free - need < space.RESERVE:
                 self.logger.warning(
-                    f"{line}. Pode parar por falta de espaço (reserva de "
-                    f"{human_size(space.RESERVE)}): apague originais antigos "
-                    "(emupipeline trash purge) ou libere espaço."
+                    f"{line}. The run can stop because the disk is full (reserve of "
+                    f"{human_size(space.RESERVE)}): delete old kept files (emupipeline trash "
+                    "purge) or make disk space free."
                 )
             else:
                 self.logger.info(line)
@@ -480,10 +480,10 @@ class BaseProcessor(ABC):
     ) -> list[Path]:
         directory = Path(directory).resolve()
         if not directory.exists():
-            self.logger.error(f"Diretório não existe: {directory}")
+            self.logger.error(f"The folder does not exist: {directory}")
             return []
 
-        self.logger.info(f"Escaneando: {directory}")
+        self.logger.info(f"Reading the folder: {directory}")
         files: list[Path] = []
         ignored: Counter[str] = Counter()
         folders: list[Path] = []
@@ -497,11 +497,11 @@ class BaseProcessor(ABC):
             elif extensions is None or p.suffix.lower() in extensions:
                 files.append(p)
             else:
-                ignored[p.suffix.lower() or "sem extensão"] += 1
+                ignored[p.suffix.lower() or "no extension"] += 1
 
-        self.logger.info(f"Encontrados {len(files)} arquivo(s).")
+        self.logger.info(f"Found {len(files)} file(s).")
         self._note_ignored(directory, ignored, folders)
-        self._note_names("Links quebrados, não lidos", broken)
+        self._note_names("Broken links, not read", broken)
         if not files:  # sem arquivos não há resumo: diz já
             self._log_notes(logging.WARNING)
         return files
@@ -510,28 +510,30 @@ class BaseProcessor(ABC):
         """Guarda para o resumo os formatos e as pastas que a varredura deixou de fora."""
         if ignored:
             kinds = ", ".join(f"{n} {ext}" for ext, n in sorted(ignored.items(), key=_kind_order))
-            self.notes.append(f"Não lidos por este step: {kinds}")
+            self.notes.append(f"Not read by this step: {kinds}")
         told = []
         for folder in folders:
             if folder.name in RUN_PARENTS:  # originais guardados: não são da biblioteca
                 continue
             if folder.name.startswith("."):
-                why = "oculta"
+                why = "hidden"
             elif folder.is_symlink():
                 why = "link"
             elif not os.access(folder, os.R_OK | os.X_OK):
-                why = "sem permissão de leitura"
+                why = "no permission to read"
             else:
-                why = "abaixo de scan.max_depth"
+                why = "below scan.max_depth"
             told.append(f"{folder.relative_to(root)} ({why})")
         if told:
-            more = f" e mais {len(told) - _MAX_FOLDERS}" if len(told) > _MAX_FOLDERS else ""
-            self.notes.append(f"Pastas não lidas: {', '.join(sorted(told)[:_MAX_FOLDERS])}{more}")
+            more = f" and {len(told) - _MAX_FOLDERS} more" if len(told) > _MAX_FOLDERS else ""
+            self.notes.append(
+                f"Folders that were not read: {', '.join(sorted(told)[:_MAX_FOLDERS])}{more}"
+            )
 
     def _note_names(self, what: str, names: list[str]) -> None:
         """Guarda para o resumo os primeiros nomes de uma lista (vazia: nada)."""
         if names:
-            more = f" e mais {len(names) - _MAX_NAMES}" if len(names) > _MAX_NAMES else ""
+            more = f" and {len(names) - _MAX_NAMES} more" if len(names) > _MAX_NAMES else ""
             self.notes.append(f"{what}: {'; '.join(names[:_MAX_NAMES])}{more}")
 
     def _log_notes(self, level: int = logging.INFO) -> None:
@@ -556,8 +558,8 @@ class BaseProcessor(ABC):
                 if other != chosen:
                     skipped.add(other)
                     self.logger.warning(
-                        f"{other.name}: {chosen.name} também vira {dest.name}; pulei este "
-                        "(renomeie um dos dois)."
+                        f"{other.name}: {chosen.name} also becomes {dest.name}; this file was "
+                        "skipped (change the name of one of the two)."
                     )
                     self.update_stat("skipped_collision")
         return [p for p in files if p not in skipped]
@@ -583,12 +585,12 @@ class BaseProcessor(ABC):
         informados por `note()` e grava o relatório por arquivo.
         """
         if not files:
-            self.logger.warning("Nenhum arquivo para processar.")
+            self.logger.warning("There are no files to process.")
             return
 
         n_threads = threads or self.threads
         total = len(files)
-        self.logger.info(f"Processando {total} arquivo(s) com {n_threads} worker(s).")
+        self.logger.info(f"Processing {total} file(s) with {n_threads} worker(s).")
         self._metrics = StepMetrics(step_name=self.name, files_total=total)
         tracker = self.begin_files(total)
 
@@ -667,7 +669,7 @@ class BaseProcessor(ABC):
             full = space.disk_full(exc)
             if full:  # o próximo falharia igual: o lote para
                 self._stop_for_space(full)
-            self.logger.error(f"Erro em {file_path.name}: {full or exc}", exc_info=not full)
+            self.logger.error(f"Error in {file_path.name}: {full or exc}", exc_info=not full)
             _file_note.info.setdefault("detail", f"{type(exc).__name__}: {exc}")
             status = "error"
         info: dict[str, Any] = _file_note.info
@@ -786,9 +788,9 @@ class BaseProcessor(ABC):
             left = (self._tracker.total if self._tracker is not None else 0) - done
             if self.aborted_no_space is not None:
                 self.logger.error(
-                    f"Parou por falta de espaço: {tripped}. {left} arquivo(s) não foram "
-                    "processados. Apague originais antigos (emupipeline trash purge) ou "
-                    "libere espaço e rode de novo."
+                    f"Stopped because the disk is full: {tripped}. {left} file(s) were not "
+                    "processed. Delete old kept files (emupipeline trash purge) or make disk "
+                    "space free, then run again."
                 )
                 if self._metrics is not None:
                     self._metrics.extra["aborted_no_space"] = True
@@ -798,14 +800,11 @@ class BaseProcessor(ABC):
                 tracker = self._tracker
                 errors = tracker.errors if tracker is not None else 0
                 attempted = tracker.attempted if tracker is not None else 0
-                not_started = (
-                    f"{left} arquivo(s) não começaram"
-                    if left
-                    else "nenhum arquivo ficou sem começar"
-                )
+                not_started = f"{left} file(s) did not start" if left else "all files started"
                 self.logger.error(
-                    f"aborted_by_breaker: parou depois de {tripped}. No fim: {errors} erro(s) em "
-                    f"{attempted} arquivo(s) tentados; {not_started} (ajuste em safety.breaker)."
+                    f"aborted_by_breaker: stopped after {tripped}. At the end: {errors} "
+                    f"error(s) in {attempted} file(s) tried; {not_started} (change this in "
+                    "safety.breaker)."
                 )
                 if self._metrics is not None:
                     self._metrics.extra["aborted_by_breaker"] = True
@@ -815,8 +814,8 @@ class BaseProcessor(ABC):
             if left > 0:
                 self.stopped_by_cancel = True
                 self.logger.warning(
-                    f"Cancelado: {done} de {self._tracker.total} arquivo(s) terminaram; "
-                    f"{left} arquivo(s) não começaram (os prontos ficam como estão)."
+                    f"Cancelled: {done} of {self._tracker.total} file(s) are done; {left} "
+                    "file(s) did not start (the files that are done stay as they are)."
                 )
                 if self._metrics is not None:
                     self._metrics.extra["cancelled"] = True
@@ -854,7 +853,7 @@ class BaseProcessor(ABC):
             write_file_report(path, records, self.stat_labels)
             self.last_file_report = path
         except OSError as exc:
-            self.logger.warning(f"Não foi possível gravar o relatório {path}: {exc}")
+            self.logger.warning(f"Cannot write the report {path}: {exc}")
 
     def _log_skips(self, stats: dict[str, int]) -> None:
         """Por que arquivos foram pulados e o que muda isso; avisa se nada foi feito."""
@@ -866,15 +865,15 @@ class BaseProcessor(ABC):
         if not statuses or not all(map(is_skip, statuses)):
             return
         if statuses <= _ALREADY_FINE:
-            self.logger.info(f"Nada a fazer: os {total} arquivo(s) já estavam prontos.")
+            self.logger.info(f"Nothing to do: the {total} file(s) were ready already.")
         elif "skipped_no_space" not in statuses:  # a falta de espaço já foi dita como erro
             self.logger.warning(
-                f"Nada foi feito: os {total} arquivo(s) foram pulados (motivos acima)."
+                f"Nothing was done: the {total} file(s) were skipped (see the reasons above)."
             )
 
     def _log_summary(self, elapsed: float) -> None:
         stats = self.get_stats()
-        self.logger.info(f"--- {self.name} concluído em {human_duration(elapsed)} ---")
+        self.logger.info(f"--- {self.name} completed in {human_duration(elapsed)} ---")
         rows = [(self.stat_label(k), v) for k, v in sorted(stats.items()) if k not in SIZE_KEYS]
         width = max((len(label) for label, _ in rows), default=0)
         for label, v in rows:
@@ -886,11 +885,11 @@ class BaseProcessor(ABC):
             self.logger.info(f"  {saved}")
         if self.trashed_bytes:
             self.logger.info(
-                f"  Originais guardados em .emupipeline-original: "
-                f"{human_size(self.trashed_bytes)}. O espaço só volta com emupipeline trash purge."
+                f"  Kept files in .emupipeline-original: {human_size(self.trashed_bytes)}. "
+                "Only emupipeline trash purge makes this space free."
             )
         if self.last_file_report is not None:
-            self.logger.info(f"  Relatório por arquivo: {self.last_file_report}")
+            self.logger.info(f"  Report for each file: {self.last_file_report}")
 
     # ------------------------------------------------------------------
     # Helpers de ExecutionMode — eliminam boilerplate nos steps
@@ -908,20 +907,20 @@ class BaseProcessor(ABC):
     def audit(self) -> AuditReport:
         """AuditReport injetado. Use só depois de `_require_audit()` devolver True."""
         if self._audit is None:
-            raise RuntimeError("AUDIT mode requer AuditReport injetado")
+            raise RuntimeError("AUDIT mode needs an AuditReport")
         return self._audit
 
     @property
     def dat(self) -> DatMaster:
         """DatMaster em uso. Use só depois de `_resolve_dat()` devolver True."""
         if self._dat is None:
-            raise RuntimeError("DatMaster não fornecido")
+            raise RuntimeError("DatMaster was not given")
         return self._dat
 
     def _require_audit(self) -> bool:
         """Retorna False (com log de erro) se _audit não foi injetado."""
         if self._audit is None:
-            self.logger.error("AUDIT mode requer AuditReport injetado no construtor.")
+            self.logger.error("AUDIT mode needs an AuditReport in the constructor.")
             return False
         return True
 
@@ -937,14 +936,14 @@ class BaseProcessor(ABC):
     # Helpers de validação de entrada
     # ------------------------------------------------------------------
 
-    def _resolve_dir(self, path: Any, label: str = "Diretório") -> Path | None:
+    def _resolve_dir(self, path: Any, label: str = "Folder") -> Path | None:
         """Retorna Path resolvido se existir; loga erro e retorna None caso contrário."""
         if not path:
-            self.logger.error(f"{label} não configurado.")
+            self.logger.error(f"{label} is not configured.")
             return None
         p = Path(str(path))
         if not p.exists():
-            self.logger.error(f"{label} não encontrado: {p}")
+            self.logger.error(f"Cannot find {label}: {p}")
             return None
         return p
 
@@ -952,7 +951,7 @@ class BaseProcessor(ABC):
         """Mescla 'dat' com self._dat; retorna True se disponível, False caso contrário."""
         self._dat = dat or self._dat
         if self._dat is None:
-            self.logger.error("DatMaster não fornecido.")
+            self.logger.error("DatMaster was not given.")
             return False
         return True
 
@@ -983,8 +982,8 @@ class BaseProcessor(ABC):
                 # Há programa que escreve o erro na saída normal (igir).
                 reason = result.stderr if result.stderr.strip() else result.stdout or ""
                 self.logger.error(
-                    f"Comando falhou (código {result.returncode}) em {src_name}:\n"
-                    f"{reason.rstrip()[-stderr_tail:]}"
+                    f"The command failed (code {result.returncode}) on "
+                    f"{src_name}:\n{reason.rstrip()[-stderr_tail:]}"
                 )
                 if dest and dest.exists():
                     dest.unlink()
@@ -992,19 +991,18 @@ class BaseProcessor(ABC):
                 self.logger.error(
                     f"{src_name}: {exceeded(round((timeout or 0) / 60), limit_key)}"
                     if limit_key
-                    else f"Timeout ao processar: {src_name}"
+                    else f"Timeout on: {src_name}"
                 )
                 if dest and dest.exists():
                     dest.unlink()
             except FileNotFoundError as exc:
-                self.logger.error(f"Binário não encontrado: {exc}")
+                self.logger.error(f"Cannot find the program: {exc}")
                 return False  # falha permanente — sem retry
 
             if attempt < retries:
                 wait = 2**attempt
                 self.logger.info(
-                    f"Tentativa {attempt + 1}/{retries + 1} falhou em {src_name}. "
-                    f"Aguardando {wait}s…"
+                    f"Try {attempt + 1}/{retries + 1} failed on {src_name}. Wait {wait}s…"
                 )
                 time.sleep(wait)
 

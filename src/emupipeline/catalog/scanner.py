@@ -62,7 +62,7 @@ PROGRESS_EVERY = 500
 PROGRESS_EVERY_S = 60.0
 
 
-BROKEN_LINK = "o destino não existe"
+BROKEN_LINK = "the target does not exist"
 
 
 def _inside_any(path: Path, trees: list[Path]) -> bool:
@@ -99,8 +99,8 @@ def scan_lock(conn: sqlite3.Connection) -> Iterator[None]:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ScanError(
-                "Já há outra varredura deste catálogo em andamento (no terminal ou no "
-                "painel). Espere ela terminar e tente de novo."
+                "A different scan of this catalog is in progress (in the terminal or in the "
+                "panel). Wait until it stops, then try again."
             ) from None
         yield
     finally:
@@ -196,9 +196,9 @@ class Scanner:
         logger: logging.Logger,
     ) -> None:
         if not options.device.strip():
-            raise ScanError("Dê um nome ao dispositivo (--device).")
+            raise ScanError("Give a name to the device (--device).")
         if not options.dry_run and conn is None:
-            raise ScanError("Varredura real precisa de um catálogo aberto.")
+            raise ScanError("A real scan needs an open catalog.")
         self.conn = conn
         self.opts = options
         self.log = logger
@@ -269,17 +269,17 @@ class Scanner:
             return None
         if not stat.S_ISREG(st.st_mode):
             # FIFO, soquete, dispositivo: ler um FIFO travaria para sempre.
-            report.ignored_by["especiais"] += 1
+            report.ignored_by["special"] += 1
             return None
         if path.is_symlink() and _inside_any(path.resolve(), trees):
-            report.ignored_by["links repetidos"] += 1
+            report.ignored_by["duplicate links"] += 1
             return None
         return st
 
     def _ignored(self, name: str, tracks: set[str], skip_file: Callable[[str], bool]) -> str | None:
         """Por que o arquivo fica de fora (extensão ou regra); None: é lido."""
         if name.startswith("."):
-            return "ocultos"
+            return "hidden"
         if skip_file(name):
             return "catalog.ignore_files"
         ext = PurePath(name).suffix.lower()
@@ -305,7 +305,7 @@ class Scanner:
             return True
         target = path.resolve()
         if _inside_any(target, trees) or any(t.is_relative_to(target) for t in trees):
-            why = f"dá numa pasta que esta varredura já lê: {target}"
+            why = f"it points to a folder that this scan reads already: {target}"
             report.unfollowed.append((path.relative_to(root).as_posix(), why))
             return False
         trees.append(target)
@@ -322,7 +322,7 @@ class Scanner:
         """
         root = self.opts.root.expanduser().resolve()
         if not root.is_dir():
-            raise ScanError(f"Pasta não encontrada: {root}")
+            raise ScanError(f"Cannot find the folder: {root}")
         asked = root
         if self.opts.detect_root and not self.opts.system:
             root = self._detect(asked)
@@ -334,7 +334,7 @@ class Scanner:
             return report
 
         if self.conn is None:
-            raise RuntimeError("estado interno inválido: self.conn é None")
+            raise RuntimeError("invalid internal state: self.conn is None")
         with scan_lock(self.conn):
             volume_id = self._prepare_volume(root, report)
             if root != asked:
@@ -344,7 +344,7 @@ class Scanner:
             except KeyboardInterrupt:
                 report.status = "cancelled"
                 self.conn.commit()
-                self.log.warning("Varredura interrompida. Nada foi removido do catálogo.")
+                self.log.warning("The scan stopped. Nothing was removed from the catalog.")
             except Exception:
                 report.status = "failed"
                 self.conn.commit()
@@ -356,7 +356,7 @@ class Scanner:
     def _count(self, report: ScanReport, entry: _Entry) -> None:
         report.seen += 1
         report.total_bytes += entry.size
-        report.by_system[entry.system or "(raiz)"] += 1
+        report.by_system[entry.system or "(root)"] += 1
         report.by_kind[kind_of(entry.path)] += 1
 
     def _note_error(self, report: ScanReport, message: str) -> None:
@@ -369,7 +369,7 @@ class Scanner:
     def _prepare_volume(self, root: Path, report: ScanReport) -> int:
         conn = self.conn
         if conn is None:
-            raise RuntimeError("estado interno inválido: conn é None")
+            raise RuntimeError("invalid internal state: conn is None")
         info = volume_info(root)
         key = info.key_for(root)
         report.volume_key = key
@@ -412,12 +412,12 @@ class Scanner:
         """A pasta de ROMs dentro de `asked`, e o aviso de qual foi."""
         root = detect_roms_root(asked)
         if root != asked:
-            self.log.info(f"Pasta de ROMs encontrada: {root}")
+            self.log.info(f"Found the folder of ROMs: {root}")
         elif other := roms_folder_inside(asked):
             self.log.warning(
-                f"Há outra pasta de ROMs em {other}, mas {asked} também tem pastas de "
-                f"sistemas, então a varredura é de {asked}. Se os jogos estão só na outra, "
-                "varra a outra."
+                f"There is a different folder of ROMs in {other}, but {asked} also has "
+                f"folders of systems. Thus the scan is of {asked}. If the games are only in "
+                "the other folder, scan that folder."
             )
         return root
 
@@ -435,7 +435,9 @@ class Scanner:
                 (path_to_db(volume_info(asked).key_for(asked)), self.opts.device),
             ).rowcount
         if gone:
-            self.log.info(f"A varredura antiga de {asked} saiu do catálogo (esta a substitui).")
+            self.log.info(
+                f"The old scan of {asked} was removed from the catalog (this scan replaces it)."
+            )
 
     @staticmethod
     def _migrate_volume_key(
@@ -468,9 +470,9 @@ class Scanner:
     def _scan(self, root: Path, volume_id: int, report: ScanReport) -> None:  # noqa: C901, PLR0912, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
         conn = self.conn
         if conn is None:
-            raise RuntimeError("estado interno inválido: conn é None")
+            raise RuntimeError("invalid internal state: conn is None")
         if report.scan_id is None:
-            raise RuntimeError("estado interno inválido: report.scan_id é None")
+            raise RuntimeError("invalid internal state: report.scan_id is None")
         existing: dict[str, sqlite3.Row] = {
             path_from_db(row["relpath"]): row
             for row in conn.execute(
@@ -514,7 +516,7 @@ class Scanner:
         conn.commit()
 
         if work:
-            self.log.info(f"{len(work)} arquivo(s) para identificar, {len(unchanged)} sem mudança.")
+            self.log.info(f"{len(work)} file(s) to identify, {len(unchanged)} with no change.")
         max_bytes = self.opts.full_hash_max_mb * MIB
 
         def _identify(item: tuple[_Entry, int | None]) -> FileReport:
@@ -542,8 +544,7 @@ class Scanner:
                 if done % PROGRESS_EVERY == 0 or time.monotonic() - noted >= PROGRESS_EVERY_S:
                     noted = time.monotonic()
                     self.log.info(
-                        f"Identificados {done}/{len(work)} "
-                        f"({report.hashed_bytes / MIB:.0f} MB lidos)"
+                        f"Identified {done}/{len(work)} ({report.hashed_bytes / MIB:.0f} MB read)"
                     )
         conn.commit()
 
@@ -565,21 +566,22 @@ class Scanner:
         with conn:
             if offline:
                 self.log.warning(
-                    f"Link sem destino: {', '.join(printable(x) for x in offline)}. Se o "
-                    "disco está desligado, monte e varra de novo; se não existe mais, apague o "
-                    "link. Nada foi removido do catálogo nesta varredura."
+                    f"Link without a target: {', '.join(printable(x) for x in offline)}. If "
+                    "the disk is off, mount it and scan again. If the target does not exist "
+                    "now, delete the link. This scan removed nothing from the catalog."
                 )
             elif report.walk_errors:
                 # Uma pasta não pôde ser lida: o que "sumiu" pode estar só nela.
                 self.log.warning(
-                    f"{report.walk_errors} pasta(s) não puderam ser lidas; nada foi removido "
-                    "do catálogo nesta varredura."
+                    f"{report.walk_errors} folder(s) could not be read. This scan removed "
+                    "nothing from the catalog."
                 )
             elif report.seen == 0 and existing:
                 # Pasta de rede desmontada ou disco fora: a raiz existe, mas está vazia.
                 self.log.warning(
-                    f"A pasta {report.root} está vazia, mas o catálogo tinha arquivos dela; "
-                    "nada foi removido. Confira se o disco ou a pasta de rede está montado."
+                    f"The folder {report.root} is empty, but the catalog had files from it. "
+                    "Nothing was removed. Make sure that the disk or the network folder is "
+                    "mounted."
                 )
             else:
                 report.removed = conn.execute(
@@ -597,7 +599,7 @@ class Scanner:
     def _store(self, volume_id: int, scan_id: int, entry: _Entry, result: FileReport) -> None:
         conn = self.conn
         if conn is None:
-            raise RuntimeError("estado interno inválido: conn é None")
+            raise RuntimeError("invalid internal state: conn is None")
         values: dict[str, Any] = {
             "volume_id": volume_id,
             "relpath": path_to_db(entry.relpath),
@@ -648,7 +650,7 @@ class Scanner:
     def _finish(self, volume_id: int, report: ScanReport) -> None:
         conn = self.conn
         if conn is None:
-            raise RuntimeError("estado interno inválido: conn é None")
+            raise RuntimeError("invalid internal state: conn is None")
         with conn:
             conn.execute(
                 "UPDATE scan SET finished_at = ?, status = ?, files_seen = ?, files_new = ?,"

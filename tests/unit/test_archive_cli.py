@@ -38,16 +38,16 @@ class TestPack:
     def test_dry_run_lists_and_writes_nothing(self, downloaded: Path, capsys: Any) -> None:
         code, out, _ = _run(capsys, "pack", "--dry-run")
         assert code == 0
-        assert "tool" in out and "dat" in out and "2 arquivo(s)" in out
-        assert "sem registro" in out  # a ferramenta não tem tools.lock.json no teste
+        assert "tool" in out and "dat" in out and "2 file(s)" in out
+        assert "no record" in out  # a ferramenta não tem tools.lock.json no teste
         assert not (downloaded / "archive").exists()
 
     def test_an_unreadable_registry_is_reported(self, downloaded: Path, capsys: Any) -> None:
         lock = downloaded / "dats" / "dats.lock.json"
-        lock.write_text("{quebrado", encoding="utf-8")
+        lock.write_text("{broken", encoding="utf-8")
         code, out, _ = _run(capsys, "pack", "--dry-run")
         assert code == 0
-        assert f"registro ilegível: {lock}" in out and "sem a origem" in out
+        assert f"cannot read the record: {lock}" in out and "without their source" in out
 
     def test_skipped_links_are_reported(
         self, downloaded: Path, tmp_path: Path, capsys: Any
@@ -55,16 +55,16 @@ class TestPack:
         (tmp_path / "secret").write_text("x", encoding="utf-8")
         (downloaded / "dats" / "fbneo" / "notes.dat").symlink_to(tmp_path / "secret")
         code, out, _ = _run(capsys, "pack", "--dry-run")
-        assert code == 0 and "2 arquivo(s)" in out
-        assert "pulado: dats/fbneo/notes.dat (link simbólico)" in out
+        assert code == 0 and "2 file(s)" in out
+        assert "skipped: dats/fbneo/notes.dat (symbolic link)" in out
         code, out, _ = _run(capsys, "pack", "--out", str(tmp_path / "b"))
-        assert code == 0 and "pulado: dats/fbneo/notes.dat (link simbólico)" in out
+        assert code == 0 and "skipped: dats/fbneo/notes.dat (symbolic link)" in out
         assert not (tmp_path / "b" / "dats" / "fbneo" / "notes.dat").exists()
 
     def test_pack_to_a_folder(self, downloaded: Path, tmp_path: Path, capsys: Any) -> None:
         dest = tmp_path / "meu-backup"
         code, out, _ = _run(capsys, "pack", "--out", str(dest))
-        assert code == 0 and "✓ verificado" in out and "Nada foi enviado" in out
+        assert code == 0 and "✓ checked" in out and "Nothing was sent" in out
         manifest = json.loads((dest / "MANIFEST.json").read_text(encoding="utf-8"))
         assert manifest["totals"]["files"] == 2
         assert (dest / "dats" / "fbneo" / "A.dat").read_bytes() == b"<datafile/>"
@@ -79,46 +79,46 @@ class TestPack:
     def test_nothing_downloaded(self, config_factory: Any, capsys: Any) -> None:
         config_factory()
         code, out, _ = _run(capsys, "pack")
-        assert code == 0 and "Nada baixado ainda" in out
+        assert code == 0 and "Nothing is downloaded yet" in out
 
     def test_existing_folder_is_refused(
         self, downloaded: Path, tmp_path: Path, capsys: Any
     ) -> None:
-        dest = tmp_path / "ocupada"
+        dest = tmp_path / "busy"
         dest.mkdir()
         (dest / "x").write_text("x", encoding="utf-8")
         code, _, err = _run(capsys, "pack", "--out", str(dest))
-        assert code == 2 and "já existe" in err
+        assert code == 2 and "exists" in err
 
     def test_refused_while_another_run_holds_the_lock(
         self, downloaded: Path, tmp_path: Path, capsys: Any
     ) -> None:
-        with runlock.hold(downloaded, "execução no painel"):
+        with runlock.hold(downloaded, "run in the panel"):
             code, _, err = _run(capsys, "pack", "--out", str(tmp_path / "b"))
-        assert code == 2 and "execução no painel" in err
+        assert code == 2 and "run in the panel" in err
 
     def test_not_enough_space(
         self, downloaded: Path, tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(space, "free_bytes", lambda p: 0)
         code, _, err = _run(capsys, "pack", "--out", str(tmp_path / "b"))
-        assert code == 2 and "sem espaço" in err
+        assert code == 2 and "no disk space" in err
 
     def test_a_pack_that_does_not_verify_is_reported(
         self, downloaded: Path, tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from emupipeline.archive import pack as pack_mod
 
-        monkeypatch.setattr(pack_mod, "verify", lambda out: ["alterado: dats/fbneo/A.dat"])
+        monkeypatch.setattr(pack_mod, "verify", lambda out: ["changed: dats/fbneo/A.dat"])
         code, _, err = _run(capsys, "pack", "--out", str(tmp_path / "b"))
-        assert code == 2 and "alterado: dats/fbneo/A.dat" in err
+        assert code == 2 and "changed: dats/fbneo/A.dat" in err
 
     def test_nothing_configured(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
     ) -> None:
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         code, _, err = _run(capsys, "pack")
-        assert code == 2 and "Configurações" in err
+        assert code == 2 and "Settings" in err
 
 
 class TestVerify:
@@ -126,10 +126,10 @@ class TestVerify:
         dest = tmp_path / "b"
         _run(capsys, "pack", "--out", str(dest))
         code, out, _ = _run(capsys, "verify", str(dest))
-        assert code == 0 and "✓ 2 arquivo(s) conferidos" in out
+        assert code == 0 and "✓ 2 file(s) checked" in out
         (dest / "dats" / "fbneo" / "A.dat").unlink()
         code, out, err = _run(capsys, "verify", str(dest))
-        assert code == 1 and "ausente: dats/fbneo/A.dat" in err
+        assert code == 1 and "missing: dats/fbneo/A.dat" in err
 
     def test_not_a_pack(self, tmp_path: Path, capsys: Any) -> None:
         code, _, err = _run(capsys, "verify", str(tmp_path))

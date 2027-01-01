@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#guides)
 
-Change the settings in the Control Center: **Configurações**. Each field shows its meaning, its range, and its default. This page has the most important settings.
+Change the settings in the Control Center: **Settings**. Each field shows its meaning, its range, and its default. This page has the most important settings.
 
 ## Change a setting in the terminal
 

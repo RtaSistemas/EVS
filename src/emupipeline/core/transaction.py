@@ -88,7 +88,7 @@ class StagingTransaction:
     def stage_path(self, filename: str) -> Path:
         """Retorna caminho dentro do staging para escrita."""
         if self._staging is None:
-            raise RuntimeError("estado interno inválido: self._staging é None")
+            raise RuntimeError("invalid internal state: self._staging is None")
         staged = self._staging / filename
         final = self._dest_dir / filename
         self._staged.append((staged, final))
@@ -97,13 +97,13 @@ class StagingTransaction:
     def commit(self) -> None:
         """Move todos arquivos staged para destino final."""
         if self._staging is None:
-            raise RuntimeError("estado interno inválido: self._staging é None")
+            raise RuntimeError("invalid internal state: self._staging is None")
 
         for staged, final in self._staged:
             if not staged.exists():
                 continue
             if self._verify and staged.stat().st_size == 0:
-                raise ValueError(f"Arquivo staged vazio, abortando commit: {staged.name}")
+                raise ValueError(f"The staged file is empty, the commit stops: {staged.name}")
             if self._discard is not None and final.is_file():
                 if file_sha256(final) == file_sha256(staged):
                     continue

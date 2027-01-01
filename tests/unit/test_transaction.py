@@ -37,7 +37,7 @@ class TestStagingTransaction:
         with pytest.raises(ValueError), StagingTransaction(dest) as txn:
             p = txn.stage_path("output.txt")
             p.write_text("partial")
-            raise ValueError("Erro simulado")
+            raise ValueError("Simulated error")
 
         # Destino não deve conter o arquivo parcial
         assert not (dest / "output.txt").exists()
@@ -61,7 +61,7 @@ class TestStagingTransaction:
         with pytest.raises(RuntimeError), StagingTransaction(dest) as txn:
             staging_dir = txn._staging
             txn.stage_path("f.txt").write_text("x")
-            raise RuntimeError("forçado")
+            raise RuntimeError("forced")
 
         assert staging_dir is None or not staging_dir.exists()
 
@@ -80,7 +80,7 @@ class TestStagingTransaction:
         dest = tmp_path / "dest"
         dest.mkdir()
 
-        with pytest.raises(ValueError, match="vazio"), StagingTransaction(dest) as txn:
+        with pytest.raises(ValueError, match="empty"), StagingTransaction(dest) as txn:
             p = txn.stage_path("empty.txt")
             p.write_bytes(b"")  # arquivo vazio
             txn.commit()
@@ -122,7 +122,7 @@ class TestAtomicWrite:
 
         with pytest.raises(RuntimeError), atomic_write(dest) as tmp:
             tmp.write_text("partial")
-            raise RuntimeError("Erro no meio")
+            raise RuntimeError("Error in the middle")
 
         assert not dest.exists()
 
@@ -132,7 +132,7 @@ class TestAtomicWrite:
 
         with pytest.raises(RuntimeError), atomic_write(dest) as tmp:
             captured_tmp.append(tmp)
-            raise RuntimeError("falha")
+            raise RuntimeError("failure")
 
         assert not captured_tmp[0].exists()
 
@@ -184,7 +184,7 @@ class TestStalePartials:
     def test_removes_only_old_leftovers_of_this_program(self, tmp_path):
         from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
 
-        jogos = tmp_path / "jogos"
+        jogos = tmp_path / "games"
         stale = self._old(jogos / f"{PARTIAL_PREFIX}sf2-1a2b3c4d.chd")
         stale2 = self._old(jogos / f"{PARTIAL_PREFIX}kof.chd")
         fresh = self._old(jogos / f"{PARTIAL_PREFIX}mk.chd", age=10)
@@ -198,9 +198,9 @@ class TestStalePartials:
         [
             "Game (Disc 1).partial.iso",
             "sf2.partial.chd",
-            ".tmp_notas.txt",
+            ".tmp_notes.txt",
             ".tmp_sf2_abc123.chd",
-            "emupipeline-partial-sem-ponto.chd",
+            "emupipeline-partial-no-period.chd",
             "x.emupipeline-partial-y.chd",
         ],
     )
@@ -227,12 +227,12 @@ class TestStalePartials:
 
         from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
 
-        target = self._old(tmp_path / "jogo.iso")
+        target = self._old(tmp_path / "game.iso")
         link = tmp_path / f"{PARTIAL_PREFIX}link.iso"
         link.symlink_to(target)
         then = time.time() - 7200
         os.utime(link, (then, then), follow_symlinks=False)
-        folder = tmp_path / f"{PARTIAL_PREFIX}pasta"
+        folder = tmp_path / f"{PARTIAL_PREFIX}folder"
         folder.mkdir()
         os.utime(folder, (then, then))
         assert remove_stale_partials(tmp_path) == 0
@@ -241,7 +241,7 @@ class TestStalePartials:
     def test_missing_folder_is_zero(self, tmp_path):
         from emupipeline.core.transaction import remove_stale_partials
 
-        assert remove_stale_partials(tmp_path / "nao-existe") == 0
+        assert remove_stale_partials(tmp_path / "does-not-exist") == 0
 
     @pytest.mark.parametrize("name", ["game.partial.chd", ".tmp_game_a1_b2c3d.chd"])
     def test_previous_version_leftovers_of_a_known_dest_are_removed(self, tmp_path, name):
@@ -257,7 +257,7 @@ class TestStalePartials:
     @pytest.mark.parametrize(
         "name",
         [
-            "outro.partial.chd",
+            "other.partial.chd",
             "game.partial.rvz",
             "game.partial.chd.bak",
             ".tmp_game_abc123.chd",
@@ -265,7 +265,7 @@ class TestStalePartials:
             ".tmp_game_ABCDEFGH.chd",
             ".tmp_game_abc-efgh.chd",
             ".tmp_game_abcdefgh.png",
-            ".tmp_outro_abcdefgh.chd",
+            ".tmp_other_abcdefgh.chd",
             "x.tmp_game_abcdefgh.chd",
         ],
     )
@@ -280,14 +280,14 @@ class TestStalePartials:
         from emupipeline.core.transaction import remove_stale_partials
 
         kept = self._old(tmp_path / "game.partial.chd")
-        dests = [tmp_path / "outra" / "game.chd"]
+        dests = [tmp_path / "other" / "game.chd"]
         assert remove_stale_partials(tmp_path, legacy_dests=dests) == 0
         assert kept.exists()
 
     def test_atomic_write_temp_uses_the_prefix(self, tmp_path):
         from emupipeline.core.transaction import PARTIAL_PREFIX
 
-        with atomic_write(tmp_path / "capa.png") as tmp:
+        with atomic_write(tmp_path / "cover.png") as tmp:
             assert tmp.name.startswith(PARTIAL_PREFIX)
             assert tmp.name.endswith(".png")
             assert tmp.parent == tmp_path
@@ -340,7 +340,7 @@ class TestFileMode:
     @pytest.mark.parametrize(("mask", "expected"), [(0o022, 0o644), (0o077, 0o600), (0, 0o666)])
     def test_a_new_file_follows_the_umask(self, tmp_path, umask, mask, expected):
         umask(mask)
-        dest = tmp_path / "novo.png"
+        dest = tmp_path / "new.png"
         with atomic_write(dest) as tmp:
             assert self._mode(tmp) == expected
             tmp.write_bytes(b"new")
@@ -356,7 +356,7 @@ class TestLongNames:
             "A" * 236 + ".png",
             "A" * 251 + ".png",
             "é" * 125 + ".png",
-            "Jogo " + "ç" * 120 + ".webp",
+            "Game " + "ç" * 120 + ".webp",
             "B" * 255,
             "x." + "y" * 253,
         ],
@@ -366,12 +366,12 @@ class TestLongNames:
 
         dest = tmp_path / name
         assert len(os.fsencode(dest.name)) <= 255
-        dest.write_bytes(b"velho")
+        dest.write_bytes(b"old")
         with atomic_write(dest) as tmp:
             assert len(os.fsencode(tmp.name)) <= 255
             tmp.name.encode("utf-8")  # cortado no limite de um caractere
-            tmp.write_bytes(b"novo")
-        assert dest.read_bytes() == b"novo"
+            tmp.write_bytes(b"new")
+        assert dest.read_bytes() == b"new"
         assert sorted(p.name for p in tmp_path.iterdir()) == [name]
 
     def test_long_name_keeps_the_extension(self, tmp_path):
@@ -439,8 +439,8 @@ class TestLeftoversOfAKill:
         for name in (".txn_ad5h_osd", ".emupipeline-txn-ad5h_osd"):
             (tmp_path / name).mkdir()
             (tmp_path / name / "capcom.dat").write_text("x")
-        (tmp_path / ".txn_minha_pasta").mkdir()  # não é nome nosso
+        (tmp_path / ".txn_my_folder").mkdir()  # não é nome nosso
         with StagingTransaction(tmp_path) as txn:
             txn.stage_path("a.dat").write_text("a")
             txn.commit()
-        assert sorted(p.name for p in tmp_path.iterdir()) == [".txn_minha_pasta", "a.dat"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == [".txn_my_folder", "a.dat"]

@@ -125,10 +125,10 @@ class Trash:
             TrashError: o arquivo não pôde ser movido no mesmo disco; nada mudou.
         """
         if replaced_by is not None and written is not None:
-            raise ValueError("discard: use replaced_by ou written, não os dois")
+            raise ValueError("discard: use replaced_by or written, not the two")
         path = Path(path).absolute()
         if not path.is_file() and not path.is_symlink():
-            raise TrashError(f"Não é um arquivo: {path}")
+            raise TrashError(f"Not a file: {path}")
         size = path.lstat().st_size
         digest = file_sha256(path) if path.is_file() else ""
         root, anchor = self.root_for(path)
@@ -164,7 +164,7 @@ class Trash:
             self._write_manifest(run_dir, entry)
         except Exception as exc:
             raise TrashError(
-                f"{path} ficou no lugar: não consegui registrar na pasta de originais: {exc}"
+                f"{path} was not moved: cannot record it in the folder of kept files: {exc}"
             ) from exc
 
         try:
@@ -189,10 +189,10 @@ class Trash:
         except OSError as exc:
             if exc.errno == errno.EXDEV:
                 raise TrashError(
-                    f"{path} e a pasta de originais {root} estão em discos diferentes; "
-                    "o arquivo não foi alterado."
+                    f"{path} and the folder of kept files {root} are on different disks; the "
+                    "file was not changed."
                 ) from exc
-            raise TrashError(f"Não consegui mover {path} para a pasta de originais: {exc}") from exc
+            raise TrashError(f"Cannot move {path} to the folder of kept files: {exc}") from exc
 
     def _free_name(self, wanted: Path) -> Path:
         """O mesmo arquivo descartado duas vezes na execução ganha sufixo .1, .2…"""
@@ -387,7 +387,7 @@ def restore(
     """
     if dry_run:
         return _restore(base_dir, run_id, dry_run=True, replace_existing=replace_existing)
-    with runlock.hold(base_dir, f"restaurar {run_id}"):
+    with runlock.hold(base_dir, f"restore of {run_id}"):
         return _restore(base_dir, run_id, dry_run=False, replace_existing=replace_existing)
 
 
@@ -433,7 +433,7 @@ def _restore(
     runs = {r.run_id: r for r in list_runs(base_dir)}
     info = runs.get(run_id)
     if info is None:
-        raise TrashError(f"Execução {run_id} não encontrada nos originais guardados desta máquina.")
+        raise TrashError(f"Cannot find the run {run_id} in the kept files of this computer.")
     result.missing_dirs = [str(d) for d in info.missing_dirs]
     result.damaged_lines = info.damaged_lines
     swap: Trash | None = None
@@ -443,7 +443,7 @@ def _restore(
         nonlocal swap
         if swap is None:
             swap = Trash(base_dir, f"restore-{run_id}-{new_run_id()}")
-        swap.discard(source, step="trash restore", reason=f"restaurar {run_id}")
+        swap.discard(source, step="trash restore", reason=f"restore of {run_id}")
 
     entries = [e for run_dir in info.trash_dirs for e in _read_manifest(run_dir)[0]]
     outputs, intermediate = _run_outputs(entries)
@@ -633,11 +633,12 @@ def purge(base_dir: Path, *, older_than_days: float, dry_run: bool = False) -> l
     """
     if not math.isfinite(older_than_days) or older_than_days < 0:
         raise TrashError(
-            f"Idade inválida: {older_than_days} dias. Use um número de dias igual ou maior que 0."
+            f"This age is not valid: {older_than_days} days. Use a number of days that is 0 "
+            "or more."
         )
     if dry_run:
         return _purge(base_dir, older_than_days=older_than_days, dry_run=True)
-    with runlock.hold(base_dir, "apagar originais"):
+    with runlock.hold(base_dir, "deletion of kept files"):
         return _purge(base_dir, older_than_days=older_than_days, dry_run=False)
 
 
@@ -652,7 +653,9 @@ def _purge(base_dir: Path, *, older_than_days: float, dry_run: bool) -> list[Run
             for d in info.trash_dirs:
                 # Só apaga o que tem cara de pasta de execução de originais.
                 if d.name != info.run_id or d.parent.name not in RUN_PARENTS:
-                    raise TrashError(f"Recusei apagar {d}: não parece uma pasta de originais.")
+                    raise TrashError(
+                        f"{d} was not deleted: it does not look like a folder of kept files."
+                    )
                 shutil.rmtree(d)
                 _drop_if_empty(d.parent)
                 with state.connect(base_dir) as conn:

@@ -57,9 +57,9 @@ def _anchors(path: Path) -> set[str]:
 def test_sentences_are_short_and_plain(path: Path) -> None:
     sentences = _sentences(_prose(path))
     long = [s for s in sentences if len(re.findall(r"[\w'’\-/.]+", s)) > MAX_WORDS]
-    assert not long, "frases longas:\n" + "\n".join(long)
+    assert not long, "long sentences:\n" + "\n".join(long)
     banned = [s for s in sentences if BANNED.search(s)]
-    assert not banned, "palavras fora do STE:\n" + "\n".join(banned)
+    assert not banned, "words that are not in STE:\n" + "\n".join(banned)
 
 
 @pytest.mark.parametrize("path", GUIDES, ids=lambda p: p.name)

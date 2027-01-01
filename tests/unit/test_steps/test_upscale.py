@@ -43,7 +43,7 @@ def env(tmp_project: Path, config_factory: Any, programs: Any, fake_magick: Any)
     (src / "sf2.png").write_bytes(PNG + b"sf2")
     (src / "arcade" / "kof97.png").write_bytes(PNG + b"kof97")
     (src / ".emupipeline-original").mkdir()
-    (src / ".emupipeline-original" / "lixo.png").write_bytes(PNG)
+    (src / ".emupipeline-original" / "junk.png").write_bytes(PNG)
 
     def make(**upscale: Any) -> Any:
         # route=False: estes testes conferem o comando do upscayl; a rota (padrão
@@ -140,7 +140,7 @@ class TestTrustNothingFromTheTool:
             up.run()
         assert up.get_stats().get("error") == 2
         assert _visible(env) == ["arcade/kof97.png", "sf2.png"]  # nada mudou
-        assert all("não gravou a saída" in c.args[0] for c in error.call_args_list)
+        assert all("did not write the output" in c.args[0] for c in error.call_args_list)
 
     def test_output_that_does_not_decode_is_not_kept(self, env: Any) -> None:
         truncated = (FIXTURES / "truncated.webp").read_bytes()
@@ -179,7 +179,7 @@ class TestTrustNothingFromTheTool:
             up.run()
         assert up.get_stats().get("error") == 2
         assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
-        assert all("não parece a mesma imagem" in c.args[0] for c in error.call_args_list)
+        assert all("does not look like the same picture" in c.args[0] for c in error.call_args_list)
         assert not [p.name for p in env.src.rglob(".*.png") if p.is_file()]  # nada sobrou
 
     @pytest.mark.parametrize("code", [-2, -15])
@@ -199,19 +199,19 @@ class TestTrustNothingFromTheTool:
         with patch.object(up.logger, "error") as error:
             up.run()
         assert up.get_stats().get("error") == 2
-        assert all("upscayl-bin saiu com 255" in c.args[0] for c in error.call_args_list)
+        assert all("upscayl-bin stopped with 255" in c.args[0] for c in error.call_args_list)
         assert any("Invalid GPU Device" in c.args[0] for c in error.call_args_list)
 
 
 class TestModels:
     def test_unknown_model_stops_before_any_call(self, env: Any) -> None:
         """O upscayl-bin real aceita modelo inexistente e 'tem sucesso'."""
-        up = env.make(model="nao-existe")()
+        up = env.make(model="does-not-exist")()
         with patch.object(up.logger, "error") as error:
             up.run()
         assert _calls(env) == []
         msg = " ".join(c.args[0] for c in error.call_args_list)
-        assert "nao-existe" in msg and "realesrgan-x4plus-anime" in msg
+        assert "does-not-exist" in msg and "realesrgan-x4plus-anime" in msg
 
     def test_param_that_is_not_ncnn_is_refused(self, env: Any) -> None:
         (env.models / "realesrgan-x4plus.param").write_text("<html>404</html>", encoding="utf-8")
@@ -241,7 +241,7 @@ class TestModels:
 
     def test_a_folder_with_another_name_works(self, env: Any) -> None:
         """O upscayl-bin real recusa a pasta sem "models" no caminho (todas falhavam)."""
-        mine = env.models.rename(env.models.with_name("meus-upscalers"))
+        mine = env.models.rename(env.models.with_name("my-upscalers"))
         seen: list[bool] = []
         env.make(models_dir=str(mine))()  # a configuração aponta para a pasta nova
 
@@ -320,7 +320,7 @@ class TestDoneBeforeReplace:
     def test_registry_failure_leaves_the_original(self, env: Any) -> None:
         """Gravar e só depois registrar: um erro (ou kill) no meio ampliava de novo (4×)."""
         up = env.make(post_preset=None)()
-        with patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("banco travado")):
+        with patch("emupipeline.core.done.mark_done", side_effect=RuntimeError("database locked")):
             up.run()
         assert up.get_stats()["error"] == 2
         assert _visible(env) == ["arcade/kof97.png", "sf2.png"]
@@ -337,7 +337,7 @@ class TestDoneBeforeReplace:
             seen.append(up.already_done(dest, "k"))
 
         up.replace_in_place = spy  # type: ignore[method-assign]  # — espia do teste
-        with patch.object(up, "mark_done", side_effect=AssertionError("tarde demais")):
+        with patch.object(up, "mark_done", side_effect=AssertionError("too late")):
             up._check_tool() and up._check_model()
             up._key = "k"
             getattr(up, f"_{route}")(env.src / "sf2.png", env.src / "sf2.webp")
@@ -346,7 +346,7 @@ class TestDoneBeforeReplace:
 
 class TestSharpen:
     def test_post_preset_runs_before_the_output_exists(self, env: Any) -> None:
-        up = env.make(post_preset="nitidez_forte")()
+        up = env.make(post_preset="sharpen_strong")()
         up.run()
         sharpen = [c for c in env.programs.called("magick") if "-unsharp" in c]
         assert len(sharpen) == 2
@@ -366,7 +366,7 @@ class TestSharpen:
 
     def test_unknown_post_preset_is_refused_at_config_load(self, config_factory: Any) -> None:
         with pytest.raises(SystemExit, match="post_preset"):
-            config_factory({"upscale": {"post_preset": "nao_existe"}})
+            config_factory({"upscale": {"post_preset": "does_not_exist"}})
 
 
 class TestRoute:
@@ -495,13 +495,13 @@ class TestSimulationMatchesTheRealRun:
         report = AuditReport()
         env.make(post_preset=None, route=True)(mode=ExecutionMode.AUDIT, audit=report).run()
         (entry,) = report.entries()
-        assert Path(entry.source).name == "kof97.png" and "vizinho mais próximo" in entry.reason
+        assert Path(entry.source).name == "kof97.png" and "nearest neighbor" in entry.reason
 
     @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
     def test_a_broken_file_is_skipped_with_the_reason(self, env: Any, mode: ExecutionMode) -> None:
         """Vazio, cortado, página salva como .png: não é defeito do step (nem para o lote)."""
         for n, body in enumerate((b"", PNG[:-20], b"<html>", b"<html>2", b"<html>3")):
-            (env.src / f"ruim{n}.png").write_bytes(body)
+            (env.src / f"bad{n}.png").write_bytes(body)
         up = env.make(route=True)(mode=mode)
         up.run()
         stats = up.get_stats()
@@ -544,7 +544,7 @@ class TestSimulationMatchesTheRealRun:
         assert up.get_stats().get("skipped_too_large", 0) == skipped
 
     def test_an_unreadable_picture_is_an_error_in_every_mode(self, env: Any) -> None:
-        env.programs.on("magick", lambda cmd: (1, "", "corrompida"))
+        env.programs.on("magick", lambda cmd: (1, "", "corrupt"))
         with patch("emupipeline.core.imaging.version", return_value="7"):
             up = env.make(post_preset=None, route=True)(mode=ExecutionMode.DRY_RUN)
             up.run()
@@ -581,7 +581,7 @@ class TestModes:
     def test_one_picture_at_a_time_uses_every_core(
         self, env: Any, parallel: int, limit: str | None
     ) -> None:
-        env.make(parallel=parallel, route=True, post_preset="nitidez_forte")().run()
+        env.make(parallel=parallel, route=True, post_preset="sharpen_strong")().run()
         envs = [e for e in env.programs.envs if "MAGICK_MEMORY_LIMIT" in e]
         assert envs and {e.get("MAGICK_THREAD_LIMIT") for e in envs} == {limit}
 

@@ -18,7 +18,7 @@ class TestSection:
         ctx = RunContext.from_current_config("r1", app=config_factory())
         assert ctx.section("paths") is ctx.config.paths
         assert ctx.section("global") is ctx.config.global_
-        assert ctx.section("nao_existe") is None
+        assert ctx.section("does_not_exist") is None
 
 
 class TestCancel:

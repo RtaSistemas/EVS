@@ -2,7 +2,7 @@
 
 [← All guides](../README.md#guides)
 
-The project rules are in [CLAUDE.md](../CLAUDE.md), and the procedure for a contribution is in [CONTRIBUTING.md](../CONTRIBUTING.md). The reason for each design decision is in [DECISIONS.md](DECISIONS.md). These files are in Portuguese.
+The project rules are in [CLAUDE.md](../CLAUDE.md), and the procedure for a contribution is in [CONTRIBUTING.md](../CONTRIBUTING.md). The reason for each design decision is in [DECISIONS.md](DECISIONS.md).
 
 ## Structure
 
@@ -123,6 +123,6 @@ The guides use the writing rules of ASD-STE100 Simplified Technical English. We 
 - Use the active voice and the present tense. Do not use contractions.
 - Use one word for one meaning. The words are in [Words](glossary.md).
 - Write a warning before the instruction that it is about.
-- For the text on the screen, use the Portuguese words in bold.
+- For the text on the screen, use the words of the screen in bold.
 
 `tests/conventions/test_docs.py` checks the sentence length, the links, the pictures, the settings, and the table of steps.

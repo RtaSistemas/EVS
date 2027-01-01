@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from emupipeline.core.presets import Chain
 
 POLICY_DIR = Path(__file__).with_name("magick")
-INSTALL_HINT = "Instale com: emupipeline tools install imagemagick"
+INSTALL_HINT = "Install it with: emupipeline tools install imagemagick"
 GRACE_S = 30  # além de imaging.limits.time: o magick para sozinho antes
 
 
@@ -132,9 +132,9 @@ def file_arg(path: Path, *, fmt: str | None = None) -> str:
     Recusa `%` no caminho: o magick o expandiria (use `_SafeNames`).
     """
     if not path.is_absolute():
-        raise ValueError(f"caminho de imagem precisa ser absoluto: {path}")
+        raise ValueError(f"a picture path must be absolute: {path}")
     if "%" in str(path):
-        raise ValueError(f"caminho com % não vai para o magick: {path}")
+        raise ValueError(f"a path with % cannot go to magick: {path}")
     return f"{fmt}:{path}" if fmt else str(path)
 
 
@@ -168,7 +168,7 @@ class _SafeNames:
                     try:
                         shutil.move(staged, final)
                     except OSError as err:
-                        raise ImagingError(f"não consegui gravar {final}: {err}") from None
+                        raise ImagingError(f"cannot write {final}: {err}") from None
         finally:
             if self._tmp is not None:
                 self._tmp.cleanup()
@@ -179,8 +179,8 @@ class _SafeNames:
             self._tmp = tempfile.TemporaryDirectory(prefix="emupipeline-magick-")
         if "%" in self._tmp.name:
             raise ImagingError(
-                f"a pasta temporária {self._tmp.name} tem %: o magick não lê nomes com %"
-                f" ({path.name}); escolha outra em TMPDIR"
+                f"the temporary folder {self._tmp.name} has a %: magick does not read names "
+                f"with % ({path.name}); select a different folder in TMPDIR"
             )
         self._count += 1
         return Path(self._tmp.name) / f"{self._count}{path.suffix.replace('%', '')}"
@@ -199,7 +199,8 @@ class _SafeNames:
                 shutil.copyfile(path, safe)
             except OSError as err:
                 raise ImagingError(
-                    f"o magick não lê nome com % e não consegui ligar nem copiar {path}: {err}"
+                    "magick does not read a name with %, and it was not possible to link or "
+                    f"copy {path}: {err}"
                 ) from None
         return safe
 
@@ -214,7 +215,7 @@ class _SafeNames:
 
 def _error(result: subprocess.CompletedProcess[str]) -> str:
     text = " ".join((result.stderr or "").split()) or " ".join((result.stdout or "").split())
-    return text[-300:] or f"magick saiu com código {result.returncode}"
+    return text[-300:] or f"magick stopped with code {result.returncode}"
 
 
 # same_picture: diferença aceita (0 a 1) = esta parte da variação da original, com um piso.
@@ -266,11 +267,11 @@ def decode_check(path: Path, *, parallel: bool = False) -> Result:
     except ImagingError as exc:
         return Failed(str(exc))
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return Failed(f"magick não rodou: {exc}")
+        return Failed(f"magick did not run: {exc}")
     # Aviso também reprova: um JPEG truncado só gera aviso e sai com 0, mesmo
     # com -regard-warnings (ImageMagick 7.1.2).
     if result.returncode != 0 or (result.stderr or "").strip():
-        return Failed(f"imagem inválida: {_error(result)}")
+        return Failed(f"the picture is not valid: {_error(result)}")
     fmt, width, height = (result.stdout.split() + ["?", "?", "?"])[:3]
     return Verified(f"{fmt} {width}x{height}")
 
@@ -333,7 +334,10 @@ def same_picture(src: Path, out: Path, *, scale: int | None, parallel: bool = Tr
         before, after = identify(src, parallel=parallel), identify(out, parallel=parallel)
         want = (before.width * scale, before.height * scale)
         if (after.width, after.height) != want:
-            return Failed(f"saiu com {after.width}x{after.height}; esperava {want[0]}x{want[1]}")
+            return Failed(
+                f"the result is {after.width}x{after.height}; the correct size is "
+                f"{want[0]}x{want[1]}"
+            )
     view = ["-background", "#808080", "-alpha", "remove", "-alpha", "off"]
     view += ["-colorspace", "sRGB", "-resize", "128x128!"]
     with _SafeNames() as names:
@@ -348,9 +352,10 @@ def same_picture(src: Path, out: Path, *, scale: int | None, parallel: bool = Tr
     error, limit = float(diff.stdout), max(_SAME_FLOOR, _SAME_SHARE * float(spread.stdout))
     if error > limit:
         return Failed(
-            f"a saída não parece a mesma imagem (diferença {error:.2f}; aceito até {limit:.2f})"
+            f"the output does not look like the same picture (difference {error:.2f}; the "
+            f"limit is {limit:.2f})"
         )
-    return Verified(f"mesma imagem (diferença {error:.3f})")
+    return Verified(f"same picture (difference {error:.3f})")
 
 
 def _checked(args: Sequence[str], *, parallel: bool) -> subprocess.CompletedProcess[str]:
@@ -358,7 +363,7 @@ def _checked(args: Sequence[str], *, parallel: bool) -> subprocess.CompletedProc
     try:
         result = run_magick(args, parallel=parallel)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ImagingError(f"magick não rodou: {exc}") from None
+        raise ImagingError(f"magick did not run: {exc}") from None
     if result.returncode != 0:
         raise ImagingError(_error(result))
     return result
@@ -483,7 +488,7 @@ def _measure(first: str, *, parallel: bool) -> ImageStats:
     fields = out[:-_LOOK_BYTES].split()
     if r.returncode != 0 or len(fields) != 8:
         err = bytes(r.stderr).decode(errors="replace").strip()[-200:]
-        raise ImagingError(err or "o magick não devolveu as medidas")
+        raise ImagingError(err or "magick did not give the size")
     fmt, w, h, k = fields[0].decode(), int(fields[1]), int(fields[2]), int(fields[3])
     spread, contrast, fine, coarse = map(float, fields[4:])
     hard = k <= _FEW_COLORS and _hard_edges(first, w, h, parallel=parallel)
@@ -561,7 +566,7 @@ def version() -> str:
     """Versão do ImageMagick (chave do cache da triagem)."""
     r = run_magick(["-version"])
     match = re.search(r"ImageMagick (\S+)", r.stdout or "")
-    return match.group(1) if match else "desconhecida"
+    return match.group(1) if match else "unknown"
 
 
 # O `-strip` do magick apaga também o perfil de cor, e as cores mudavam na tela: os outros
@@ -610,7 +615,9 @@ def apply(
         told = ["-write", target, "-alpha", "extract", "-format", "%w %h %[max]\n", "info:"]
         left = _checked([*args, *told], parallel=parallel).stdout.split()
         if left[:2] == ["1", "1"] or left[2:] == ["0"]:
-            raise NothingLeftError("o preset apagaria a imagem inteira (ela é de uma cor só)")
+            raise NothingLeftError(
+                "the preset would erase the full picture (it has one color only)"
+            )
 
 
 _FITTING = {"trim", "transparent", "resize", "srgb", "strip"}  # o que is_ready sabe conferir

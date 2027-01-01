@@ -9,8 +9,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-pytest.importorskip("fastapi", reason="extra [web] não instalado")
-pytest.importorskip("httpx", reason="httpx não instalado")
+pytest.importorskip("fastapi", reason="the extra [web] is not installed")
+pytest.importorskip("httpx", reason="httpx is not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
@@ -66,15 +66,15 @@ class TestDatsFetchCommand:
         ]  # fmt: skip
 
     def test_refusals(self) -> None:
-        assert _refused("dats-fetch", {"source": "nada"}) == "source: fonte de DAT desconhecida."
-        assert _refused("dats-fetch", {}) == "source: fonte de DAT desconhecida."
+        assert _refused("dats-fetch", {"source": "nothing"}) == "source: unknown DAT source."
+        assert _refused("dats-fetch", {}) == "source: unknown DAT source."
         for bad in (["../x.dat"], ["-x.dat"], [1], "a.dat", ["a/b.dat"], ["a"] * 11, {"a.dat": 1}):
             assert _refused("dats-fetch", {"source": "fbneo", "names": bad}) == (
-                "names: até 10 nomes de arquivo DAT válidos."
+                "names: up to 10 valid names of DAT files."
             )
         for bad in ("-x", "a" * 101, 5, "a/b"):
             assert _refused("dats-fetch", {"source": "fbneo", "match": bad}) == (
-                "match: texto simples de até 100 caracteres."
+                "match: simple text of up to 100 characters."
             )
 
     def test_ten_names_are_the_limit(self) -> None:
@@ -112,7 +112,7 @@ class TestApi:
         assert (row["source"], row["name"], row["state"]) == ("fbneo", NAME, "ok")
         assert (row["dat_version"], row["games"]) == ("3.0", 2)
         (tmp_project / "dats" / "fbneo" / NAME).write_bytes(b"x")
-        assert client.get("/api/dats").json()["downloaded"][0]["state"] == "alterado"
+        assert client.get("/api/dats").json()["downloaded"][0]["state"] == "changed"
 
     def test_fetch_starts_the_terminal_command(self, client: Any) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen", return_value=_proc()) as popen:
@@ -129,7 +129,7 @@ class TestApi:
         assert popen.call_args.args[0][-3:] == ["archive", "pack", "--dry-run"]
 
     def test_bad_request_and_other_origin(self, client: Any) -> None:
-        assert client.post("/api/dats/fetch", json={"source": "nada"}).status_code == 400
+        assert client.post("/api/dats/fetch", json={"source": "nothing"}).status_code == 400
         r = client.post("/api/archive/pack", json={}, headers={"Origin": "https://evil.example"})
         assert r.status_code == 403
 

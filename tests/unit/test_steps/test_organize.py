@@ -164,7 +164,7 @@ class TestSymlinkMode:
         if links:
             link = links[0]
             target = link.readlink()
-            assert not target.is_absolute(), f"Symlink deve ser relativo, mas é: {target}"
+            assert not target.is_absolute(), f"The symlink must be relative, but it is: {target}"
 
     def test_symlink_resolves_correctly(self, organizer_symlink, tmp_path):
         """Symlink criado deve apontar para o arquivo correto."""
@@ -383,17 +383,17 @@ class TestPlanDecidePlace:
         dat = tmp_project / "dats" / "evil.dat"
         dat.parent.mkdir(parents=True, exist_ok=True)
         dat.write_text(
-            '<?xml version="1.0"?><datafile><header><n>x</n></header>'
-            '<game name="evil" cloneof="../../../fora" sourcefile="../x.cpp">'
-            "<description>Evil</description></game>"
-            '<game name="../../../fora" sourcefile="../x.cpp"><description>Fora</description></game>'
-            "</datafile>",
+            '<?xml version="1.0"?><datafile><header><n>x</n></header><game name="evil" '
+            'cloneof="../../../outside" '
+            'sourcefile="../x.cpp"><description>Evil</description></game><game '
+            'name="../../../outside" '
+            'sourcefile="../x.cpp"><description>Outside</description></game></datafile>',
             encoding="utf-8",
         )
         self._images(src, "evil.png")
         org = self._run(dat)
         # "../../../fora" sairia de output/images e até do projeto.
-        assert not (tmp_project.parent / "fora.png").exists()
+        assert not (tmp_project.parent / "outside.png").exists()
         assert not list(out.rglob("*.png")) or all(out in p.parents for p in out.rglob("*.png"))
         assert org.get_stats().get("skipped_unsafe_name") == 1, org.get_stats()
 
@@ -757,7 +757,7 @@ class TestAuditHtml:
         html = out.read_text(encoding="utf-8")
         assert "<script>alert(1)</script>" not in html
         assert "&lt;script&gt;" in html
-        assert "1 aproximados" in html
+        assert "1 close" in html
         assert "0.84" in html
 
 
@@ -805,7 +805,7 @@ class TestRepeatedRuns:
     def test_changed_image_replaces_the_placement(self, config_factory, tmp_project, sample_dat):
         """Antes: mesma origem = 'já existe', e a arte nova nunca chegava."""
         src, out = self._setup(config_factory, tmp_project)
-        (src / "sf2.png").write_bytes(b"PNG velho")
+        (src / "sf2.png").write_bytes(b"old PNG")
         self._run(sample_dat)
         (src / "sf2.png").write_bytes(b"PNG novo")
         org = self._run(sample_dat)
@@ -817,7 +817,7 @@ class TestRepeatedRuns:
         self, config_factory, tmp_project, sample_dat
     ):
         src, out = self._setup(config_factory, tmp_project)
-        (src / "sf2.png").write_bytes(b"PNG velho")
+        (src / "sf2.png").write_bytes(b"old PNG")
         self._run(sample_dat)
         self._convert(out)
         (src / "sf2.png").write_bytes(b"PNG novo")
@@ -837,7 +837,7 @@ class TestRepeatedRuns:
         assert data["entries"]["sf2.png"]["sha256"] == text_sha256("PNG sf2")
 
     @pytest.mark.parametrize(("dest_bytes", "status"), [(b"PNG sf2", "skipped_exists"),
-                                                         (b"outro", "matched")])  # fmt: skip
+                                                         (b"other", "matched")])  # fmt: skip
     def test_record_without_hash_compares_the_placed_file(
         self, config_factory, tmp_project, sample_dat, dest_bytes, status
     ):
@@ -997,7 +997,7 @@ class TestRepeatedRuns:
         assert org == {"skipped_exists": 1} and not conv.get("converted"), (org, conv)
         assert self._kept(out) == ["sf2.png"]  # só o da primeira conversão
 
-        (src / "sf2.png").write_bytes(png + b"nova")
+        (src / "sf2.png").write_bytes(png + b"new")
         org, conv = both()
         assert org.get("matched") == 1 and conv.get("converted") == 1, (org, conv)
         assert sorted(self._kept(out)) == ["sf2.png", "sf2.png", "sf2.webp"]
@@ -1067,16 +1067,16 @@ class TestEsDeLayout:
         também é o do arquivo (o Linux diferencia maiúsculas).
         """
         roms = tmp_project / "output" / "roms"
-        (roms / "minhas" / "lutas").mkdir(parents=True)
-        (roms / "minhas" / "lutas" / "KOF97.zip").write_bytes(b"ROM")
-        (roms / "minhas" / "sf2ce.zip").write_bytes(b"ROM")
+        (roms / "mine" / "fights").mkdir(parents=True)
+        (roms / "mine" / "fights" / "KOF97.zip").write_bytes(b"ROM")
+        (roms / "mine" / "sf2ce.zip").write_bytes(b"ROM")
         inbox = tmp_project / "source" / "images"
         (inbox / "kof97.png").write_bytes(b"KOF")
         (inbox / "sf2.png").write_bytes(b"SF2")
         _, found = self._run(dat, config_factory, tmp_project)
         assert found == {
-            "arcade/covers/minhas/lutas/KOF97.png": b"KOF",
-            "arcade/covers/minhas/sf2ce.png": b"SF2",
+            "arcade/covers/mine/fights/KOF97.png": b"KOF",
+            "arcade/covers/mine/sf2ce.png": b"SF2",
             "arcade/covers/sf2.png": b"SF2",
         }
         step, again = self._run(dat, config_factory, tmp_project)
@@ -1085,12 +1085,12 @@ class TestEsDeLayout:
     def test_the_same_rom_in_two_folders(self, dat, config_factory, tmp_project):
         """As duas entradas do ES-DE têm capa."""
         roms = tmp_project / "output" / "roms"
-        (roms / "favoritos").mkdir(parents=True)
-        for folder in (roms, roms / "favoritos"):
+        (roms / "favorites").mkdir(parents=True)
+        for folder in (roms, roms / "favorites"):
             (folder / "kof97.zip").write_bytes(b"ROM")
         (tmp_project / "source" / "images" / "kof97.png").write_bytes(b"KOF")
         _, found = self._run(dat, config_factory, tmp_project)
-        assert sorted(found) == ["arcade/covers/favoritos/kof97.png", "arcade/covers/kof97.png"]
+        assert sorted(found) == ["arcade/covers/favorites/kof97.png", "arcade/covers/kof97.png"]
 
     def test_a_clone_in_the_library_gets_a_picture_too(self, dat, config_factory, tmp_project):
         """O ES-DE procura pelo nome da ROM: com sf2ce.zip, sf2.png não aparece."""
@@ -1218,10 +1218,10 @@ class TestOnePicturePerGame:
         self, config_factory, tmp_project, sample_dat
     ):
         out = tmp_project / "output" / "images"
-        (out / "sf2.webp").write_bytes(PNG_1x1_BYTES + b"minha")
+        (out / "sf2.webp").write_bytes(PNG_1x1_BYTES + b"mine")
         args = (config_factory, tmp_project, sample_dat, ["sf2.png"])
         placed, stats = self._run(*args, self.FLAT)
-        assert placed == {"sf2.webp": "minha"} and stats["skipped_exists"] == 1
+        assert placed == {"sf2.webp": "mine"} and stats["skipped_exists"] == 1
         placed, _ = self._run(*args, {**self.FLAT, "overwrite": True})
         assert placed == {"sf2.png": "sf2.png"}
 
@@ -1233,7 +1233,7 @@ class TestOnePicturePerGame:
             ImageOrganizer, "_log_notes", lambda self, level=20: told.extend(self.notes)
         )
         self._run(config_factory, tmp_project, sample_dat, ["King of Figthers 97.png"], self.FLAT)
-        assert told == ["Pelo nome parecido, confira: King of Figthers 97.png → kof97"]
+        assert told == ["Found by a similar name, examine them: King of Figthers 97.png → kof97"]
 
 
 class TestBadPictures:
@@ -1245,7 +1245,7 @@ class TestBadPictures:
         (src / "sf2.png").write_bytes(b"<html>404</html>")
         (src / "Street Fighter II.png").write_bytes(good)
         (src / "kof97.png").write_bytes(b"")
-        (src / "mslug.png").symlink_to("nada")
+        (src / "mslug.png").symlink_to("nothing")
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_organize import ImageOrganizer
 
@@ -1257,5 +1257,5 @@ class TestBadPictures:
         assert step.get_stats() == {"matched": 1, "skipped_bad_picture": 2}
         out = tmp_project / "output" / "images"
         assert (out / "sf2.png").read_bytes() == good and not (out / "kof97.png").exists()
-        assert "Não são imagens inteiras: kof97.png (vazio); sf2.png (não é uma imagem)" in told
-        assert "Links quebrados, não lidos: mslug.png" in told
+        assert "Not complete pictures: kof97.png (empty); sf2.png (not a picture)" in told
+        assert "Broken links, not read: mslug.png" in told

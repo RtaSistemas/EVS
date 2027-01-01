@@ -1,5 +1,5 @@
-// Sequência e favoritos: ordem pelos botões e pelo mouse, salvar, recarregar, substituir, apagar.
-// Uso: node favorites_check.js <url>
+// Sequence and favorites: order with the buttons and the mouse, save, reload, replace, delete.
+// Use: node favorites_check.js <url>
 const { chromium } = require("playwright");
 
 (async () => {
@@ -8,10 +8,10 @@ const { chromium } = require("playwright");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  // 400 e 409: as recusas que este roteiro provoca (sem nome, nome repetido).
+  // 400 and 409: the refusals that this script causes (no name, a name that exists).
   page.on("console", (m) => { if (m.type() === "error" && !/40[049]/.test(m.text())) problems.push(m.text()); });
   const order = () => page.locator("#seq-list .seq-item").evaluateAll((all) => all.map((n) => n.dataset.id).join(" "));
-  const expect = async (what, got, want) => { if (got !== want) problems.push(`${what}: "${got}" e não "${want}"`); };
+  const expect = async (what, got, want) => { if (got !== want) problems.push(`${what}: "${got}" and not "${want}"`); };
   const pick = (id) => page.locator(`#step-list input[value="${id}"]`).check();
   const warnings = () => page.locator("#seq-warnings li").count();
   const save = async (name) => {
@@ -23,77 +23,77 @@ const { chromium } = require("playwright");
   await page.goto(url);
   await page.waitForSelector('.step-list input[value="compare_folders"]');
   await page.click("#btn-preset-none");
-  // Marcados fora de ordem: entram na recomendada, sem aviso.
+  // Selected out of sequence: they get the recommended sequence, with no warning.
   for (const id of ["convert_webp", "organize_images", "upscale_images"]) await pick(id);
-  await expect("recomendada", await order(), "organize_images upscale_images convert_webp");
-  if (await warnings()) problems.push("aviso na ordem recomendada");
-  if (await page.locator("#btn-seq-reset").isVisible()) problems.push("botão de ordem recomendada à toa");
+  await expect("recommended", await order(), "organize_images upscale_images convert_webp");
+  if (await warnings()) problems.push("warning in the recommended sequence");
+  if (await page.locator("#btn-seq-reset").isVisible()) problems.push("the button of the recommended sequence is not necessary");
 
-  // Teclado: desce o primeiro duas vezes; o foco acompanha o step.
+  // Keyboard: move the first step down two times; the focus stays on the step.
   await page.focus('[data-id="organize_images"] .seq-down');
   await page.keyboard.press("Enter");
-  await expect("desceu", await order(), "upscale_images organize_images convert_webp");
+  await expect("down", await order(), "upscale_images organize_images convert_webp");
   await page.keyboard.press("Enter");
-  await expect("desceu de novo", await order(), "upscale_images convert_webp organize_images");
-  await expect("foco", await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Subir Organizar imagens pelo DAT");
-  if (await warnings() !== 2) problems.push(`avisos de ordem: ${await warnings()}`);
-  // Mouse: arrasta o segundo para cima do primeiro.
+  await expect("down again", await order(), "upscale_images convert_webp organize_images");
+  await expect("focus", await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Move up Organize pictures");
+  if (await warnings() !== 2) problems.push(`sequence warnings: ${await warnings()}`);
+  // Mouse: move the second step above the first step.
   await page.dragAndDrop('[data-id="convert_webp"]', '[data-id="upscale_images"]', { targetPosition: { x: 60, y: 3 } });
-  await expect("arrastou", await order(), "convert_webp upscale_images organize_images");
-  // Com a ordem à mão, o step novo entra no fim.
+  await expect("moved with the mouse", await order(), "convert_webp upscale_images organize_images");
+  // With a manual sequence, a new step goes to the end.
   await pick("dat_split");
-  await expect("novo no fim", await order(), "convert_webp upscale_images organize_images dat_split");
+  await expect("new step at the end", await order(), "convert_webp upscale_images organize_images dat_split");
   await page.click('[data-id="dat_split"] .seq-remove');
-  if (await page.locator('#step-list input[value="dat_split"]').isChecked()) problems.push("tirar não desmarcou");
+  if (await page.locator('#step-list input[value="dat_split"]').isChecked()) problems.push("the removed step is still selected");
 
-  // Salvar, com as opções.
+  // Save, with the options.
   await page.locator('input[name="mode"][value="audit"]').check({ force: true });
   await page.fill("#opt-threads", "2");
   await page.selectOption("#opt-errors", "continue");
-  await save("Noite");
-  await page.waitForFunction(() => document.querySelector("#fav-select").value === "Noite");
-  await save("Outro");
-  await page.waitForFunction(() => document.querySelector("#fav-select").value === "Outro");
-  // Mudar a tela diz que o favorito não é mais o que está nela.
+  await save("Night");
+  await page.waitForFunction(() => document.querySelector("#fav-select").value === "Night");
+  await save("Other");
+  await page.waitForFunction(() => document.querySelector("#fav-select").value === "Other");
+  // A change on the screen tells that it is different from the favorite.
   await page.click("#btn-seq-reset");
   await page.locator('input[name="mode"][value="dry-run"]').check({ force: true });
-  if (!/Alterado/.test(await page.textContent("#fav-status"))) problems.push("mudança não dita");
-  // Outro carrega de volta tudo que foi salvo, também depois de recarregar a página.
+  if (!/Changed/.test(await page.textContent("#fav-status"))) problems.push("the screen does not tell the change");
+  // A different favorite loads all that was saved, also after a reload of the page.
   await page.reload();
   await page.waitForSelector("#seq-list .seq-item");
-  await page.selectOption("#fav-select", "Noite");
-  await expect("carregado", await order(), "convert_webp upscale_images organize_images");
+  await page.selectOption("#fav-select", "Night");
+  await expect("loaded", await order(), "convert_webp upscale_images organize_images");
   const options = () => page.evaluate(() => [document.querySelector("input[name=mode]:checked").value,
     document.querySelector("#opt-threads").value, document.querySelector("#opt-errors").value].join(" "));
-  await expect("opções", await options(), "audit 2 continue");
-  if (await page.textContent("#fav-status")) problems.push("favorito recém-carregado dito como alterado");
+  await expect("options", await options(), "audit 2 continue");
+  if (await page.textContent("#fav-status")) problems.push("the screen tells that a new loaded favorite is changed");
 
-  // Nome que já existe (com outras maiúsculas): pergunta antes de trocar; Esc não grava nada.
+  // A name that exists (with different capital letters): it asks before it replaces; Esc saves nothing.
   await page.click("#btn-fav-save");
-  await page.fill("#fav-name", "outro");
+  await page.fill("#fav-name", "other");
   await page.click("#btn-fav-ok");
-  await page.waitForFunction(() => document.querySelector("#btn-fav-ok").textContent === "Substituir");
+  await page.waitForFunction(() => document.querySelector("#btn-fav-ok").textContent === "Replace");
   await page.keyboard.press("Escape");
-  await expect("foco ao voltar", await page.evaluate(() => document.activeElement.id), "btn-fav-save");
-  // Sem nome: recusado, com o motivo.
+  await expect("focus after Esc", await page.evaluate(() => document.activeElement.id), "btn-fav-save");
+  // No name: refused, with the reason.
   await save("   ");
-  await page.waitForFunction(() => /nome/.test(document.querySelector("#fav-error").textContent));
+  await page.waitForFunction(() => /name/.test(document.querySelector("#fav-error").textContent));
   await page.keyboard.press("Escape");
 
-  await page.selectOption("#fav-select", "Outro");
+  await page.selectOption("#fav-select", "Other");
   await page.click("#btn-fav-delete");
   await page.click("#btn-favdel-ok");
   await page.waitForFunction(() => document.querySelectorAll("#fav-select option").length === 2);
 
-  // Roda na ordem escolhida.
-  await page.selectOption("#fav-select", "Noite");
+  // It runs in the selected sequence.
+  await page.selectOption("#fav-select", "Night");
   await page.click("#btn-run");
   await page.waitForFunction(() => document.querySelectorAll("#missing-overlay:not(.hidden), #timeline li").length > 0);
-  const go = page.locator("#missing-overlay:not(.hidden) #btn-missing-run");  // sem upscayl
+  const go = page.locator("#missing-overlay:not(.hidden) #btn-missing-run");  // without upscayl
   if (await go.count()) await go.click();
-  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Completed|error/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
   const ran = await page.evaluate(async () => (await (await fetch("/api/status")).json()).job.steps.map((s) => s.id).join(" "));
-  await expect("rodou", ran, "convert_webp upscale_images organize_images");
+  await expect("run", ran, "convert_webp upscale_images organize_images");
 
   await browser.close();
   console.log(JSON.stringify({ problems }));

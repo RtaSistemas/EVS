@@ -1,48 +1,48 @@
 /* ============================================================
    EmuPipeline Control Center — commands.js  (EVS-WO-007 T2/T4)
-   Benchmark do upscale e catálogo de ROMs. Os comandos são os do terminal,
-   rodados pelo servidor; a saída chega pelo evento "cmd".
-   Usa $, el, api, toast, fmtSize, shortPath (app.js) e openPicker (settings.js).
+   Upscale benchmark and ROM catalog. The commands are those of the terminal,
+   and the server runs them; the output comes with the event "cmd".
+   Uses $, el, api, toast, fmtSize, shortPath (app.js) and openPicker (settings.js).
    ============================================================ */
 "use strict";
 
 const cmdState = { kind: null, running: false, starting: false, finished: new Set() };
 
 const CMD_TITLE = {
-  "upscale-bench": "Benchmark do upscale",
-  "catalog-scan": "Catálogo: varrer uma pasta",
-  "catalog-import-dat": "Catálogo: importar DAT",
-  "dats-fetch": "Baixar DATs da internet",
-  "archive-pack": "Empacotar o que foi baixado",
+  "upscale-bench": "Upscale benchmark",
+  "catalog-scan": "Catalog: scan a folder",
+  "catalog-import-dat": "Catalog: import a DAT",
+  "dats-fetch": "Download DATs from the internet",
+  "archive-pack": "Make a pack of the downloaded files",
 };
 
 let datsSources = [];
 
 function field(label, input, help) {
-  // O rótulo aponta para o campo (nome acessível; clicar no rótulo foca o campo).
+  // The label points to the field (accessible name; a click on the label gives the field the focus).
   const target = input.matches("input, select, textarea") ? input : input.querySelector("input, select, textarea");
   return el("div", { class: "field" }, el("label", { text: label, for: target && target.id ? target.id : null }), input,
     help ? el("div", { class: "cfg-hint", text: help }) : null);
 }
 
-// Estado real no servidor (recarregou a página, ou o servidor reiniciou).
+// The real state in the server (the page loaded again, or the server started again).
 async function syncCommandState() {
   try {
     const data = await api("/api/commands");
     cmdState.running = data.running;
     refreshCommandButton();
-  } catch { /* o SSE tenta de novo */ }
+  } catch { /* the SSE tries again */ }
 }
 
 function openCommand(kind) {
   rememberOpener("cmd");
-  // Um comando rodando: reabrir mostra ele (log e formulário como estão), mesmo que
-  // o botão seja de outro comando; refazer o formulário apagaria a saída dele.
+  // A command is running: the dialog shows it (the log and the form as they are), also if
+  // the button is for a different command; a new form would delete its output.
   if ((cmdState.running || cmdState.starting) && cmdState.kind) {
     $("#cmd-overlay").classList.remove("hidden");
     refreshCommandButton();
     $("#btn-cmd-close").focus();
-    if (kind !== cmdState.kind) toast(`${CMD_TITLE[cmdState.kind]} ainda está rodando.`);
+    if (kind !== cmdState.kind) toast(`${CMD_TITLE[cmdState.kind]} is still running.`);
     return;
   }
   cmdState.kind = kind;
@@ -51,42 +51,42 @@ function openCommand(kind) {
   form.replaceChildren();
   if (kind === "upscale-bench") {
     form.append(
-      el("p", { class: "hint", text: "Reduz algumas imagens da biblioteca, amplia de volta com cada modelo e compara com a original. Menor RMSE = mais fiel. Leva alguns minutos." }),
-      field("Modelos (vazio: todos)", el("input", { id: "cmd-models", type: "text", class: "cfg-input mono", placeholder: "realesrgan-x4plus,realesrgan-x4plus-anime" }), "Separados por vírgula."),
-      field("Tamanhos de bloco (tile)", el("input", { id: "cmd-tiles", type: "text", class: "cfg-input mono", value: "0" }), "0 é automático; menor usa menos memória de vídeo. Ex.: 0,128,256."),
-      field("Imagens", el("input", { id: "cmd-images", type: "number", class: "cfg-input", min: 1, max: 50, value: 5 })),
-      field("Escala", el("select", { id: "cmd-scale", class: "cfg-input" },
-        el("option", { value: "", text: "a da configuração" }), ...[2, 3, 4].map((n) => el("option", { value: n, text: `${n}x` })))));
+      el("p", { class: "hint", text: "Makes some pictures of the library smaller, enlarges them again with each model, and compares them with the original. A lower RMSE is nearer to the original. This takes some minutes." }),
+      field("Models (empty: all)", el("input", { id: "cmd-models", type: "text", class: "cfg-input mono", placeholder: "realesrgan-x4plus,realesrgan-x4plus-anime" }), "With a comma between them."),
+      field("Tile sizes", el("input", { id: "cmd-tiles", type: "text", class: "cfg-input mono", value: "0" }), "0 is automatic; a smaller size uses less GPU memory. Example: 0,128,256."),
+      field("Pictures", el("input", { id: "cmd-images", type: "number", class: "cfg-input", min: 1, max: 50, value: 5 })),
+      field("Scale", el("select", { id: "cmd-scale", class: "cfg-input" },
+        el("option", { value: "", text: "from the configuration" }), ...[2, 3, 4].map((n) => el("option", { value: n, text: `${n}x` })))));
   } else if (kind === "catalog-scan") {
     const path = el("input", { id: "cmd-path", type: "text", class: "cfg-input mono", placeholder: "/run/media/…/Emulation/roms" });
     form.append(
-      el("p", { class: "hint", text: "Só lê os ROMs; grava apenas no catálogo. Uma varredura nova pula os arquivos que não mudaram." }),
-      field("Pasta de ROMs", el("div", { class: "cfg-path" }, path,
-        el("button", { type: "button", class: "btn-chip", "aria-label": "Escolher pasta", onclick: () => openPicker(["cmd"], path.value, (v) => { path.value = v; }) }, icon("folder")))),
-      field("Dispositivo", el("input", { id: "cmd-device", type: "text", class: "cfg-input mono", placeholder: "steamdeck" }), "Nome livre: pc, steamdeck, hd-1…"),
-      field("Sistema (se a pasta é de um só)", el("input", { id: "cmd-system", type: "text", class: "cfg-input mono", placeholder: "psx" })),
-      field("Threads", el("input", { id: "cmd-threads", type: "number", class: "cfg-input", min: 1, max: 16, value: 1 }), "Use 4 ou mais em SSD."),
-      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-full", type: "checkbox" }), " Hash completo também dos arquivos grandes (lento)"),
-      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-rescan", type: "checkbox" }), " Reler tudo, mesmo o que não mudou"),
-      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-dry", type: "checkbox" }), " Só contar os arquivos (não lê o conteúdo)"));
+      el("p", { class: "hint", text: "Only reads the ROMs and writes only to the catalog. A new scan skips the files that did not change." }),
+      field("Folder of ROMs", el("div", { class: "cfg-path" }, path,
+        el("button", { type: "button", class: "btn-chip", "aria-label": "Select a folder", onclick: () => openPicker(["cmd"], path.value, (v) => { path.value = v; }) }, icon("folder")))),
+      field("Device", el("input", { id: "cmd-device", type: "text", class: "cfg-input mono", placeholder: "steamdeck" }), "A name that you select: pc, steamdeck, hd-1…"),
+      field("System (if the folder is of one system only)", el("input", { id: "cmd-system", type: "text", class: "cfg-input mono", placeholder: "psx" })),
+      field("Threads", el("input", { id: "cmd-threads", type: "number", class: "cfg-input", min: 1, max: 16, value: 1 }), "Use 4 or more on an SSD."),
+      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-full", type: "checkbox" }), " Full hash also for large files (slow)"),
+      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-rescan", type: "checkbox" }), " Read all the files again, also those with no change"),
+      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-dry", type: "checkbox" }), " Only count the files (do not read them)"));
   } else if (kind === "dats-fetch") {
     const source = el("select", { id: "cmd-source", class: "cfg-input" },
       ...datsSources.map((x) => el("option", { value: x.id, text: `${x.label} (${x.id})` })));
     form.append(
-      el("p", { class: "hint", text: "Baixa o DAT, confere que é um DAT de verdade e guarda. A versão antiga nunca é apagada. No libretro, informe o nome do arquivo ou um trecho dele." }),
-      field("Fonte", source),
-      field("Nomes dos arquivos (um por linha; vazio: o padrão da fonte)", el("textarea", { id: "cmd-names", class: "cfg-input mono", rows: 3, placeholder: "Nintendo - Super Nintendo Entertainment System.dat" })),
-      field("Ou todos os nomes que contêm…", el("input", { id: "cmd-match", type: "text", class: "cfg-input mono", placeholder: "Sony" }), "No máximo 25 arquivos."));
+      el("p", { class: "hint", text: "Downloads the DAT, checks that it is a real DAT, and keeps it. The old version is never deleted. For libretro, give the name of the file or a part of it." }),
+      field("Source", source),
+      field("Names of the files (one on each line; empty: the default of the source)", el("textarea", { id: "cmd-names", class: "cfg-input mono", rows: 3, placeholder: "Nintendo - Super Nintendo Entertainment System.dat" })),
+      field("Or all the names that contain…", el("input", { id: "cmd-match", type: "text", class: "cfg-input mono", placeholder: "Sony" }), "A maximum of 25 files."));
   } else if (kind === "archive-pack") {
     form.append(
-      el("p", { class: "hint", text: "Reúne as ferramentas e os DATs baixados numa pasta, com MANIFEST.json (de onde veio cada arquivo), SHA256SUMS e um README, e confere tudo. Só empacota: nada é enviado para a internet. O pacote não dá licença de uso; cada arquivo mantém a dos autores." }),
-      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-dry", type: "checkbox", checked: true }), " Só mostrar o que entraria (não grava nada)"));
+      el("p", { class: "hint", text: "Puts the downloaded tools and DATs in one folder, with MANIFEST.json (the source of each file), SHA256SUMS, and a README, and checks all of them. Nothing is sent to the internet. The pack gives no license; each file keeps the license of its authors." }),
+      el("label", { class: "checkbox-label" }, el("input", { id: "cmd-dry", type: "checkbox", checked: true }), " Only show what the pack would contain (write nothing)"));
   } else {
-    const dats = el("textarea", { id: "cmd-dats", class: "cfg-input mono", rows: 3, placeholder: "/home/deck/dats/Nintendo - SNES.dat" });
+    const dats = el("textarea", { id: "cmd-dats", class: "cfg-input mono", rows: 3, placeholder: "/home/player/dats/Nintendo - SNES.dat" });
     form.append(
-      el("p", { class: "hint", text: "Sem DAT, nada é identificado. Aceita No-Intro, Redump, MAME e FBNeo." }),
-      field("Arquivos DAT (um caminho por linha)", el("div", { class: "cfg-path" }, dats,
-        el("button", { type: "button", class: "btn-chip", "aria-label": "Escolher arquivo DAT", title: "Adiciona o arquivo escolhido",
+      el("p", { class: "hint", text: "Without a DAT, nothing is identified. No-Intro, Redump, MAME, and FBNeo are accepted." }),
+      field("DAT files (one path on each line)", el("div", { class: "cfg-path" }, dats,
+        el("button", { type: "button", class: "btn-chip", "aria-label": "Select a DAT file", title: "Adds the selected file",
           onclick: () => openPicker(["cmd"], "", (v) => { dats.value = (dats.value.trim() ? `${dats.value.trim()}\n` : "") + v; }, "file") }, icon("file")))));
   }
   cmdPending.length = 0;
@@ -104,22 +104,22 @@ function closeCommand() {
 function refreshCommandButton() {
   const busy = cmdState.running || cmdState.starting;
   $("#btn-cmd-run").disabled = busy;
-  $("#btn-cmd-run").textContent = busy ? "Rodando…" : "Executar";
+  $("#btn-cmd-run").textContent = busy ? "Running…" : "Run";
   $("#btn-cmd-cancel").classList.toggle("hidden", !cmdState.running);
-  refreshRunButton();  // a execução de steps espera o comando terminar
+  refreshRunButton();  // the run of steps waits for the end of the command
 }
 
 async function cancelCommand() {
   $("#btn-cmd-cancel").disabled = true;
   try {
     const r = await api("/api/cancel", { method: "POST" });
-    if (!r.cancelled) toast("Nada em andamento para cancelar.");
+    if (!r.cancelled) toast("Nothing is in progress.");
   } catch (e) { toast(e.message, true); }
   finally { $("#btn-cmd-cancel").disabled = false; }
 }
 
-// Saída do comando: no máximo CMD_LOG_MAX caracteres (uma varredura longa não
-// cresce sem fim) e uma escrita por quadro de tela, não uma por linha.
+// Output of the command: a maximum of CMD_LOG_MAX characters (a long scan does not
+// grow without an end) and one write for each screen frame, not one for each line.
 const CMD_LOG_MAX = 200000;
 const cmdPending = [];
 let cmdFlush = 0;
@@ -163,7 +163,7 @@ function commandBody() {
 }
 
 async function runCommand() {
-  if (cmdState.running || cmdState.starting) return;  // clique duplo: um comando só
+  if (cmdState.running || cmdState.starting) return;  // double click: one command only
   const [url, body] = commandBody();
   cmdState.starting = true;
   refreshCommandButton();
@@ -171,7 +171,7 @@ async function runCommand() {
   $("#cmd-log").textContent = "";
   try {
     const r = await api(url, { method: "POST", body });
-    // O SSE pode ter trazido o fim do comando antes desta resposta.
+    // The SSE possibly gave the end of the command before this answer.
     cmdState.running = !cmdState.finished.has(r.job.id);
   } catch (e) { toast(e.message, true); }
   finally {
@@ -190,24 +190,24 @@ function applyCmdJob(job) {
   refreshCommandButton();
   if (job.status === "running") return;
   const ok = job.status === "done";
-  writeCmdLog(ok ? "\n✓ Concluído.\n"
-    : job.status === "cancelled" ? "\n■ Cancelado.\n"
-    : `\n✗ Terminou com erro (código ${job.returncode}).\n`);
+  writeCmdLog(ok ? "\n✓ Completed.\n"
+    : job.status === "cancelled" ? "\n■ Cancelled.\n"
+    : `\n✗ Stopped with an error (code ${job.returncode}).\n`);
   if (ok) { loadCatalog(); loadDats(); }
 }
 
-/* ── resumo do catálogo ─────────────────────────────────────────── */
+/* ── catalog summary ────────────────────────────────────────────── */
 
 async function loadCatalog() {
   let data;
   try { data = await api("/api/catalog"); } catch (e) { $("#cat-summary").textContent = e.message; return; }
   const summary = $("#cat-summary");
-  if (!data.exists) { summary.textContent = "Ainda não existe. Importe um DAT e varra uma pasta."; $("#cat-table").replaceChildren(); return; }
+  if (!data.exists) { summary.textContent = "There is no catalog yet. Import a DAT and scan a folder."; $("#cat-table").replaceChildren(); return; }
   const units = data.systems.reduce((n, s) => n + s.units, 0);
   const known = data.systems.reduce((n, s) => n + s.identified, 0);
-  summary.textContent = `${data.volumes.length} volume(s) · ${data.dats.length} DAT(s) · ${units ? Math.round(100 * known / units) : 0}% identificado`;
+  summary.textContent = `${data.volumes.length} volume(s) · ${data.dats.length} DAT(s) · ${units ? Math.round(100 * known / units) : 0}% identified`;
   const partial = data.volumes.filter((v) => v.last_status !== "done").map((v) => v.device);
-  if (partial.length) summary.textContent += ` · ⚠ a última varredura não terminou: ${partial.join(", ")}`;
+  if (partial.length) summary.textContent += ` · ⚠ the last scan is not complete: ${partial.join(", ")}`;
   const rows = data.systems.map((s) => el("tr", {},
     el("td", { text: s.device }), el("td", { text: s.system }),
     el("td", { class: "num", text: s.files }), el("td", { class: "num", text: fmtSize(s.bytes) }),
@@ -215,11 +215,11 @@ async function loadCatalog() {
     el("td", { class: "num", text: s.quick_only || "" }),
     el("td", { class: "num", text: s.errors || "" })));
   $("#cat-table").replaceChildren(
-    el("thead", {}, el("tr", {}, ...["Dispositivo", "Sistema", "Arquivos", "Tamanho", "Identif.", "Só rápido", "Erros"].map((h) => el("th", { text: h, title: h === "Só rápido" ? "Arquivos grandes lidos só no início e no fim: não casam com DAT" : null })))),
+    el("thead", {}, el("tr", {}, ...["Device", "System", "Files", "Size", "Identif.", "Quick only", "Errors"].map((h) => el("th", { text: h, title: h === "Quick only" ? "Large files, read only at the start and at the end: they do not agree with a DAT" : null })))),
     el("tbody", {}, ...rows));
 }
 
-/* ── DATs baixados ──────────────────────────────────────────────── */
+/* ── downloaded DATs ────────────────────────────────────────────── */
 
 async function loadDats() {
   let data;
@@ -227,14 +227,14 @@ async function loadDats() {
   datsSources = data.sources;
   const bad = data.downloaded.filter((d) => d.state !== "ok").length;
   $("#dats-summary").textContent = data.downloaded.length
-    ? `${data.downloaded.length} DAT(s) em ${shortPath(data.root)}${bad ? ` · ${bad} com problema` : ""}${data.downloaded.filter((d) => d.detail).map((d) => ` · ${d.detail}`).join("")}`
-    : `Nenhum DAT baixado. Pasta: ${shortPath(data.root)}`;
+    ? `${data.downloaded.length} DAT(s) in ${shortPath(data.root)}${bad ? ` · ${bad} with a problem` : ""}${data.downloaded.filter((d) => d.detail).map((d) => ` · ${d.detail}`).join("")}`
+    : `There are no downloaded DATs. Folder: ${shortPath(data.root)}`;
   const rows = data.downloaded.map((d) => el("tr", {},
     el("td", { text: d.source }), el("td", { text: d.name }), el("td", { text: d.dat_version }),
     el("td", { class: "num", text: d.games }), el("td", { text: d.fetched_at.slice(0, 10) }),
     el("td", { text: d.state === "ok" ? "ok" : `⚠ ${d.state}`, title: d.detail || "" })));
   $("#dats-table").replaceChildren(
-    el("thead", {}, el("tr", {}, ...["Fonte", "Arquivo", "Versão", "Jogos", "Baixado", "Estado"].map((h) => el("th", { text: h })))),
+    el("thead", {}, el("tr", {}, ...["Source", "File", "Version", "Games", "Downloaded", "Status"].map((h) => el("th", { text: h })))),
     el("tbody", {}, ...rows));
 }
 

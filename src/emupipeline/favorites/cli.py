@@ -23,35 +23,40 @@ def build_parser() -> argparse.ArgumentParser:
     """Parser de `emupipeline favorites`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline favorites",
-        description="Favoritos: steps, ordem e opções com um nome. Os mesmos do painel.",
-        epilog='para rodar: emupipeline --favorite "NOME"',
+        description=(
+            "Favorites: steps, sequence, and options with a name. The panel uses the "
+            "same favorites."
+        ),
+        epilog='to run: emupipeline --favorite "NAME"',
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("list", help="Lista os favoritos")
+    sub.add_parser("list", help="List the favorites")
 
-    s = sub.add_parser("save", help="Guarda um favorito")
-    s.add_argument("name", metavar="NOME")
+    s = sub.add_parser("save", help="Save a favorite")
+    s.add_argument("name", metavar="NAME")
     s.add_argument(
         "--steps",
         required=True,
         metavar="STEP[,STEP...]",
-        help="Nomes dos steps, na ordem em que rodam (veja emupipeline --list-steps)",
+        help="Names of the steps, in the sequence of the run (see emupipeline --list-steps)",
     )
     s.add_argument(
         "--mode",
         choices=list(MODE_LABELS),
         default="dry-run",
-        help="dry-run: simular (padrão); audit: auditar; normal: executar de verdade",
+        help="dry-run: simulate (default); audit: audit; normal: real run",
     )
-    s.add_argument("--threads", type=int, metavar="N", help="Arquivos ao mesmo tempo")
+    s.add_argument("--threads", type=int, metavar="N", help="Files at the same time")
+    s.add_argument("--continue-on-error", action="store_true", help="Continue after a step fails")
     s.add_argument(
-        "--continue-on-error", action="store_true", help="Segue depois de um step que falha"
+        "--reverify", action="store_true", help=("Check the CHD/RVZ/CSO files (compress_roms)")
     )
-    s.add_argument("--reverify", action="store_true", help="Confere os CHD/RVZ/CSO (compress_roms)")
-    s.add_argument("--replace", action="store_true", help="Troca o que já tem este nome")
+    s.add_argument(
+        "--replace", action="store_true", help=("Replace the favorite that has this name")
+    )
 
-    d = sub.add_parser("delete", help="Apaga um favorito (nenhum outro arquivo muda)")
-    d.add_argument("name", metavar="NOME")
+    d = sub.add_parser("delete", help="Delete a favorite (no other file changes)")
+    d.add_argument("name", metavar="NAME")
     return parser
 
 
@@ -72,15 +77,15 @@ def _list() -> None:
     steps = get_all_steps()
     saved = favorites.all_favorites()
     if not saved:
-        print("Nenhum favorito salvo.")
+        print("There are no saved favorites.")
     for fav in saved:
-        order = " → ".join(s if s in steps else f"{s} (não existe mais)" for s in fav.steps)
+        order = " → ".join(s if s in steps else f"{s} (does not exist now)" for s in fav.steps)
         options = [MODE_LABELS[fav.mode]]
         if fav.threads is not None:
-            options.append(f"{fav.threads} arquivo(s) ao mesmo tempo")
-        options.append("para no erro" if fav.stop_on_error else "segue depois de erro")
+            options.append(f"{fav.threads} file(s) at the same time")
+        options.append("stops at an error" if fav.stop_on_error else "continues after an error")
         if fav.reverify:
-            options.append("confere os comprimidos")
+            options.append("checks the compressed files")
         print(f"  {fav.name}\n      steps {order}  ·  {'  ·  '.join(options)}")
 
 
@@ -99,8 +104,8 @@ def _save(args: argparse.Namespace) -> None:
         replace=args.replace,
     )
     for line in order_warnings(favorites.step_classes(fav)):
-        print(f"  Aviso: {line}")
-    print(f'  Salvo. Para rodar: emupipeline --favorite "{fav.name}"')
+        print(f"  Warning: {line}")
+    print(f'  Saved. To run it: emupipeline --favorite "{fav.name}"')
 
 
 def main(argv: list[str]) -> int:
@@ -113,11 +118,11 @@ def main(argv: list[str]) -> int:
             _save(args)
         else:
             favorites.delete(args.name)
-            print("  Apagado.")
+            print("  Deleted.")
     except FavoriteExists as exc:
-        print(f"{exc}. Para trocar: --replace", file=sys.stderr)
+        print(f"{exc}. To replace it: --replace", file=sys.stderr)
         return 2
     except (FavoriteError, SettingsError, sqlite3.Error) as exc:
-        print(f"Favoritos: {exc}", file=sys.stderr)
+        print(f"Favorites: {exc}", file=sys.stderr)
         return 2
     return 0

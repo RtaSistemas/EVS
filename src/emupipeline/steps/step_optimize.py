@@ -50,9 +50,9 @@ _CODEC_PRETTY: dict[str, str] = {"libx265": "H.265", "libx264": "H.264"}
 class VideoOptimizer(BaseProcessor):
     meta = StepMeta(
         id="optimize_videos",
-        label="Reduzir vídeos (H.265)",
-        group="Vídeo & Metadados",
-        description="Reencoda vídeos para H.265/H.264 com smart-skip.",
+        label="Optimize videos (H.265)",
+        group="Videos & Metadata",
+        description="Encodes videos to H.265/H.264 and skips the videos that are ready.",
         pipeline_order=80,
         destructive=True,
         needs=("paths.videos",),
@@ -71,18 +71,18 @@ class VideoOptimizer(BaseProcessor):
         self.preset = getattr(vid, "preset", "fast")
         self.smart_skip = getattr(vid, "smart_skip", True)
         self._limit = int(getattr(vid, "timeout_min", 0))
-        self.skip_hints["skipped_codec"] = "para recodificar assim mesmo: videos.smart_skip=false"
+        self.skip_hints["skipped_codec"] = "to encode them also: videos.smart_skip=false"
         self._extensions: set[str] = set(
             getattr(vid, "extensions", [".mp4", ".avi", ".mkv", ".mov", ".webm"])
         )
         self._good_codecs = _CODEC_NAMES.get(self.codec, set())
         pretty = _CODEC_PRETTY.get(self.codec, self.codec)
-        better = " ou AV1" if "av1" in self._good_codecs else ""
+        better = " or AV1" if "av1" in self._good_codecs else ""
         self.stat_labels.update(
             {
-                "skipped_codec": f"pulados — já estão em {pretty}{better}",
-                "already_done": "já reencodados com estas opções",
-                "optimized": f"reencodados para {pretty}",
+                "skipped_codec": f"skipped — already in {pretty}{better}",
+                "already_done": "encoded with these options already",
+                "optimized": f"encoded to {pretty}",
             }
         )
 
@@ -99,7 +99,7 @@ class VideoOptimizer(BaseProcessor):
         if not self.require_tools():  # D13: sem o ffmpeg, para aqui (todo modo)
             return
         videos_dir = self._resolve_dir(
-            self.config.get("paths", "videos"), "Pasta de vídeos (paths.videos)"
+            self.config.get("paths", "videos"), "Folder of videos (paths.videos)"
         )
         if videos_dir is None:
             return
@@ -115,20 +115,21 @@ class VideoOptimizer(BaseProcessor):
         try:
             media = None if file_path.stat().st_size == 0 else probe(file_path)
         except (OSError, subprocess.SubprocessError) as exc:  # a ferramenta, não o arquivo
-            return self._failed(file_path, f"ffprobe não rodou: {exc}")
+            return self._failed(file_path, f"ffprobe did not run: {exc}")
         if media is None or media.video is None:
             return self._bad(file_path, _why_bad(file_path, media))
         current = media.video.codec
 
         # Smart-skip em todo modo, para simular e auditar contarem como a execução real.
         if self.smart_skip and current.lower() in self._good_codecs:
-            self.note(detail=f"codec atual: {current}")
+            self.note(detail=f"current codec: {current}")
             return "skipped_codec"
         if state := self._known(file_path):
             return state
         if left_out := _left_out(media):
             self.logger.warning(
-                f"{file_path.name}: {left_out} não cabe(m) no MP4 e fica(m) só no original."
+                f"{file_path.name}: {left_out} cannot go into an MP4 and stay(s) only in the "
+                "original."
             )
         return self._act(file_path, media)
 
@@ -140,17 +141,17 @@ class VideoOptimizer(BaseProcessor):
     def _known(self, file_path: Path) -> str:
         """O que uma execução anterior com estas opções já descobriu deste vídeo."""
         if self.already_done(file_path, self._key("kept")):  # não gasta horas de novo
-            self.note(detail="numa tentativa anterior, o novo saiu maior")
+            self.note(detail="in a run before this one, the new file was larger")
             return "kept_smaller"
         if self.already_done(file_path, self._key("bad")):
-            return self._bad(file_path, "cortado (visto numa execução anterior)")
+            return self._bad(file_path, "cut (found in a run before this one)")
         if self.already_done(file_path, self._key("made")):
             return "already_done"
         return ""
 
     def _bad(self, file_path: Path, why: str) -> str:
         """O defeito é do arquivo: pula com o motivo e não conta para parar o lote."""
-        self.logger.warning(f"{file_path.name}: {why}; ficou como estava.")
+        self.logger.warning(f"{file_path.name}: {why}; not changed.")
         self.note(detail=why)
         return "skipped_bad_video"
 
@@ -171,13 +172,13 @@ class VideoOptimizer(BaseProcessor):
             )
 
         if self._mode == ExecutionMode.DRY_RUN:
-            self.logger.debug(f"[DRY] Reencodaria: {file_path.name}")
+            self.logger.debug(f"[DRY] Would encode: {file_path.name}")
             return "dry_run"
 
         try:
             before = file_path.stat().st_size
             start = time.monotonic()
-            reason = f"reencodado para {_CODEC_PRETTY.get(self.codec, self.codec)}"
+            reason = f"encoded to {_CODEC_PRETTY.get(self.codec, self.codec)}"
 
             # No lugar (WO-005): o vídeo anterior (mesmo .mp4, ou o .avi/.mkv) vai para
             # .emupipeline-original só depois de o novo passar na conferência.
@@ -193,7 +194,7 @@ class VideoOptimizer(BaseProcessor):
 
         except _NotSmaller as exc:
             self.mark_done(file_path, self._key("kept"))
-            self.logger.info(f"{file_path.name}: {exc}; o original ficou")
+            self.logger.info(f"{file_path.name}: {exc}; the original was kept")
             self.note(detail=str(exc))
             return "kept_smaller"
         except _BadVideo as exc:
@@ -201,15 +202,15 @@ class VideoOptimizer(BaseProcessor):
             return self._bad(file_path, str(exc))
         except _Interrupted:
             # Ctrl+C (ou SIGTERM) chega também ao ffmpeg: não é um defeito do arquivo.
-            self.logger.warning(f"{file_path.name}: interrompido (Ctrl+C); o original ficou")
-            self.note(detail="interrompido")
+            self.logger.warning(f"{file_path.name}: interrupted (Ctrl+C); the original was kept")
+            self.note(detail="interrupted")
             return "interrupted"
         except subprocess.TimeoutExpired:
             return self._failed(file_path, limits.exceeded(self._limit, "videos.timeout_min"))
         except (RuntimeError, space.NotEnoughSpace) as exc:
             return self._failed(file_path, str(exc))
         except Exception as exc:
-            self.logger.error(f"Erro inesperado em {file_path.name}: {exc}", exc_info=True)
+            self.logger.error(f"Unexpected error in {file_path.name}: {exc}", exc_info=True)
             self.note(detail=f"{type(exc).__name__}: {exc}")
             return "error"
 
@@ -220,16 +221,16 @@ class VideoOptimizer(BaseProcessor):
         # ffmpeg pode sair com 0 e gerar arquivo vazio. Sem esta checagem,
         # um .mp4 seria trocado por 0 bytes.
         if tmp.stat().st_size == 0:
-            raise RuntimeError("ffmpeg terminou sem erro, mas gerou um arquivo vazio")
+            raise RuntimeError("ffmpeg stopped without an error, but made an empty file")
         # D2: confere o vídeo novo antes de ele tomar o lugar de qualquer coisa.
         checked = verify.video(tmp, file_path)
         if not checked:
             if cut := self._cut_short(file_path, media):
                 raise _BadVideo(cut)
-            raise RuntimeError(f"a saída não passou na conferência: {checked}")
+            raise RuntimeError(f"the output did not pass the check: {checked}")
 
         if tmp.stat().st_size >= before:
-            raise _NotSmaller(f"o novo teria {size_change(before, tmp.stat().st_size)}")
+            raise _NotSmaller(f"the new file would have {size_change(before, tmp.stat().st_size)}")
 
     def _report_done(
         self, src: Path, before: int, after: int, media: Media, seconds: float
@@ -239,10 +240,10 @@ class VideoOptimizer(BaseProcessor):
         detail = f"{was} → {_CODEC_PRETTY.get(self.codec, self.codec)}"
         sounds = sorted({a.codec for a in media.of("audio") if a.codec not in _MP4_AUDIO})
         if sounds:
-            detail += f", áudio {', '.join(sounds)} → AAC"
+            detail += f", audio {', '.join(sounds)} → AAC"
         self.note(before=before, after=after, detail=detail)
         self.logger.info(
-            f"{src.name}: {size_change(before, after)} em {human_duration(seconds)} ({detail})"
+            f"{src.name}: {size_change(before, after)} in {human_duration(seconds)} ({detail})"
         )
 
     def _cut_short(self, path: Path, media: Media) -> str:
@@ -252,7 +253,7 @@ class VideoOptimizer(BaseProcessor):
             return ""
         if media.duration - end <= verify.DURATION_TOLERANCE_S:
             return ""
-        return f"cortado: tem {end:.0f} s dos {media.duration:.0f} s"
+        return f"cut: it has {end:.0f} s of {media.duration:.0f} s"
 
     def _run_ffmpeg(self, src: Path, tmp: Path, media: Media) -> None:
         cmd = [
@@ -293,7 +294,7 @@ class VideoOptimizer(BaseProcessor):
             stderr = (result.stderr or b"").decode(errors="replace")
             if _interrupted(result.returncode, stderr):
                 raise _Interrupted
-            raise RuntimeError(f"ffmpeg falhou ({result.returncode}): {_ffmpeg_reason(stderr)}")
+            raise RuntimeError(f"ffmpeg failed ({result.returncode}): {_ffmpeg_reason(stderr)}")
 
 
 def _per_stream(media: Media) -> list[str]:
@@ -313,10 +314,10 @@ def _per_stream(media: Media) -> list[str]:
 def _why_bad(path: Path, media: Media | None) -> str:
     """Por que `path` não é um vídeo que dê para reencodar."""
     if path.stat().st_size == 0:
-        return "vazio"
+        return "empty"
     if media is None:
-        return "não é um vídeo, ou está cortado"
-    return "não tem vídeo" + (" (só áudio)" if media.of("audio") else "")
+        return "not a video, or cut"
+    return "has no video" + (" (audio only)" if media.of("audio") else "")
 
 
 def _left_out(media: Media) -> str:
@@ -328,10 +329,10 @@ def _left_out(media: Media) -> str:
     parts = []
     if attached:
         shown = f" ({', '.join(names)})" if names else ""
-        parts.append(f"{len(attached)} anexo(s){shown}")
+        parts.append(f"{len(attached)} attachment(s){shown}")
     if data:
-        parts.append(f"{len(data)} faixa(s) de dados")
-    return " e ".join(parts)
+        parts.append(f"{len(data)} data track(s)")
+    return " and ".join(parts)
 
 
 _SIGNAL_LINE = re.compile(r"received signal (\d+)")
@@ -366,7 +367,7 @@ def _ffmpeg_reason(stderr: str) -> str:
     """As últimas linhas com texto do stderr do ffmpeg, inteiras e no máximo 300 caracteres
     (cortado no fim, com "…"); o andamento e a lista de faixas antes delas ficam de fora."""
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
-    text = " — ".join(lines[-_REASON_LINES:]) or "(sem mensagem)"
+    text = " — ".join(lines[-_REASON_LINES:]) or "(no message)"
     if len(text) > _REASON_CHARS:
         text = text[: _REASON_CHARS - 1] + "…"
     return text

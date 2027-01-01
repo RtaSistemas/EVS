@@ -11,8 +11,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-pytest.importorskip("fastapi", reason="extra [web] não instalado")
-pytest.importorskip("httpx", reason="httpx não instalado")
+pytest.importorskip("fastapi", reason="the extra [web] is not installed")
+pytest.importorskip("httpx", reason="httpx is not installed")
 
 from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
 
@@ -104,7 +104,7 @@ class TestToolJobs:
         ):
             jobs.build_command("install", ["ffmpeg"], "system")
         msg = str(refused.value)
-        assert str(tmp_path / "venv") in msg and '"Este usuário"' in msg
+        assert str(tmp_path / "venv") in msg and '"This user"' in msg
         assert "sudo emupipeline tools install ffmpeg --prefix system" in msg
 
     def test_user_install_does_not_look_at_the_code(self, tmp_path: Any) -> None:
@@ -130,7 +130,7 @@ class TestToolJobs:
         jobs = tj.ToolJobs(events)
         lines = [
             json.dumps({"type": "start", "tool": "chdman", "version": "1"}),
-            "linha solta",
+            "loose line",
             json.dumps({"type": "done", "tool": "chdman", "version": "1"}),
         ]
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
@@ -142,7 +142,7 @@ class TestToolJobs:
             jobs.wait(5)
         tool_events = [e["event"] for e in events.since(0) if e["type"] == "tool"]
         assert [e["type"] for e in tool_events] == ["start", "log", "done"]
-        assert tool_events[1]["msg"] == "linha solta"
+        assert tool_events[1]["msg"] == "loose line"
         assert jobs.last["status"] == "done"
 
     def test_pkexec_cancel_and_launch_failure(self, tmp_path: Any) -> None:
@@ -160,13 +160,13 @@ class TestToolJobs:
             jobs.start("install", ["ffmpeg"], "system")
             jobs.wait(5)
         msgs = [e["event"].get("msg", "") for e in events.since(0) if e["type"] == "tool"]
-        assert any("Senha cancelada" in m for m in msgs)
+        assert any("password was cancelled" in m for m in msgs)
         assert jobs.last["status"] == "failed"
 
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
-            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("no python")),
         ):
             jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
@@ -191,7 +191,7 @@ class TestToolJobs:
             jobs.wait(5)
         assert proc.terminated and jobs.last["status"] == "failed"
         msgs = [e["event"].get("msg", "") for e in events.since(0) if e["type"] == "tool"]
-        assert any(m.startswith("Parado:") for m in msgs)
+        assert any(m.startswith("Stopped:") for m in msgs)
 
     def test_cancel_a_stuck_install(self, tmp_path: Any) -> None:
         """Janela de senha esquecida aberta não prende o painel: Cancelar encerra."""
@@ -232,7 +232,7 @@ class TestJobLifecycle:
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
             patch.object(events, "publish", side_effect=main_thread_is_slow),
-            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("no python")),
         ):
             job = jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
@@ -270,7 +270,7 @@ class TestJobLifecycle:
 
         def refuse(sig: int) -> None:
             launch.proc.stopped.set()
-            raise PermissionError("processo de root")
+            raise PermissionError("process of root")
 
         launch.proc.send_signal = refuse  # type: ignore[method-assign]  # — processo de root
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
@@ -290,7 +290,7 @@ class TestJobLifecycle:
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
-            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("no python")),
         ):
             jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
@@ -338,7 +338,7 @@ class TestEndpoints:
 
     def test_doctor(self, client: Any) -> None:
         items = client.get("/api/tools/doctor").json()["items"]
-        assert any(i["item"] == "Sistema" for i in items)
+        assert any(i["item"] == "System" for i in items)
 
     def test_steps_report_missing_tools(self, client: Any) -> None:
         with (
