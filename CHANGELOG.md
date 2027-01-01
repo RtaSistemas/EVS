@@ -11,6 +11,23 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [5.1.1] — 2027-01-01
+
+Resumo para quem usa: `docs/releases/v5.1.1.md`.
+
+### 🎨 Identidade comum com o box3d e o ESTh (EVS-WO-009, D40)
+
+- **Ícone** na aba do navegador e no topo; o nome em Barlow Condensed.
+- **Inter** no lugar da Exo 2 na interface. Share Tech Mono continua em caminhos, valores e log.
+- **Cores com papel:** magenta só na marca (a barra de andamento ficou ciano); títulos na cor do texto. Os valores não mudaram.
+- **README** com a capa nova e os outros dois projetos.
+
+### 🐛 Corrigido
+
+- **Release sem binário:** um teste do painel lia o log antes de ele ser desenhado, falhou na tag `v5.1.0` e impediu a publicação dos arquivos.
+
+---
+
 ## [5.1.0] — 2027-01-01
 
 Resumo para quem usa: `docs/releases/v5.1.0.md`.

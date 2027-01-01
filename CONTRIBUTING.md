@@ -348,8 +348,8 @@ Depois do merge, a tag (só por ordem do dono):
 
 ```bash
 git switch main && git pull
-git tag -a v5.1.0 -m "EmuPipeline 5.1.0"
-git push origin v5.1.0
+git tag -a v<versão> -m "EmuPipeline <versão>"
+git push origin v<versão>
 ```
 
 O CI confere se a tag é a versão do pacote, faz o build e cria o GitHub Release com o binário.
