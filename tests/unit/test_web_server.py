@@ -92,6 +92,8 @@ class TestInfo:
         assert steps["compare_folders"]["warnings"] == []
         (dats,) = steps["dat_split"]["warnings"]  # grava DATs, não "ROMs, imagens e vídeos"
         assert "DATs" in dats and ".emupipeline-original" in dats
+        (roms,) = steps["rom_manager"]["warnings"]
+        assert "só lida" in roms and ".emupipeline-original" in roms
 
     def test_a_step_says_which_input_it_lacks(self, client, tmp_project: Path) -> None:
         import shutil

@@ -278,6 +278,19 @@ def bios_of(game: Game, by_name: Mapping[str, Game]) -> Game | None:
     return None
 
 
+def crcs_of(game: Game) -> set[str]:
+    """CRC32 de cada ROM do jogo no DAT (com 8 dígitos, minúsculas)."""
+    return {r.get("crc", "").lower().zfill(8) for r in game.element.findall("rom") if r.get("crc")}
+
+
+def needed_crcs(game: Game, by_name: Mapping[str, Game], *, split: bool = False) -> set[str]:
+    """O que o zip deste jogo precisa ter: sem a BIOS e, com `split`, sem o que é do principal."""
+    bios = bios_of(game, by_name)
+    need = crcs_of(Game(for_igir(game, bios, alone=False), game.dat))
+    parent = by_name.get(game.parent or "") if split else None
+    return need - crcs_of(parent) if parent is not None else need
+
+
 def for_igir(game: Game, bios: Game | None, *, alone: bool) -> ET.Element:
     """
     O jogo como o igir deve procurá-lo.

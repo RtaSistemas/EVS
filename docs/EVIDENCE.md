@@ -22,3 +22,26 @@ montado a partir dele porque a rede do teste não deixou baixar o do MAME.
 | Painel: simular, confirmar, executar | concluído; a confirmação fala do que este step faz |
 
 Não provado: o DAT original do MAME.
+
+## Step 2: organizar ROMs (2027-01-01)
+
+Três acervos com ROMs geradas para o teste, e o igir 5.8.1 e o chdman de verdade: um de 27
+casos difíceis, um de 2.500 jogos (962 MB) e um com a estrutura inteira do FBNeo (9.355 jogos,
+33 BIOS; nomes, clones e BIOS do DAT real, conteúdo inventado e pequeno). O verificador abre
+cada zip da saída, confere o CRC do conteúdo e compara com o DAT.
+
+| O que foi provado | Resultado |
+|---|---|
+| FBNeo inteiro, um por família | 2.958 zips, 0 problemas |
+| FBNeo inteiro, todos os clones | 9.320 zips, 0 problemas; os 35 restantes estão no log, com o motivo |
+| Zip estragado, cortado ou vazio na entrada | não vai; se há outro clone bom, ele vai |
+| ROM antiga, lixo ou zip estragado já na saída | trocada pela certa; a anterior fica nos originais |
+| Renomeada, em subpasta, repetida, em pedaços, sem BIOS, sem CHD, `nodump` | copiada certa, ou fora com o motivo certo |
+| Jogo com CHD (chdman) | zip e CHD copiados |
+| 12 mortes (`kill -9`) no meio da cópia | 0 zips cortados; rodar de novo completa e limpa as sobras |
+| Simular × executar | os mesmos números; simular não grava nada |
+| Pasta de entrada | nenhum byte mudou |
+| Tempo | 2.500 jogos (962 MB): 10 a 12 s; FBNeo inteiro: 2 min, com outra carga na máquina |
+
+Não provado: ROMs comerciais de verdade; o emulador abrindo os jogos; `.7z` (só testado com
+o 7-Zip simulado); o modo `split` só foi conferido pelo próprio programa.

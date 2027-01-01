@@ -7,6 +7,7 @@ O que fica aqui é produzido pelo programa e vale só para esta máquina:
 - `dat_cache` / `dat_cache_game` (T10): índice do DAT, sem pickle.
 - `image_facts` (WO-003 T8): medidas da triagem por conteúdo (SHA-256) e versão do ImageMagick.
 - `produced` (WO-005 T2): o que cada step já produziu (core/done.py), para não refazer.
+- `archives_ok`: zips de ROMs já lidos e bons (core/archives.py), para não ler de novo.
 
 O que fica fora daqui, e por quê:
 
@@ -32,7 +33,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+_PRODUCED_SINCE = 3  # versão que criou `produced`: dali em diante `peek` responde
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -64,6 +66,13 @@ _MIGRATIONS: dict[int, str] = {
             sha256     TEXT NOT NULL,
             settings   TEXT NOT NULL,
             PRIMARY KEY (step, sha256, settings)
+        )
+    """,
+    4: """
+        CREATE TABLE IF NOT EXISTS archives_ok (
+            path       TEXT PRIMARY KEY,
+            size       INTEGER NOT NULL,
+            mtime_ns   INTEGER NOT NULL
         )
     """,
 }
@@ -101,12 +110,14 @@ def peek(base_dir: Path) -> Iterator[sqlite3.Connection | None]:
     """
     Conexão só de leitura, sem migrar e sem a trava do processo (consultas rápidas).
 
-    Banco de esquema mais velho: devolve None (o que ele não tem, não foi feito); quem
-    grava (`connect`) migra depois. Banco mais novo que o programa: `StateError`.
+    Banco de antes da tabela `produced`: devolve None (o que ele não tem, não foi feito);
+    quem grava (`connect`) migra depois. Um banco que já a tem responde, mesmo sem as tabelas
+    mais novas: "nada feito" faria o upscale ampliar de novo. Mais novo que o programa:
+    `StateError`.
     """
     path = state_path(base_dir)
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)) as conn:
-        yield conn if _version(conn, path) == SCHEMA_VERSION else None
+        yield conn if _version(conn, path) >= _PRODUCED_SINCE else None
 
 
 @contextmanager

@@ -161,3 +161,16 @@ def closing_db(path: Path):  # noqa: ANN201 — context manager simples dos test
             conn.commit()
 
     return _cm()
+
+
+def test_a_database_from_before_the_last_table_still_answers(tmp_path: Path) -> None:
+    """Atualizar o programa não pode fazer o upscale ampliar de novo o que já ampliou."""
+    from emupipeline.core import done
+
+    image = tmp_path / "a.png"
+    image.write_bytes(b"a")
+    done.mark_done(tmp_path, "upscale", image, "k")
+    with state.connect(tmp_path) as conn:
+        conn.execute("DROP TABLE archives_ok")
+        conn.execute("PRAGMA user_version = 3")
+    assert done.is_done(tmp_path, "upscale", image, "k")

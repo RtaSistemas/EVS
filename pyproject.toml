@@ -162,6 +162,7 @@ exclude_lines = [
 source_paths = ["src/emupipeline/"]
 only_mutate = [
     "src/emupipeline/core/trash.py",
+    "src/emupipeline/core/archives.py",
     "src/emupipeline/core/paths.py",
     "src/emupipeline/core/presets.py",
     "src/emupipeline/core/verify.py",

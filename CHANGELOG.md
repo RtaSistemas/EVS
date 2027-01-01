@@ -9,6 +9,14 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 2, organizar ROMs (2027-01-01)
+
+- Um zip estragado não é mais copiado como bom. O igir confia no CRC escrito no zip; agora o conteúdo é lido, uma vez por arquivo.
+- Uma ROM errada na saída (versão antiga ou meio copiada) é trocada pela certa, e a anterior fica nos originais. Antes, ela ficava lá e contava como boa.
+- O motivo de cada arquivo que fica de fora é o verdadeiro: estragado, repetido, sem o disco (CHD).
+- Sobras de uma cópia interrompida (`sf2.zip.1eu7o97`) são tiradas da saída.
+- O log avisa de ROM de arcade solta, sem zip, e de quanto falta para conferir uma coleção grande.
+
 ### 🔬 Revisão com prova real: step 1, dividir o DAT (2026-12-31)
 
 - Um arquivo que não é DAT (página da internet, zip, formato antigo) ou sem jogos agora é erro, e os DATs anteriores ficam. Antes, uma página salva como `.dat` terminava com ✓ e tirava todos os DATs da pasta.

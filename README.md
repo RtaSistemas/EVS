@@ -416,11 +416,19 @@ BIOS files always stay, also when the title has a blacklist word: without them t
 |---|---|
 | Clone of a game that goes | Set `roms.exclude_clones: false` to copy all. |
 | Blacklist word in the title | Change `roms.blacklist`. |
-| Different content | The name is in the DAT, but the version is different or a file is missing in the ZIP. Use a ROM set of the same version as the DAT. |
+| Different content | The name is in the DAT, but the version is different, a file is missing in the ZIP, or the names inside it are different. Use a ROM set of the same version as the DAT. |
+| Damaged | The ZIP does not open completely. Download it again. |
+| No disk (CHD) | The ZIP is correct, but the game also needs a CHD file. Put it in `<game>/<disk>.chd`. |
 | Not in the DAT | Homebrew, hacks, other files. Copy them yourself if you want them. |
 | Repeated | The same game was found in another file. |
 
 Simulate and audit read the ROMs and show the same numbers as the real run.
+
+**The content is checked.** EmuPipeline reads each ZIP file completely before the copy and after it. It reads a good file only one time: later runs read it again only if its size or date changes. For `.7z` files, install 7-Zip (`emupipeline tools install 7zip`).
+
+**A wrong file in the output folder is replaced** if you have the correct one: a ROM of an older version, or a damaged file. The old file goes to `.emupipeline-original/`.
+
+A full FBNeo collection (9,355 ZIP files) needs some minutes, because igir reads all the files two times. The log tells you this.
 
 With `exclude_clones: false`, the setting `roms.merge_mode` controls how clones are stored:
 

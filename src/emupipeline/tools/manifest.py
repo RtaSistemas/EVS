@@ -297,7 +297,7 @@ def _base_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             id="7zip",
             label="7-Zip",
-            description="Lê o índice de arquivos .7z no catálogo.",
+            description="Lê arquivos .7z (catálogo e conferência das ROMs).",
             binaries=(Binary("7zz", aliases=("7z", "7za")),),
             used_by=("catalog",),
             version_args=(),

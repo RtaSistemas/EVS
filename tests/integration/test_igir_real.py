@@ -119,3 +119,86 @@ def test_a_folder_per_driver(config_factory: Any, roms: Path) -> None:
     _, names = _run(config_factory, roms, organize_subfolders=True)
     assert names == ["capcom/ffightu.zip", "capcom/sf2.zip",
                      "neogeo/kof97.zip", "neogeo/neogeo.zip", "neogeo/samsho.zip"]  # fmt: skip
+
+
+def _crcs(path: Path) -> set[int]:
+    with zipfile.ZipFile(path) as zf:
+        assert zf.testzip() is None
+        return {i.CRC for i in zf.infolist()}
+
+
+def _damage(path: Path) -> None:
+    """Estraga o conteúdo; o índice do zip (com os CRCs) continua certo."""
+    raw = bytearray(path.read_bytes())
+    raw[36:39] = b"\0\0\0"
+    path.write_bytes(raw)
+
+
+def test_a_damaged_zip_is_not_copied(config_factory: Any, roms: Path, tmp_project: Path) -> None:
+    """O igir confia no CRC escrito no zip: copiava o arquivo estragado como bom."""
+    _damage(tmp_project / "source" / "roms" / "baixado ffightu.zip")
+    _damage(tmp_project / "source" / "roms" / "baixado neogeo.zip")
+    (tmp_project / "source" / "roms" / "vazio.zip").write_bytes(b"")
+    for mode in (ExecutionMode.DRY_RUN, ExecutionMode.NORMAL, ExecutionMode.NORMAL):
+        stats, names = _run(config_factory, roms, mode)
+        assert stats["skipped_corrupt"] == 3
+    # O clone que está bom entra no lugar do estragado.
+    # A BIOS vem do samsho, que também a tem.
+    assert names == ["ffightj.zip", "kof97.zip", "neogeo.zip", "samsho.zip", "sf2.zip"]
+
+
+@pytest.mark.parametrize("content", ["old", "junk", "damaged"])
+def test_a_wrong_file_in_the_output_is_replaced(
+    config_factory: Any, roms: Path, tmp_project: Path, content: str
+) -> None:
+    """Uma ROM de outra versão (ou meio copiada) ficava na saída, contada como boa."""
+    _run(config_factory, roms)
+    out = tmp_project / "output" / "roms"
+    good, target = _crcs(out / "sf2.zip"), out / "sf2.zip"
+    if content == "old":
+        _zip(target, [("p.bin", b"VERSAO ANTIGA")])
+    elif content == "junk":
+        target.write_text("meu arquivo")
+    else:
+        _damage(target)
+    wrong = target.read_bytes()
+    _run(config_factory, roms, ExecutionMode.DRY_RUN)
+    assert target.read_bytes() == wrong
+    stats, _ = _run(config_factory, roms)
+    assert _crcs(target) == good
+    # O igir lê também a saída: o que está lá (e nos originais) não "ficou de fora".
+    assert stats == {"in_library": 5, "replaced": 1, "skipped_clone": 2, "skipped_not_in_dat": 1}
+    (kept,) = (out / ".emupipeline-original").rglob("sf2.zip")
+    assert kept.read_bytes() == wrong
+
+
+@pytest.mark.parametrize("merge", ["nonmerged", "split", "merged"])
+def test_a_good_output_is_never_replaced(config_factory: Any, roms: Path, merge: str) -> None:
+    for _ in range(2):
+        stats, _names = _run(config_factory, roms, merge_mode=merge, exclude_clones=False)
+        assert "replaced" not in stats and "error" not in stats
+
+
+def test_a_game_without_its_disk(config_factory: Any, roms: Path, tmp_project: Path) -> None:
+    """O zip está certo, falta o CHD: dizer "conteúdo diferente" mandava baixar o zip de novo."""
+    _zip(tmp_project / "source" / "roms" / "kinst.zip", [("ki.u98", b"KI")])
+    crc = f"{zlib.crc32(b'KI'):08x}"
+    game = (
+        '<game name="kinst" sourcefile="midway/d.cpp"><description>KI</description>'
+        f'<rom name="ki.u98" size="2" crc="{crc}"/><disk name="kinst" sha1="{"ab" * 20}"/></game>'
+    )
+    roms.write_text(roms.read_text("utf-8").replace("</datafile>", game + "</datafile>"), "utf-8")
+    stats, names = _run(config_factory, roms)
+    assert stats["skipped_no_disk"] == 1 and "skipped_mismatch" not in stats
+    assert "kinst.zip" not in names
+
+
+def test_what_stays_out_has_the_right_reason(
+    config_factory: Any, roms: Path, tmp_project: Path
+) -> None:
+    folder = tmp_project / "source" / "roms"
+    _zip(folder / "outra copia.zip", GAMES["sf2"][2])
+    _zip(folder / "um pedaco.zip", [("f.bin", b"FF")])
+    stats, _ = _run(config_factory, roms)
+    assert (stats["skipped_duplicate"], stats["skipped_mismatch"]) == (1, 1)
+    assert stats["skipped_not_in_dat"] == 1

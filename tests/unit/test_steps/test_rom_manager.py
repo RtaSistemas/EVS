@@ -83,7 +83,8 @@ class FakeIgir:
                     folder = folder / group if "--dir-dat-name" in cmd else folder
                     folder.mkdir(parents=True, exist_ok=True)
                     out = folder / f"{game.get('name')}.zip"
-                    out.write_bytes(files[0].read_bytes())
+                    if not out.exists():  # o de verdade não sobrescreve
+                        out.write_bytes(files[0].read_bytes())
                     files = [out]
                 status = "FOUND" if found else "MISSING"
                 rows.append([group, game.get("name", ""), status, "|".join(map(str, files))])
@@ -391,3 +392,126 @@ def test_igir_time_limit_comes_from_the_config(config_factory, minutes, seconds)
     from emupipeline.steps.step_rom_manager import RomManager
 
     assert RomManager()._timeout == seconds
+
+
+class TestOutputFolder:
+    """O que já está na saída e não é desta cópia."""
+
+    def _out(self, env: Env) -> Path:
+        out = env.base / "output" / "roms"
+        out.mkdir(parents=True, exist_ok=True)
+        return out
+
+    def test_pieces_of_a_killed_copy_are_cleaned(self, env: Env, log: Any) -> None:
+        """O igir morto no meio deixa sf2.zip.1eu7o97 para sempre."""
+        out = self._out(env)
+        env.rom("sf2.zip", "s")
+        (out / "sf2.zip.1eu7o97").write_bytes(b"PK cortado")
+        # Morto entre copiar e renomear: inteiro, igual ao que vai.
+        (out / "sf2.zip.syrb5h").write_bytes((env.roms / "sf2.zip").read_bytes())
+        (out / "sf2.zip.backup").write_bytes((env.roms / "sf2.zip").read_bytes())  # inteiro
+        (out / "meu.zip.1eu7o97").write_bytes(b"nao e de um jogo")
+        env.run(mode=ExecutionMode.DRY_RUN)
+        assert (out / "sf2.zip.1eu7o97").exists()
+        env.run()
+        left = sorted(p.name for p in out.iterdir() if p.is_file())
+        assert left == ["meu.zip.1eu7o97", "sf2.zip", "sf2.zip.backup"]
+
+    def test_a_damaged_zip_that_cannot_be_replaced_is_told(self, env: Env, log: Any) -> None:
+        env.rom("sf2.zip", "s")
+        (self._out(env) / "ffight.zip").write_bytes(b"estragado")
+        env.run()
+        assert (self._out(env) / "ffight.zip").exists()
+        assert "Estragadas na saída, sem outra para pôr no lugar: ffight.zip" in log.text
+
+    @pytest.mark.parametrize("mode", list(ExecutionMode))
+    def test_a_wrong_rom_is_replaced(self, env: Env, log: Any, mode: ExecutionMode) -> None:
+        env.rom("baixado.zip", "s")
+        target = self._out(env) / "sf2.zip"
+        target.write_bytes(b"versao antiga")
+        stats = env.run(mode=mode, audit=AuditReport())
+        if mode == ExecutionMode.NORMAL:
+            assert stats == {"in_library": 1, "replaced": 1}
+            assert target.read_bytes() == (env.roms / "baixado.zip").read_bytes()
+            (kept,) = (self._out(env) / ".emupipeline-original").rglob("sf2.zip")
+            assert kept.read_bytes() == b"versao antiga"
+        else:
+            assert target.read_bytes() == b"versao antiga"
+            assert "Seriam trocadas na saída (conteúdo errado): sf2.zip" in log.text
+
+    def test_a_copy_that_does_not_check_is_an_error(
+        self, env: Env, programs: Any, log: Any
+    ) -> None:
+        env.rom("sf2.zip", "s")
+        target = self._out(env) / "sf2.zip"
+
+        def igir(cmd: list[str]) -> Any:
+            result = env.igir(cmd)
+            if "copy" in cmd:
+                target.write_bytes(b"cortado")
+            return result
+
+        programs.on("igir", igir)
+        assert env.run()["error"] == 1
+        assert "A cópia não confere com o DAT: sf2.zip" in log.text
+
+    def test_igir_failing_on_the_second_copy(self, env: Env, programs: Any) -> None:
+        env.rom("sf2.zip", "s")
+        target = self._out(env) / "sf2.zip"
+        target.write_bytes(b"antiga")
+        programs.on(
+            "igir",
+            lambda cmd: env.igir(cmd) if target.exists() or "copy" not in cmd else (1, "", "x"),
+        )
+        assert env.run()["error"] == 1
+        (kept,) = (self._out(env) / ".emupipeline-original").rglob("sf2.zip")
+        assert kept.read_bytes() == b"antiga"
+
+
+class TestInputContent:
+    def test_7z_without_7zip_is_told(
+        self, env: Env, log: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.core import archives
+
+        monkeypatch.setattr(archives, "binary_path", lambda name: None)
+        env.rom("sf2.zip", "s")
+        (env.roms / "jogo.7z").write_bytes(b"7z")
+        env.run()
+        assert "1 arquivo(s) .7z não conferidos por dentro" in log.text
+
+    def test_progress_of_a_big_folder(
+        self, env: Env, log: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.steps import step_rom_manager
+
+        monkeypatch.setattr(step_rom_manager, "_MANY", 20)
+        monkeypatch.setattr(step_rom_manager, "_SLOW", 20)
+        for i in range(20):
+            env.rom(f"{i}.zip", "s")
+        env.run(mode=ExecutionMode.DRY_RUN)
+        assert "Conferindo o conteúdo dos zips: 2 de 20" in log.text
+        assert "20 zips: leva alguns minutos" in log.text
+
+    def test_cancelled_while_reading_copies_nothing(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from emupipeline.steps.step_rom_manager import RomManager
+
+        env.rom("sf2.zip", "s")
+        monkeypatch.setattr(RomManager, "cancelled", property(lambda self: True))
+        env.run()
+        assert env.igir.calls == []
+
+    def test_a_loose_arcade_rom_is_told(self, env: Env, programs: Any, log: Any) -> None:
+        env.rom("sf2.zip", "s")
+
+        def igir(cmd: list[str]) -> Any:
+            result = env.igir(cmd)
+            report = Path(cmd[cmd.index("--report-output") + 1])
+            report.write_text(report.read_text().replace("sf2.zip", "s"))
+            return result
+
+        programs.on("igir", igir)
+        env.run(mode=ExecutionMode.DRY_RUN)
+        assert "ROMs soltas, sem zip (o emulador de arcade não abre): sf2" in log.text

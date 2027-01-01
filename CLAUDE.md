@@ -55,6 +55,7 @@ src/emupipeline/
 │   ├── done.py             o que cada step já produziu (não processa duas vezes, D22)
 │   ├── runlock.py          lock da biblioteca entre processos (execução real, restaurar, apagar)
 │   ├── space.py            não grava sem espaço: reserva de 1 GB (replace_in_place)
+│   ├── archives.py         zips de ROMs: CRCs do índice e leitura do conteúdo, uma vez por arquivo
 │   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
 │   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
 │   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
@@ -125,7 +126,7 @@ Decisões de projeto (lixeira, verificação, pins, configuração no banco…):
 |---|---|
 | **Uma ferramenta por função, sem fallback (D13).** Cada função tem um especialista (imagem: ImageMagick; upscale: upscayl-bin; vídeo: ffmpeg; CHD: chdman…). Faltou o especialista: o step para com a instrução de instalação; nunca faz uma versão pior do trabalho. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
 | **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`; percorrer pasta do usuário só por `core.paths.walk_files` (pula pastas ocultas, como a de originais). | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate`, `::test_recursive_walk_only_in_core_paths` |
-| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, presets, verify, imaging, hashing, exec, run_context, done, settings, space, runlock e os módulos web originals_api, command_jobs, triage_view, settings_api, e dats/store, archive/pack); `test_rules.py::test_suppressions_have_a_reason` |
+| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, archives, presets, verify, imaging, hashing, exec, run_context, done, settings, space, runlock e os módulos web originals_api, command_jobs, triage_view, settings_api, e dats/store, archive/pack); `test_rules.py::test_suppressions_have_a_reason` |
 
 Nos testes, programas externos são simulados num ponto só: o fixture `programs`
 (`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.

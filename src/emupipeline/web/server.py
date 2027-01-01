@@ -149,6 +149,11 @@ def _step_warnings(step_id: str, cfg: Any) -> list[str]:
             "Grava os DATs de novo. Os que mudarem ficam em .emupipeline-original (restaurável); "
             "o DAT mestre não muda."
         )
+    if step_id == "rom_manager":
+        warnings.append(
+            "Copia para ROMs (saída); a pasta de entrada é só lida. Uma ROM errada ou estragada "
+            "na saída é trocada, e a anterior fica em .emupipeline-original (restaurável)."
+        )
     if cfg is None:
         return warnings
     if step_id == "compress_roms" and cfg.get("compress", "delete_original", False):
