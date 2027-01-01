@@ -10,7 +10,7 @@ const TRIAGE_TITLES = { blank: "Vazias", blurry: "Borradas", small: "Pequenas", 
 function thumbCell(item) {
   const name = item.path.split("/").pop();
   return el("figure", { class: "tri-item", title: item.path },
-    el("img", { src: `/api/triage/thumb?path=${encodeURIComponent(item.path)}`, alt: name, loading: "lazy", width: 160, height: 120 }),
+    el("img", { src: `/api/triage/thumb?path=${encodeURIComponent(item.path.toWellFormed())}`, alt: name, loading: "lazy", width: 160, height: 120 }),
     el("figcaption", { class: "mono" }, name, item.size ? el("br") : null, item.size || ""));
 }
 

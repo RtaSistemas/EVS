@@ -9,6 +9,15 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### 🔬 Revisão com prova real: step 6, converter para WebP (2027-01-01)
+
+- Cor mais fiel (*sharp YUV*) com a mesma qualidade 85 e o mesmo tempo; vale também para upscale, presets e normalizar.
+- Arte de cor chapada fica sem perda quando isso dá o arquivo menor. Antes, algumas ficavam maiores e piores que o PNG.
+- `sf2.jpg` e `sf2.png` juntos: na segunda execução, o que tinha sido pulado trocava o WebP do outro. Agora continua pulado, com aviso.
+- Um WebP que é outra imagem com o mesmo nome: ficam os dois. Antes, o PNG ia para os originais como "já foi feito desta imagem".
+- Arquivo vazio, cortado ou página da internet, e imagem maior que o WebP aceita: pulados com o motivo, e a simulação também diz quais são os estragados.
+- Painel: um nome de arquivo que não é UTF-8 dava "Erro interno do painel" na Prévia.
+
 ### 🔬 Revisão com prova real: step 5, organizar imagens (2027-01-01)
 
 - Imagens do LaunchBox (`Metal Slug 2-01.png`) e do Skraper (`sf2-image.png`) agora casam. Antes, quase nenhuma casava.

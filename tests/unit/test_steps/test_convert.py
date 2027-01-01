@@ -141,7 +141,7 @@ class TestInPlace:
     ):
         config_factory({"webp": {"quality": 77}})
         img = imgs / "test.png"
-        img.write_bytes(b"png")
+        img.write_bytes(_VALID_PNG)
         WebPConverter(mode=ExecutionMode.NORMAL).process_file(img)
         convert = next(c for c in programs.called("magick") if c[-1].startswith("webp:"))
         assert convert[convert.index("-quality") + 1] == "77"
@@ -178,11 +178,71 @@ class TestSizesOfLinks:
         assert "link" not in conv._records[0].detail
 
 
+class TestNotConverted:
+    """Cada um com o motivo; antes, um erro técnico do magick ou uma afirmação falsa."""
+
+    def _run(self, imgs, mode=ExecutionMode.NORMAL):
+        step = WebPConverter(mode=mode)
+        with patch.object(step.logger, "warning") as warning:
+            step.run()
+        return step.get_stats(), " ".join(str(c.args[0]) for c in warning.call_args_list)
+
+    def test_another_picture_with_the_same_name_keeps_both(self, config_factory, imgs, fake_magick):
+        """O PNG ia para os originais como "já foi feito desta imagem"."""
+        config_factory()
+        (imgs / "sf2.png").write_bytes(_VALID_PNG)
+        (imgs / "sf2.webp").write_bytes(_VALID_WEBP + b"outra")
+        fake_magick.difference = 0.5
+        stats, said = self._run(imgs)
+        assert stats == {"skipped_other_picture": 1}
+        assert _visible(imgs) == ["sf2.png", "sf2.webp"] and not _kept(imgs)
+        assert "sf2.webp é outra imagem" in said
+
+    def test_the_pair_left_out_stays_out_in_the_next_run(self, config_factory, imgs, fake_magick):
+        """Na segunda execução, o PNG pulado na primeira trocava o WebP feito do JPG."""
+        config_factory()
+        (imgs / "sf2.jpg").write_bytes(_VALID_PNG + b"jpg")
+        (imgs / "sf2.png").write_bytes(_VALID_PNG + b"png")
+        for _ in range(2):
+            stats, said = self._run(imgs)
+            assert stats["skipped_collision"] == 1 and "renomeie um dos dois" in said
+            assert _visible(imgs) == ["sf2.png", "sf2.webp"] and _kept(imgs) == ["sf2.jpg"]
+        (imgs / "sf2.png").rename(imgs / "outra.png")
+        assert self._run(imgs)[0]["converted"] == 1
+
+    @pytest.mark.parametrize("mode", [ExecutionMode.NORMAL, ExecutionMode.DRY_RUN])
+    def test_bad_files(self, config_factory, imgs, fake_magick, mode):
+        """A simulação contava como "converteria"."""
+        config_factory()
+        (imgs / "vazia.png").write_bytes(b"")
+        (imgs / "pagina.png").write_bytes(b"<html>404</html>")
+        stats, said = self._run(imgs, mode)
+        assert stats == {"skipped_bad_picture": 2}
+        assert "vazia.png: vazio" in said and "pagina.png: não é uma imagem" in said
+        assert _visible(imgs) == ["pagina.png", "vazia.png"]
+
+    def test_larger_than_webp_allows(self, config_factory, imgs, fake_magick, programs):
+        config_factory()
+        (imgs / "larga.png").write_bytes(_VALID_PNG)
+
+        def refuse(cmd):
+            if cmd[-1].startswith("webp:"):
+                return (1, "", "@ error/webp.c/WriteWEBPImage/1161")
+            if cmd[1] == "identify" and "%m" in cmd[4]:
+                return (0, "PNG 200 16384\n", "")
+            return fake_magick(cmd)
+
+        programs.on("magick", refuse)
+        stats, said = self._run(imgs)
+        assert stats == {"skipped_too_large": 1} and _visible(imgs) == ["larga.png"]
+        assert "larga.png: 200x16384; o WebP vai até 16383" in said
+
+
 class TestFailures:
     def test_missing_magick_returns_error(self, config_factory, imgs):
         config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
         img = imgs / "test.png"
-        img.write_bytes(b"fake_png")
+        img.write_bytes(_VALID_PNG)
         converter = WebPConverter(mode=ExecutionMode.NORMAL)
         with patch.object(converter.logger, "error") as error:
             result = converter.process_file(img)
@@ -193,7 +253,7 @@ class TestFailures:
     def test_conversion_failure_changes_nothing(self, config_factory, imgs, fake_magick, programs):
         config_factory()
         img = imgs / "test.png"
-        img.write_bytes(b"not_a_valid_png")
+        img.write_bytes(_VALID_PNG)
         programs.on("magick", lambda cmd: (1, "", "improper image header"))
         assert WebPConverter(mode=ExecutionMode.NORMAL).process_file(img) == "error"
         assert sorted(p.name for p in imgs.iterdir()) == ["test.png"]
@@ -204,7 +264,7 @@ class TestFailures:
         """O WebP é decodificado antes de existir (D2): saída quebrada não fica."""
         config_factory()
         img = imgs / "test.png"
-        img.write_bytes(b"png")
+        img.write_bytes(_VALID_PNG)
 
         def corrupt_output(cmd):
             if cmd[-1].startswith("webp:"):
@@ -225,14 +285,14 @@ class TestModes:
     def test_dry_run_changes_nothing(self, config_factory, imgs):
         config_factory()
         img = imgs / "test.png"
-        img.write_bytes(b"fake_png")
+        img.write_bytes(_VALID_PNG)
         assert WebPConverter(mode=ExecutionMode.DRY_RUN).process_file(img) == "dry_run"
         assert sorted(p.name for p in imgs.iterdir()) == ["test.png"]
 
     def test_audit_records_and_changes_nothing(self, config_factory, imgs):
         config_factory()
         img = imgs / "test.png"
-        img.write_bytes(b"fake_png")
+        img.write_bytes(_VALID_PNG)
         audit = AuditReport()
         result = WebPConverter(mode=ExecutionMode.AUDIT, audit=audit).process_file(img)
         assert result == "audit_recorded"
@@ -243,7 +303,7 @@ class TestModes:
     def test_audit_without_report_returns_error(self, config_factory, imgs):
         config_factory()
         img = imgs / "test.png"
-        img.write_bytes(b"fake_png")
+        img.write_bytes(_VALID_PNG)
         assert WebPConverter(mode=ExecutionMode.AUDIT, audit=None).process_file(img) == "error"
 
 
@@ -341,7 +401,7 @@ class TestNoSpace:
 
         programs.on("magick", watch)
         WebPConverter(mode=ExecutionMode.NORMAL).run()
-        assert len(held) == 1 and held[0] >= len(_VALID_PNG)  # o tamanho do PNG (× fator)
+        assert held and held[0] >= len(_VALID_PNG)  # o tamanho do PNG (× fator)
         # A reserva aponta para o temporário: o que ele já gravou não conta duas vezes.
         assert len(space._pending) == 0
         assert space.reserved_bytes(imgs) == 0

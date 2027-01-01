@@ -35,7 +35,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import JSONResponse as _JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -285,6 +287,14 @@ class OpenFolderRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class JSONResponse(_JSONResponse):
+    """JSON em ASCII: um nome de arquivo que não é UTF-8 vira escape (a padrão levantava)."""
+
+    def render(self, content: Any) -> bytes:
+        """O corpo da resposta."""
+        return json.dumps(content, ensure_ascii=True, allow_nan=False).encode("ascii")
+
+
 def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
     manager: JobManager | None = None,
     allowed_hosts: list[str] | None = None,
@@ -299,6 +309,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         token: segredo desta execução, exigido em /api (só na rede; None = loopback).
     """
     app = FastAPI(
+        default_response_class=JSONResponse,
         title="EmuPipeline Control Center",
         version=_app_version(),
         # Sem Swagger UI: ele carrega scripts de uma CDN, o que a CSP proíbe (T15).
@@ -306,6 +317,16 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         openapi_url="/api/openapi.json",
         redoc_url=None,
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        """422 como o do FastAPI; um texto que não é UTF-8 ganha uma frase que se entende."""
+        errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
+        if any(e["type"] == "string_unicode" for e in errors):
+            told = "O nome do arquivo não é UTF-8 (veio de um disco antigo). Renomeie-o."
+            return JSONResponse({"detail": told}, status_code=422)
+        return JSONResponse({"detail": errors}, status_code=422)
+
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost", "[::1]", "testserver"],

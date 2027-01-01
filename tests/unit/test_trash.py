@@ -333,7 +333,7 @@ class TestStepsUseTrash:
         from emupipeline.steps.step_convert import WebPConverter
 
         out = tmp_project / "output" / "images"
-        png = _file(out / "sf2.png", b"PNG" * 40)
+        png = _file(out / "sf2.png", b"\x89PNG" * 40 + b"IEND")
         digest = file_sha256(png)
         WebPConverter().run()
         assert not png.exists() and (out / "sf2.webp").is_file()

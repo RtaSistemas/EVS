@@ -310,18 +310,20 @@ def _is_jpeg(path: Path) -> bool:
         return False  # o magick diz o que houve com o arquivo
 
 
-def same_picture(src: Path, out: Path, *, scale: int) -> Result:
+def same_picture(src: Path, out: Path, *, scale: int | None) -> Result:
     """
     `out` é a imagem `src` ampliada `scale` vezes? Compara o tamanho e o desenho.
+    Com `scale` None, só o desenho (o tamanho pode ser qualquer um).
 
     Uma GPU com defeito (ou sem memória) grava uma imagem preta ou com lixo, que decodifica
     sem erro. As duas são reduzidas ao mesmo tamanho: o erro entre elas tem de ser bem
     menor que a variação da original (uma saída de uma cor só erra pelo menos isso).
     """
-    before, after = identify(src, parallel=True), identify(out, parallel=True)
-    want = (before.width * scale, before.height * scale)
-    if (after.width, after.height) != want:
-        return Failed(f"saiu com {after.width}x{after.height}; esperava {want[0]}x{want[1]}")
+    if scale is not None:
+        before, after = identify(src, parallel=True), identify(out, parallel=True)
+        want = (before.width * scale, before.height * scale)
+        if (after.width, after.height) != want:
+            return Failed(f"saiu com {after.width}x{after.height}; esperava {want[0]}x{want[1]}")
     view = ["-background", "#808080", "-alpha", "remove", "-alpha", "off"]
     view += ["-colorspace", "sRGB", "-resize", "128x128!"]
     with _SafeNames() as names:
@@ -350,24 +352,44 @@ def _checked(args: Sequence[str], *, parallel: bool) -> subprocess.CompletedProc
     return result
 
 
+WEBP_MAX_SIDE = 16383  # o formato não guarda mais que isso
+# Cor com contorno nítido (letra vermelha em fundo escuro), por ~2% a mais de espaço.
+_SHARP = ("-define", "webp:use-sharp-yuv=true")
+_TRY_LOSSLESS = 0.35  # WebP maior que esta parte do original: a arte é de cor chapada
+
+
 def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> None:
     """
     Converte `src` para WebP em `dest` (formato explícito, qualquer extensão).
 
     A transparência é mantida (o WebP guarda canal alfa): um logo continua sem fundo.
+    Arte de cor chapada fica sem perda quando isso dá o arquivo menor.
     """
     with _SafeNames() as names:
+        source = _source(names, src, parallel=parallel)
         _checked(
             [
-                *_source(names, src, parallel=parallel),
+                *source,
                 "-quality",
                 str(int(quality)),
+                *_SHARP,
                 "-define",
                 "webp:method=4",
                 file_arg(names.dest(dest), fmt="webp"),
             ],
             parallel=parallel,
         )
+        if _is_jpeg(src) or not dest.exists():
+            return
+        lossy = dest.stat().st_size
+        if lossy <= _TRY_LOSSLESS * src.stat().st_size:
+            return
+        with tempfile.TemporaryDirectory() as folder:
+            whole = Path(folder) / "o"  # pragma: no mutate — nome de um arquivo temporário
+            lossless = ["-define", "webp:lossless=true", file_arg(whole, fmt="webp")]
+            _checked([*source, *lossless], parallel=parallel)
+            if whole.stat().st_size < lossy:
+                shutil.copyfile(whole, dest)
 
 
 def resize(
@@ -509,7 +531,7 @@ def _output_args(fmt: str, *, lossless: bool) -> list[str]:
     if fmt == "webp" and lossless:
         return ["-define", "webp:lossless=true"]
     if fmt == "webp":
-        return ["-quality", str(run_config().schema.webp.quality)]
+        return ["-quality", str(run_config().schema.webp.quality), *_SHARP]
     if fmt in ("jpg", "jpeg"):  # não guarda transparência: branco no lugar de preto
         return ["-background", "white", "-alpha", "remove"]
     return []

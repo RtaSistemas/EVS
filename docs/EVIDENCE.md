@@ -100,3 +100,25 @@ projeto, diz de qual jogo é cada imagem colocada.
 Limites: o que errou foi *Moon War* × *Moonwar*. Capas de outro sistema na mesma caixa de
 entrada podem casar: das 3.964 do SNES, 347 casam, quase todas por terem um jogo de arcade com o
 mesmo nome. Um estrago no meio da imagem só aparece no step 6 ou na triagem.
+
+## Step 6: converter para WebP (2027-01-01)
+
+As 223 artes do box3d, em PNG. O Chromium (outro leitor) abriu 90 pares e comparou cada pixel.
+
+| O que foi provado | Resultado |
+|---|---|
+| 223 artes | 64,4 MB → 8,5 MB (−87%), 22 s com 4 processos, nenhum erro |
+| 90 pares no Chromium | tamanho e transparência iguais; diferença média de 0,73 em 255, pior 1,84 |
+| 26 arquivos difíceis (16 bits, paleta, CMYK, girada, link, `%`, latin-1, maiúsculas, animação…) | 18 convertidos; os outros com o motivo |
+| `kill -9` duas vezes no meio e mais uma execução | 223 de 223 originais preservados, nenhum resto |
+| Desfazer | todos os arquivos voltam, MD5 igual |
+
+Comparação com o box3d, que grava com qualidade 95 (32 artes sorteadas; erro RMSE de 0 a 1):
+
+| | Tamanho | Erro médio | Pior erro | Maiores que o PNG |
+|---|---|---|---|---|
+| EVS antes (85) | 14,1% do PNG | 0,0045 | 0,0117 | 2 |
+| box3d (95) | 20,2% | 0,0031 | 0,0091 | 3 |
+| EVS agora (85) | 14,2% | 0,0039 | 0,0096 | 0 |
+
+Limite: a imagem maior que o WebP aceita só aparece na execução real, não na simulação.

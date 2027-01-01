@@ -183,6 +183,38 @@ class TestToWebp:
         assert "-alpha" not in cmd and "-background" not in cmd
         assert cmd[-1] == f"webp:{out}"
 
+    @pytest.mark.parametrize(
+        ("head", "size", "lossy", "lossless", "kept"),
+        [
+            (b"\x89PNG", 1000, 351, 350, 350),  # cor chapada: sem perda é menor e perfeito
+            (b"\x89PNG", 1000, 351, 351, 351),  # empate: o primeiro fica
+            (b"\x89PNG", 1000, 350, None, 350),  # já ficou bem menor: nem tenta
+            (b"\xff\xd8", 1000, 900, None, 900),  # foto em JPEG: sem perda é sempre maior
+        ],
+    )
+    def test_the_smaller_of_lossy_and_lossless(  # noqa: PLR0913 — os tamanhos do caso
+        self, magick: Path, programs: Any, tmp_path: Path, head: bytes, size: int,
+        lossy: int, lossless: int | None, kept: int,
+    ) -> None:  # fmt: skip
+        src, out = tmp_path / "a.png", tmp_path / "o"
+        src.write_bytes(head.ljust(size, b"x"))
+
+        def encode(cmd: list[str]) -> Any:
+            if cmd[-1].startswith("webp:"):
+                whole = cmd[1:-1] == [f"{src}[0]", "-auto-orient", "-define", "webp:lossless=true"]
+                assert whole or "-quality" in cmd
+                assert not (whole and lossless is None)
+                data = b"L" * (lossless or 0) if whole else b"q" * lossy
+                Path(cmd[-1][5:]).write_bytes(data)
+            return (0, "sRGB\n", "")
+
+        programs.on("magick", encode)
+        imaging.to_webp(src, out, quality=85, parallel=True)
+        assert out.stat().st_size == kept
+        assert out.read_bytes()[:1] == (b"L" if kept == lossless != lossy else b"q")
+        assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == ["a.png", "o"]
+        assert all(env["MAGICK_THREAD_LIMIT"] == "1" for env in programs.envs)
+
     def test_failure_raises_with_stderr(self, magick: Path, programs: Any, tmp_path: Path) -> None:
         programs.on("magick", lambda cmd: (1, "", "improper image header"))
         with pytest.raises(imaging.ImagingError, match="improper image header"):
@@ -240,7 +272,8 @@ class TestCommandContract:
             ),
             (
                 lambda p, par: imaging.to_webp(p, p.with_suffix(".o"), quality=85, parallel=par),
-                lambda p: [f"{p}[0]", "-auto-orient", "-quality", "85", "-define", "webp:method=4",
+                lambda p: [f"{p}[0]", "-auto-orient", "-quality", "85", "-define", "webp:use-sharp-yuv=true",
+                           "-define", "webp:method=4",
                            f"webp:{p.with_suffix('.o')}"],  # fmt: skip
                 (0, "", ""),
             ),
@@ -929,7 +962,7 @@ class TestSourceAsItIsSeen:
         assert ask == ["identify", "-ping", "-format", "%[colorspace]\n", f"{path}[0]"]
         extra = ["+profile", "icc", "-colorspace", "sRGB"] if cmyk else []
         assert convert[:-1] == [f"{path}[0]", "-auto-orient", *extra, "-quality", "80",
-                                "-define", "webp:method=4"]  # fmt: skip
+                                "-define", "webp:use-sharp-yuv=true", "-define", "webp:method=4"]  # fmt: skip
         assert ["MAGICK_THREAD_LIMIT" in env for env in programs.envs] == [parallel, parallel]
 
     def test_an_unreadable_file_is_left_for_the_program_to_explain(
@@ -945,7 +978,7 @@ class TestOutputArguments:
     @pytest.mark.parametrize(
         ("fmt", "lossless", "args"),
         [
-            ("webp", False, ["-quality", "77"]),
+            ("webp", False, ["-quality", "77", "-define", "webp:use-sharp-yuv=true"]),
             ("webp", True, ["-define", "webp:lossless=true"]),
             ("jpg", False, ["-background", "white", "-alpha", "remove"]),
             ("jpeg", False, ["-background", "white", "-alpha", "remove"]),
@@ -986,7 +1019,7 @@ class TestSamePicture:
 
     def _check(  # noqa: PLR0913 — as três respostas do magick simulado
         self, programs: Any, tmp_path: Path, *,
-        size: str = "30 60", spread: str = "0.5", diff: str = "0.1",
+        size: str = "30 60", spread: str = "0.5", diff: str = "0.1", scale: int | None = 3,
     ) -> Any:  # fmt: skip
         def answer(cmd: list[str]) -> Any:
             if cmd[1] == "identify":
@@ -994,7 +1027,7 @@ class TestSamePicture:
             return (0, diff if "-compare" in cmd else spread, "")
 
         programs.on("magick", answer)
-        return imaging.same_picture(tmp_path / "src.png", tmp_path / "out.png", scale=3)
+        return imaging.same_picture(tmp_path / "src.png", tmp_path / "out.png", scale=scale)
 
     def test_the_commands(self, magick: Path, programs: Any, tmp_path: Path) -> None:
         checked = self._check(programs, tmp_path)
@@ -1015,6 +1048,7 @@ class TestSamePicture:
         assert not checked
         got = size.replace(" ", "x")
         assert str(checked) == f"saiu com {got}; esperava 30x60"
+        assert self._check(programs, tmp_path, size=size, scale=None)  # tamanho livre
 
     @pytest.mark.parametrize(
         ("spread", "diff", "same"),

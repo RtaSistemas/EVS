@@ -537,12 +537,14 @@ An empty file, a web page saved as `.png`, or a cut file is never placed. The lo
 
 ### 7.6 Convert to WebP (`convert_webp`)
 
-**Goal:** Change PNG and JPG pictures to WebP. The result is about 70% smaller and looks the same.
+**Goal:** Change PNG and JPG pictures to WebP. The result is much smaller (87% with the 223 pictures of our test) and looks the same.
 
 - The step uses many processes at the same time. This makes it fast.
 - It works in `paths.images`. The `.webp` file goes in the same folder. The PNG or JPG goes to `.emupipeline-original/` only after ImageMagick reads the whole WebP without an error.
-- If a good `.webp` file already exists, it keeps the PNG or JPG in `.emupipeline-original/` and does not convert again. If the `.webp` file is broken, it converts again.
+- If a good `.webp` file of the same picture already exists, it keeps the PNG or JPG in `.emupipeline-original/` and does not convert again. If the `.webp` file is a different picture, both files stay and the log tells you. If the `.webp` file is broken, it converts again.
 - `webp.quality` is a number from 1 to 100. The default is 85. Upscale, presets, and normalize use it too when they write a `.webp`. Pixel art that upscale enlarges is written without loss.
+- Art with few flat colors (a mask, a simple logo) is written without loss when that file is smaller.
+- It does not convert these files, and tells you why: an empty or cut file, a web page saved as `.png`, a picture with a side of more than 16383 pixels (the limit of WebP), and the second of two files that give the same `.webp` (`sf2.jpg` and `sf2.png`).
 - Transparency is kept. A logo with a transparent background stays transparent in the WebP file.
 
 **In every picture step** (WebP, upscale, presets, normalize):

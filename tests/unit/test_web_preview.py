@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,20 @@ class TestLists:
     def test_unknown_folder_key(self, setup: Any) -> None:
         client, _, _ = setup
         assert client.get("/api/imaging/images", params={"folder": "/etc"}).status_code == 400
+
+
+def test_a_latin1_name_does_not_break_the_list(setup: Any) -> None:
+    """Um nome de um HD antigo (não UTF-8) derrubava a lista inteira: "Erro interno do painel"."""
+    client, folder, _ = setup
+    (folder / os.fsdecode(b"lat\xe7.png")).write_bytes(b"x")
+    (folder / "sf2.png").write_bytes(b"x")
+    answer = client.get("/api/imaging/images", params={"folder": "images"})
+    assert answer.status_code == 200 and "sf2.png" in answer.json()["images"]
+    body = b'{"folder": "images", "image": "lat\\udce7.png", "preset": "nitidez_suave"}'
+    answer = client.post(
+        "/api/imaging/preview", content=body, headers={"content-type": "application/json"}
+    )
+    assert answer.status_code == 422 and "UTF-8" in answer.json()["detail"]
 
 
 class TestPreview:

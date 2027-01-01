@@ -145,7 +145,6 @@ class ImageOrganizer(BaseProcessor):
     )
     default_stat_labels = {
         "placed_for_clones": "imagens para clones e cópias da biblioteca",
-        "skipped_bad_picture": "não são imagens inteiras (vazio, cortada…)",
         "skipped_other_kind": "de outro tipo (logo, tela…)",
     }
 
