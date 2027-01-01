@@ -399,8 +399,9 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 
 - **Decisão (dono, 2027-01-01).** Os três projetos usam as mesmas cores, fontes e forma de marca (EVS-WO-009). A tabela de cores é a que este painel já tinha.
 - **Papel das cores.** Ciano: ação, seleção, foco, link e andamento. Vermelho: muda ou apaga arquivos, erro. Amarelo: falta algo. Verde: terminou bem. Magenta: só a marca.
+- **Ícones.** Traço em `ui/icons/*.svg`, na cor do texto; nada de emoji, que muda de um sistema para outro. Todo estado tem ícone e texto, nunca só a cor.
 - **Fontes.** Barlow Condensed na marca, Inter na interface, Share Tech Mono em caminhos, valores e log. Servidas pelo programa, com a licença OFL ao lado.
-- **Testes.** `test_web_server.py::test_brand_color_only_in_the_brand_and_accent_not_in_titles`, `::test_every_font_of_the_style_is_in_the_package_with_its_license`, `::test_the_icon_is_in_the_tab_and_in_the_header`.
+- **Testes.** `test_web_server.py::test_brand_color_only_in_the_brand_and_accent_not_in_titles`, `::test_every_font_of_the_style_is_in_the_package_with_its_license`, `::test_the_icon_is_in_the_tab_and_in_the_header`, `::test_icons_are_drawn_not_emoji`, `test_panel_browser.py::test_panel_opens_on_settings_when_nothing_is_configured`.
 
 ## D39. Um step tem nome, não número
 

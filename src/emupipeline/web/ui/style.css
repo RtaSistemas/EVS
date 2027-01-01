@@ -123,12 +123,51 @@ button, input, select { font: inherit; color: inherit; }
 .nav-note-warn { color: var(--warn); }
 
 .alert {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
   padding: .6rem 1.25rem;
   background: color-mix(in srgb, var(--error) 10%, transparent);
   border-bottom: 1px solid var(--error);
   color: var(--error);
   font-size: var(--fs-l);
   white-space: pre-wrap;
+}
+/* Falta configurar: não é erro. */
+.alert-missing { background: color-mix(in srgb, var(--warn) 10%, transparent); border-bottom-color: var(--warn); color: var(--warn); }
+
+/* ── Ícones ────────────────────────────────────────────────────── */
+
+/* Traço de icons/*.svg, na cor do texto. Os estados ganham o seu pela classe: o texto
+   continua sendo só texto (leitor de tela, testes, textContent). */
+.ico, .badge::before, .tag-missing::before, .tag-danger::before, .nav-note-warn:not(:empty)::before, .alert::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  mask: var(--ico) center / contain no-repeat;
+  vertical-align: -.125em;
+}
+.badge::before, .tag-missing::before, .tag-danger::before, .nav-note-warn:not(:empty)::before { margin-right: .35em; }
+.btn-chip .ico { width: 1.2em; height: 1.2em; vertical-align: -.2em; }
+.alert::before { margin-top: .2em; }
+.badge, .badge-dim { --ico: url("icons/idle.svg"); }
+.badge-ok { --ico: url("icons/ok.svg"); }
+.badge-run { --ico: url("icons/run.svg"); }
+.badge-warn, .tag-missing, .tag-danger, .nav-note-warn { --ico: url("icons/warn.svg"); }
+.badge-error, .alert { --ico: url("icons/error.svg"); }
+.alert-missing { --ico: url("icons/warn.svg"); }
+.ico-folder { --ico: url("icons/folder.svg"); }
+.ico-file { --ico: url("icons/file.svg"); }
+.ico-lock { --ico: url("icons/lock.svg"); }
+/* Alto contraste do sistema: sem isto a cor de fundo some, e o ícone com ela. */
+@media (forced-colors: active) {
+  .ico, .badge::before, .tag-missing::before, .tag-danger::before, .nav-note-warn:not(:empty)::before, .alert::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
 }
 
 #main { flex: 1; min-height: 0; }

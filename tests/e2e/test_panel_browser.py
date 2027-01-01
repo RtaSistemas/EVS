@@ -117,6 +117,10 @@ def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatc
     report = _run_with_panel(SETTINGS_SCRIPT, "empty")
     assert report["problems"] == [], report
     assert report["opened"] is True and "Nada configurado" in report["alert"]
+    assert report["alertColor"] == report["warnColor"]  # falta algo, não é erro
+    assert report["noIcon"] == []
+    assert report["waiting"] == []  # nenhum cartão fica em "Carregando…" para sempre
+    assert all("onfigur" in text for text in report["cards"].values()), report["cards"]
 
 
 @pytest.mark.usefixtures("browser_ready")
@@ -141,6 +145,7 @@ def test_first_run_from_settings_to_undo(tmp_path, monkeypatch) -> None:
     assert report["selected"] == ["convert_webp"]
     assert report["listTop"] < 300  # sem rolar
     assert "falta: DAT mestre" in report["splitTags"]
+    assert "icons/warn.svg" in report["missingIcon"]
     assert report["webpTags"] == ["muda arquivos"]
     assert "Dividir o DAT" in report["leftOut"]  # o que ficou de fora é dito
     assert "3 arquivo(s)" in report["note"] and "emupipeline trash" not in report["note"]

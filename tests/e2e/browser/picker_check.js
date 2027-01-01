@@ -29,7 +29,7 @@ const { chromium } = require("playwright");
   await page.click("#btn-settings-open");
   await page.click('.nav-item:has-text("Pastas")');
 
-  // Arquivo: o campo dat_file usa 📄 e escolhe clicando no arquivo.
+  // Arquivo: o campo dat_file abre o seletor de arquivo e escolhe clicando no arquivo.
   await page.click('button[aria-label="Escolher arquivo para paths.dat_file"]');
   await page.waitForSelector("#picker-overlay:not(.hidden)");
   out.title = await page.textContent("#picker-title");
@@ -47,7 +47,7 @@ const { chromium } = require("playwright");
   await page.click('.picker-file:has-text("a.dat")');
   out.datValue = await page.inputValue("#cfg-paths-dat_file");
 
-  // Pasta: o campo images usa 📁, cria uma pasta nova e escolhe.
+  // Pasta: o campo images abre o seletor de pasta, cria uma pasta nova e escolhe.
   // A lista da abertura chega entre o digitar e o Enter: o que foi digitado tem que ficar.
   slow = 700;
   await page.click('button[aria-label="Escolher pasta para paths.images"]');

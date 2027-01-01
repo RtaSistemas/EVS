@@ -169,7 +169,7 @@ const { chromium } = require("playwright");
 
   if (mode === "focus") {
     const inside = (sel) => page.evaluate((s) => document.querySelector(s).contains(document.activeElement), sel);
-    // Seletor de pasta: o foco entra, Esc fecha só o seletor e o foco volta ao botão 📁.
+    // Seletor de pasta: o foco entra, Esc fecha só o seletor e o foco volta ao botão da pasta.
     await page.click("#btn-settings-open");
     await page.click('.nav-item:has-text("Pastas")');
     const opener = 'button[aria-label="Escolher pasta para paths.images"]';

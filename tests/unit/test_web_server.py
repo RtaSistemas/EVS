@@ -667,6 +667,21 @@ class TestOriginAndHeaders:
         r = client.get("/icon.svg")
         assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
 
+    def test_icons_are_drawn_not_emoji(self) -> None:
+        """Um emoji tem cor própria e muda de um sistema para outro (D40)."""
+        ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"
+        sources = [ui / "index.html", ui / "style.css", *ui.glob("*.js")]
+        emoji = {
+            f"{p.name}:{n}"
+            for p in sources
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+            if any(ord(c) >= 0x1F000 or c in "⏳⌛⏰✅❌⭐❗" for c in line)
+        }
+        assert emoji == set()
+        css = (ui / "style.css").read_text(encoding="utf-8")
+        used = set(re.findall(r'url\("icons/([^"]+)"\)', css))
+        assert used and used == {p.name for p in (ui / "icons").glob("*.svg")}
+
     def test_brand_color_only_in_the_brand_and_accent_not_in_titles(self) -> None:
         """Magenta é só a marca (D40); ciano é ação, seleção, foco e link, não título."""
         ui = Path(__file__).resolve().parents[2] / "src" / "emupipeline" / "web" / "ui"

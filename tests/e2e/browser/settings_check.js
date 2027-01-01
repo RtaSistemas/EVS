@@ -26,6 +26,31 @@ const { chromium } = require("playwright");
     await page.waitForSelector("#settings-overlay:not(.hidden) #cfg-paths-images", { timeout: 15000 });
     out.opened = true;
     out.alert = await page.textContent("#config-alert");
+    // Falta configurar não é erro: âmbar. Todo estado tem desenho além da cor e do texto.
+    out.alertColor = await page.evaluate(() => getComputedStyle(document.querySelector("#config-alert")).color);
+    out.warnColor = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--warn)";
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    await page.waitForFunction(() => /Conectado/.test(document.querySelector("#server-status").textContent));
+    out.noIcon = await page.evaluate(() =>
+      [...document.querySelectorAll(".badge, .tag-missing, .nav-note-warn:not(:empty), #config-alert")]
+        .filter((e) => getComputedStyle(e, "::before").maskImage.indexOf("icons/") < 0)
+        .map((e) => e.id || e.textContent));
+    const waiting = () => [...document.querySelectorAll("main .hint, main .muted, .view .hint, .view .muted, .badge, #pv-image option")]
+      .filter((e) => /Carregando|Verificando|Ferramentas…|Clique em/.test(e.textContent)).map((e) => e.id || e.textContent);
+    for (let i = 0; i < 20; i += 1) {
+      out.waiting = await page.evaluate(waiting);
+      if (!out.waiting.length) break;
+      await page.waitForTimeout(250);
+    }
+    out.cards = {};
+    for (const id of ["tri-summary", "cat-summary", "dats-summary", "orig-summary", "env-badge"]) {
+      out.cards[id] = await page.textContent(`#${id}`);
+    }
   } else {
     await page.waitForSelector('.step-list input[value="compare_folders"]');
     await page.click("#btn-settings-open");
@@ -54,7 +79,7 @@ const { chromium } = require("playwright");
     await page.click('.nav-item:has-text("Pastas")');
     await page.click('button[aria-label="Escolher pasta para paths.images"]');
     await page.waitForSelector("#picker-overlay:not(.hidden) .picker-dir");
-    await page.locator('.picker-dir:has-text("📁")').first().click();
+    await page.locator(".picker-dir:has(.ico-folder)").first().click();
     await page.waitForTimeout(300);
     const chosen = await page.textContent("#picker-path");
     await page.click("#btn-picker-choose");
