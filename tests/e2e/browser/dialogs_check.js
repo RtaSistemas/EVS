@@ -31,11 +31,12 @@ const { chromium } = require("playwright");
   });
 
   // Cada diálogo: o foco entra ao abrir, Esc fecha, o foco volta para quem abriu.
-  for (const [opener, overlay] of [
-    ["#btn-settings-open", "#settings-overlay"],
-    ["#btn-tools-open", "#tools-overlay"],
-    ["#btn-dats-fetch", "#cmd-overlay"],
+  for (const [opener, overlay, area] of [
+    ["#btn-settings-open", "#settings-overlay", "run"],
+    ["#btn-tools-open", "#tools-overlay", "system"],
+    ["#btn-dats-fetch", "#cmd-overlay", "catalog"],
   ]) {
+    await page.click(`#nav-${area}`);
     await page.focus(opener);
     await page.keyboard.press("Enter");
     await page.waitForSelector(`${overlay}:not(.hidden)`);
@@ -73,6 +74,7 @@ const { chromium } = require("playwright");
       body: JSON.stringify({ values, expected: cur.revision }) });
     if (!r.ok) throw new Error(`gravar: ${r.status} ${await r.text()}`);
   });
+  await page.click("#nav-run");
   await page.click("#btn-preset-none");
   await page.locator('#step-list input[value="compress_roms"]').check({ force: true });
   await page.locator('input[name="mode"][value="normal"]').check({ force: true });

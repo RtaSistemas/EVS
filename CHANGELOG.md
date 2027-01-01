@@ -9,6 +9,15 @@ Versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### ★ Painel redesenhado (2027-01-01)
+
+- **Uma área por vez:** Executar, Imagens, Catálogo e DATs, Resultados, Ferramentas e pastas. Antes, 13 cartões dividiam a mesma tela.
+- **Letra de 13 px para cima** (antes, até 8 px), sem textos em maiúsculas, com um botão principal por área.
+- **Tema claro**, lembrado neste navegador. O escuro continua o padrão.
+- **O andamento aparece no menu** em qualquer área.
+- **Corrigido:** depois de uma conversão, a prévia ainda oferecia as imagens antigas e respondia "Imagem não encontrada".
+- **Corrigido:** uma mensagem de erro cobria os botões do cabeçalho.
+
 ### ★ Sequência dos steps e favoritos (2027-01-01)
 
 - **Você escolhe a ordem dos steps** no painel: arraste, ou use os botões ↑ e ↓. Uma ordem que estraga o resultado gera aviso e não bloqueia.

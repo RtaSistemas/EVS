@@ -13,11 +13,14 @@ const { chromium } = require("playwright");
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await page.goto(url);
   await page.waitForSelector('.step-list input[value="compare_folders"]');
-  await page.waitForSelector(".path-row .dot");
+  await page.waitForSelector(".path-row .dot", { state: "attached" });
   await page.waitForTimeout(800);
 
-  // 1. Tab por tudo.
+  // 1. Tab por tudo, em cada área.
   let stops = 0;
+  for (const area of ["images", "catalog", "results", "system", "run"]) {
+  await page.click(`#nav-${area}`);
+  await page.evaluate(() => { document.activeElement.blur(); document.querySelectorAll("[data-tab-seen]").forEach((n) => delete n.dataset.tabSeen); });
   for (let i = 0; i < 200; i += 1) {
     await page.keyboard.press("Tab");
     const at = await page.evaluate(() => {
@@ -45,6 +48,7 @@ const { chromium } = require("playwright");
     if (!at.ring) problems.push(`foco invisível: ${at.id}`);
     if (at.covered) problems.push(`foco coberto: ${at.id}`);
   }
+  }
 
   // 2. Leitor de tela: títulos para navegar, log calado, andamento e fim anunciados.
   const headings = await page.locator("h2").count();
@@ -53,7 +57,7 @@ const { chromium } = require("playwright");
   await page.click("#btn-preset-none");
   await page.check('.step-list input[value="compare_folders"]');
   await page.click("#btn-run");
-  await page.waitForFunction(() => /CONCLU|ERRO/.test(document.querySelector("#job-badge").textContent));
+  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent));
   const bar = page.getByRole("progressbar");
   if (await bar.count() !== 1) problems.push("sem progressbar");
   else if (await bar.getAttribute("aria-valuenow") !== "100") problems.push("progressbar não chegou a 100");
@@ -73,14 +77,16 @@ const { chromium } = require("playwright");
   // 4. Zoom de 200% e 400% numa tela de 1366: nada sai pela direita.
   for (const width of [683, 342]) {
     await page.setViewportSize({ width, height: width === 683 ? 384 : 192 });
-    for (const open of [null, "#btn-settings-open", "#btn-tools-open", "#btn-cat-scan"]) {
+    for (const [area, open] of [["run", null], ["images", null], ["results", null], ["run", "#btn-settings-open"],
+      ["system", "#btn-tools-open"], ["catalog", "#btn-cat-scan"]]) {
+      await page.click(`#nav-${area}`);
       if (open) await page.click(open);
       await page.waitForTimeout(300);
       // Um caminho longo sem ponto de quebra (o da máquina varia).
       await page.evaluate(() => { document.querySelector("#prefix-user-path").textContent = "/home/" + "x".repeat(60); });
       const wide = await page.evaluate(() => [...document.querySelectorAll("body, .overlay:not(.hidden) .modal")]
         .filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => `${e.id || e.className} ${e.scrollWidth}>${e.clientWidth}`));
-      if (wide.length) problems.push(`${width}px ${open || "início"}: ${wide.join(", ")}`);
+      if (wide.length) problems.push(`${width}px ${open || area}: ${wide.join(", ")}`);
       if (open) {
         const reachable = await page.evaluate(() => {
           const m = document.querySelector(".overlay:not(.hidden) .modal");

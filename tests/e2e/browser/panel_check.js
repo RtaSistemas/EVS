@@ -19,7 +19,7 @@ const { chromium } = require("playwright");
   await page.click("#btn-preset-none");
   await page.check('.step-list input[value="compare_folders"]');
   await page.click("#btn-run");
-  await page.waitForFunction(() => /CONCLU|ERRO/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
   const badge = await page.textContent("#job-badge");
   const fontsOk = await page.evaluate(() => document.fonts.check('16px "Exo 2"'));
   await browser.close();

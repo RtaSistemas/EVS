@@ -26,11 +26,11 @@ const STATE_ICON = { pending: "○", running: "►", done: "✓", error: "✗", 
 const STATE_TEXT = { pending: "aguardando", running: "rodando", done: "concluído", error: "erro",
                      skipped: "pulado", cancelled: "cancelado" };
 const JOB_BADGE = {
-  queued:    ["badge-run",   "NA FILA"],
-  running:   ["badge-run",   "RODANDO"],
-  done:      ["badge-ok",    "CONCLUÍDO"],
-  failed:    ["badge-error", "COM ERRO"],
-  cancelled: ["badge-warn",  "CANCELADO"],
+  queued:    ["badge-run",   "Na fila"],
+  running:   ["badge-run",   "Rodando"],
+  done:      ["badge-ok",    "Concluído"],
+  failed:    ["badge-error", "Com erro"],
+  cancelled: ["badge-warn",  "Cancelado"],
 };
 const MODE_INFO = {
   "dry-run": { button: "▶ Simular",  help: "Simulação: os steps só registram no log o que fariam. Nenhum arquivo muda." },
@@ -300,8 +300,8 @@ async function loadSteps() {
     const g = el("div", { class: "step-group" }, el("h3", { class: "step-group-title", text: name }));
     for (const s of items) {
       const tags = [];
-      if (!s.in_pipeline) tags.push(el("span", { class: "tag tag-manual", text: "manual" }));
-      if (s.warnings.length) tags.push(el("span", { class: "tag tag-danger", title: s.warnings.join("\n"), text: "muda arquivos" }));
+      if (!s.in_pipeline) tags.push(el("span", { class: "tag", title: "Não entra no --pipeline do terminal: você escolhe quando rodar", text: "manual" }));
+      if (s.warnings.length) tags.push(el("span", { class: "tag", title: s.warnings.join("\n"), text: "muda arquivos" }));
       for (const m of s.missing_paths) {
         tags.push(el("span", { class: "tag tag-missing", title: `${m.key} não está configurado ou não existe`, text: `falta: ${m.label}` }));
       }
@@ -342,7 +342,7 @@ function refreshRunButton() {
   btn.classList.toggle("danger", mode === "normal");
   btn.classList.toggle("running", state.running);
   if (state.running) {
-    btn.textContent = "⏳ Rodando…";
+    btn.textContent = "Rodando…";
     btn.disabled = true;
     btn.title = "";
   } else {
@@ -485,6 +485,7 @@ async function refreshAfterRun() {
     await Promise.all([loadInfo(), loadSteps()]);
   } catch (e) { toast(e.message, true); }
   if (focused) $(`#step-list input[value="${focused}"]`)?.focus();
+  loadPreviewLists();  // as imagens podem ter mudado de formato e de nome
 }
 
 function applyStep(step) {
@@ -499,7 +500,8 @@ function renderJob() {
   const badge = $("#job-badge");
   if (!job) {
     badge.className = "badge badge-dim";
-    badge.textContent = "SEM EXECUÇÃO";
+    badge.textContent = "Sem execução";
+    $("#nav-run-state").textContent = "";
     $("#idle-msg").classList.remove("hidden");
     $("#job-view").classList.add("hidden");
     return;
@@ -507,7 +509,7 @@ function renderJob() {
   $("#idle-msg").classList.add("hidden");
   $("#job-view").classList.remove("hidden");
   const [cls, text] = JOB_BADGE[job.status] || ["badge-dim", job.status];
-  const modeLabel = { "dry-run": "SIMULAÇÃO", audit: "AUDITORIA", normal: "REAL" }[job.mode] || job.mode;
+  const modeLabel = { "dry-run": "simulação", audit: "auditoria", normal: "de verdade" }[job.mode] || job.mode;
   badge.className = `badge ${cls}`;
   badge.textContent = `${text} · ${modeLabel}`;
 
@@ -520,6 +522,7 @@ function renderJob() {
   const percent = total ? Math.round(((finished + frac) / total) * 100) : 0;
   $("#progress-fill").style.width = `${percent}%`;
   $("#progress-bar").setAttribute("aria-valuenow", percent);
+  $("#nav-run-state").textContent = state.running ? `${percent}%` : "";
   // Cada step que começa é anunciado; os arquivos, não (seriam milhares).
   const speaking = current ? `${job.id}:${current.id}` : "";
   if (current && state.spoken !== speaking) announce(`Step ${finished + 1} de ${total}: ${current.label}`);
@@ -564,7 +567,7 @@ function renderTrash(job) {
   }
   box.replaceChildren(
     el("span", { text: `Os ${t.files} arquivo(s) de antes estão guardados (${fmtSize(t.bytes || 0)}). ` +
-      "Para liberar o espaço, apague-os no cartão Originais. " }),
+      "Para liberar o espaço, apague-os em Resultados. " }),
     el("button", { id: "btn-job-undo", type: "button", class: "btn-chip",
                    onclick: async () => {
                      if (!await restoreOriginals({ run_id: job.run_id })) return;
@@ -690,7 +693,7 @@ function filterLog() {
 function setServerStatus(online, text = null) {
   const b = $("#server-status");
   b.className = `badge ${online ? "badge-ok" : "badge-error"}`;
-  b.textContent = text || (online ? "● SERVIDOR ONLINE" : "● SERVIDOR OFFLINE");
+  b.textContent = text || (online ? "Conectado" : "Sem conexão");
 }
 
 // Uma resposta de erro (401, 5xx) fecha o EventSource de vez: o navegador não tenta de
@@ -712,7 +715,7 @@ async function onEventsClosed(src) {
   if (src !== state.source || reconnectTimer) return;  // já reconectou ou já agendou
   const lostToken = status === 401;
   showSessionAlert(lostToken);
-  setServerStatus(false, lostToken ? "● SEM ACESSO" : null);
+  setServerStatus(false, lostToken ? "Sem acesso" : null);
   // Mesmo sem token, tenta de novo: o endereço novo aberto noutra aba vale para esta.
   reconnectTimer = setTimeout(() => { reconnectTimer = null; connectEvents(); }, reconnectDelay);
   reconnectDelay = Math.min(reconnectDelay * 2, RECONNECT_MAX_MS);
@@ -804,23 +807,25 @@ async function loadEnv() {
           !ok && t.hint ? el("div", { class: "tool-hint", text: t.hint }) : null),
         el("span", { class: "tool-ver", text: note })));
     }
+    // No menu, só o que impede algum step: a falta de uma opcional não pede ação.
+    $("#nav-tools-state").textContent = data.critical || neededMissing ? "falta algo" : "";
     if (data.critical) {
       badge.className = "badge badge-error";
-      badge.textContent = "● FERRAMENTA OBRIGATÓRIA FALTANDO";
+      badge.textContent = "Falta uma ferramenta obrigatória";
     } else if (neededMissing) {
       badge.className = "badge badge-warn";
-      badge.textContent = `● ${missing} FERRAMENTA(S) FALTANDO (STEPS FORA DO PIPELINE)`;
+      badge.textContent = missing === 1 ? "Falta 1 ferramenta de um step manual" : `Faltam ${missing} ferramentas de steps manuais`;
     } else if (missing) {
       badge.className = "badge badge-warn";
-      badge.textContent = `● ${missing} FERRAMENTA(S) OPCIONAL(IS) FALTANDO`;
+      badge.textContent = missing === 1 ? "Falta 1 ferramenta opcional" : `Faltam ${missing} ferramentas opcionais`;
     } else {
       badge.className = "badge badge-ok";
-      badge.textContent = "● FERRAMENTAS OK";
+      badge.textContent = "Todas as ferramentas prontas";
     }
   } catch (e) {
     list.replaceChildren(el("li", { class: "muted", text: e.message }));
     badge.className = "badge badge-dim";
-    badge.textContent = "● FERRAMENTAS ?";
+    badge.textContent = "Não consegui verificar";
   } finally {
     btn.disabled = false;
   }
@@ -873,6 +878,8 @@ async function loadPreviewLists() {
 async function showPreview() {
   const btn = $("#btn-preview");
   btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "Preparando…";
   const asked = { folder: $("#pv-folder").value, image: $("#pv-image").value, preset: $("#pv-preset").value };
   try {
     const data = await api("/api/imaging/preview", { method: "POST", body: asked });
@@ -886,6 +893,7 @@ async function showPreview() {
   } catch (e) {
     toast(`Prévia: ${e.message}`, true);
   } finally {
+    btn.textContent = label;
     btn.disabled = false;
   }
 }
@@ -1249,7 +1257,6 @@ function bindEvents() {
   }
   $("#btn-reload").addEventListener("click", reloadConfig);
   $("#btn-env").addEventListener("click", loadEnv);
-  $("#env-badge").addEventListener("click", () => openTools());
   $("#btn-tools-open").addEventListener("click", () => openTools());
   $("#btn-tools-close").addEventListener("click", closeTools);
   $("#btn-tools-missing").addEventListener("click", selectMissingTools);
@@ -1296,6 +1303,7 @@ function bindEvents() {
 
 async function init() {
   restorePrefs();
+  bindAreas();
   bindEvents();
   bindSequence();
   bindSettings();

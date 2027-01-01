@@ -91,7 +91,7 @@ const { chromium } = require("playwright");
   await page.waitForFunction(() => document.querySelectorAll("#missing-overlay:not(.hidden), #timeline li").length > 0);
   const go = page.locator("#missing-overlay:not(.hidden) #btn-missing-run");  // sem upscayl
   if (await go.count()) await go.click();
-  await page.waitForFunction(() => /CONCLU|ERRO/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
   const ran = await page.evaluate(async () => (await (await fetch("/api/status")).json()).job.steps.map((s) => s.id).join(" "));
   await expect("rodou", ran, "convert_webp upscale_images organize_images");
 

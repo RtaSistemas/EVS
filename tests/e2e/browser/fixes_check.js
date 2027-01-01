@@ -119,6 +119,7 @@ const { chromium } = require("playwright");
     out.runEnabledAfter = await page.isEnabled("#btn-run");
 
     // 12: reabrir o diálogo de um comando que roda não apaga o log nem o formulário.
+    await page.click("#nav-catalog");
     await page.click("#btn-cat-scan");
     await page.fill("#cmd-path", "/srv/roms-que-rodam");
     await page.evaluate(() => { cmdState.running = true; refreshCommandButton(); $("#cmd-log").textContent = "linha viva\n"; });
@@ -139,6 +140,7 @@ const { chromium } = require("playwright");
       await new Promise((r) => setTimeout(r, 400));
       await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ job: { id: "x" } }) });
     });
+    await page.click("#nav-system");
     await page.click("#btn-tools-open");
     await page.waitForSelector("#tools-rows tr");
     await page.evaluate(() => {
@@ -151,6 +153,7 @@ const { chromium } = require("playwright");
     out.installPosts = installs;
     await page.evaluate(() => { toolsState.busy = false; updateToolsPrimary(); refreshRunButton(); });
     await page.click("#btn-tools-close");
+    await page.click("#nav-run");
 
     // 9: execução que falha inteira (lock da biblioteca) mostra o motivo.
     await page.locator('input[name="mode"][value="normal"]').check({ force: true });

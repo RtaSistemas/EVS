@@ -42,25 +42,41 @@ const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-pra
 
   await page.goto(url);
   await page.waitForSelector('.step-list input[value="compare_folders"]');
-  await page.waitForSelector(".path-row .dot");
+  await page.waitForSelector(".path-row .dot", { state: "attached" });
   await page.evaluate(axe);
-  await check("início");
+  const everyArea = async (theme) => {
+    for (const area of ["images", "catalog", "results", "system", "run"]) {
+      await page.click(`#nav-${area}`);
+      await check(`${area} (${theme})`);
+    }
+  };
+  await everyArea("escuro");
+  await page.click("#btn-theme");
+  await everyArea("claro");
+
+  await page.click("#nav-system");
 
   await page.click("#btn-env");
   await page.waitForSelector(".tool-row", { timeout: 30000 });
   await check("ferramentas verificadas");
+  await page.click("#nav-run");
 
   await page.click("#btn-preset-none");
   await page.check('.step-list input[value="compare_folders"]');
   await page.click("#btn-run");
-  await page.waitForFunction(() => /CONCLU|ERRO/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
+  await check("fim de uma simulação (claro)");
+  await page.click("#btn-theme");
   await check("fim de uma simulação");
 
   await dialog("salvar favorito", "#btn-fav-save", "#fav-overlay");
+  await page.click("#nav-system");
   await dialog("ferramentas", "#btn-tools-open", "#tools-overlay");
+  await page.click("#nav-catalog");
   await dialog("importar DAT", "#btn-cat-dat", "#cmd-overlay");
   await dialog("varrer", "#btn-cat-scan", "#cmd-overlay");
   await dialog("baixar DATs", "#btn-dats-fetch", "#cmd-overlay");
+  await page.click("#nav-images");
   await dialog("benchmark", "#btn-bench-open", "#cmd-overlay");
 
   await page.click("#btn-settings-open");

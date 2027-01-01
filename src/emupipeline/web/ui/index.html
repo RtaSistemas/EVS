@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EmuPipeline Control Center</title>
-  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
@@ -13,27 +14,33 @@
   <!-- ── Cabeçalho ───────────────────────────────────────────────── -->
   <header id="header">
     <h1 class="logo">EMU<span>PIPELINE</span></h1>
-    <span id="app-version" class="version">v…</span>
+    <nav id="nav" aria-label="Áreas">
+      <a id="nav-run" href="#executar">Executar<span id="nav-run-state" class="nav-note"></span></a>
+      <a id="nav-images" href="#imagens">Imagens</a>
+      <a id="nav-catalog" href="#catalogo">Catálogo e DATs</a>
+      <a id="nav-results" href="#resultados">Resultados</a>
+      <a id="nav-system" href="#ferramentas">Ferramentas e pastas<span id="nav-tools-state" class="nav-note nav-note-warn"></span></a>
+    </nav>
     <span class="sep"></span>
-    <button id="btn-settings-open" class="btn-ghost" type="button">⚙ Configurações</button>
-    <button id="env-badge" class="badge badge-dim badge-btn" type="button" title="Abrir ferramentas">● FERRAMENTAS …</button>
-    <span id="server-status" class="badge badge-dim" role="status">● CONECTANDO</span>
+    <span id="server-status" class="badge badge-dim" role="status">Conectando…</span>
+    <button id="btn-theme" class="btn-secondary" type="button">Tema claro</button>
+    <button id="btn-settings-open" class="btn-secondary" type="button">Configurações</button>
   </header>
 
   <div id="config-alert" class="alert hidden" role="alert"></div>
   <div id="session-alert" class="alert hidden" role="alert">Sem acesso ao painel: o token desta página não vale mais (o painel foi reiniciado?). Abra o endereço novo, com ?token=…, mostrado no terminal. Esta página tenta de novo sozinha.</div>
 
-  <div id="main">
-
-    <!-- ── Esquerda: configuração e escolha de steps ─────────────── -->
-    <aside id="config-panel" aria-label="Configuração da execução">
-
+  <main id="main">
+    <section id="view-run" class="view" aria-label="Executar">
+      <div id="config-panel">
+      <div class="pick-scroll">
+      <div class="pick-col">
       <section class="card">
         <div class="card-title card-title-row">
-          <h2>Steps</h2>
+          <h2>1. Escolha os steps</h2>
           <span class="title-actions">
-            <button id="btn-preset-pipeline" aria-label="Prontos: marcar os steps que dão para rodar" class="btn-chip" type="button" title="Marca os steps automáticos que têm a pasta e o programa de que precisam">Prontos</button>
-            <button id="btn-preset-none" aria-label="Nenhum: desmarcar todos os steps" class="btn-chip" type="button">Nenhum</button>
+            <button id="btn-preset-pipeline" class="btn-chip" type="button" title="Marca os steps automáticos que têm a pasta e o programa de que precisam">Marcar os prontos</button>
+            <button id="btn-preset-none" class="btn-chip" type="button">Limpar</button>
           </span>
         </div>
         <div class="fav-row">
@@ -44,19 +51,19 @@
         <p id="fav-status" class="hint" role="status"></p>
         <div id="step-list" class="step-list"><p class="muted">Carregando…</p></div>
       </section>
-
+      </div>
+      <div class="pick-col">
       <section class="card">
         <div class="card-title card-title-row">
-          <h2>Sequência</h2>
+          <h2>2. Confira a ordem</h2>
           <span class="title-actions">
-            <button id="btn-seq-reset" class="btn-chip hidden" type="button" aria-label="Voltar à ordem recomendada">Ordem recomendada</button>
+            <button id="btn-seq-reset" class="btn-chip hidden" type="button">Ordem recomendada</button>
           </span>
         </div>
-        <p id="seq-empty" class="muted">Marque os steps acima: eles rodam nesta ordem.</p>
+        <p id="seq-empty" class="muted">Marque os steps: eles aparecem aqui, na ordem em que rodam.</p>
         <ol id="seq-list" class="seq-list" aria-label="Steps na ordem em que rodam"></ol>
         <ul id="seq-warnings" class="warn-list seq-warnings" aria-label="Avisos de ordem"></ul>
       </section>
-
       <section class="card">
         <h2 class="card-title">Opções</h2>
         <label class="checkbox-label" title="Só vale no step 12 (comprimir): confere os CHD, RVZ e CSO que já existem e refaz o que não passar. Os outros steps não leem esta opção.">
@@ -76,29 +83,8 @@
           </div>
         </div>
       </section>
-
-      <section class="card">
-        <h2 class="card-title">Pastas</h2>
-        <ul id="path-list" class="path-list"><li class="muted">Carregando…</li></ul>
-        <p class="hint">Para mudar uma pasta: ⚙ Editar.</p>
-      </section>
-
-      <section class="card">
-        <h2 class="card-title">Configuração</h2>
-        <div class="kv">
-          <span class="kv-label">Origem</span>
-          <span id="config-path" class="kv-value mono" title="">—</span>
-        </div>
-        <div class="kv">
-          <span class="kv-label">Base</span>
-          <span id="base-dir" class="kv-value mono" title="">—</span>
-        </div>
-        <div class="card-actions">
-          <button id="btn-settings-edit" class="btn-ghost" type="button">⚙ Editar</button>
-          <button id="btn-reload" class="btn-ghost" type="button" title="Relê a configuração gravada por outro lugar (terminal, outra aba)">↻ Recarregar</button>
-        </div>
-      </section>
-
+      </div>
+      </div>
       <div class="run-bar">
         <div class="segmented" role="radiogroup" aria-label="Modo de execução">
           <label class="seg"><input type="radio" name="mode" value="dry-run" checked><span>Simular</span></label>
@@ -107,20 +93,18 @@
         </div>
         <p id="mode-help" class="hint"></p>
         <button id="btn-run" class="btn-primary" type="button" disabled>▶ Simular</button>
-        <button id="btn-cancel" class="btn-danger hidden" type="button">✕ Cancelar</button>
+        <button id="btn-cancel" class="btn-danger hidden" type="button">Cancelar</button>
       </div>
-    </aside>
+      </div>
 
-    <!-- ── Centro: andamento e log ───────────────────────────────── -->
-    <main id="progress-panel" aria-label="Andamento">
-
+      <div id="progress-panel">
       <section class="card">
         <div class="card-title card-title-row">
           <h2>Andamento</h2>
-          <span id="job-badge" class="badge badge-dim">SEM EXECUÇÃO</span>
+          <span id="job-badge" class="badge badge-dim">Sem execução</span>
         </div>
         <div id="idle-msg" class="idle-msg">
-          Escolha os steps à esquerda e clique em <strong>Simular</strong>.<br>
+          Escolha os steps, confira a ordem e clique em <strong>Simular</strong>.<br>
           Na simulação nenhum arquivo muda. Use <strong>Executar</strong> só depois de conferir.
         </div>
         <div id="job-view" class="hidden">
@@ -131,7 +115,6 @@
           <p id="job-trash" class="trash-note hidden" role="note"></p>
         </div>
       </section>
-
       <section class="card card-grow log-card">
         <div class="card-title card-title-row">
           <h2>Log</h2>
@@ -150,97 +133,96 @@
           <div id="log-output"></div>
         </div>
       </section>
-    </main>
-
-    <!-- ── Direita: ferramentas e relatórios ─────────────────────── -->
-    <aside id="side-panel" aria-label="Ferramentas e relatórios">
-
-      <section class="card">
-        <div class="card-title card-title-row">
-          <h2>Ferramentas</h2>
-          <span class="title-actions">
-            <button id="btn-env" aria-label="Verificar as ferramentas" class="btn-chip" type="button">Verificar</button>
-            <button id="btn-tools-open" aria-label="Gerenciar as ferramentas" class="btn-chip" type="button">Gerenciar</button>
-          </span>
-        </div>
-        <ul id="env-list" class="tool-list"><li class="muted">Clique em Verificar.</li></ul>
-      </section>
-
+      </div>
+    </section>
+    <section id="view-images" class="view hidden" aria-label="Imagens">
+      <p class="view-intro">Veja como suas imagens ficam antes de mudar a biblioteca.</p>
+      <div class="view-grid">
       <section class="card" id="preview-card">
         <div class="card-title card-title-row">
-          <h2>Prévia de preset</h2>
-          <span class="title-actions">
-            <button id="btn-preview" aria-label="Ver a prévia" class="btn-chip" type="button">Ver</button>
-          </span>
+          <h2>Testar um ajuste de imagem</h2>
         </div>
+        <p class="hint">Compara antes e depois com uma imagem sua. Nada é gravado.</p>
+        <div class="preview-body">
         <div class="preview-form">
-          <select id="pv-folder" aria-label="Pasta">
+          <div class="field"><label for="pv-folder">Pasta</label>
+          <select id="pv-folder">
             <option value="images">Imagens</option>
             <option value="images_inbox">Caixa de entrada</option>
-          </select>
-          <input id="pv-filter" type="search" aria-label="Filtrar imagens pelo nome" placeholder="Filtrar pelo nome…">
-          <select id="pv-image" aria-label="Imagem"></select>
-          <select id="pv-preset" aria-label="Preset"></select>
+          </select></div>
+          <div class="field"><label for="pv-filter">Filtrar pelo nome</label>
+          <input id="pv-filter" type="search"></div>
+          <div class="field"><label for="pv-image">Imagem</label><select id="pv-image"></select></div>
+          <div class="field"><label for="pv-preset">Ajuste (preset)</label><select id="pv-preset"></select></div>
           <div id="pv-count" class="hint" aria-live="polite"></div>
+          <button id="btn-preview" class="btn-primary" type="button">Ver antes e depois</button>
         </div>
         <div id="pv-compare" class="pv-compare hidden">
-          <img id="pv-before" alt="Antes">
-          <div id="pv-after-wrap" class="pv-after"><img id="pv-after" alt="Depois"></div>
-          <input id="pv-slider" type="range" min="0" max="100" value="50" aria-label="Antes / depois">
-          <div class="pv-labels"><span>antes</span><span>depois</span></div>
+          <div class="pv-labels"><span>depois</span><span>antes</span></div>
+          <input id="pv-slider" type="range" min="0" max="100" value="50" aria-label="Quanto da imagem mostra o depois">
+          <div class="pv-stage">
+            <img id="pv-before" alt="Antes">
+            <div id="pv-after-wrap" class="pv-after"><img id="pv-after" alt="Depois"></div>
+          </div>
+        </div>
         </div>
       </section>
-
       <section class="card" id="triage-card">
         <div class="card-title card-title-row">
           <h2>Triagem de imagens</h2>
           <span class="title-actions">
             <button id="btn-tri-refresh" aria-label="Atualizar a triagem" class="btn-chip" type="button">↻</button>
-            <button id="btn-tri-open" aria-label="Ver a triagem" class="btn-chip" type="button" disabled>Ver</button>
+            <button id="btn-tri-open" class="btn-secondary" type="button" disabled>Ver a triagem</button>
           </span>
         </div>
         <p id="tri-summary" class="hint">Carregando…</p>
       </section>
-
+      <section class="card" id="bench-card">
+        <div class="card-title card-title-row">
+          <h2>Comparar modelos de ampliação</h2>
+          <span class="title-actions">
+            <button id="btn-bench-open" class="btn-secondary" type="button">Medir…</button>
+          </span>
+        </div>
+        <p class="hint">Mede tempo e fidelidade de cada modelo na sua GPU, para escolher o modelo e o tile.</p>
+      </section>
+      </div>
+    </section>
+    <section id="view-catalog" class="view hidden" aria-label="Catálogo e DATs">
+      <p class="view-intro">Saiba quais jogos há em cada dispositivo e baixe as listas (DATs) que os identificam.</p>
+      <div class="view-grid">
       <section class="card" id="catalog-card">
         <div class="card-title card-title-row">
           <h2>Catálogo</h2>
           <span class="title-actions">
             <button id="btn-cat-refresh" aria-label="Atualizar o catálogo" class="btn-chip" type="button">↻</button>
-            <button id="btn-cat-dat" aria-label="DAT… (importar para o catálogo)" class="btn-chip" type="button">DAT…</button>
-            <button id="btn-cat-scan" aria-label="Varrer… (ler um dispositivo para o catálogo)" class="btn-chip" type="button">Varrer…</button>
+            <button id="btn-cat-dat" class="btn-secondary" type="button">Importar DAT…</button>
+            <button id="btn-cat-scan" class="btn-primary btn-inline" type="button">Varrer uma pasta…</button>
           </span>
         </div>
         <p id="cat-summary" class="hint">Carregando…</p>
         <div class="cat-wrap"><table id="cat-table" class="tools-table cat-table"></table></div>
       </section>
-
       <section class="card" id="dats-card">
         <div class="card-title card-title-row">
           <h2>DATs da internet</h2>
           <span class="title-actions">
             <button id="btn-dats-refresh" aria-label="Atualizar os DATs" class="btn-chip" type="button">↻</button>
-            <button id="btn-dats-fetch" class="btn-chip" type="button">Baixar…</button>
-            <button id="btn-dats-pack" class="btn-chip" type="button">Empacotar…</button>
+            <button id="btn-dats-fetch" class="btn-secondary" type="button">Baixar…</button>
+            <button id="btn-dats-pack" class="btn-secondary" type="button">Empacotar…</button>
           </span>
         </div>
         <p id="dats-summary" class="hint">Carregando…</p>
         <div class="cat-wrap"><table id="dats-table" class="tools-table cat-table"></table></div>
       </section>
-
-      <section class="card" id="bench-card">
-        <div class="card-title card-title-row">
-          <h2>Benchmark do upscale</h2>
-          <span class="title-actions">
-            <button id="btn-bench-open" aria-label="Medir… (benchmark do upscale)" class="btn-chip" type="button">Medir…</button>
-          </span>
-        </div>
-        <p class="hint">Mede tempo e fidelidade de cada modelo na sua GPU, para escolher o modelo e o tile.</p>
-      </section>
-
+      </div>
+    </section>
+    <section id="view-results" class="view hidden" aria-label="Resultados">
+      <p class="view-intro">O que as execuções gravaram, e os arquivos substituídos que você pode trazer de volta.</p>
+      <div class="view-grid">
       <section class="card" id="originals-card">
         <div class="card-title card-title-row">
-          <h2>Originais</h2>
+          <h2>Originais guardados</h2>
           <span class="title-actions">
             <button id="btn-orig-refresh" aria-label="Atualizar os originais" class="btn-chip" type="button">↻</button>
           </span>
@@ -251,23 +233,63 @@
           <label for="orig-days">Apagar com mais de</label>
           <input id="orig-days" type="number" min="0" step="1" value="30" aria-label="Dias">
           <span>dias</span>
-          <button id="btn-orig-purge" class="btn-chip" type="button">apagar…</button>
+          <button id="btn-orig-purge" class="btn-secondary" type="button">Apagar…</button>
         </div>
         <p class="hint">Restaurar devolve o arquivo ao lugar de origem. Só apagar libera espaço.</p>
       </section>
-
-      <section class="card card-grow">
+      <section class="card">
         <div class="card-title card-title-row">
           <h2>Relatórios</h2>
           <span class="title-actions">
             <button id="btn-reports" aria-label="Atualizar os relatórios" class="btn-chip" type="button">↻</button>
-            <button id="btn-open-reports" aria-label="Abrir a pasta de relatórios" class="btn-chip" type="button" title="Abrir pasta">📂</button>
+            <button id="btn-open-reports" class="btn-chip" type="button" title="Abrir pasta">Abrir pasta</button>
           </span>
         </div>
         <ul id="report-list" class="report-list"><li class="muted">Nenhum relatório.</li></ul>
       </section>
-    </aside>
-  </div>
+      </div>
+    </section>
+    <section id="view-system" class="view hidden" aria-label="Ferramentas e pastas">
+      <p class="view-intro">O que o programa precisa para trabalhar.</p>
+      <div class="view-grid">
+      <section class="card">
+        <div class="card-title card-title-row">
+          <h2>Ferramentas</h2>
+          <span class="title-actions">
+            <button id="btn-env" class="btn-secondary" type="button">Verificar de novo</button>
+            <button id="btn-tools-open" class="btn-primary btn-inline" type="button">Instalar ou atualizar…</button>
+          </span>
+        </div>
+        <p><span id="env-badge" class="badge badge-dim">Ferramentas…</span></p>
+        <ul id="env-list" class="tool-list"><li class="muted">Clique em Verificar.</li></ul>
+      </section>
+      <section class="card">
+        <h2 class="card-title">Pastas</h2>
+        <ul id="path-list" class="path-list"><li class="muted">Carregando…</li></ul>
+        <p class="hint">Verde: existe. Vermelho: não existe. Amarelo: o programa cria.</p>
+      </section>
+      <section class="card">
+        <h2 class="card-title">Configuração</h2>
+        <div class="kv">
+          <span class="kv-label">Origem</span>
+          <span id="config-path" class="kv-value mono" title="">—</span>
+        </div>
+        <div class="kv">
+          <span class="kv-label">Versão</span>
+          <span id="app-version" class="kv-value">—</span>
+        </div>
+        <div class="kv">
+          <span class="kv-label">Base</span>
+          <span id="base-dir" class="kv-value mono" title="">—</span>
+        </div>
+        <div class="card-actions">
+          <button id="btn-settings-edit" class="btn-secondary" type="button">Mudar as pastas…</button>
+          <button id="btn-reload" class="btn-secondary" type="button" title="Relê a configuração gravada por outro lugar (terminal, outra aba)">Recarregar</button>
+        </div>
+      </section>
+      </div>
+    </section>
+  </main>
 </div>
 
 <!-- ── Confirmação de execução real ───────────────────────────────── -->
@@ -283,7 +305,7 @@
   </div>
 </div>
 
-<!-- ── Ferramentas ──────────────────────────────────────────────────── -->
+<!-- ── Favoritos ────────────────────────────────────────────────────── -->
 <div id="fav-overlay" class="overlay hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fav-title">
     <form id="fav-form" class="modal-form" novalidate>
@@ -355,7 +377,7 @@
     </details>
 
     <div class="modal-actions">
-      <button id="btn-tools-cancel" class="btn-danger hidden" type="button">✕ Cancelar</button>
+      <button id="btn-tools-cancel" class="btn-danger hidden" type="button">Cancelar</button>
       <button id="btn-tools-missing" class="btn-secondary" type="button">Selecionar o que falta</button>
       <button id="btn-tools-install" class="btn-primary btn-inline" type="button" disabled>Ver plano de instalação</button>
     </div>
@@ -416,7 +438,7 @@
     <div id="cmd-form" class="cmd-form"></div>
     <pre id="cmd-log" class="tools-log mono cmd-log" aria-live="polite"></pre>
     <div class="modal-actions">
-      <button id="btn-cmd-cancel" class="btn-danger hidden" type="button">✕ Cancelar</button>
+      <button id="btn-cmd-cancel" class="btn-danger hidden" type="button">Cancelar</button>
       <button id="btn-cmd-run" class="btn-primary btn-inline" type="button">Executar</button>
     </div>
   </div>
@@ -442,6 +464,7 @@
 <div id="toast" class="toast hidden" role="region" aria-label="Mensagem"><span id="toast-text"></span><button id="btn-toast-close" class="btn-chip hidden" type="button" aria-label="Fechar a mensagem">✕</button></div>
 <div id="announce-error" class="sr-only" role="alert"></div>
 
+<script src="areas.js"></script>
 <script src="sequence.js"></script>
 <script src="settings.js"></script>
 <script src="originals.js"></script>

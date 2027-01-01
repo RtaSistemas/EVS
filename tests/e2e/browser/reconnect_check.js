@@ -46,7 +46,7 @@ const { chromium } = require("playwright");
   await page.unroute("**/api/info", refuseInfo);
   try {
     await page.waitForFunction(
-      () => /ONLINE/.test(document.querySelector("#server-status").textContent), null, { timeout: 20000 });
+      () => /Conectado/.test(document.querySelector("#server-status").textContent), null, { timeout: 20000 });
   } catch { /* fica OFFLINE: o relatório mostra */ }
   out.badgeAfter = (await page.textContent("#server-status")).trim();
   out.bannerVisibleAfter = banner ? await banner.isVisible() : false;

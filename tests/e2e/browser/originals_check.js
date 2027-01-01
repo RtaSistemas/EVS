@@ -18,6 +18,7 @@ const { chromium } = require("playwright");
   page.on("dialog", (d) => { dialogs.push(d.message()); d.accept(); });
   await page.goto(url);
   await page.waitForFunction(() => /arquivo\(s\) guardado/.test(document.querySelector("#orig-summary").textContent));
+  await page.click("#nav-results");
   out.summary = await page.textContent("#orig-summary");
   if (process.argv[3] === "unplugged") {
     await page.fill("#orig-days", "1");
@@ -30,7 +31,7 @@ const { chromium } = require("playwright");
     process.exit(problems.length ? 1 : 0);
   }
   out.reverifyDefault = await page.isChecked("#opt-reverify");
-  await page.click('.orig-row button:has-text("restaurar")');
+  await page.click('.orig-row button:has-text("Restaurar")');
   await page.waitForFunction(() => document.querySelector("#orig-summary").textContent === "Nada guardado.");
   out.after = await page.textContent("#orig-summary");
   out.dialogs = dialogs;

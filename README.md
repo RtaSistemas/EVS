@@ -171,7 +171,7 @@ emupipeline tools remove ffmpeg
 emupipeline tools doctor             # FUSE, Vulkan, PATH, permissions, free space
 ```
 
-You can do the same in the Control Center: click the **tools** badge at the top, or **Manage** in the Tools card.
+You can do the same in the Control Center: open **Ferramentas e pastas** and click **Instalar ou atualizar…**
 
 **Fixed versions.** By default, `install` installs the version that this release of EmuPipeline was tested with. It also compares the SHA-256 of the download with the value in the program. If the values are different, it stops.
 
@@ -1014,27 +1014,29 @@ The command starts a small server and opens your browser at `http://127.0.0.1:87
 
 ### The screen
 
-| Area | What it shows | What you can do |
+The menu at the top changes the area: **Executar** (run), **Imagens** (pictures), **Catálogo e DATs**, **Resultados** (results), and **Ferramentas e pastas** (tools and folders). While a run is in progress, the menu shows its percentage. **Tema claro** changes to the light theme.
+
+| Card | What it shows | What you can do |
 |---|---|---|
 | Header | Version, external tools status, server status | Open **Settings** |
 | **Settings** (window) | Every setting, in groups, with its range, its choices, its default, and an explanation. A **folder picker** (📁) and a **file picker** (📄: DAT, catver.ini, gamelist.xml, catalog.db) for every path: shortcuts to your home and to SD cards and disks (`/run/media`, `/mnt`, `/media`), a box to type a path, **New folder…**, and a switch for hidden names. The history of versions. | Change and save. A value that is not valid shows its error next to the field (an error of the whole configuration shows at the top), and nothing is saved. JSON that is not finished stays in its box until you fix it. In **History**: see what changed in a version, and put it back. |
-| **Steps** (left) | All steps in groups, with tags: `manual`, `muda arquivos` (changes files; the previous ones are kept), `falta: …` (a folder or a program that the step needs) | Select steps, or click **Prontos** for the automatic steps that can run now. A message names the ones that stay out, and why |
-| **Sequence** (left) | The selected steps, in the order in which they run. A warning tells you when an order gives a worse result. | Drag a step, or use ↑ and ↓. **Recommended order** puts them back. |
-| **Favorites** (left, above the steps) | The saved sequences | Select one to load its steps, order, mode, and options. **Save** keeps what is on the screen, with a name. |
-| **Mode** and **Options** (left) | Simulate, Audit, or Execute, always visible above the run button | Set how many files run at the same time, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
-| **Folders** (left) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: the program will make it (results). | Open a folder in the file manager |
-| **Configuration** (left) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
-| **Progress** (center) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run. After it, **Desfazer** puts back every file that the run replaced |
-| **Log** (center) | Live log lines | Filter by level, follow, clear |
-| **Tools** (right) | Result of the external tools check | Check again, or click **Manage** |
-| **Tools window** (badge at the top, or **Manage**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
-| **Image triage** (right) | The newest triage report (step 15): empty, blurry, small, and duplicate pictures, with thumbnails | **View** opens the thumbnails. The triage only reports: nothing changes. |
-| **Preset preview** (right, *Prévia de preset*) | One picture before and after a preset | Choose a picture and a preset. Nothing changes on disk. See [section 7.13](#713-image-presets-image_presets--manual). |
-| **Catalog** (right) | The ROM catalog: volumes, DATs, and the share of identified files per system | **DAT…** imports DATs. **Scan…** reads a ROM folder of a device (folder picker, device name, threads, full hash). The output of the command shows live. |
-| **Internet DATs** (right, *DATs da internet*) | The DATs that you downloaded, by source, and whether each file is intact | **Download** a DAT, and **Pack** the downloads into a backup pack ("only show" is on by default). See [section 12](#12-download-dats-and-make-backup-packs). |
-| **Upscale benchmark** (right) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
-| **Originals** (right) | The files that steps replaced and kept in `.emupipeline-original/`, by run, with the space used | **Restore** (it shows what will come back; a file that already exists is replaced only if you agree, and the current one is kept first). **Delete…** removes runs older than N days for good (it shows the space first; `0` deletes all). Both wait while a run is active. |
-| **Reports** (right) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab. Only `.csv`, `.json`, `.html`, `.txt` and `.log` are served, in a sandbox: a report page cannot run scripts or call the panel. |
+| **Steps** (Executar) | All steps in groups, with tags: `manual`, `muda arquivos` (changes files; the previous ones are kept), `falta: …` (a folder or a program that the step needs) | Select steps, or click **Prontos** for the automatic steps that can run now. A message names the ones that stay out, and why |
+| **Sequence** (Executar) | The selected steps, in the order in which they run. A warning tells you when an order gives a worse result. | Drag a step, or use ↑ and ↓. **Recommended order** puts them back. |
+| **Favorites** (Executar, above the steps) | The saved sequences | Select one to load its steps, order, mode, and options. **Save** keeps what is on the screen, with a name. |
+| **Mode** and **Options** (Executar) | Simulate, Audit, or Execute, always visible above the run button | Set how many files run at the same time, stop or continue after an error, and **Check again the CHD/RVZ/CSO** (`--reverify`, step 12 only: it checks the files that the step made before and makes again each one that fails; it is off at each start) |
+| **Folders** (Ferramentas e pastas) | Each folder from `paths`. Green: exists. Red: does not exist. Yellow: the program will make it (results). | Open a folder in the file manager |
+| **Configuration** (Ferramentas e pastas) | The settings version in use and its base folder | **Edit** opens Settings. **Reload** reads a version that was saved somewhere else (the terminal, another tab). |
+| **Progress** (Executar) | Each step with its state and time. While a step runs: files done of total, a bar, counts with clear names, the time left, and the files in work now. When a step ends: the counts, the space saved, and a link to the per-file report. | Cancel the run. After it, **Desfazer** puts back every file that the run replaced |
+| **Log** (Executar) | Live log lines | Filter by level, follow, clear |
+| **Tools** (Ferramentas e pastas) | Result of the external tools check | Check again, or click **Instalar ou atualizar…** |
+| **Tools window** (**Instalar ou atualizar…**) | Each program: state, version, where it is, which steps use it | Choose the destination, see the plan, install, update, remove. See [section 4.2](#42-external-programs). |
+| **Image triage** (Imagens) | The newest triage report (step 15): empty, blurry, small, and duplicate pictures, with thumbnails | **View** opens the thumbnails. The triage only reports: nothing changes. |
+| **Preset preview** (Imagens, *Testar um ajuste de imagem*) | One picture before and after a preset | Choose a picture and a preset. Nothing changes on disk. See [section 7.13](#713-image-presets-image_presets--manual). |
+| **Catalog** (Catálogo e DATs) | The ROM catalog: volumes, DATs, and the share of identified files per system | **DAT…** imports DATs. **Scan…** reads a ROM folder of a device (folder picker, device name, threads, full hash). The output of the command shows live. |
+| **Internet DATs** (Catálogo e DATs, *DATs da internet*) | The DATs that you downloaded, by source, and whether each file is intact | **Download** a DAT, and **Pack** the downloads into a backup pack ("only show" is on by default). See [section 12](#12-download-dats-and-make-backup-packs). |
+| **Upscale benchmark** (Imagens) | — | **Measure…** times each model on your GPU and compares it with the original (lower RMSE = more faithful). See [the benchmark](#upscale-benchmark). |
+| **Originals** (Resultados) | The files that steps replaced and kept in `.emupipeline-original/`, by run, with the space used | **Restore** (it shows what will come back; a file that already exists is replaced only if you agree, and the current one is kept first). **Delete…** removes runs older than N days for good (it shows the space first; `0` deletes all). Both wait while a run is active. |
+| **Reports** (Resultados) | Files in `paths.output_reports`. A green dot marks a file from the last run. | Open a report in a new tab. Only `.csv`, `.json`, `.html`, `.txt` and `.log` are served, in a sandbox: a report page cannot run scripts or call the panel. |
 
 A step that needs a missing program shows the tag `falta <program>`. If you start it, the Control Center offers **Install now** first.
 

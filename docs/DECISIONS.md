@@ -395,6 +395,14 @@ Origem: ordem de serviço [EVS-WO-001](work-orders/EVS-WO-001.md).
 - **Data.** 2026-12.
 - **Testes.** `test_config.py::TestDescriptions`, `::TestRefusalInPortuguese`, `test_processor.py::TestLargeBatch`, `test_web_server.py::TestInfo`, `test_panel_browser.py::test_first_run_from_settings_to_undo`.
 
+## D38. O painel mostra uma área por vez
+
+- **Decisão (dono, 2027-01-01).** Rever estética e facilidade de uso com base em padrões internacionais, mantendo o visual escuro com ciano e magenta.
+- **Referência.** WCAG 2.2 AA (contraste, foco, teclado, alvo de clique, zoom de 400%) e ISO 9241-110 (uma tarefa por tela, nomes claros, estado sempre visível). É um alvo testado por programa, não uma certificação.
+- **Áreas.** Cada uma tem endereço próprio (`#imagens`), então "voltar" e favoritos do navegador funcionam. Configurações continua uma janela, aberta de qualquer área.
+- **Cores.** Só por variáveis em `:root`; o tema claro troca as variáveis. Cor fixa numa regra quebra um dos temas.
+- **Testes.** `test_panel_browser.py::test_areas_theme_and_readable_text`, `::test_every_screen_meets_wcag_22_aa` (os dois temas), `::test_everything_works_from_the_keyboard_and_zoomed`.
+
 ## D37. A pessoa escolhe a ordem; o programa avisa
 
 - **Decisão (dono, 2027-01-01).** Steps e sequência configuráveis, com favoritos.

@@ -49,6 +49,9 @@ const { chromium } = require("playwright");
     .catch(() => {});
   out.logsDot = await logs.getAttribute("class");
   out.stillSelected = await page.locator(".step-list input:checked").evaluateAll((all) => all.map((i) => i.value));
+  // A prévia oferece as imagens como estão agora (.webp), não as de antes da execução.
+  await page.waitForFunction(() => [...document.querySelectorAll("#pv-image option")].some((o) => /\.webp$/.test(o.value)), null, { timeout: 3000 })
+    .catch(() => problems.push("a lista da prévia ficou velha depois da execução"));
   await page.click("#btn-job-undo");
   await page.waitForSelector("#btn-job-undo", { state: "detached" });
   out.after = await page.textContent("#job-trash");

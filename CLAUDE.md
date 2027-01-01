@@ -112,7 +112,8 @@ src/emupipeline/
     ├── command_jobs.py     upscale-bench, catalog scan/import-dat, dats fetch, archive pack como subprocesso (5 comandos fixos)
     ├── idle.py             encerra comando/instalação calados por tempo demais (IdleGuard)
     ├── triage_view.py      triagem: CSV mais novo + miniaturas (ImageMagick) em cache limitado
-    └── ui/                 index.html, app.js, sequence.js, settings.js, originals.js, commands.js, triage.js,
+    └── ui/                 index.html, app.js, theme.js, areas.js (áreas e tema, D38), sequence.js,
+                            settings.js, originals.js, commands.js, triage.js,
                             style.css (sem framework, sem build)
 tests/
 ├── unit/           isolados, sem I/O real de subprocess

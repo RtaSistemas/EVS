@@ -18,7 +18,7 @@ async function loadOriginals() {
       el("span", { class: "mono", text: r.run_id }),
       el("span", { class: "orig-size", text: `${r.files} arquivo(s) · ${fmtSize(r.bytes)}` }),
       r.missing.length ? el("span", { class: "tag tag-danger", title: r.missing.join("\n"), text: "disco desligado?" }) : null,
-      el("button", { type: "button", class: "btn-chip", onclick: () => restoreOriginals(r) }, "restaurar")));
+      el("button", { type: "button", class: "btn-chip", onclick: () => restoreOriginals(r) }, "Restaurar")));
   }
   if (!data.runs.length) list.append(el("li", { class: "muted", text: "Os arquivos que os steps substituem aparecem aqui." }));
 }
