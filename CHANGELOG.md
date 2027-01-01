@@ -22,8 +22,11 @@ Resumo para quem usa: `docs/releases/v5.1.1.md`.
 - **Cores com papel:** magenta só na marca (a barra de andamento ficou ciano); títulos na cor do texto. Os valores não mudaram.
 - **README** com a capa nova e os outros dois projetos.
 
+- **Ícones desenhados** no lugar dos emojis, e em todo estado (Conectado, Concluído, falta…), na cor do texto.
+
 ### 🐛 Corrigido
 
+- **Primeira abertura:** sem configuração, Catálogo, DATs, Triagem e Originais ficavam em "Carregando…" para sempre. Agora dizem que falta configurar, e o aviso do topo é amarelo: não é erro.
 - **Release sem binário:** um teste do painel lia o log antes de ele ser desenhado, falhou na tag `v5.1.0` e impediu a publicação dos arquivos.
 
 ---

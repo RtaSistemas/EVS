@@ -117,6 +117,10 @@ def test_panel_opens_on_settings_when_nothing_is_configured(tmp_path, monkeypatc
     report = _run_with_panel(SETTINGS_SCRIPT, "empty")
     assert report["problems"] == [], report
     assert report["opened"] is True and "Nada configurado" in report["alert"]
+    assert report["alertColor"] == report["warnColor"]  # falta algo, não é erro
+    assert report["noIcon"] == [] and report["tagsSeen"] > 0
+    assert report["waiting"] == []  # nenhum cartão fica em "Carregando…" para sempre
+    assert all("onfigur" in text for text in report["cards"].values()), report["cards"]
 
 
 @pytest.mark.usefixtures("browser_ready")

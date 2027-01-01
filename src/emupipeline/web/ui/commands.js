@@ -62,7 +62,7 @@ function openCommand(kind) {
     form.append(
       el("p", { class: "hint", text: "Só lê os ROMs; grava apenas no catálogo. Uma varredura nova pula os arquivos que não mudaram." }),
       field("Pasta de ROMs", el("div", { class: "cfg-path" }, path,
-        el("button", { type: "button", class: "btn-chip", "aria-label": "Escolher pasta", onclick: () => openPicker(["cmd"], path.value, (v) => { path.value = v; }) }, "📁"))),
+        el("button", { type: "button", class: "btn-chip", "aria-label": "Escolher pasta", onclick: () => openPicker(["cmd"], path.value, (v) => { path.value = v; }) }, icon("folder")))),
       field("Dispositivo", el("input", { id: "cmd-device", type: "text", class: "cfg-input mono", placeholder: "steamdeck" }), "Nome livre: pc, steamdeck, hd-1…"),
       field("Sistema (se a pasta é de um só)", el("input", { id: "cmd-system", type: "text", class: "cfg-input mono", placeholder: "psx" })),
       field("Threads", el("input", { id: "cmd-threads", type: "number", class: "cfg-input", min: 1, max: 16, value: 1 }), "Use 4 ou mais em SSD."),
@@ -87,7 +87,7 @@ function openCommand(kind) {
       el("p", { class: "hint", text: "Sem DAT, nada é identificado. Aceita No-Intro, Redump, MAME e FBNeo." }),
       field("Arquivos DAT (um caminho por linha)", el("div", { class: "cfg-path" }, dats,
         el("button", { type: "button", class: "btn-chip", "aria-label": "Escolher arquivo DAT", title: "Adiciona o arquivo escolhido",
-          onclick: () => openPicker(["cmd"], "", (v) => { dats.value = (dats.value.trim() ? `${dats.value.trim()}\n` : "") + v; }, "file") }, "📄"))));
+          onclick: () => openPicker(["cmd"], "", (v) => { dats.value = (dats.value.trim() ? `${dats.value.trim()}\n` : "") + v; }, "file") }, icon("file")))));
   }
   cmdPending.length = 0;
   $("#cmd-log").textContent = "";

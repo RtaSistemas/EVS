@@ -374,7 +374,7 @@ const FOCUSABLE = "#settings-body input, #settings-body select, #settings-body t
 
 function renderKeepingFocus() {
   setTimeout(() => {
-    // A posição do foco entre os controles (o botão 📄 do seletor não tem id).
+    // A posição do foco entre os controles (o botão do seletor não tem id).
     const at = [...document.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement);
     renderSettings();
     const again = at >= 0 ? document.querySelectorAll(FOCUSABLE)[at] : null;
@@ -462,7 +462,7 @@ function renderControl(spec, path, id, stored, fallback, nullable) {
     el("button", { type: "button", class: "btn-chip", title: `Escolher ${noun}`,
                    "aria-label": `Escolher ${noun} para ${path.join(".")}`,
                    onclick: () => openPicker(path, input.value || (typeof fallback === "string" ? fallback : ""), null, kind) },
-       kind === "file" ? "📄" : "📁"));
+       icon(kind === "file" ? "file" : "folder")));
 }
 
 /* ── histórico ──────────────────────────────────────────────────── */
@@ -616,10 +616,10 @@ async function browsePicker(target) {
     list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(data.parent) }, "⬆ ..")));
   }
   for (const name of data.dirs) {
-    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(join(name)) }, `📁 ${name}`)));
+    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir", onclick: () => browsePicker(join(name)) }, icon("folder"), ` ${name}`)));
   }
   for (const name of data.files || []) {
-    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir picker-file", onclick: () => { picker.current = join(name); choosePicker(); } }, `📄 ${name}`)));
+    list.append(el("li", {}, el("button", { type: "button", class: "picker-dir picker-file", onclick: () => { picker.current = join(name); choosePicker(); } }, icon("file"), ` ${name}`)));
   }
   if (!data.dirs.length && !(data.files || []).length) list.append(el("li", { class: "muted", text: file ? "Nada aqui." : "Sem subpastas." }));
 }
@@ -643,7 +643,7 @@ function choosePicker() {
   cfgSet(cfgState.values, path, current);
   delete cfgState.errors[path.join(".")];
   renderSettings();
-  const input = document.getElementById(`cfg-${path.join("-")}`);  // o botão 📁 foi redesenhado
+  const input = document.getElementById(`cfg-${path.join("-")}`);  // o botão da pasta foi redesenhado
   if (input) input.focus();
 }
 

@@ -41,6 +41,11 @@ const STORE_KEY = "emupipeline.cc.v1";
 
 /* ── utilidades ─────────────────────────────────────────────────── */
 
+/** Desenho de icons/<name>.svg na cor do texto; quem usa diz o nome em texto ou aria-label. */
+function icon(name) {
+  return el("span", { class: `ico ico-${name}`, "aria-hidden": "true" });
+}
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -215,6 +220,7 @@ async function loadInfo() {
   const info = await api("/api/info");
   $("#app-version").textContent = `v${info.version}`;
   const alert = $("#config-alert");
+  alert.classList.toggle("alert-missing", info.configured === false);
   if (info.config_error) {
     alert.textContent = info.configured === false
       ? "Nada configurado ainda: preencha as Configurações (as pastas, no mínimo) e grave."
@@ -248,7 +254,7 @@ async function loadInfo() {
         el("span", { class: "path-value", text: p.path ? shortPath(p.path) : "não configurado" })),
       p.status === "ok" || p.status === "pending"
         ? el("button", { class: "btn-chip", type: "button", title: "Abrir pasta",
-                         "aria-label": `Abrir pasta ${p.label}`, onclick: () => openFolder(p.key) }, "📂")
+                         "aria-label": `Abrir pasta ${p.label}`, onclick: () => openFolder(p.key) }, icon("folder"))
         : el("span"));
     list.append(row);
   }
@@ -599,7 +605,7 @@ function stepDetails(s) {
     s.savings ? el("div", { class: "tl-savings", text: s.savings }) : null,
     s.file_report
       ? el("a", { class: "tl-report", href: `/api/reports/${encodeURIComponent(s.file_report)}`, target: "_blank", rel: "noopener" },
-          `📄 relatório por arquivo (${s.file_report})`)
+          icon("file"), ` relatório por arquivo (${s.file_report})`)
       : null);
 }
 
@@ -1064,10 +1070,10 @@ function updateToolsPrimary() {
   $("#btn-tools-cancel").classList.toggle("hidden", !toolsState.busy);
   const btn = $("#btn-tools-install");
   if (toolsState.busy) {
-    btn.textContent = "⏳ Instalando…";
+    btn.textContent = "Instalando…";
     btn.disabled = true;
   } else if (toolsState.plan) {
-    btn.textContent = toolsState.plan.needsPassword ? "🔒 Instalar (pede senha)" : "▶ Instalar";
+    btn.replaceChildren(...(toolsState.plan.needsPassword ? [icon("lock"), " Instalar (pede senha)"] : ["▶ Instalar"]));
     btn.disabled = !toolsState.plan.plans.some((p) => !p.up_to_date);
   } else {
     const n = toolsState.selected.size;
@@ -1122,7 +1128,7 @@ async function requestPlan(action) {
     for (const e of data.errors) {
       box.append(el("div", { class: "plan-item err", text: `${e.tool}: ${e.msg}` }));
     }
-    if (needsPassword) box.append(el("div", { class: "plan-warn", text: "🔒 O sistema vai pedir a senha de administrador." }));
+    if (needsPassword) box.append(el("div", { class: "plan-warn" }, icon("lock"), " O sistema vai pedir a senha de administrador."));
   } catch (e) {
     if (mine !== planRequest) return;
     toolsState.plan = null;
@@ -1222,9 +1228,9 @@ async function loadDoctor() {
   const list = $("#tools-doctor");
   try {
     const data = await api("/api/tools/doctor");
-    const icon = { ok: "✓", info: "·", aviso: "⚠", falta: "✗", root: "🔒" };
+    const marks = { ok: "✓", info: "·", aviso: "⚠", falta: "✗" };
     list.replaceChildren(...data.items.map((d) => el("li", {},
-      el("span", { text: icon[d.state] || "?" }), el("span", { text: d.item }),
+      el("span", {}, d.state === "root" ? icon("lock") : marks[d.state] || "?"), el("span", { text: d.item }),
       el("span", { class: "d-detail", text: d.detail }))));
   } catch (e) {
     list.replaceChildren(el("li", { class: "muted", text: e.message }));
@@ -1299,6 +1305,17 @@ function bindEvents() {
   $("#opt-errors").addEventListener("change", () => { savePrefs(); renderFavorites(); });
 }
 
+/** Os cartões que dependem da configuração dizem o que falta, em vez de "Carregando…". */
+function showNotConfigured() {
+  const message = "Ainda não configurado. Preencha as pastas em Configurações.";
+  for (const id of ["tri-summary", "cat-summary", "dats-summary", "orig-summary"]) $(`#${id}`).textContent = message;
+  $("#env-list").replaceChildren(el("li", { class: "muted", text: message }));
+  $("#pv-image").replaceChildren(el("option", { value: "", text: "Ainda não configurado" }));
+  const badge = $("#env-badge");
+  badge.className = "badge badge-warn";
+  badge.textContent = "Falta configurar";
+}
+
 async function init() {
   restorePrefs();
   bindAreas();
@@ -1338,6 +1355,8 @@ async function init() {
     loadCatalog();
     loadDats();
     loadTriage();
+  } else {
+    showNotConfigured();
   }
 }
 

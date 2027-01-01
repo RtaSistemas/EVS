@@ -87,7 +87,7 @@ While a step runs, you see the files done, the time left, and the files in work.
 
 ![The Settings window, with the WebP group](images/settings.webp)
 
-Each field shows its meaning, its range, and its default. **📁** selects a folder and **📄** selects a file. If a value is not correct, the error is next to the field and nothing is saved.
+Each field shows its meaning, its range, and its default. The folder button selects a folder, and the page button selects a file. If a value is not correct, the error is next to the field and nothing is saved.
 
 **Histórico** shows all the versions. You can see what changed and put back a version.
 
