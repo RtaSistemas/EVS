@@ -1,322 +1,334 @@
-# Evidência por step
+# Evidence for each step
 
-Cada step é provado com o programa real, um por vez. Um verificador à parte, que não usa
-código do projeto, confere o resultado. Fica aqui o que foi medido e o que não foi.
+Each step is proved with the real program, one at a time. A separate checker, which uses no code of
+the project, examines the result. This file records what was measured and what was not.
 
-> Os números dos steps neste registro são os de antes da 5.1 (D39): 1 `dat_split`, 2 `rom_manager`, 3 `validate_roms`, 4 `compare_folders`, 5 `organize_images`, 6 `convert_webp`, 7 `upscale_images`, 8 `optimize_videos`, 9 `generate_metadata`, 11 `ports_launchers`, 12 `compress_roms`, 13 `image_presets`, 15 `image_triage`, 16 `image_normalize`.
+> The step numbers in this record are the ones before 5.1 (D39): 1 `dat_split`, 2 `rom_manager`, 3 `validate_roms`, 4 `compare_folders`, 5 `organize_images`, 6 `convert_webp`, 7 `upscale_images`, 8 `optimize_videos`, 9 `generate_metadata`, 11 `ports_launchers`, 12 `compress_roms`, 13 `image_presets`, 15 `image_triage`, 16 `image_normalize`.
 
-## Step 1: dividir o DAT (2026-12-31)
+> The preset names are the ones since 5.2 (D41). Before, they were `scan_antigo` (`old_scan`), `capa_desbotada` (`faded_cover`), `jpeg_ruim` (`bad_jpeg`), and `logo_transparente` (`transparent_logo`).
 
-DAT real do FBNeo (9.355 jogos, 15,5 MB) e um do tamanho do MAME (46.775 máquinas, 193 MB),
-montado a partir dele porque a rede do teste não deixou baixar o do MAME.
+## Step 1: split the DAT (2026-12-31)
 
-| O que foi provado | Resultado |
+A real DAT of FBNeo (9,355 games, 15.5 MB) and one of the size of MAME (46,775 machines, 193 MB).
+The second one was made from the first, because the test network did not permit the download from MAME.
+
+| What was proved | Result |
 |---|---|
-| Nenhum jogo perdido, repetido ou alterado; cabeçalho igual | 9.355 de 9.355, em 22 DATs |
-| O igir 5.8.1 lê os 22 DATs e o DAT mestre | os mesmos 9.355 jogos |
-| Lista `hack, mahjong, quiz` | 790 fora, todos listados; *Shackled* fica |
-| Simular × executar (dividido ou um só, com ou sem BIOS) | o mesmo número de DATs |
-| Página HTML, zip, texto antigo, vazio, cortado, pasta, sem jogos | erro que diz o que fazer; os DATs anteriores ficam |
-| 24 mortes (`kill -9`) no meio, 3 delas durante a troca | nenhum DAT cortado; rodar de novo recupera; sem sobras |
-| Desfazer, com o comando mostrado no fim da execução | os DATs voltam byte a byte (antes, 0 restaurados) |
-| Tempo e memória, FBNeo | 1,4 s, 50 MB |
-| Tempo e memória, tamanho do MAME | 13,8 s, 55 MB (antes 15,1 s, 2.045 MB) |
-| Painel: simular, confirmar, executar | concluído; a confirmação fala do que este step faz |
+| No game lost, repeated, or changed; same header | 9,355 of 9,355, in 22 DATs |
+| igir 5.8.1 reads the 22 DATs and the master DAT | the same 9,355 games |
+| List `hack, mahjong, quiz` | 790 left out, all listed; *Shackled* stays |
+| Simulate × run (split or one DAT, with or without BIOS) | the same number of DATs |
+| HTML page, zip, old text format, empty, cut, folder, no games | an error that tells what to do; the previous DATs stay |
+| 24 stops (`kill -9`) in the middle, 3 of them during the replacement | no cut DAT; a new run recovers; nothing left over |
+| Undo, with the command that the end of the run shows | the DATs come back byte by byte (before, 0 restored) |
+| Time and memory, FBNeo | 1.4 s, 50 MB |
+| Time and memory, size of MAME | 13.8 s, 55 MB (before: 15.1 s, 2,045 MB) |
+| Panel: simulate, confirm, run | completed; the confirmation tells what this step does |
 
-Não provado: o DAT original do MAME.
+Not proved: the original DAT of MAME.
 
-## Step 2: organizar ROMs (2027-01-01)
+## Step 2: organize ROMs (2027-01-01)
 
-Três acervos com ROMs geradas para o teste, e o igir 5.8.1 e o chdman de verdade: um de 27
-casos difíceis, um de 2.500 jogos (962 MB) e um com a estrutura inteira do FBNeo (9.355 jogos,
-33 BIOS; nomes, clones e BIOS do DAT real, conteúdo inventado e pequeno). O verificador abre
-cada zip da saída, confere o CRC do conteúdo e compara com o DAT.
+Three collections with ROMs made for the test, and the real igir 5.8.1 and chdman: one with 27
+difficult cases, one with 2,500 games (962 MB), and one with the full structure of FBNeo (9,355
+games, 33 BIOS; names, clones, and BIOS of the real DAT, with small invented contents). The checker
+opens each zip of the output, calculates the CRC of the contents, and compares it with the DAT.
 
-| O que foi provado | Resultado |
+| What was proved | Result |
 |---|---|
-| FBNeo inteiro, um por família | 2.958 zips, 0 problemas |
-| FBNeo inteiro, todos os clones | 9.320 zips, 0 problemas; os 35 restantes estão no log, com o motivo |
-| Zip estragado, cortado ou vazio na entrada | não vai; se há outro clone bom, ele vai |
-| ROM antiga, lixo ou zip estragado já na saída | trocada pela certa; a anterior fica nos originais |
-| Renomeada, em subpasta, repetida, em pedaços, sem BIOS, sem CHD, `nodump` | copiada certa, ou fora com o motivo certo |
-| Jogo com CHD (chdman) | zip e CHD copiados |
-| 12 mortes (`kill -9`) no meio da cópia | 0 zips cortados; rodar de novo completa e limpa as sobras |
-| Simular × executar | os mesmos números; simular não grava nada |
-| Pasta de entrada | nenhum byte mudou |
-| Tempo | 2.500 jogos (962 MB): 10 a 12 s; FBNeo inteiro: 2 min, com outra carga na máquina |
+| Full FBNeo, one for each family | 2,958 zips, 0 problems |
+| Full FBNeo, all the clones | 9,320 zips, 0 problems; the other 35 are in the log, with the reason |
+| Damaged, cut, or empty zip in the input | it does not go; if there is a different good clone, that one goes |
+| Old ROM, other data, or damaged zip already in the output | replaced by the correct one; the previous one is in the kept files |
+| Other name, in a subfolder, repeated, in parts, no BIOS, no CHD, `nodump` | copied correctly, or left out with the correct reason |
+| Game with a CHD (chdman) | zip and CHD copied |
+| 12 stops (`kill -9`) in the middle of the copy | 0 cut zips; a new run completes the work and removes the remains |
+| Simulate × run | the same numbers; simulate writes nothing |
+| Input folder | no byte changed |
+| Time | 2,500 games (962 MB): 10 to 12 s; full FBNeo: 2 min, with other work on the computer |
 
-Não provado: ROMs comerciais de verdade; o emulador abrindo os jogos; `.7z` (só testado com
-o 7-Zip simulado); o modo `split` só foi conferido pelo próprio programa.
+Not proved: real commercial ROMs; an emulator that opens the games; `.7z` (tested only with a
+simulated 7-Zip); the `split` mode was checked only by the program itself.
 
-## Step 3: conferir ROMs (2027-01-01)
+## Step 3: validate ROMs (2027-01-01)
 
-Os mesmos acervos do step 2. Um verificador à parte refaz a conta a partir dos zips e do DAT.
+The same collections as step 2. A separate checker makes the count again from the zips and the DAT.
 
-| O que foi provado | Resultado |
+| What was proved | Result |
 |---|---|
-| FBNeo inteiro (9.355 zips) | 9.320 bons, igual ao verificador e igual ao igir |
-| 2.500 jogos (962 MB) | 2.516 bons de 2.525, igual ao verificador |
-| 25 casos difíceis | 16 bons, igual ao verificador; os outros 9 com o motivo certo |
-| Estragada, cortada, vazia, incompleta, de outra versão | não contam mais como encontradas (antes, contavam) |
-| Com outro nome, repetida, em pedaços, sem BIOS, sem CHD | cada uma com o motivo |
-| Nome em latin-1 | lido; no step 2, que depende do igir, é avisado |
-| Simular × auditar × executar | os mesmos números; simular não grava nada |
-| Tempo, FBNeo inteiro | 15,5 s na primeira vez, 2,3 s nas seguintes |
-| DAT do tamanho do MAME | 10 s, 859 MB de memória |
+| Full FBNeo (9,355 zips) | 9,320 good, the same as the checker and as igir |
+| 2,500 games (962 MB) | 2,516 good of 2,525, the same as the checker |
+| 25 difficult cases | 16 good, the same as the checker; the other 9 with the correct reason |
+| Damaged, cut, empty, incomplete, of a different version | they do not count as found now (before, they did) |
+| Other name, repeated, in parts, no BIOS, no CHD | each one with its reason |
+| Name in latin-1 | read; in step 2, which depends on igir, there is a warning |
+| Simulate × audit × run | the same numbers; simulate writes nothing |
+| Time, full FBNeo | 15.5 s the first time, 2.3 s after that |
+| DAT of the size of MAME | 10 s, 859 MB of memory |
 
-Não provado: o conteúdo de `.7z` e de `.chd` não é comparado com o DAT; o tempo da primeira
-leitura de uma coleção real (dezenas de GB) depende do disco.
+Not proved: the contents of `.7z` and `.chd` are not compared with the DAT. The time of the first
+read of a real collection (tens of GB) depends on the disk.
 
-## Step 4: comparar duas pastas (2027-01-01)
+## Step 4: compare two folders (2027-01-01)
 
-Um verificador à parte refaz a conta com MD5, sem usar código do projeto.
+A separate checker makes the comparison again with MD5, without code of the project.
 
-| O que foi provado | Resultado |
+| What was proved | Result |
 |---|---|
-| 24 arquivos difíceis, 13 em A e 11 em B (acentos em duas formas, maiúsculas, repetidos, movidos, vazios, links, latin-1) | 0 linhas erradas em 14 |
-| 4.000 pares, 1.000 deles com outro nome (800 MB) | 0 linhas erradas em 4.014; 2 s, 48 MB de memória |
-| Um arquivo de 700 MB de cada lado | 1,4 s, 41 MB (com os arquivos já na memória do sistema) |
-| Mesma pasta, uma dentro da outra, arquivo no lugar da pasta | para com erro e diz qual |
-| As duas pastas depois de tudo | MD5 de cada arquivo igual ao de antes |
+| 24 difficult files, 13 in A and 11 in B (accents in two forms, uppercase, repeated, moved, empty, links, latin-1) | 0 incorrect lines in 14 |
+| 4,000 pairs, 1,000 of them with a different name (800 MB) | 0 incorrect lines in 4,014; 2 s, 48 MB of memory |
+| One file of 700 MB on each side | 1.4 s, 41 MB (with the files already in the memory of the system) |
+| Same folder, one in the other, a file in the place of the folder | it stops with an error and tells which one |
+| The two folders at the end | MD5 of each file the same as before |
 
-Não provado: o tempo num disco lento ou na rede, que depende da leitura dos arquivos de
-tamanho igual.
+Not proved: the time on a slow disk or on a network, which depends on the read of the files of equal
+size.
 
-## Step 5: organizar imagens (2027-01-01)
+## Step 5: organize pictures (2027-01-01)
 
-Artes do box3d (223 imagens distintas) com os nomes que o libretro, o LaunchBox e o Skraper
-dão às imagens. DAT do FBNeo inteiro (9.355 jogos). Um verificador à parte, sem código do
-projeto, diz de qual jogo é cada imagem colocada.
+Art of box3d (223 different pictures) with the names that libretro, LaunchBox, and Skraper give to
+pictures. The full DAT of FBNeo (9,355 games). A separate checker, without code of the project, tells
+the game of each placed picture.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| 4.964 nomes do libretro que têm jogo no DAT | 2.046 na versão exata, 58 no jogo errado | 4.964 na versão exata |
-| 2.984 nomes do LaunchBox (`Título-01`) | nenhum casava | 2.981 certos, 2 sem jogo, 1 errado |
-| 2.984 nomes do Skraper (`sf2-image`) | 12 certos | 2.984 certos |
-| 6.000 capas na entrada, 2.442 famílias | — | 8.662 imagens colocadas, todas certas; 5 s, 175 MB |
-| 223 capas de nomes misturados | 9 versões com a capa de outra | 1.519 colocadas, todas certas |
-| Arquivo vazio, cortado e página da internet | viravam capa | ficam de fora, com o motivo |
-| Segunda execução | — | nada muda |
-| A caixa de entrada depois de tudo | — | MD5 de cada arquivo igual ao de antes |
+| 4,964 names of libretro with a game in the DAT | 2,046 on the exact version, 58 on the incorrect game | 4,964 on the exact version |
+| 2,984 names of LaunchBox (`Title-01`) | no match | 2,981 correct, 2 without a game, 1 incorrect |
+| 2,984 names of Skraper (`sf2-image`) | 12 correct | 2,984 correct |
+| 6,000 covers in the input, 2,442 families | — | 8,662 pictures placed, all correct; 5 s, 175 MB |
+| 223 covers with mixed names | 9 versions with the cover of a different one | 1,519 placed, all correct |
+| Empty file, cut file, and web page | became a cover | left out, with the reason |
+| Second run | — | no change |
+| The inbox at the end | — | MD5 of each file the same as before |
 
-Limites: o que errou foi *Moon War* × *Moonwar*. Capas de outro sistema na mesma caixa de
-entrada podem casar: das 3.964 do SNES, 347 casam, quase todas por terem um jogo de arcade com o
-mesmo nome. Um estrago no meio da imagem só aparece no step 6 ou na triagem.
+Limits: the error was *Moon War* × *Moonwar*. Covers of a different system in the same inbox can
+match: of the 3,964 of the SNES, 347 match, almost all because an arcade game has the same name.
+Damage in the middle of a picture is found only in step 6 or in the triage.
 
-## Step 6: converter para WebP (2027-01-01)
+## Step 6: convert to WebP (2027-01-01)
 
-As 223 artes do box3d, em PNG. O Chromium (outro leitor) abriu 90 pares e comparou cada pixel.
+The 223 pictures of box3d, as PNG. Chromium (a different reader) opened 90 pairs and compared each
+pixel.
 
-| O que foi provado | Resultado |
+| What was proved | Result |
 |---|---|
-| 223 artes | 64,4 MB → 8,5 MB (−87%), 22 s com 4 processos, nenhum erro |
-| 90 pares no Chromium | tamanho e transparência iguais; diferença média de 0,73 em 255, pior 1,84 |
-| 26 arquivos difíceis (16 bits, paleta, CMYK, girada, link, `%`, latin-1, maiúsculas, animação…) | 18 convertidos; os outros com o motivo |
-| `kill -9` duas vezes no meio e mais uma execução | 223 de 223 originais preservados, nenhum resto |
-| Desfazer | todos os arquivos voltam, MD5 igual |
+| 223 pictures | 64.4 MB → 8.5 MB (−87%), 22 s with 4 processes, no error |
+| 90 pairs in Chromium | same size and transparency; mean difference 0.73 in 255, worst 1.84 |
+| 26 difficult files (16 bits, palette, CMYK, rotated, link, `%`, latin-1, uppercase, animation…) | 18 converted; the others with the reason |
+| `kill -9` two times in the middle and one more run | 223 of 223 originals kept, nothing left over |
+| Undo | all the files come back, same MD5 |
 
-Comparação com o box3d, que grava com qualidade 95 (32 artes sorteadas; erro RMSE de 0 a 1):
+Comparison with box3d, which writes with quality 95 (32 pictures at random; RMSE from 0 to 1):
 
-| | Tamanho | Erro médio | Pior erro | Maiores que o PNG |
+| | Size | Mean error | Worst error | Larger than the PNG |
 |---|---|---|---|---|
-| EVS antes (85) | 14,1% do PNG | 0,0045 | 0,0117 | 2 |
-| box3d (95) | 20,2% | 0,0031 | 0,0091 | 3 |
-| EVS agora (85) | 14,2% | 0,0039 | 0,0096 | 0 |
+| EVS before (85) | 14.1% of the PNG | 0.0045 | 0.0117 | 2 |
+| box3d (95) | 20.2% | 0.0031 | 0.0091 | 3 |
+| EVS now (85) | 14.2% | 0.0039 | 0.0096 | 0 |
 
-Limite: a imagem maior que o WebP aceita só aparece na execução real, não na simulação.
+Limit: a picture larger than what WebP accepts is found only in the real run, not in the simulation.
 
-## Step 15: triagem de imagens (2027-01-01)
+## Step 15: image triage (2027-01-01)
 
-Dois conjuntos: as 223 artes do box3d, e 506 imagens com resposta conhecida (45 artes sorteadas em
-versões menores, comprimidas, borradas, ampliadas, em cinza e com 256 cores; e 14 telas e cenários
-de pixel art e 28 desenhos lisos dos pacotes `pyxel` e `arcade`). Telas de jogos do libretro não
-foram usadas: a rede do teste não permite.
+Two sets: the 223 pictures of box3d, and 506 pictures with a known answer. The second set has 45
+pictures at random in versions that are smaller, compressed, blurred, enlarged, gray, and with 256
+colors. It also has 14 screens and scenes of pixel art, and 28 smooth drawings of the packages
+`pyxel` and `arcade`. Screens of libretro games were not used: the test network does not permit it.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| 223 artes: tempo / segunda vez | 144 s / 26 s | 37 s / 1,5 s |
-| 223 artes: maior grupo de duplicadas | 64 artes diferentes | 2 quase iguais |
-| 223 artes: falsas "pixel art" | 6 | 0 |
-| Borradas de propósito (90) | não medido neste conjunto | 81 achadas; as outras 9 saem como vazias |
-| Nítidas marcadas como borradas (45 originais e 270 versões) | — | 0 |
-| Cópias em outro tamanho ou em WebP (90) | — | 88 achadas; as outras 2 são de uma arte quase lisa (sai como vazia) |
-| Grupos que misturam artes diferentes | — | 0 |
-| Pixel art (14, e ampliadas 3 vezes) | — | 25 de 28 |
-| Desenhos lisos marcados como pixel art (28) | — | 4, pequenos e de linhas retas |
-| 26 arquivos difíceis | — | 3 estragados com o motivo; MD5 de todos igual |
-| 10 mil imagens: procurar duplicadas | — | 7 s |
+| 223 pictures: time / second time | 144 s / 26 s | 37 s / 1.5 s |
+| 223 pictures: largest group of duplicates | 64 different pictures | 2 almost equal |
+| 223 pictures: false "pixel art" | 6 | 0 |
+| Intentionally blurred (90) | not measured on this set | 81 found; the other 9 are shown as blank |
+| Sharp pictures marked as blurred (45 originals and 270 versions) | — | 0 |
+| Copies in a different size or as WebP (90) | — | 88 found; the other 2 are of an almost smooth picture (shown as blank) |
+| Groups that mix different pictures | — | 0 |
+| Pixel art (14, and the same enlarged 3 times) | — | 25 of 28 |
+| Smooth drawings marked as pixel art (28) | — | 4, small and with straight lines |
+| 26 difficult files | — | 3 damaged, with the reason; MD5 of all the same |
+| 10 thousand pictures: search for duplicates | — | 7 s |
 
-Limites: uma imagem ampliada só 4 vezes é apontada como borrada em 1 de cada 3; um logo transparente
-e a cópia dele em JPEG com fundo branco não são reconhecidos como duplicados.
+Limits: a picture that was only enlarged 4 times is marked as blurred in 1 of 3 cases. A transparent
+logo and its JPEG copy with a white background are not found as duplicates.
 
-## Step 7: ampliar imagens (2027-01-01)
+## Step 7: enlarge pictures (2027-01-01)
 
-Programa real (upscayl-bin 20240601 e os modelos fixados), com Vulkan por software: as imagens são as
-que uma GPU faria, o tempo da rede não. Arte do box3d reduzida, ampliada 2 vezes e comparada com a
-verdadeira (RMSE: menor é mais perto).
+The real program (upscayl-bin 20240601 and the fixed models), with software Vulkan: the pictures are
+the same as from a GPU, but the time of the network is not. Art of box3d made smaller, enlarged 2
+times, and compared with the real one (RMSE: a lower value is nearer).
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| Capa, `realesrgan-x4plus` (só a ampliação, sem a compressão do arquivo final) | 0,090 (com nitidez) | 0,065 |
-| Capa, `realesrgan-x4plus-anime` | 0,101 | 0,073 |
-| Capa, `realesr-animevideov3-x4` | 0,074 | 0,057 |
-| Detalhe fino comparado com a verdadeira (modelo padrão) | 137% (estourado) | 88% |
-| Pasta de modelos sem "models" no caminho | todas falham | funciona |
-| 1920x960 com escala 4, trabalho fora da rede | 31 s | 11 s |
-| 4500x5800 com escala 4 em WebP | erro depois de ampliar | pulada em 0,03 s |
-| Ctrl+C com 4 imagens | outra imagem da fila começava | sai em 0,1 s, 4 originais intactos |
-| 26 arquivos difíceis | 4 erros | 3 pulados com o motivo; a de 1 pixel vai pelo método simples |
+| Cover, `realesrgan-x4plus` (only the enlargement, without the compression of the final file) | 0.090 (with sharpening) | 0.065 |
+| Cover, `realesrgan-x4plus-anime` | 0.101 | 0.073 |
+| Cover, `realesr-animevideov3-x4` | 0.074 | 0.057 |
+| Fine detail compared with the real one (default model) | 137% (too much) | 88% |
+| Folder of models without "models" in its path | all fail | it operates |
+| 1920x960 with scale 4, work outside the network | 31 s | 11 s |
+| 4500x5800 with scale 4 as WebP | an error after the enlargement | skipped in 0.03 s |
+| Ctrl+C with 4 pictures | one more picture of the queue started | it stops in 0.1 s, 4 originals not changed |
+| 26 difficult files | 4 errors | 3 skipped with the reason; the one of 1 pixel uses the simple method |
 
-Também provado: rotação, CMYK, cinza, 16 bits, transparência e nomes com `%` ou que não são UTF-8;
-originais guardados idênticos (MD5); modelo x2 com escala 3 e 4; kill no meio deixa os originais e a
-próxima execução termina o trabalho; pixel art ampliada pixel a pixel.
+Also proved: rotation, CMYK, gray, 16 bits, transparency, and names with `%` or not in UTF-8. The
+kept originals are identical (MD5). Model x2 with scale 3 and 4. A kill in the middle keeps the
+originals, and the next run completes the work. Pixel art is enlarged pixel by pixel.
 
-Limites: a comparação pixel a pixel (RMSE) favorece uma ampliação comum (0,052 na mesma capa), que fica
-borrada; o ganho da rede é contorno nítido, não fidelidade. Texto muito pequeno pode sair redesenhado
-errado. O tempo numa GPU de verdade não foi medido: `emupipeline upscale-bench` mede na sua.
+Limits: the comparison of each pixel (RMSE) is better for a usual enlargement (0.052 on the same
+cover), which is blurred. The gain of the network is a sharp edge, not fidelity. Very small text can
+be drawn incorrectly. The time on a real GPU was not measured: `emupipeline upscale-bench` measures
+it on your computer.
 
-## Step 13: presets de imagem (2027-01-01)
+## Step 13: image presets (2027-01-01)
 
-Arte do box3d: 13 imagens preparadas (capa, logo colorido, logo branco, com fundo branco, em JPEG,
-pixel art, uma cor só), as 223 artes e 26 arquivos difíceis.
+Art of box3d: 13 prepared pictures (cover, color logo, white logo, with a white background, as JPEG,
+pixel art, one color only), the 223 pictures, and 26 difficult files.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| `logo_transparente` num logo branco transparente | some: fica só um fio do contorno | igual |
-| `logo_transparente` num letreiro com branco dentro | buraco no meio | só o fundo sai |
-| `logo_transparente` num JPEG | fundo branco, sem aviso | PNG transparente |
-| Imagem de uma cor só (`logo_transparente`, `scan_antigo`) | 1 pixel vazio | fica como estava, com o motivo |
-| Pixel art em WebP sem perda, `logo_transparente`: cores | 31 viram 3.721 | 31 |
-| Arquivos estragados | simulação conta como bons; execução: 3 erros | pulados com o motivo nas duas |
-| 223 artes, `logo_transparente` | — | 87 s; de novo, 0,6 s; originais guardados idênticos (MD5) |
+| `transparent_logo` on a transparent white logo | it goes away: only a thin line of the edge stays | the same |
+| `transparent_logo` on a sign with white in it | a hole in the middle | only the background is removed |
+| `transparent_logo` on a JPEG | white background, no warning | transparent PNG |
+| Picture of one color only (`transparent_logo`, `old_scan`) | 1 empty pixel | no change, with the reason |
+| Pixel art as lossless WebP, `transparent_logo`: colors | 31 become 3,721 | 31 |
+| Damaged files | the simulation counts them as good; the run has 3 errors | skipped with the reason in the two modes |
+| 223 pictures, `transparent_logo` | — | 87 s; again, 0.6 s; kept originals identical (MD5) |
 
-Restauração, em três artes estragadas de propósito (erro RMSE contra a imagem boa; menor é melhor):
+Restoration, on three pictures with intentional damage (RMSE against the good picture; lower is
+better):
 
-| Estrago | Sem preset | Antes (mediana) | Agora (despeckle) |
+| Damage | No preset | Before (median) | Now (despeckle) |
 |---|---|---|---|
-| JPEG qualidade 15 | 0,045 / 0,058 / 0,045 | 0,045 / 0,057 / 0,047 | 0,042 / 0,054 / 0,043 |
-| JPEG qualidade 40 | 0,029 / 0,040 / 0,032 | 0,034 / 0,044 / 0,040 (pior) | 0,028 / 0,038 / 0,031 |
-| Ruído | 0,029 / 0,029 / 0,030 | 0,028 / 0,030 / 0,032 | 0,019 / 0,019 / 0,016 |
+| JPEG quality 15 | 0.045 / 0.058 / 0.045 | 0.045 / 0.057 / 0.047 | 0.042 / 0.054 / 0.043 |
+| JPEG quality 40 | 0.029 / 0.040 / 0.032 | 0.034 / 0.044 / 0.040 (worse) | 0.028 / 0.038 / 0.031 |
+| Noise | 0.029 / 0.029 / 0.030 | 0.028 / 0.030 / 0.032 | 0.019 / 0.019 / 0.016 |
 
-Capa amarelada (35% de tom amarelo): erro de estrutura (DSSIM) de 0,106–0,123 para 0,002–0,012; com a
-receita antiga, 0,007–0,026. Numa capa boa a receita nova mexe menos (RMSE 0,002–0,046 contra 0,008–0,082).
+Yellow cover (35% yellow tone): the error of structure (DSSIM) goes from 0.106–0.123 to 0.002–0.012;
+with the old recipe, to 0.007–0.026. On a good cover the new recipe changes less (RMSE 0.002–0.046
+against 0.008–0.082).
 
-Limites: presets de restauração são para imagem estragada, uma boa pode perder um pouco. O branco
-fechado dentro das letras de um logo fica (`inside: true` tira). Num fundo escuro pode sobrar um
-contorno claro de 1 pixel em volta de um logo que tinha fundo branco.
+Limits: the restoration presets are for a damaged picture; a good one can lose a small quantity of
+detail. White that is closed in the letters of a logo stays (`inside: true` removes it). On a dark
+background, a light edge of 1 pixel can stay around a logo that had a white background.
 
-## Step 16: normalizar (2027-01-01)
+## Step 16: normalize (2027-01-01)
 
-Biblioteca no formato do ES-DE feita com a arte do box3d: 246 imagens (capas, caixas 3D, mídia física,
-logos, telas), mais versões em JPEG, WebP, CMYK, cinza, 256 cores, GIF, BMP e 4K.
+A library in the format of ES-DE, made with the art of box3d: 246 pictures (covers, 3D boxes,
+physical media, logos, screens), and versions as JPEG, WebP, CMYK, gray, 256 colors, GIF, BMP, and 4K.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| Regravadas | 242 | 129; 113 já estavam no tamanho |
-| Erro (RMSE) num WebP que já cabia | 0,0085 a cada regravação | 0 (mesmo arquivo) |
-| Erro num JPEG de qualidade 70 que já cabia | 0,0022 | 0 (mesmo arquivo) |
-| Logo WebP de 18 KB que já era transparente | PNG de 116 KB | o mesmo WebP |
-| Pasta de originais | 76,5 MB | 62,7 MB |
+| Written again | 242 | 129; 113 had the correct size already |
+| Error (RMSE) on a WebP that had the correct size | 0.0085 each time | 0 (same file) |
+| Error on a JPEG of quality 70 that had the correct size | 0.0022 | 0 (same file) |
+| WebP logo of 18 KB that was transparent | PNG of 116 KB | the same WebP |
+| Folder of kept files | 76.5 MB | 62.7 MB |
 
-Capa de 1900x2450 reduzida: igual à redução de referência (erro 0). 2ª execução: nada a fazer. Todos os
-originais guardados são idênticos aos de antes (MD5). Programa morto com `kill -9` no meio: nenhum
-conteúdo perdido; a execução seguinte terminou o trabalho e removeu os restos ocultos (com mais de 1 h).
-Tempo: 38 s na primeira execução (4 por vez), 0,5 s na segunda.
+A cover of 1900x2450 made smaller is the same as the reference (error 0). Second run: nothing to do.
+All the kept originals are identical to the files before (MD5). Program stopped with `kill -9` in the
+middle: no contents lost. The next run completed the work and removed the hidden remains (older than
+1 h). Time: 38 s in the first run (4 at a time), 0.5 s in the second.
 
-Limites: uma foto na pasta `marquees` é reduzida ao tamanho de logo (800x320). Fundo preto de logo não
-sai. Dados do arquivo (EXIF) ficam numa imagem que não foi regravada.
+Limits: a photo in the folder `marquees` is made as small as a logo (800x320). The black background
+of a logo is not removed. The data of the file (EXIF) stay in a picture that was not written again.
 
-## Step 8: vídeos (2027-01-01)
+## Step 8: videos (2027-01-01)
 
-Trechos dos 4 vídeos do box3d, em 27 arquivos: H.264, Xvid, MPEG-2, VP8, VP9, AV1, FFV1, sem compressão; áudio
-AAC, MP3, Opus, Vorbis, FLAC, PCM, ADPCM; duas faixas com legenda, girado, entrelaçado, 10 bits, 4:4:4,
-taxa variável, tamanho ímpar, capa embutida, nomes difíceis; e 5 arquivos estragados. ffmpeg 6.1.1.
+Parts of the 4 videos of box3d, in 27 files. Video: H.264, Xvid, MPEG-2, VP8, VP9, AV1, FFV1, and
+without compression. Audio: AAC, MP3, Opus, Vorbis, FLAC, PCM, ADPCM. Special cases: two tracks with
+subtitles, rotated, interlaced, 10 bits, 4:4:4, variable rate, odd size, cover in the file, difficult
+names, and 5 damaged files. ffmpeg 6.1.1.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| Lote com arquivos estragados | parou no 3º erro; a 2ª execução parou no mesmo lugar | 19 reencodados, 5 pulados com o motivo, 0 erro |
-| Capa embutida, tamanho ímpar, áudio ADPCM | erro | funcionam |
-| `smart_skip: false`, três execuções | 105 → 100 → 98 KB, recomprimindo | a 2ª não toca |
-| AV1 | reencodado (perda) | fica |
+| Batch with damaged files | it stopped at the 3rd error; the 2nd run stopped at the same place | 19 encoded again, 5 skipped with the reason, 0 errors |
+| Cover in the file, odd size, ADPCM audio | error | they operate |
+| `smart_skip: false`, three runs | 105 → 100 → 98 KB, compressed each time | the 2nd run changes nothing |
+| AV1 | encoded again (loss) | it stays |
 
-Originais: todos os 27 conteúdos continuam no disco (MD5). `kill -9` no meio: vídeos intactos; os restos
-ocultos saem na execução seguinte.
+Originals: the 27 contents are still on the disk (MD5). `kill -9` in the middle: the videos are not
+changed; the next run removes the hidden remains.
 
-| 1080p, 4 núcleos, 2 por vez | Resultado |
+| 1080p, 4 cores, 2 at a time | Result |
 |---|---|
-| 4 trechos de 30 s em H.264 pesado (50,5 MB) | 4,8 MB (−90%), SSIM 0,994 a 0,998, 92 s |
-| 4 trechos de 1 min como estão no box3d (8 MB) | o H.265 sairia 23% a 32% maior: ficam; 175 s na 1ª vez, lembrado depois |
+| 4 parts of 30 s in heavy H.264 (50.5 MB) | 4.8 MB (−90%), SSIM 0.994 to 0.998, 92 s |
+| 4 parts of 1 min as they are in box3d (8 MB) | H.265 would be 23% to 32% larger: they stay; 175 s the first time, recorded after that |
 
-Limites: só dá para saber que o novo não fica menor depois de reencodar. O painel mostra o andamento por
-arquivo, não dentro de um vídeo longo. A cor 4:4:4 e a RGB são mantidas, e alguns players não as tocam.
-Um vídeo cortado antes do fim só é descoberto na execução real (a simulação lê só o cabeçalho).
+Limits: only an encode tells that the new file is not smaller. The panel shows the progress for each
+file, not in a long video. The color formats 4:4:4 and RGB are kept, and some players cannot play
+them. A video that is cut before its end is found only in the real run (the simulation reads only the
+header).
 
 ## Step 9: gamelist.xml (2027-01-01)
 
-DAT do FBNeo (9.355 jogos) e o ES-DE real, compilado do código-fonte, lendo o arquivo gerado. As ROMs são
-zips com o nome certo e sem jogo dentro: o step só usa o nome.
+The DAT of FBNeo (9,355 games) and the real ES-DE, compiled from its source code, which reads the
+file. The ROMs are zips with the correct name and no game in them: the step uses only the name.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| Tela do jogo no ES-DE | ano, fabricante e gênero vazios | `sf2`: 1991, Capcom, Fighter / Versus |
-| BIOS (33 no FBNeo) | entravam como jogos | de fora, ditas no log |
-| Simulação com gamelist ilegível | dizia que ia gerar | erro, igual à execução |
-| Pasta com nome em latin-1 | o step caía, sem gamelist | só esse jogo fica de fora, com o motivo |
-| Favorito marcado no ES-DE | mantido | mantido |
+| Game screen in ES-DE | year, manufacturer, and genre empty | `sf2`: 1991, Capcom, Fighter / Versus |
+| BIOS (33 in FBNeo) | they were games in the list | left out, named in the log |
+| Simulation with an unreadable gamelist | it told that it would write | an error, the same as the run |
+| Folder with a name in latin-1 | the step stopped, no gamelist | only that game is left out, with the reason |
+| Favorite set in ES-DE | kept | kept |
 
-Com 9.322 jogos: 3,1 s e 164 MB; a 2ª execução não grava nada. `kill -9` em 21 momentos, inclusive em volta
-da gravação: o arquivo é sempre o antigo inteiro ou o novo inteiro, com os 601 favoritos e textos do usuário.
+With 9,322 games: 3.1 s and 164 MB; the 2nd run writes nothing. `kill -9` at 21 moments, also around
+the write: the file is always the full old one or the full new one, with the 601 favorites and texts
+of the user.
 
-Step executado com o ES-DE aberto: ele não apaga a lista nova; regrava só o jogo que você mudar, com os dados
-antigos dele, e mostra o resto quando reabrir.
+Step run while ES-DE is open: ES-DE does not delete the new list. It writes again only the game that
+you change, with its old data, and shows the others when it opens again.
 
-Limites: só lê `.zip`. Uma BIOS que uma versão anterior já gravou continua no arquivo (o ES-DE a ignora). O
-ano vira 1º de janeiro, porque o DAT só tem o ano.
+Limits: it reads only `.zip`. A BIOS that an older version wrote stays in the file (ES-DE ignores
+it). The year becomes 1 January, because the DAT has only the year.
 
-## Step 11: atalhos de Ports (2027-01-01)
+## Step 11: launchers of Ports (2027-01-01)
 
-18 pastas com programas reais compilados (Linux e Windows), cada atalho **aberto**, do jeito do ES-DE e do jeito
-da especificação. ES-DE real e Wine 9.0 real.
+18 folders with real compiled programs (Linux and Windows), and each launcher **opened**, as ES-DE
+does and as the specification tells. Real ES-DE and real Wine 9.0.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| Atalhos que abrem | 5 dos 12 criados abriam o jogo; o step parou numa pasta em latin-1 | 16 de 16; 2 pastas de fora, com o motivo (vazia, latin-1) |
-| Pasta `` Jogo $HOME `x` `` | o ES-DE tentava executar `x` | abre o jogo |
-| `.exe` no Wine, com `ESYNC=1` | escolhia o relator de falhas | abre `Zelda.exe`, com a variável |
-| Ports no ES-DE depois de um jogo Windows | 220 itens | 16 |
-| 2ª execução | – | nada gravado |
+| Launchers that open | 5 of the 12 started the game; the step stopped at a latin-1 folder | 16 of 16; 2 folders left out, with the reason (empty, latin-1) |
+| Folder `` Game $HOME `x` `` | ES-DE tried to run `x` | it opens the game |
+| `.exe` in Wine, with `ESYNC=1` | it selected the crash reporter | it opens `Zelda.exe`, with the variable |
+| Ports in ES-DE after a Windows game | 220 items | 16 |
+| 2nd run | – | nothing written |
 
-100 jogos com 100 mil arquivos: 0,3 s.
+100 games with 100 thousand files: 0.3 s.
 
-Limites: no Wine desta prova só há programas de 64 bits. GameMode, MangoHud e umu-run não foram abertos de
-verdade. O ES-DE mostra o nome do arquivo do atalho, com `_` no lugar de `$`, aspas, crase e barra invertida.
+Limits: the Wine of this test has only 64-bit programs. GameMode, MangoHud, and umu-run were not
+really opened. ES-DE shows the name of the launcher file, with `_` in the place of `$`, quotation
+marks, backquote, and backslash.
 
-## Step 12: comprimir ROMs (2027-01-01)
+## Step 12: compress ROMs (2027-01-01)
 
-Biblioteca de 36 arquivos em 7 sistemas, com `chdman` 0.289, `dolphin-tool` 0.2512.1 e `maxcso` 1.13 reais. Os
-discos foram montados para a prova (setores e cabeçalhos certos, conteúdo inventado): não são jogos comerciais.
+A library of 36 files in 7 systems, with the real `chdman` 0.289, `dolphin-tool` 0.2512.1, and
+`maxcso` 1.13. The discs were made for the test (correct sectors and headers, invented contents):
+they are not commercial games.
 
-| O que foi provado | Antes | Agora |
+| What was proved | Before | Now |
 |---|---|---|
-| A biblioteca inteira | 9 de 14 jogos; parou com 3 erros | 14 de 14; 7 ruins pulados, com o motivo |
-| `.bin` sem `.cue` | o `chdman` gira até o limite de 60 min | comprimido |
-| Conteúdo de cada comprimido, extraído | – | 14 de 14 iguais aos originais |
-| Restaurar os originais | – | os 36 arquivos iguais (SHA-256) |
-| `kill -9` em 10 momentos | – | nada perdido, nenhum CHD ruim; rodar de novo termina e limpa o parcial |
-| 2ª execução | – | 0,3 s, nada refeito |
+| The full library | 9 of 14 games; it stopped with 3 errors | 14 of 14; 7 bad files skipped, with the reason |
+| `.bin` without a `.cue` | `chdman` runs until the 60 min limit | compressed |
+| Contents of each compressed file, extracted | – | 14 of 14 the same as the originals |
+| Restore the originals | – | the 36 files are the same (SHA-256) |
+| `kill -9` at 10 moments | – | nothing lost, no bad CHD; a new run completes the work and removes the partial file |
+| 2nd run | – | 0.3 s, nothing done again |
 
-Velocidade e tamanho, com 532 MB de dados variados (programas, textos, vídeos, zeros), 4 núcleos:
+Speed and size, with 532 MB of mixed data (programs, texts, videos, zeros), 4 cores:
 
-| Formato | Comprimir | Tamanho | Extrair (1 núcleo) |
+| Format | Compress | Size | Extract (1 core) |
 |---|---|---|---|
-| CHD de DVD, padrão do `chdman` (antes) | 150 s | 276 MB | 10,9 s |
-| CHD de DVD, zstd (agora; EmuDeck) | 40 s | 281 MB | 2,5 s |
-| PSP em CSO (padrão) | 107 s | 298 MB | 4,8 s |
-| PSP em CHD, zstd, bloco de 2048 | 42 s | 294 MB | 2,9 s |
+| CHD of a DVD, default of `chdman` (before) | 150 s | 276 MB | 10.9 s |
+| CHD of a DVD, zstd (now; EmuDeck) | 40 s | 281 MB | 2.5 s |
+| PSP as CSO (default) | 107 s | 298 MB | 4.8 s |
+| PSP as CHD, zstd, block of 2048 | 42 s | 294 MB | 2.9 s |
 
-Os comandos do EmuDeck na mesma biblioteca falham nos dois CUEs feitos no Windows e travam no CUE sem faixa. O
-script dele apaga o original com `rm` depois do código 0, sem conferir o conteúdo; isso não foi copiado.
+On the same library, the commands of EmuDeck fail on the two CUEs made in Windows, and stop without
+an end on the CUE without a track. Its script deletes the original with `rm` after code 0, without a
+check of the contents; this was not copied.
 
-Limites: nenhum jogo foi aberto num emulador; o suporte a zstd foi visto no código do PCSX2 2.0.0 e do PPSSPP
-1.17.1. Dentro de um jogo grande o painel não mostra a porcentagem. Um `.bin` sem `.cue` cuja primeira faixa é
-áudio não é reconhecido.
+Limits: no game was opened in an emulator. The support of zstd was found in the code of PCSX2 2.0.0
+and PPSSPP 1.17.1. In a large game, the panel does not show the percentage. A `.bin` without a `.cue`
+with an audio first track is not recognized.

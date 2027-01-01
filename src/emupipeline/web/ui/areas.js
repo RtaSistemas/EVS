@@ -1,11 +1,11 @@
 /* ============================================================
    EmuPipeline Control Center — areas.js
-   Uma área por vez (o endereço guarda qual: #imagens…) e o tema claro/escuro.
+   One area at a time (the address keeps it: #pictures…) and the light/dark theme.
    ============================================================ */
 "use strict";
 
 const AREAS = {
-  executar: "run", imagens: "images", catalogo: "catalog", resultados: "results", ferramentas: "system",
+  run: "run", pictures: "images", catalog: "catalog", results: "results", tools: "system",
 };
 
 function showArea(hash = location.hash) {
@@ -17,24 +17,24 @@ function showArea(hash = location.hash) {
     else link.removeAttribute("aria-current");
   }
   document.title = `${$(`#view-${area}`).getAttribute("aria-label")} · EmuPipeline`;
-  syncPreviewWidth();  // escondida, a imagem media zero
+  syncPreviewWidth();  // a hidden picture had a width of zero
 }
 
 function drawThemeButton() {
-  $("#btn-theme").textContent = document.documentElement.dataset.theme === "light" ? "Tema escuro" : "Tema claro";
+  $("#btn-theme").textContent = document.documentElement.dataset.theme === "light" ? "Dark theme" : "Light theme";
 }
 
 function toggleTheme() {
   const root = document.documentElement;
   if (root.dataset.theme === "light") delete root.dataset.theme;
   else root.dataset.theme = "light";
-  try { localStorage.setItem(THEME_KEY, root.dataset.theme || "dark"); } catch { /* vale só nesta página */ }
+  try { localStorage.setItem(THEME_KEY, root.dataset.theme || "dark"); } catch { /* only for this page */ }
   drawThemeButton();
 }
 
 function bindAreas() {
   window.addEventListener("hashchange", () => showArea());
-  // No clique a área troca na hora; o endereço (e o "voltar") muda logo depois, sozinho.
+  // The click changes the area at once; then the browser changes the address (and its "back").
   for (const link of document.querySelectorAll("#nav a")) {
     link.addEventListener("click", (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) showArea(link.hash); });
   }

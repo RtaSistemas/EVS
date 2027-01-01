@@ -6,21 +6,21 @@
 
 | Message or problem | What to do |
 |---|---|
-| `Nada configurado ainda` | Run `emupipeline --web` and fill in the first screen. Or run `emupipeline config import <file>`. |
-| `config.yaml antigo: … ignorado` | The settings are in the database now. To use the file, run `emupipeline config import config.yaml`. |
-| `ERRO DE CONFIGURAÇÃO` | A value is not correct, and nothing was saved. Correct the field that the message names. |
-| "Outra janela gravou a versão N…" | Another window saved the settings. Your changes are still on the screen. Check them and save again. |
-| `DAT não encontrado` | Correct `paths.dat_file`. |
-| A step shows `falta: …` | Set the folder or install the program that the tag names. |
+| `Nothing is configured yet` | Run `emupipeline --web` and fill in the first screen. Or run `emupipeline config import <file>`. |
+| `old config.yaml: … ignored` | The settings are in the database now. To use the file, run `emupipeline config import config.yaml`. |
+| `CONFIGURATION ERROR` | A value is not correct, and nothing was saved. Correct the field that the message names. |
+| "A different window saved version N…" | Another window saved the settings. Your changes are still on the screen. Check them and save again. |
+| `Cannot find the DAT` | Correct `paths.dat_file`. |
+| A step shows `missing: …` | Set the folder or install the program that the tag names. |
 
 ## Programs
 
 | Message or problem | What to do |
 |---|---|
-| A program is `não encontrado` | Run `emupipeline tools install <program>`. For `igir`, you can use `npm install -g igir`. |
-| `ROM(s) em … precisam do chdman` | Run `emupipeline tools install chdman` (or `dolphin-tool`, `maxcso`). |
+| `Cannot find <program>` | Run `emupipeline tools install <program>`. For `igir`, you can use `npm install -g igir`. |
+| `ROM(s) in … need chdman` | Run `emupipeline tools install chdman` (or `dolphin-tool`, `maxcso`). |
 | The path in the settings is wrong | Correct `tools.<program>.path`, or remove it. |
-| `precisa de root` | Use `sudo`, or add `--prefix user`. |
+| `needs root` | Use `sudo`, or add `--prefix user`. |
 | `HTTP Error 403` from api.github.com | GitHub allows 60 requests in one hour. Wait one hour, or set `GITHUB_TOKEN`. |
 | ffmpeg errors | Use ffmpeg 4.0 or newer. Run `ffmpeg -version`. |
 
@@ -42,7 +42,7 @@
 | The page does not open | Open the address that the terminal shows, or use `--port 8800`. |
 | `--web` says that packages are missing | Run `pip install -e ".[web]"`, or use the binary. |
 | The catalog identifies 0% | Import the correct DAT. It must be for the same system and version. |
-| `7-Zip não instalado` | Run `emupipeline tools install 7zip`, then scan again. |
+| `7-Zip is not installed` | Run `emupipeline tools install 7zip`, then scan again. |
 | The same SD card is a new volume each time | Install `util-linux` (it has `findmnt`), or use the same mount folder. |
 
 ## Files that EmuPipeline writes
@@ -55,7 +55,7 @@
 | `audit_report.json`, `audit_report.html` | `paths.output_reports` | The planned actions (`--audit`) |
 | `validation_report.txt` | `paths.output_reports` | Missing games (Validate ROMs) |
 | `unmatched_images.txt` | `paths.output_reports` | Pictures without a game (Organize pictures) |
-| `triagem-<date>.html`, `.csv` | `paths.output_reports` | Pictures with a problem (Image triage) |
+| `triage-<date>.html`, `.csv` | `paths.output_reports` | Pictures with a problem (Image triage) |
 
 ## Read the log
 

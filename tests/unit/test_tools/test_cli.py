@@ -1,4 +1,4 @@
-"""Testes para emupipeline.tools.cli (comando `emupipeline tools`)."""
+"""Tests for emupipeline.tools.cli (command `emupipeline tools`)."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class TestCheckAndDoctor:
         ):
             assert run("check") == 0
         out = capsys.readouterr().out
-        assert "ffmpeg" in out and "falta" in out and "install --missing" in out
+        assert "ffmpeg" in out and "missing" in out and "install --missing" in out
 
     def test_check_json(self, capsys: Any) -> None:
         assert run("check", "--json") == 0
@@ -63,7 +63,7 @@ class TestCheckAndDoctor:
 
     def test_doctor(self, capsys: Any) -> None:
         assert run("doctor") == 0
-        assert "Destino system" in capsys.readouterr().out
+        assert "Destination system" in capsys.readouterr().out
         assert run("doctor", "--json") == 0
         items = [json.loads(line)["item"] for line in capsys.readouterr().out.splitlines()]
         assert "Vulkan (upscale)" in items
@@ -87,7 +87,7 @@ class TestInstall:
         with patch.object(tools_cli.Installer, "plan", side_effect=lambda t: _plan(t, prefix)):
             assert run("install", "chdman", "--dry-run") == 0
         out = capsys.readouterr().out
-        assert "chdman 2.0" in out and "origem" in out and "checksum: sim" in out
+        assert "chdman 2.0" in out and "source" in out and "checksum: yes" in out
 
     def test_install_yes_and_json(self, prefix: Prefix, capsys: Any) -> None:
         result = InstallResult("chdman", "2.0", prefix.root, [], [], "2.0")
@@ -110,7 +110,7 @@ class TestInstall:
         install.assert_not_called()
 
     def test_without_a_terminal_it_says_to_use_yes(self, prefix: Prefix, capsys: Any) -> None:
-        """Num script não há quem responda: uma frase, e não um traceback de EOFError."""
+        """In a script nobody can answer: one sentence, and not a traceback of EOFError."""
         with (
             patch.object(tools_cli.Installer, "plan", side_effect=lambda t: _plan(t, prefix)),
             patch("builtins.input", side_effect=EOFError),
@@ -129,7 +129,7 @@ class TestInstall:
         ):
             assert run("install", "chdman", "--yes") == 0
         install.assert_not_called()
-        assert "versão mais nova" in capsys.readouterr().out
+        assert "newest version" in capsys.readouterr().out
 
     def test_a_newer_install_is_kept_and_explained(self, prefix: Prefix, capsys: Any) -> None:
         def plan(tool_id: str) -> Plan:
@@ -144,7 +144,11 @@ class TestInstall:
             assert run("update", "chdman", "--yes") == 0
         install.assert_not_called()
         out = capsys.readouterr().out
-        assert "chdman 3.0" in out and "mais nova que a testada (2.0)" in out and "--force" in out
+        assert (
+            "chdman 3.0" in out
+            and "newer than the tested version (2.0)" in out
+            and "--force" in out
+        )
 
     def test_needs_root_explains_sudo(self, prefix: Prefix, capsys: Any) -> None:
         with (
@@ -155,9 +159,9 @@ class TestInstall:
         assert "sudo" in capsys.readouterr().err
 
     def test_errors_are_reported(self, prefix: Prefix, capsys: Any) -> None:
-        with patch.object(tools_cli.Installer, "plan", side_effect=SourceError("API fora")):
+        with patch.object(tools_cli.Installer, "plan", side_effect=SourceError("API down")):
             assert run("install", "chdman", "--yes") == 1
-        assert "API fora" in capsys.readouterr().err
+        assert "API down" in capsys.readouterr().err
         with (
             patch.object(tools_cli.Installer, "plan", side_effect=lambda t: _plan(t, prefix)),
             patch.object(tools_cli.Installer, "install", side_effect=InstallError("checksum")),
@@ -166,7 +170,7 @@ class TestInstall:
 
     def test_not_installable(self, prefix: Prefix, capsys: Any) -> None:
         assert run("install", "wine", "--yes") == 1
-        assert "pelo sistema" in capsys.readouterr().err
+        assert "with the system" in capsys.readouterr().err
 
     def test_missing_selects_installable_not_found(self, prefix: Prefix) -> None:
         with (
@@ -182,15 +186,15 @@ class TestInstall:
 
     def test_update_without_installs(self, prefix: Prefix, capsys: Any) -> None:
         assert run("update") == 0
-        assert "Nada instalado" in capsys.readouterr().out
+        assert "EmuPipeline installed nothing" in capsys.readouterr().out
 
 
 class TestRemove:
     def test_remove(self, prefix: Prefix, capsys: Any) -> None:
         with patch.object(tools_cli.Installer, "remove", return_value=False):
             assert run("remove", "chdman") == 0
-        assert "não foi instalado" in capsys.readouterr().out
-        with patch.object(tools_cli.Installer, "remove", side_effect=InstallError("sem permissão")):
+        assert "did not install" in capsys.readouterr().out
+        with patch.object(tools_cli.Installer, "remove", side_effect=InstallError("No permission")):
             assert run("remove", "chdman") == 1
 
 
@@ -207,7 +211,7 @@ class TestDispatch:
 
 
 class TestPinnedFlags:
-    """--latest / --allow-unverified e a coluna "Testada" (WO-001 T9)."""
+    """--latest / --allow-unverified and the column "Tested" (WO-001 T9)."""
 
     def test_flags_reach_the_installer(self, monkeypatch) -> None:
         from unittest.mock import patch
@@ -221,7 +225,7 @@ class TestPinnedFlags:
                 seen.update(kw)
 
             def plan(self, tool_id):
-                raise tools_cli.SourceError("parar aqui")
+                raise tools_cli.SourceError("stop here")
 
         with patch.object(tools_cli, "Installer", FakeInstaller):
             tools_cli.main(
@@ -235,8 +239,8 @@ class TestPinnedFlags:
 
         tools_cli.main(["doctor"])
         out = capsys.readouterr().out
-        assert "testada:" in out
-        assert "sem versão fixa" in out  # ffmpeg/igir/ImageMagick
+        assert "tested:" in out
+        assert "no fixed version" in out  # ffmpeg/igir/ImageMagick
 
     def test_status_dict_reports_untested(self) -> None:
         from dataclasses import replace

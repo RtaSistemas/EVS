@@ -1,8 +1,7 @@
 """
-Coleta de métricas por step: tempo, throughput, compressão.
+Metrics for each step: time, throughput, compression.
 
-Sem dependência de biblioteca externa — stdlib apenas.
-Exporta JSON para análise posterior ou integração com Prometheus/Grafana.
+No external library, only the stdlib. It exports JSON for an analysis or for Prometheus/Grafana.
 """
 
 from __future__ import annotations
@@ -42,7 +41,7 @@ class StepMetrics:
 
     @property
     def compression_ratio(self) -> float:
-        """< 1.0 significa que o arquivo ficou menor."""
+        """< 1.0 means that the file is smaller."""
         return self.bytes_out / self.bytes_in if self.bytes_in > 0 else 1.0
 
     def to_dict(self) -> dict[str, Any]:
@@ -62,12 +61,12 @@ class StepMetrics:
 
 
 class MetricsCollector:
-    """Agrega métricas de todos os steps de uma execução."""
+    """Collect the metrics of all the steps of a run."""
 
     def __init__(self, run_id: str | None = None) -> None:
         self.run_id = run_id or f"run_{int(time.time())}"
         self._steps: list[StepMetrics] = []
-        # Dados da execução que vão no topo do metrics.json (ex.: {"dat": {...}}).
+        # Data of the run that go at the top of metrics.json (example: {"dat": {...}}).
         self.meta: dict[str, Any] = {}
 
     def start_step(self, name: str) -> StepMetrics:
@@ -76,7 +75,8 @@ class MetricsCollector:
         return m
 
     def register(self, metrics: StepMetrics) -> None:
-        """Registra métricas já calculadas de um step (e.g. via BaseProcessor.last_metrics)."""
+        """Record the metrics of a step that are already calculated (from
+        BaseProcessor.last_metrics)."""
         self._steps.append(metrics)
 
     def export_json(self, output_path: Path) -> None:
@@ -90,12 +90,12 @@ class MetricsCollector:
         output_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     def summary_text(self) -> str:
-        """Tabela de métricas para o terminal (quem imprime é o cli.py)."""
+        """Table of metrics for the terminal (cli.py prints it)."""
         lines = [
             f"\n{'=' * 65}",
-            f"MÉTRICAS — {self.run_id}",
+            f"METRICS — {self.run_id}",
             f"{'=' * 65}",
-            f"  {'Step':<28} {'Tempo':>8}  {'arq/s':>7}  {'Compressão':>10}",
+            f"  {'Step':<28} {'Time':>8}  {'files/s':>7}  {'Compression':>11}",
             f"  {'─' * 28} {'─' * 8}  {'─' * 7}  {'─' * 10}",
         ]
         for s in self._steps:

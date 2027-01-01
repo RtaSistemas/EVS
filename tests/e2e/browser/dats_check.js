@@ -1,5 +1,5 @@
-// DATs da internet e pacote no painel (EVS-WO-008), num navegador de verdade.
-// Uso: node dats_check.js <url> [pasta para a captura de tela]
+// DATs from the internet and the pack in the panel (EVS-WO-008), in a real browser.
+// Use: node dats_check.js <url> [folder for the screenshot]
 const { chromium } = require("playwright");
 
 (async () => {
@@ -16,7 +16,7 @@ const { chromium } = require("playwright");
       console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   });
   await page.goto(url);
-  await page.waitForFunction(() => /Nenhum DAT baixado/.test(document.querySelector("#dats-summary").textContent));
+  await page.waitForFunction(() => /There are no downloaded DATs/.test(document.querySelector("#dats-summary").textContent));
   out.summary = await page.textContent("#dats-summary");
 
   await page.click("#nav-catalog");
@@ -32,11 +32,11 @@ const { chromium } = require("playwright");
   out.cancelHiddenIdle = (await page.locator("#btn-cmd-cancel").count()) === 1 && await page.isHidden("#btn-cmd-cancel");
   let packPosts = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/archive/pack")) packPosts += 1; });
-  await page.dblclick("#btn-cmd-run");  // clique duplo: um comando só
-  await page.waitForFunction(() => /Concluído|Terminou com erro/.test(document.querySelector("#cmd-log").textContent), null, { timeout: 60000 });
+  await page.dblclick("#btn-cmd-run");  // double click: one command only
+  await page.waitForFunction(() => /Completed|Stopped with an error/.test(document.querySelector("#cmd-log").textContent), null, { timeout: 60000 });
   out.log = await page.textContent("#cmd-log");
   out.packPosts = packPosts;
-  // Cada campo do diálogo de comando tem um <label for> (nome acessível; clicar foca).
+  // Each field of the command dialog has a <label for> (accessible name; a click gives the focus).
   await page.click("#btn-cmd-close");
   await page.click("#btn-dats-fetch");
   out.unlabeled = await page.evaluate(() => [...document.querySelectorAll("#cmd-form input, #cmd-form select, #cmd-form textarea")]

@@ -1,8 +1,8 @@
 # EVS-WO-009: shared visual identity
 
-## Resumo (pt-BR)
-
-Os três projetos do dono (box3d, ESTh e EmuPipeline) passam a ter a mesma identidade. No EmuPipeline mudam o ícone, o nome no topo, a letra da interface e o papel de cada cor. Nenhuma função, texto ou ordem de step muda. Aprovada pelo dono em 2027-01-01; sai na 5.1.1.
+The three projects of the owner (box3d, ESTh, and EmuPipeline) get the same identity. In EmuPipeline, the
+icon, the name at the top, the font of the interface, and the function of each color change. No function,
+text, or sequence of steps changes. The owner approved it on 2027-01-01; released in 5.1.1.
 
 ## Scope
 
@@ -16,7 +16,7 @@ Os três projetos do dono (box3d, ESTh e EmuPipeline) passam a ter a mesma ident
 | Corners | 8 px for buttons and fields, 10 px for cards |
 | README | Cover picture, and a section about the two other projects |
 
-The color values of both themes do not change. The red "Executar" button stays.
+The color values of both themes do not change. The red "Run" button stays.
 
 ## Acceptance
 

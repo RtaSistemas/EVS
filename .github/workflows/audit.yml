@@ -1,9 +1,9 @@
 name: Dependency audit
 
-# Semanal: procura falhas conhecidas nas versões presas no uv.lock.
+# Weekly: search for known vulnerabilities in the versions of uv.lock.
 on:
   schedule:
-    - cron: "17 6 * * 1"   # segunda, 06:17 UTC
+    - cron: "17 6 * * 1"   # Monday, 06:17 UTC
   workflow_dispatch:
   push:
     paths: ["uv.lock", ".github/workflows/audit.yml"]
@@ -11,11 +11,11 @@ on:
 jobs:
   pip-audit:
     name: pip-audit (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     strategy:
       fail-fast: false
       matrix:
-        # As pontas: a versão mínima suportada pode ficar presa a pacotes antigos.
+        # The two ends: the minimum version can stay with old packages.
         python-version: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@v4

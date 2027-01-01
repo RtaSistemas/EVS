@@ -3,12 +3,12 @@ requires = ["hatchling>=1.21"]
 build-backend = "hatchling.build"
 
 # ===========================================================================
-# METADADOS DO PROJETO
+# PROJECT METADATA
 # ===========================================================================
 [project]
 name = "emupipeline"
-version = "5.1.1"
-description = "Pipeline modular para padronização e organização de bibliotecas de emulação"
+version = "5.2.0"
+description = "Modular pipeline that organizes emulation libraries"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -29,15 +29,15 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
-# Dependências mínimas — intencionalmente pequenas
+# Minimum dependencies: small by design
 dependencies = [
     "pyyaml>=6.0",
-    "pydantic>=2.0",   # validação do config.yaml (única; sem verificação de reserva)
+    "pydantic>=2.0",   # validation of the config (the only one; no reserve check)
 ]
 
 [project.optional-dependencies]
-images     = []   # alias mantido por uma versão; imagens agora são do ImageMagick
-validation = []   # alias mantido por uma versão; o pydantic já é dependência
+images     = []   # alias kept for one version; ImageMagick does the pictures now
+validation = []   # alias kept for one version; pydantic is a dependency
 web        = ["fastapi>=0.111", "uvicorn>=0.29"]
 full       = ["emupipeline[web]"]
 dev        = [
@@ -50,9 +50,9 @@ dev        = [
     "mypy>=1.10",
     "pre-commit>=3.7",
     "types-PyYAML",
-    # Teste de mutação dos módulos de segurança (EVS-WO-003 T15, D15).
+    # Mutation test of the safety modules (EVS-WO-003 T15, D15).
     "mutmut==3.10.0",
-    # Versão exata: o binário de release é gerado com ela (fica no uv.lock).
+    # Exact version: it makes the release binary (it is in uv.lock).
     "pyinstaller==6.22.3",
 ]
 
@@ -60,12 +60,12 @@ dev        = [
 # ENTRY POINTS
 # ===========================================================================
 [project.scripts]
-# pip install emupipeline  →  comandos disponíveis globalmente
+# pip install emupipeline  →  the commands are available globally
 emupipeline     = "emupipeline.cli:main"
 
 [project.entry-points."emupipeline.steps"]
-# Plugins externos declaram seus steps aqui
-# Exemplo: meu_step = "meu_pacote.meu_step:MeuStep"
+# External plugins declare their steps here
+# Example: my_step = "my_package.my_step:MyStep"
 
 # ===========================================================================
 # HATCH BUILD — src-layout
@@ -85,7 +85,7 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-# S: segurança (bandit) · BLE: except Exception genérico · C90/PLR09xx: complexidade
+# S: security (bandit) · BLE: general except Exception · C90/PLR09xx: complexity
 select = [
     "E", "W", "F", "I", "UP", "B", "SIM", "TCH", "C4", "PTH",
     "S", "BLE", "C90", "PLR0911", "PLR0912", "PLR0913", "PLR0915",
@@ -102,7 +102,7 @@ max-args = 6
 max-returns = 6
 
 [tool.ruff.lint.per-file-ignores]
-# Testes: assert, senhas falsas, subprocess de teste e números mágicos são normais.
+# Tests: assert, false passwords, test subprocesses, and magic numbers are usual.
 "tests/**" = ["S101", "S105", "S106", "S603", "PLR2004"]
 
 [tool.ruff.lint.isort]
@@ -136,10 +136,10 @@ addopts = [
     "--tb=short",
 ]
 markers = [
-    "slow: testes que demoram > 1s",
-    "integration: usam subprocess reais",
-    "requires_ffmpeg: precisa de ffmpeg instalado",
-    "requires_igir: precisa de igir instalado",
+    "slow: tests that need > 1s",
+    "integration: tests that use real subprocesses",
+    "requires_ffmpeg: needs ffmpeg",
+    "requires_igir: needs igir",
 ]
 
 [tool.coverage.run]
@@ -156,8 +156,8 @@ exclude_lines = [
     "\\.\\.\\.",
 ]
 
-# Teste de mutação (EVS-WO-003 T15): `uv run mutmut run`; resultado em `mutmut results`.
-# Todo mutante que sobrevive é um teste que falta (D15).
+# Mutation test (EVS-WO-003 T15): `uv run mutmut run`; the result is in `mutmut results`.
+# Each mutant that survives is a missing test (D15).
 [tool.mutmut]
 source_paths = ["src/emupipeline/"]
 only_mutate = [
@@ -183,9 +183,9 @@ only_mutate = [
 ]
 pytest_add_cli_args_test_selection = ["tests/unit/"]
 pytest_add_cli_args = ["-p", "no:cacheprovider", "-o", "addopts="]
-# Linhas cujos mutantes não mudam comportamento (equivalentes):
-# - SQL: o SQLite não diferencia maiúsculas em palavras-chave e nomes.
-# - "utf-8": "UTF-8" é o mesmo codec; encoding=None depende do locale (o CI é UTF-8).
+# Lines whose mutants do not change the behavior (equivalent):
+# - SQL: SQLite ignores the case of keywords and names.
+# - "utf-8": "UTF-8" is the same codec; encoding=None depends on the locale (the CI is UTF-8).
 do_not_mutate_patterns = [
     '"(SELECT|INSERT|UPDATE|DELETE|CREATE|PRAGMA) ',
     '"utf-8"',

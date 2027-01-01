@@ -1,25 +1,24 @@
 """
-Testes de fim a fim (E2E) — exercita o pipeline completo com dados sintéticos.
+End-to-end (E2E) tests — use the full pipeline with synthetic data.
 
-Não requer ferramentas externas (ffmpeg, igir, upscayl).
-Valida o contrato de cada step: entradas, saídas, efeitos colaterais.
-Cobre três modos de execução: NORMAL, DRY_RUN, AUDIT.
+No external tools are necessary (ffmpeg, igir, upscayl). They validate the contract of each step:
+inputs, outputs, side effects. They cover three execution modes: NORMAL, DRY_RUN, AUDIT.
 
-Estrutura do projeto sintético
-───────────────────────────────
+Structure of the synthetic project
+──────────────────────────────────
 source/
-  roms/       → ZIPs de ROMs (cps1, neogeo)
-  images/     → PNGs referenciando nomes de jogos do DAT
-  videos/     → vídeos stub (bytes)
+  roms/       → ZIPs of ROMs (cps1, neogeo)
+  images/     → PNGs with the names of games of the DAT
+  videos/     → stub videos (bytes)
 output/
-  roms/       → destino do igir (não exercitado — requer igir)
-  images/     → destino da organização de imagens
-  upscaled/   → destino do upscaling (não exercitado)
+  roms/       → destination of igir (not used here — it needs igir)
+  images/     → destination of the organized pictures
+  upscaled/   → destination of the upscale (not used here)
 reports/      → validation_report.txt
-dats/         → DATs divididos por driver
-ports/        → scripts .sh/.desktop gerados
-test.dat      → DAT mestre sintético (FBNeo/ClrMamePro format)
-config.yaml   → configuração apontando para os dirs sintéticos
+dats/         → DATs divided by driver
+ports/        → generated .sh/.desktop scripts
+test.dat      → synthetic master DAT (FBNeo/ClrMamePro format)
+config.yaml   → configuration that points to the synthetic folders
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ import pytest
 from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
 # ---------------------------------------------------------------------------
-# Fixtures compartilhadas
+# Shared fixtures
 # ---------------------------------------------------------------------------
 
 _DAT_XML = """\
@@ -67,8 +66,8 @@ _DAT_XML = """\
 @pytest.fixture
 def e2e_env(tmp_path, monkeypatch):
     """
-    Cria estrutura de diretórios, arquivos sintéticos e config.yaml.
-    Retorna dict com paths e o path do config.
+    Make the folder structure, synthetic files, and config.yaml.
+    Return a dict with the paths and the path of the config.
     """
     dirs: dict[str, Path] = {
         "input_roms": tmp_path / "source" / "roms",
@@ -85,25 +84,25 @@ def e2e_env(tmp_path, monkeypatch):
     for d in dirs.values():
         d.mkdir(parents=True, exist_ok=True)
 
-    # DAT mestre
+    # Master DAT
     dat_path = tmp_path / "test.dat"
     dat_path.write_text(_DAT_XML, encoding="utf-8")
 
-    # ROMs: zips para sf2 e mslug (sf2ce excluído como clone)
+    # ROMs: zips for sf2 and mslug (sf2ce left out as a clone)
     for name in ("sf2", "mslug"):
         zp = dirs["input_roms"] / f"{name}.zip"
         with zipfile.ZipFile(zp, "w") as z:
             z.writestr(f"{name}.bin", b"ROM" * 64)
 
-    # Imagens: PNGs nomeadas igual aos jogos (PNG de verdade, da pasta de fixtures)
+    # Pictures: PNGs with the names of the games (real PNGs, from the folder of fixtures)
     png = (Path(__file__).resolve().parents[1] / "fixtures" / "valid.png").read_bytes()
     for name in ("sf2", "mslug", "unknown_game"):
         (dirs["input_imgs"] / f"{name}.png").write_bytes(png)
 
-    # Vídeos stub
+    # Stub videos
     (dirs["videos_dir"] / "sf2_gameplay.mp4").write_bytes(b"\x00" * 256)
 
-    # Ports: subdiretório com script executável (PortsAutomator itera subdirs)
+    # Ports: subfolder with an executable script (PortsAutomator goes through the subfolders)
     ports_src = tmp_path / "source" / "ports"
     ports_src.mkdir(parents=True, exist_ok=True)
     mygame_dir = ports_src / "mygame"
@@ -187,7 +186,7 @@ ports:
 
 class TestDatSplitterE2E:
     def test_splits_dat_by_driver(self, e2e_env):
-        """DatSplitter cria um .dat por driver com jogos não-clone."""
+        """DatSplitter makes one .dat for each driver with games that are not clones."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         step = DatSplitter()
@@ -195,14 +194,14 @@ class TestDatSplitterE2E:
 
         dats_dir = e2e_env["dirs"]["output_dats"]
         created = list(dats_dir.glob("*.dat"))
-        assert len(created) >= 2, "Deve criar DATs para cps1 e neogeo"
+        assert len(created) >= 2, "Must make DATs for cps1 and neogeo"
 
         names = {d.stem for d in created}
         assert "cps1" in names
         assert "neogeo" in names
 
     def test_keeps_clones_for_step_2(self, e2e_env):
-        """sf2ce (clone de sf2) fica: quem escolhe é o step rom_manager, que vê as ROMs (D30)."""
+        """sf2ce (clone of sf2) stays: the step rom_manager, which sees the ROMs, selects (D30)."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         DatSplitter().run()
@@ -211,7 +210,7 @@ class TestDatSplitterE2E:
         assert "sf2ce" in "".join(f.read_text(encoding="utf-8") for f in dats_dir.glob("*.dat"))
 
     def test_keeps_bios(self, e2e_env):
-        """neobios (isbios=yes) fica no DAT do driver quando generate_bios_file=false."""
+        """neobios (isbios=yes) stays in the DAT of the driver when generate_bios_file=false."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         DatSplitter().run()
@@ -220,7 +219,7 @@ class TestDatSplitterE2E:
         assert "neobios" in "".join(f.read_text(encoding="utf-8") for f in dats_dir.glob("*.dat"))
 
     def test_dry_run_writes_nothing(self, e2e_env):
-        """DRY_RUN não cria nenhum arquivo em dats/."""
+        """DRY_RUN makes no file in dats/."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         step = DatSplitter(mode=ExecutionMode.DRY_RUN)
@@ -230,7 +229,7 @@ class TestDatSplitterE2E:
         assert list(dats_dir.glob("*.dat")) == []
 
     def test_audit_records_operations_without_writing(self, e2e_env):
-        """AUDIT registra criação de DATs mas não escreve em disco."""
+        """AUDIT records the new DATs but writes nothing to the disk."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         report = AuditReport()
@@ -238,12 +237,12 @@ class TestDatSplitterE2E:
         step.run()
 
         dats_dir = e2e_env["dirs"]["output_dats"]
-        assert list(dats_dir.glob("*.dat")) == [], "AUDIT não deve criar arquivos"
-        assert report.total >= 2, "Deve registrar pelo menos 2 operações (cps1, neogeo)"
+        assert list(dats_dir.glob("*.dat")) == [], "AUDIT must make no files"
+        assert report.total >= 2, "Must record 2 or more operations (cps1, neogeo)"
         assert all(e.action == "create_dat" for e in report.entries())
 
     def test_stats_count_dats(self, e2e_env):
-        """Stats devem contar os DATs criados."""
+        """The stats must count the DATs that were made."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         step = DatSplitter()
@@ -258,7 +257,7 @@ class TestDatSplitterE2E:
 
 class TestRomValidatorE2E:
     def test_names_alone_do_not_count(self, e2e_env):
-        """Os zips têm os nomes certos e outro conteúdo: antes contavam como encontrados."""
+        """The zips have the correct names and different contents: before, they counted as found."""
         from emupipeline.steps.step_validate import RomValidator
 
         step = RomValidator(mode=ExecutionMode.NORMAL)
@@ -266,10 +265,10 @@ class TestRomValidatorE2E:
         stats = step.get_stats()
         assert stats["rom_incomplete"] >= 2 and "rom_ok" not in stats
         report = e2e_env["dirs"]["output_reports"] / "validation_report.txt"
-        assert "mslug\tMetal Slug\t\tincompletas" in report.read_text("utf-8")
+        assert "mslug\tMetal Slug\t\tincomplete" in report.read_text("utf-8")
 
     def test_dry_run_does_not_write_report(self, e2e_env):
-        """DRY_RUN não cria validation_report.txt."""
+        """DRY_RUN does not make validation_report.txt."""
         from emupipeline.steps.step_validate import RomValidator
 
         RomValidator(mode=ExecutionMode.DRY_RUN).run()
@@ -283,13 +282,13 @@ class TestRomValidatorE2E:
 
 class TestMetadataWriterE2E:
     def test_generates_gamelist_xml(self, e2e_env):
-        """MetadataGenerator cria gamelist.xml para EmulationStation."""
+        """MetadataGenerator makes gamelist.xml for EmulationStation."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_metadata import MetadataGenerator
 
         dat = DatMaster(str(e2e_env["dat_path"]))
 
-        # Popula output_roms para que MetadataGenerator encontre ROMs
+        # Fill output_roms, thus MetadataGenerator finds ROMs
         out_roms = e2e_env["dirs"]["output_roms"]
         for name in ("sf2", "mslug"):
             zp = out_roms / f"{name}.zip"
@@ -303,12 +302,12 @@ class TestMetadataWriterE2E:
         gamelist = e2e_env["tmp"] / "output" / "gamelist.xml"
         assert gamelist.exists()
 
-        tree = ET.parse(gamelist)  # noqa: S314 — XML local; o expat não resolve entidades externas (Python >= 3.7.1)
+        tree = ET.parse(gamelist)  # noqa: S314 — local XML; expat does not resolve external entities (Python >= 3.7.1)
         games = tree.findall(".//game")
         assert len(games) >= 1
 
     def test_dry_run_skips_write(self, e2e_env):
-        """DRY_RUN não cria gamelist.xml."""
+        """DRY_RUN does not make gamelist.xml."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_metadata import MetadataGenerator
 
@@ -320,13 +319,13 @@ class TestMetadataWriterE2E:
 
 
 # ---------------------------------------------------------------------------
-# Step organize_images — ImageOrganizer (cópia + fuzzy match)
+# Step organize_images — ImageOrganizer (copy + close match)
 # ---------------------------------------------------------------------------
 
 
 class TestOrganizeImagesE2E:
     def test_copies_matching_images(self, e2e_env):
-        """ImageOrganizer copia imagens cujo nome bate com o DAT."""
+        """ImageOrganizer copies pictures with a name that agrees with the DAT."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_organize import ImageOrganizer
 
@@ -335,13 +334,13 @@ class TestOrganizeImagesE2E:
         step.run(dat=dat)
 
         out_imgs = e2e_env["dirs"]["output_imgs"]
-        # Imagens ficam em subpastas (organization_mode=subfolders)
+        # The pictures are in subfolders (organization_mode=subfolders)
         copied = list(out_imgs.rglob("*.*"))
         names = {f.stem for f in copied}
         assert "sf2" in names or any("sf2" in n for n in names)
 
     def test_dry_run_copies_nothing(self, e2e_env):
-        """DRY_RUN não copia nem linka nenhum arquivo."""
+        """DRY_RUN does not copy or link a file."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_organize import ImageOrganizer
 
@@ -352,7 +351,7 @@ class TestOrganizeImagesE2E:
         assert list(out_imgs.rglob("*.*")) == []
 
     def test_audit_records_without_writing(self, e2e_env):
-        """AUDIT registra cópias sem escrever em disco."""
+        """AUDIT records copies and writes nothing to the disk."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_organize import ImageOrganizer
 
@@ -361,8 +360,8 @@ class TestOrganizeImagesE2E:
         ImageOrganizer(mode=ExecutionMode.AUDIT, audit=report).run(dat=dat)
 
         out_imgs = e2e_env["dirs"]["output_imgs"]
-        # Nenhum arquivo E nenhum diretório deve ser criado
-        assert list(out_imgs.rglob("*")) == [], "AUDIT não deve criar arquivos nem diretórios"
+        # No file AND no folder must be made
+        assert list(out_imgs.rglob("*")) == [], "AUDIT must make no files and no folders"
         assert report.total >= 1
 
 
@@ -373,7 +372,7 @@ class TestOrganizeImagesE2E:
 
 class TestWebPConverterE2E:
     def test_converts_png_to_webp(self, e2e_env, fake_magick):
-        """WebPConverter converte PNGs para WebP (ImageMagick simulado; o real: integration)."""
+        """WebPConverter converts PNGs to WebP (simulated ImageMagick; the real one: integration)."""
         from emupipeline.steps.step_convert import WebPConverter
 
         out_imgs = e2e_env["dirs"]["output_imgs"]
@@ -386,7 +385,7 @@ class TestWebPConverterE2E:
         assert sorted(p.name for p in out_imgs.glob("*.webp")) == ["mslug.webp", "sf2.webp"]
 
     def test_dry_run_converts_nothing(self, e2e_env):
-        """DRY_RUN não cria nenhum WebP."""
+        """DRY_RUN makes no WebP."""
         from emupipeline.core.processor import ExecutorType
         from emupipeline.steps.step_convert import WebPConverter
 
@@ -405,7 +404,7 @@ class TestWebPConverterE2E:
 
 class TestPortsCreatorE2E:
     def test_creates_linux_launchers(self, e2e_env):
-        """PortsAutomator cria script .sh para cada jogo em source_dir."""
+        """PortsAutomator makes a .sh script for each game in source_dir."""
         from emupipeline.steps.step_ports import PortsAutomator
 
         PortsAutomator().run()
@@ -415,7 +414,7 @@ class TestPortsCreatorE2E:
         assert len(scripts) >= 1
 
     def test_dry_run_creates_nothing(self, e2e_env):
-        """DRY_RUN não cria nenhum script."""
+        """DRY_RUN makes no script."""
         from emupipeline.steps.step_ports import PortsAutomator
 
         PortsAutomator(mode=ExecutionMode.DRY_RUN).run()
@@ -424,19 +423,19 @@ class TestPortsCreatorE2E:
 
 
 # ---------------------------------------------------------------------------
-# Pipeline completo — DRY_RUN end-to-end
+# Full pipeline — DRY_RUN end-to-end
 # ---------------------------------------------------------------------------
 
 
 class TestFullPipelineDryRun:
-    """Roda cada step em sequência no modo DRY_RUN e verifica que nenhuma
-    escrita de arquivo ocorre nos diretórios de saída (exceto DAT que precisa
-    existir para steps seguintes — validado individualmente acima)."""
+    """Run each step in sequence in the DRY_RUN mode, and check that no file is written to the
+    output folders (but for the DAT, which must exist for the next steps — validated separately
+    above)."""
 
     STEPS_NEED_DAT = {"compare_folders", "organize_images", "write_metadata"}
 
     def test_no_output_files_created(self, e2e_env):
-        """Nenhum step em DRY_RUN deve criar arquivos de saída."""
+        """No step in DRY_RUN must make output files."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.core.processor import ExecutorType
         from emupipeline.core.registry import autodiscover, get_pipeline_steps
@@ -465,29 +464,29 @@ class TestFullPipelineDryRun:
             for cls in get_pipeline_steps():
                 try:
                     if cls.meta.requires_dat:
-                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]  # — steps aceitam mode por convenção
+                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]  # — steps accept mode by convention
                         step.run(dat=dat)
                     else:
-                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]  # — steps aceitam mode por convenção
+                        step = cls(mode=ExecutionMode.DRY_RUN)  # type: ignore[call-arg]  # — steps accept mode by convention
                         step.run()
-                except Exception:  # noqa: BLE001, S110 — o teste coleta qualquer erro das threads
-                    pass  # step pode não suportar instanciação direta (ex: sem binary)
+                except Exception:  # noqa: BLE001, S110 — the test collects any error of the threads
+                    pass  # a step can refuse a direct instance (example: no program)
 
         after = files_in(output_dirs)
         new_files = after - before
-        assert new_files == set(), f"DRY_RUN criou arquivos inesperados: {new_files}"
+        assert new_files == set(), f"DRY_RUN made unexpected files: {new_files}"
 
 
 # ---------------------------------------------------------------------------
-# Pipeline completo — AUDIT end-to-end
+# Full pipeline — AUDIT end-to-end
 # ---------------------------------------------------------------------------
 
 
 class TestFullPipelineAudit:
-    """Roda steps auditáveis em modo AUDIT e verifica integridade do relatório."""
+    """Run the steps in the AUDIT mode and check the integrity of the report."""
 
     def test_audit_captures_all_operations(self, e2e_env):
-        """Cada step auditável deve produzir ao menos uma entrada no AuditReport."""
+        """Each step with an audit must make one entry or more in the AuditReport."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_dat_split import DatSplitter
         from emupipeline.steps.step_organize import ImageOrganizer
@@ -498,12 +497,12 @@ class TestFullPipelineAudit:
         DatSplitter(mode=ExecutionMode.AUDIT, audit=report).run()
         ImageOrganizer(mode=ExecutionMode.AUDIT, audit=report).run(dat=dat)
 
-        assert report.total >= 3  # ≥2 DATs + ≥1 imagem organizada
+        assert report.total >= 3  # ≥2 DATs + ≥1 organized picture
         actions = {e.action for e in report.entries()}
         assert "create_dat" in actions
 
     def test_audit_no_disk_writes(self, e2e_env):
-        """AUDIT não deve criar nenhum arquivo nas saídas."""
+        """AUDIT must not make a file in the outputs."""
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_dat_split import DatSplitter
         from emupipeline.steps.step_organize import ImageOrganizer
@@ -522,19 +521,19 @@ class TestFullPipelineAudit:
             e2e_env["dirs"]["output_reports"],
         ]:
             items = list(d.rglob("*"))
-            assert items == [], f"AUDIT criou item inesperado em {d}: {items}"
+            assert items == [], f"AUDIT made an unexpected item in {d}: {items}"
 
     def test_audit_report_entries_schema(self, e2e_env):
-        """Cada entrada do AuditReport tem step, action, source preenchidos."""
+        """Each entry of the AuditReport has step, action, and source."""
         from emupipeline.steps.step_dat_split import DatSplitter
 
         report = AuditReport()
         DatSplitter(mode=ExecutionMode.AUDIT, audit=report).run()
 
         for entry in report.entries():
-            assert entry.step, "step não pode ser vazio"
-            assert entry.action, "action não pode ser vazio"
-            assert entry.source, "source não pode ser vazio"
+            assert entry.step, "step cannot be empty"
+            assert entry.action, "action cannot be empty"
+            assert entry.source, "source cannot be empty"
 
 
 # ---------------------------------------------------------------------------
@@ -544,7 +543,7 @@ class TestFullPipelineAudit:
 
 class TestEnvironmentCheckerE2E:
     def test_check_all_returns_results(self, e2e_env):
-        """check_all() retorna lista de DepStatus com ao menos as ferramentas essenciais."""
+        """check_all() returns a list of DepStatus with the essential tools or more."""
         from emupipeline.core.config import get_config
 
         cfg = get_config()
@@ -554,11 +553,11 @@ class TestEnvironmentCheckerE2E:
         results = checker.check_all()
 
         names = {r.name for r in results}
-        # ffprobe faz parte da ferramenta "ffmpeg" no manifesto
+        # ffprobe is a part of the tool "ffmpeg" in the manifest
         assert {"ffmpeg", "igir", "chdman", "7zip"} <= names
 
     def test_configured_binary_path_is_found(self, e2e_env, tmp_path, monkeypatch):
-        """Um caminho de binário no config (tools.upscayl.path) é achado primeiro."""
+        """A program path in the config (tools.upscayl.path) is found first."""
         from emupipeline.core.config import get_config
 
         cfg = get_config()
@@ -576,7 +575,7 @@ class TestEnvironmentCheckerE2E:
         assert upscayl.origin == "config"
 
     def test_missing_binary_is_reported(self, e2e_env, monkeypatch):
-        """Binário ausente aparece como não encontrado, com instrução de instalação."""
+        """A missing program is shown as not found, with the installation instruction."""
         from emupipeline.core.config import get_config
 
         cfg = get_config()
@@ -588,7 +587,7 @@ class TestEnvironmentCheckerE2E:
         assert "emupipeline tools install chdman" in results["chdman"].hint
 
     def test_report_is_readable_string(self, e2e_env):
-        """report() retorna string legível sem exceções."""
+        """report() returns a readable string without exceptions."""
         from emupipeline.core.config import get_config
 
         cfg = get_config()
@@ -602,7 +601,7 @@ class TestEnvironmentCheckerE2E:
 
 
 # ---------------------------------------------------------------------------
-# AuditReport unitário
+# AuditReport alone
 # ---------------------------------------------------------------------------
 
 
@@ -624,10 +623,10 @@ class TestAuditReportE2E:
         report.record(step="s", action="a", source="/f")
         entries = report.entries()
         entries.clear()
-        assert report.total == 1  # original não afetado
+        assert report.total == 1  # the original does not change
 
     def test_thread_safe_concurrent_records(self):
-        """AuditReport deve ser thread-safe."""
+        """AuditReport must be thread-safe."""
         import threading
 
         report = AuditReport()
@@ -637,7 +636,7 @@ class TestAuditReportE2E:
             try:
                 for i in range(100):
                     report.record(step="t", action="x", source=f"/f{i}")
-            except Exception as exc:  # noqa: BLE001 — o teste coleta qualquer erro das threads
+            except Exception as exc:  # noqa: BLE001 — the test collects any error of the threads
                 errors.append(exc)
 
         threads = [threading.Thread(target=add_records) for _ in range(5)]

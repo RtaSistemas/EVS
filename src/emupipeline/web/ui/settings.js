@@ -1,30 +1,30 @@
 /* ============================================================
    EmuPipeline Control Center — settings.js  (EVS-WO-006)
-   Tela de Configurações gerada a partir do schema (pydantic → JSON Schema).
-   Usa $, el, api e toast do app.js (carregado depois; só chamados em uso).
+   Settings screen, made from the schema (pydantic → JSON Schema).
+   Uses $, el, api, and toast from app.js (loaded later; only called in use).
    ============================================================ */
 "use strict";
 
-/* "Comece aqui": o que quase todo mundo precisa preencher; o resto tem um padrão que serve. */
-const ESSENTIALS = "(essencial)";
+/* "Start here": the fields that almost all users need; the others have a good default. */
+const ESSENTIALS = "(essential)";
 const ESSENTIAL_FIELDS = ["global.base_dir", "paths.images", "paths.input_roms", "paths.videos", "paths.dat_file"];
 
 const cfgState = {
-  schema: null,      // JSON Schema da configuração
-  saved: {},         // valores gravados na versão atual
-  values: {},        // cópia em edição
-  effective: null,   // o que vale (com padrões); null sem configuração
-  revision: null,    // versão lida (null: nada gravado)
-  errors: {},        // campo → mensagem (da última gravação recusada)
-  drafts: {},        // campo JSON → texto digitado que ainda não é JSON válido
-  shown: new Set(),  // erros que o desenho atual mostrou junto de um campo ou grupo
-  restoring: false,  // "restaurar" em andamento (clique duplo grava uma versão só)
-  section: null,     // seção mostrada
+  schema: null,      // JSON Schema of the configuration
+  saved: {},         // values saved in the current version
+  values: {},        // the copy that the user changes
+  effective: null,   // the values in use (with defaults); null without a configuration
+  revision: null,    // the version that was read (null: nothing saved)
+  errors: {},        // field → message (from the last refused save)
+  drafts: {},        // JSON field → typed text that is not valid JSON yet
+  shown: new Set(),  // errors that the current drawing showed next to a field or a group
+  restoring: false,  // a restore is in progress (a double click saves one version only)
+  section: null,     // the section on the screen
   view: "edit",      // edit | history
-  picker: null,      // { input, path } do seletor de pasta aberto
+  picker: null,      // { input, path } of the open folder picker
 };
 
-/* ── utilidades do schema ───────────────────────────────────────── */
+/* ── schema utilities ──────────────────────────────────────────── */
 
 function cfgResolve(spec) {
   if (spec && spec.$ref) return cfgState.schema.$defs[spec.$ref.split("/").pop()];
@@ -73,25 +73,25 @@ function cfgDefault(spec, path) {
   return eff !== undefined ? eff : spec.default;
 }
 
-/* Título curto de uma seção: a primeira frase da descrição. */
+/* Short title of a section: the first sentence of its description. */
 function cfgTitle(description, key) {
   return (description || key).split(/[.:] /)[0].replace(/[.:]$/, "");
 }
 
 function cfgShow(value) {
-  if (value === undefined || value === null || value === "") return "vazio";
+  if (value === undefined || value === null || value === "") return "empty";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
 
-/* Seção da tela de um campo de erro, ou null ("(config)", nome desconhecido). */
+/* The section of a field with an error, or null ("(config)", unknown name). */
 function cfgSectionOf(field) {
   const key = String(field).split(".")[0];
   return Object.prototype.hasOwnProperty.call(cfgState.schema.properties, key) ? key : null;
 }
 
-/* Aplica sobre a versão nova (fresh) só o que o usuário mudou em relação à versão
-   em que ele começou a editar (base): a mudança gravada por outra aba continua. */
+/* Applies to the new version (fresh) only what the user changed from the version
+   where the changes started (base): what a different tab saved stays. */
 function cfgRebase(base, edited, fresh) {
   const a = flatten(base);
   const b = flatten(edited);
@@ -102,12 +102,12 @@ function cfgRebase(base, edited, fresh) {
   return out;
 }
 
-/* ── abrir, ler e gravar ────────────────────────────────────────── */
+/* ── open, read, save ───────────────────────────────────────────── */
 
 async function openSettings(section = null) {
   rememberOpener("settings");
   $("#settings-overlay").classList.remove("hidden");
-  $("#settings-where").textContent = "Carregando…";  // a versão mostrada é a desta abertura
+  $("#settings-where").textContent = "Loading…";  // the version on the screen is the one of this opening
   await loadSettings();
   if (section) cfgState.section = section;
   cfgState.view = "edit";
@@ -116,7 +116,7 @@ async function openSettings(section = null) {
 }
 
 function closeSettings() {
-  if (cfgDirty() && !window.confirm("Descartar as mudanças que não foram gravadas?")) return;
+  if (cfgDirty() && !window.confirm("Discard the changes that are not saved?")) return;
   $("#settings-overlay").classList.add("hidden");
   closePicker();
   restoreFocus("settings");
@@ -137,12 +137,12 @@ function applySettings(data) {
   for (const e of data.error || []) cfgState.errors[e.field] = e.message;
   if (cfgState.section !== ESSENTIALS && !cfgSectionOf(cfgState.section)) cfgState.section = ESSENTIALS;
   $("#settings-where").textContent = data.revision
-    ? `Versão ${data.revision} · gravada ${fmtStamp(data.saved_at)} (${data.source}) · ${data.settings_path}`
-    : `Nada gravado ainda · ${data.settings_path}`;
+    ? `Version ${data.revision} · saved ${fmtStamp(data.saved_at)} (${data.source}) · ${data.settings_path}`
+    : `Nothing saved yet · ${data.settings_path}`;
 }
 
 function fmtStamp(iso) {
-  try { return new Date(iso).toLocaleString("pt-BR"); } catch { return iso; }
+  try { return new Date(iso).toLocaleString("en-GB"); } catch { return iso; }
 }
 
 function cfgDirty() {
@@ -152,10 +152,10 @@ function cfgDirty() {
 
 async function saveSettings() {
   const pending = Object.keys(cfgState.drafts);
-  if (pending.length) {  // gravar sem o rascunho perderia o que foi digitado
+  if (pending.length) {  // a save without the draft would lose the typed text
     const section = cfgSectionOf(pending[0]);
     if (section) { cfgState.view = "edit"; cfgState.section = section; renderSettings(); }
-    toast(`Corrija o JSON de ${pending.join(", ")} antes de gravar.`, true);
+    toast(`Correct the JSON of ${pending.join(", ")} before you save.`, true);
     return;
   }
   const btn = $("#btn-settings-save");
@@ -171,25 +171,25 @@ async function saveSettings() {
     if (res.status === 422) {
       cfgState.errors = {};
       for (const e of data.errors || []) cfgState.errors[e.field] = e.message;
-      // Vai à seção do primeiro erro que é de uma seção; os outros vão para o aviso.
+      // Go to the section of the first error that has one; the others go to the banner.
       const first = Object.keys(cfgState.errors).map(cfgSectionOf).find(Boolean);
       const here = cfgState.section === ESSENTIALS
         && Object.keys(cfgState.errors).every((f) => ESSENTIAL_FIELDS.includes(f));
       if (first && !here) { cfgState.view = "edit"; cfgState.section = first; }
       renderSettings();
-      toast(`Nada gravado: ${Object.keys(cfgState.errors).length} campo(s) recusado(s).`, true);
+      toast(`Nothing was saved: ${Object.keys(cfgState.errors).length} field(s) refused.`, true);
       return;
     }
     if (res.status === 409) {
       await rebaseAfterConflict();
       return;
     }
-    if (!res.ok) throw new Error(data.detail || `Erro ${res.status}`);
+    if (!res.ok) throw new Error(data.detail || `Error ${res.status}`);
     toast(data.applied === "next_run"
-      ? `Versão ${data.revision} gravada. Vale a partir da próxima execução.`
-      : `Versão ${data.revision} gravada.`);
+      ? `Version ${data.revision} is saved. It applies from the next run.`
+      : `Version ${data.revision} is saved.`);
     await afterNewVersion();
-    if (firstTime) closeSettings();  // configurado: a tela principal é o próximo passo
+    if (firstTime) closeSettings();  // configured: the main screen is next
   } catch (e) {
     toast(e.message, true);
   } finally {
@@ -197,8 +197,8 @@ async function saveSettings() {
   }
 }
 
-/* 409: outra aba (ou o terminal) gravou antes. Relê e põe as mudanças do usuário
-   por cima da versão nova; ele revisa e grava de novo. */
+/* 409: a different tab (or the terminal) saved first. Read again and apply the changes of
+   the user to the new version; the user examines them and saves again. */
 async function rebaseAfterConflict() {
   const base = cfgState.saved;
   const edited = cfgState.values;
@@ -207,23 +207,23 @@ async function rebaseAfterConflict() {
   cfgState.values = cfgRebase(base, edited, cfgState.saved);
   cfgState.drafts = drafts;
   renderSettings();
-  toast(`Outra janela gravou a versão ${cfgState.revision} enquanto você editava. `
-    + "Suas mudanças foram mantidas sobre ela: revise e grave de novo.", true);
+  toast(`A different window saved version ${cfgState.revision} during your changes. `
+    + "Your changes are still here, on top of it: examine them and save again.", true);
 }
 
-/* O resto do painel lê a configuração nova (pastas, ferramentas, prévia). */
+/* The other parts of the panel read the new configuration (folders, tools, preview). */
 async function afterNewVersion() {
   await loadSettings();
   renderSettings();
   await loadInfo();
-  // Tudo o que depende da config: avisos dos steps ("muda arquivos"), ferramentas
-  // que faltam e os cartões (que ficavam em "Carregando…" sem config).
+  // All that needs the configuration: warnings of the steps ("changes files"), missing
+  // tools, and the cards (without a configuration they stayed in "Loading…").
   for (const load of [loadSteps, loadReports, loadEnv, loadPreviewLists, loadOriginals, loadCatalog, loadDats, loadTriage]) {
     Promise.resolve().then(load).catch((e) => toast(e.message, true));
   }
 }
 
-/* ── desenho ────────────────────────────────────────────────────── */
+/* ── drawing ────────────────────────────────────────────────────── */
 
 function renderSettings() {
   const nav = $("#settings-nav");
@@ -233,7 +233,7 @@ function renderSettings() {
     type: "button",
     class: `nav-item${cfgState.view === "edit" && cfgState.section === ESSENTIALS ? " active" : ""}`,
     onclick: () => { cfgState.view = "edit"; cfgState.section = ESSENTIALS; renderSettings(); },
-  }, "Comece aqui"));
+  }, "Start here"));
   for (const [key, spec] of Object.entries(props)) {
     const bad = Object.keys(cfgState.errors).some((f) => f === key || f.startsWith(`${key}.`));
     nav.append(el("button", {
@@ -245,7 +245,7 @@ function renderSettings() {
   nav.append(el("button", {
     type: "button", class: `nav-item nav-history${cfgState.view === "history" ? " active" : ""}`,
     onclick: () => { cfgState.view = "history"; renderSettings(); },
-  }, "Histórico"));
+  }, "History"));
 
   const body = $("#settings-body");
   body.replaceChildren();
@@ -259,7 +259,7 @@ function renderSettings() {
     if (spec.properties) {
       if (spec.description) body.append(el("p", { class: "cfg-intro", text: spec.description }));
       body.append(renderGroup(spec, [cfgState.section]));
-    } else {  // seção que é um mapa (tools): um campo só
+    } else {  // a section that is a map (tools): one field only
       body.append(el("div", { class: "cfg-group" }, renderField(props[cfgState.section], [cfgState.section], false)));
     }
   }
@@ -273,8 +273,8 @@ function renderSettings() {
 
 function renderEssentials(body) {
   body.append(el("p", { class: "cfg-intro", text:
-    "Escolha a pasta base e diga onde estão suas coisas. Preencha só o que você usa: "
-    + "um step sem a pasta dele fica desmarcado, e o resto já tem um padrão." }));
+    "Select the base folder and tell where your files are. Fill in only what you use: "
+    + "a step without its folder is not selected, and the other settings have a default." }));
   const box = el("div", { class: "cfg-group" });
   for (const dotted of ESSENTIAL_FIELDS) {
     const path = dotted.split(".");
@@ -284,8 +284,8 @@ function renderEssentials(body) {
   body.append(box);
 }
 
-/* Erros que nenhum campo da tela mostra: sem seção ("(config)", nome desconhecido)
-   ou da seção aberta sem campo correspondente. Os de outras seções ficam no menu. */
+/* Errors that no field on the screen shows: without a section ("(config)", unknown name)
+   or of the open section without a field. Those of the other sections show in the menu. */
 function renderBanner() {
   const loose = Object.entries(cfgState.errors).filter(([field]) => {
     const section = cfgSectionOf(field);
@@ -294,12 +294,12 @@ function renderBanner() {
   });
   if (!loose.length) return null;
   return el("div", { class: "cfg-banner", role: "alert" },
-    el("b", { text: "Nada gravado:" }),
+    el("b", { text: "Nothing was saved:" }),
     el("ul", {}, ...loose.map(([field, message]) =>
       el("li", { text: field === "(config)" ? message : `${field}: ${message}` }))));
 }
 
-/* Erros de um caminho: o dele e, se pedido, os de dentro dele (path + "."). */
+/* Errors of a path: its error and, if requested, those in it (path + "."). */
 function errorsAt(dotted, nested) {
   const found = Object.entries(cfgState.errors).filter(([field]) =>
     field === dotted || (nested && field.startsWith(`${dotted}.`)));
@@ -315,7 +315,7 @@ function errorLines(found, dotted) {
 function renderGroup(spec, path) {
   const box = el("div", { class: "cfg-group" });
   const dotted = path.join(".");
-  box.append(...errorLines(errorsAt(dotted, false), dotted));  // erro do grupo inteiro
+  box.append(...errorLines(errorsAt(dotted, false), dotted));  // error of the full group
   const required = new Set(spec.required || []);
   for (const [key, child] of Object.entries(spec.properties || {})) {
     const [inner] = cfgUnwrap(child);
@@ -336,13 +336,13 @@ function renderField(rawSpec, path, required) {
   const dotted = path.join(".");
   const stored = cfgGet(cfgState.values, path);
   const fallback = cfgDefault(spec, path);
-  const found = errorsAt(dotted, true);  // o do campo e os de dentro dele (tools.<id>.path)
+  const found = errorsAt(dotted, true);  // of the field and those in it (tools.<id>.path)
   const error = found.length > 0;
   const draft = Object.prototype.hasOwnProperty.call(cfgState.drafts, dotted);
   const control = renderControl(spec, path, id, stored, fallback, nullable);
   const reset = (stored !== undefined || draft) && !required
-    ? el("button", { type: "button", class: "btn-chip", title: "Voltar ao padrão",
-                     "aria-label": `Voltar ${dotted} ao padrão`,
+    ? el("button", { type: "button", class: "btn-chip", title: "Go back to the default",
+                     "aria-label": `Set ${dotted} to the default`,
                      onclick: () => {
                        cfgSet(cfgState.values, path, undefined);
                        delete cfgState.drafts[dotted];
@@ -359,8 +359,8 @@ function renderField(rawSpec, path, required) {
     rawSpec.description || spec.description
       ? el("div", { class: "cfg-help", text: rawSpec.description || spec.description }) : null,
     el("div", { class: "cfg-default", text: stored === undefined
-      ? (required ? "obrigatório" : `padrão: ${cfgShow(fallback)}`)
-      : `padrão: ${cfgShow(spec.default)}` }),
+      ? (required ? "required" : `default: ${cfgShow(fallback)}`)
+      : `default: ${cfgShow(spec.default)}` }),
     ...errorLines(found, dotted));
 }
 
@@ -368,13 +368,13 @@ function isPathSpec(spec) {
   return spec.format === "path";
 }
 
-// Redesenha depois que o foco já foi para o próximo campo (Tab, clique) e o devolve a
-// ele: redesenhar no "change" trocava o campo de destino e o foco caía no topo da página.
+// Draw again after the focus moved to the next field (Tab, click), then give it back to
+// that field: a drawing in "change" replaced the field, and the focus went to the page top.
 const FOCUSABLE = "#settings-body input, #settings-body select, #settings-body textarea, #settings-body button";
 
 function renderKeepingFocus() {
   setTimeout(() => {
-    // A posição do foco entre os controles (o botão do seletor não tem id).
+    // The position of the focus in the controls (the button of the picker has no ID).
     const at = [...document.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement);
     renderSettings();
     const again = at >= 0 ? document.querySelectorAll(FOCUSABLE)[at] : null;
@@ -396,11 +396,11 @@ function renderControl(spec, path, id, stored, fallback, nullable) {
     const box = el("input", { id, type: "checkbox", class: "cfg-switch" });
     box.checked = stored !== undefined ? Boolean(stored) : Boolean(fallback);
     box.addEventListener("change", () => set(box.checked));
-    return el("label", { class: "checkbox-label" }, box, box.checked ? "ligado" : "desligado");
+    return el("label", { class: "checkbox-label" }, box, box.checked ? "on" : "off");
   }
   if (choices) {
     const sel = el("select", { id, class: "cfg-input" },
-      ...(nullable ? [el("option", { value: "", text: "(vazio)" })] : []),
+      ...(nullable ? [el("option", { value: "", text: "(empty)" })] : []),
       ...choices.map((c) => el("option", { value: c, text: c })));
     sel.value = stored !== undefined ? (stored ?? "") : (fallback ?? "");
     sel.addEventListener("change", () => set(sel.value === "" ? null : sel.value));
@@ -427,12 +427,12 @@ function renderControl(spec, path, id, stored, fallback, nullable) {
       const items = area.value.split("\n").map((x) => x.trim()).filter(Boolean);
       set(area.value.trim() === "" ? undefined : items);
     });
-    return el("div", {}, area, el("div", { class: "cfg-hint", text: "Um item por linha." }));
+    return el("div", {}, area, el("div", { class: "cfg-hint", text: "One item on each line." }));
   }
   if (spec.type === "object" || spec.type === "array") {
     const area = el("textarea", { id, class: "cfg-input cfg-json mono", rows: 4,
                                   placeholder: JSON.stringify(fallback ?? {}, null, 1) });
-    // O rascunho que ainda não é JSON válido continua na tela a cada redesenho.
+    // The draft that is not valid JSON yet stays on the screen after each drawing.
     if (Object.prototype.hasOwnProperty.call(cfgState.drafts, dotted)) area.value = cfgState.drafts[dotted];
     else if (stored !== undefined) area.value = JSON.stringify(stored, null, 1);
     area.addEventListener("change", () => {
@@ -440,13 +440,13 @@ function renderControl(spec, path, id, stored, fallback, nullable) {
       let parsed;
       try { parsed = JSON.parse(area.value); } catch {
         cfgState.drafts[dotted] = area.value;
-        cfgState.errors[dotted] = "JSON inválido";
+        cfgState.errors[dotted] = "this JSON is not valid";
         renderKeepingFocus();
         return;
       }
       set(parsed);
     });
-    return el("div", {}, area, el("div", { class: "cfg-hint", text: "Em JSON." }));
+    return el("div", {}, area, el("div", { class: "cfg-hint", text: "In JSON." }));
   }
   const input = el("input", { id, type: "text", class: "cfg-input mono", placeholder: cfgShow(fallback),
                               spellcheck: "false" });
@@ -457,15 +457,15 @@ function renderControl(spec, path, id, stored, fallback, nullable) {
   });
   if (!isPathSpec(spec)) return input;
   const kind = spec.kind === "file" ? "file" : "dir";
-  const noun = kind === "file" ? "arquivo" : "pasta";
+  const noun = kind === "file" ? "file" : "folder";
   return el("div", { class: "cfg-path" }, input,
-    el("button", { type: "button", class: "btn-chip", title: `Escolher ${noun}`,
-                   "aria-label": `Escolher ${noun} para ${path.join(".")}`,
+    el("button", { type: "button", class: "btn-chip", title: `Select a ${noun}`,
+                   "aria-label": `Select a ${noun} for ${path.join(".")}`,
                    onclick: () => openPicker(path, input.value || (typeof fallback === "string" ? fallback : ""), null, kind) },
        icon(kind === "file" ? "file" : "folder")));
 }
 
-/* ── histórico ──────────────────────────────────────────────────── */
+/* ── history ────────────────────────────────────────────────────── */
 
 function flatten(obj, prefix = "", out = {}) {
   for (const [k, v] of Object.entries(obj || {})) {
@@ -478,12 +478,12 @@ function flatten(obj, prefix = "", out = {}) {
 
 async function renderHistory(body) {
   body.append(el("p", { class: "cfg-intro",
-    text: "Cada gravação é uma versão. Restaurar grava os valores antigos como uma versão nova." }));
+    text: "Each save makes a version. A restore saves the old values as a new version." }));
   const list = el("ol", { class: "cfg-history" });
   body.append(list);
   let data;
   try { data = await api("/api/settings/history"); } catch (e) { toast(e.message, true); return; }
-  if (!data.revisions.length) list.append(el("li", { class: "muted", text: "Nenhuma versão gravada." }));
+  if (!data.revisions.length) list.append(el("li", { class: "muted", text: "There are no saved versions." }));
   for (const r of data.revisions) {
     const changes = el("div", { class: "cfg-changes hidden" });
     const current = r.revision === cfgState.revision;
@@ -494,11 +494,11 @@ async function renderHistory(body) {
         el("span", { class: "muted", text: r.source }),
         el("span", { class: "title-actions" },
           el("button", { type: "button", class: "btn-chip", onclick: () => showChanges(r.revision, changes) },
-             "o que muda"),
-          current ? el("span", { class: "tag", text: "atual" })
+             "show changes"),
+          current ? el("span", { class: "tag", text: "current" })
             : el("button", { type: "button", class: "btn-chip cfg-rev-restore", disabled: cfgState.restoring,
                              onclick: () => restoreRevision(r.revision) },
-                 "restaurar"))),
+                 "restore"))),
       changes);
     list.append(item);
   }
@@ -513,25 +513,25 @@ async function showChanges(revision, box) {
   box.replaceChildren();
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== "schema_version").sort();
   const diff = keys.filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
-  if (!diff.length) box.append(el("div", { class: "muted", text: "Igual à versão atual." }));
+  if (!diff.length) box.append(el("div", { class: "muted", text: "The same as the current version." }));
   for (const k of diff) {
     box.append(el("div", { class: "cfg-diff mono" },
       el("span", { text: k }), " ",
       el("span", { class: "cfg-diff-old", text: cfgShow(a[k]) }), " → ",
       el("span", { class: "cfg-diff-new", text: cfgShow(b[k]) })));
   }
-  box.prepend(el("div", { class: "cfg-hint", text: `Versão ${revision} → versão atual:` }));
+  box.prepend(el("div", { class: "cfg-hint", text: `Version ${revision} → current version:` }));
   box.classList.remove("hidden");
 }
 
 async function restoreRevision(revision) {
-  if (cfgState.restoring) return;  // clique duplo: uma versão nova só
-  if (cfgDirty() && !window.confirm("Há mudanças não gravadas. Descartar e restaurar?")) return;
+  if (cfgState.restoring) return;  // double click: one new version only
+  if (cfgDirty() && !window.confirm("Some changes are not saved. Discard them and restore?")) return;
   cfgState.restoring = true;
   for (const b of document.querySelectorAll(".cfg-rev-restore")) b.disabled = true;
   try {
     const r = await api("/api/settings/restore", { method: "POST", body: { revision } });
-    toast(`Versão ${revision} restaurada como versão ${r.revision}.`);
+    toast(`Version ${revision} is restored as version ${r.revision}.`);
     await afterNewVersion();
   } catch (e) {
     toast(e.message, true);
@@ -541,20 +541,20 @@ async function restoreRevision(revision) {
   }
 }
 
-/* ── seletor de pasta ───────────────────────────────────────────── */
+/* ── folder picker ──────────────────────────────────────────────── */
 
 async function openPicker(path, start, onChoose = null, kind = "dir") {
   rememberOpener("picker");
   cfgState.picker = { path, current: "", onChoose, kind };
   const file = kind === "file";
-  $("#picker-title").textContent = file ? "Escolher arquivo" : "Escolher pasta";
-  $("#btn-picker-choose").classList.toggle("hidden", file);  // arquivo: escolhe-se clicando nele
+  $("#picker-title").textContent = file ? "Select a file" : "Select a folder";
+  $("#btn-picker-choose").classList.toggle("hidden", file);  // a file: the click on it selects it
   $("#btn-picker-mkdir").classList.toggle("hidden", file);
   $("#picker-overlay").classList.remove("hidden");
   $("#picker-goto").value = "";
   $("#picker-goto").focus();
   loadShortcuts();
-  // Num campo de arquivo, o valor atual é o arquivo: abre na pasta dele.
+  // In a file field, the current value is the file: open its folder.
   const from = file && start ? start.replace(/\/[^/]*$/, "") || "/" : start;
   await browsePicker(from && from.startsWith("/") ? from : "");
 }
@@ -574,8 +574,8 @@ async function loadShortcuts() {
   } catch { box.replaceChildren(); }
 }
 
-// Só a resposta do pedido mais recente vale: a listagem da home (ao abrir) pode chegar
-// depois da pasta que o usuário digitou e trocaria a tela por uma pasta velha.
+// Only the answer to the newest request applies: the list of the home folder can arrive
+// after the folder that the user typed, and would show an old folder.
 let pickerRequest = 0;
 
 async function browsePicker(target) {
@@ -584,7 +584,7 @@ async function browsePicker(target) {
   const hidden = $("#picker-hidden").checked;
   const mine = ++pickerRequest;
   const typed = $("#picker-goto").value;
-  // Até a lista chegar, "Nova pasta" e "Escolher" valeriam para a pasta anterior.
+  // Before the list arrives, "New folder" and "Select" would apply to the last folder.
   const buttons = [$("#btn-picker-mkdir"), $("#btn-picker-choose")];
   const focused = buttons.find((b) => b === document.activeElement);
   buttons.forEach((b) => { b.disabled = true; });
@@ -598,7 +598,7 @@ async function browsePicker(target) {
     data = await api(`/api/fs/dirs?path=${encodeURIComponent(target)}&files=${file}&hidden=${hidden}`);
   } catch (e) {
     if (mine !== pickerRequest) return;
-    if (target) { toast(`${e.message} Mostrando a home.`, true); return browsePicker(""); }
+    if (target) { toast(`${e.message} This is the home folder.`, true); return browsePicker(""); }
     toast(e.message, true);
     ready();
     return;
@@ -607,7 +607,7 @@ async function browsePicker(target) {
   if (mine !== pickerRequest || cfgState.picker !== picker) return;
   picker.current = data.path;
   $("#picker-path").textContent = data.path;
-  // Digitou enquanto a lista vinha: o caminho digitado fica (o Enter iria para outra pasta).
+  // The user typed before the list arrived: keep the typed path (Enter would open a different one).
   if ($("#picker-goto").value === typed) $("#picker-goto").value = data.path;
   const join = (name) => (data.path.endsWith("/") ? `${data.path}${name}` : `${data.path}/${name}`);
   const list = $("#picker-list");
@@ -621,13 +621,13 @@ async function browsePicker(target) {
   for (const name of data.files || []) {
     list.append(el("li", {}, el("button", { type: "button", class: "picker-dir picker-file", onclick: () => { picker.current = join(name); choosePicker(); } }, icon("file"), ` ${name}`)));
   }
-  if (!data.dirs.length && !(data.files || []).length) list.append(el("li", { class: "muted", text: file ? "Nada aqui." : "Sem subpastas." }));
+  if (!data.dirs.length && !(data.files || []).length) list.append(el("li", { class: "muted", text: file ? "Nothing here." : "There are no subfolders." }));
 }
 
 async function makeFolder() {
   const picker = cfgState.picker;
   if (!picker) return;
-  const name = window.prompt("Nome da pasta nova:");
+  const name = window.prompt("Name of the new folder:");
   if (!name) return;
   try {
     const made = await api("/api/fs/mkdir", { method: "POST", body: { parent: picker.current, name } });
@@ -639,11 +639,11 @@ function choosePicker() {
   if (!cfgState.picker) return;
   const { path, current, onChoose } = cfgState.picker;
   closePicker();
-  if (onChoose) { onChoose(current); return; }  // outro uso do seletor (varredura do catálogo)
+  if (onChoose) { onChoose(current); return; }  // a different use of the picker (scan of the catalog)
   cfgSet(cfgState.values, path, current);
   delete cfgState.errors[path.join(".")];
   renderSettings();
-  const input = document.getElementById(`cfg-${path.join("-")}`);  // o botão da pasta foi redesenhado
+  const input = document.getElementById(`cfg-${path.join("-")}`);  // the button of the folder is a new element
   if (input) input.focus();
 }
 

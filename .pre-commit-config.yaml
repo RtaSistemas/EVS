@@ -1,6 +1,6 @@
 repos:
   # ---------------------------------------------------------------------------
-  # Ruff — linter + formatter (substitui flake8 + isort + black)
+  # Ruff — linter + formatter (replaces flake8 + isort + black)
   # ---------------------------------------------------------------------------
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.4.5
@@ -38,12 +38,12 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
-      - id: debug-statements          # detecta breakpoint() / pdb esquecidos
+      - id: debug-statements          # finds a forgotten breakpoint() / pdb
       - id: no-commit-to-branch
-        args: [--branch, main]        # protege main de commits diretos
+        args: [--branch, main]        # protects main from direct commits
 
   # ---------------------------------------------------------------------------
-  # Segurança
+  # Security
   # ---------------------------------------------------------------------------
   - repo: https://github.com/PyCQA/bandit
     rev: 1.7.8

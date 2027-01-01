@@ -1,9 +1,9 @@
 """
-`emupipeline trash …` — ver, restaurar e apagar os originais guardados (WO-001 T2, WO-004).
+`emupipeline trash …` — see, restore, and delete the kept files (WO-001 T2, WO-004).
 
     emupipeline trash list
     emupipeline trash restore <run_id> [--dry-run] [--replace-existing]
-    emupipeline trash purge --older-than <dias> [--dry-run]
+    emupipeline trash purge --older-than <days> [--dry-run]
 """
 
 from __future__ import annotations
@@ -16,35 +16,37 @@ from emupipeline.core.progress import human_size, printable
 
 
 def _say(line: str = "", *, err: bool = False) -> None:
-    """Imprime uma linha; nome de arquivo que não é UTF-8 sai escapado (\\xe9)."""
+    """Print a line; a file name that is not UTF-8 is escaped (\\xe9)."""
     print(printable(line), file=sys.stderr if err else sys.stdout)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser de `emupipeline trash`."""
+    """Parser of `emupipeline trash`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline trash",
         description=(
-            "Arquivos que os steps descartaram ficam em .emupipeline-original, na pasta de "
-            "cada arquivo, até você apagá-los (purge)."
+            "The files that the steps replace stay in .emupipeline-original, in the folder "
+            "of each file, until you delete them (purge)."
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("list", help="Lista as execuções que têm originais guardados")
+    sub.add_parser("list", help="List the runs that have kept files")
 
-    r = sub.add_parser("restore", help="Devolve os arquivos de uma execução")
-    r.add_argument("run_id", help="Id da execução (veja `emupipeline trash list`)")
-    r.add_argument("--dry-run", action="store_true", help="Só mostra o que faria")
+    r = sub.add_parser("restore", help="Put back the files of a run")
+    r.add_argument("run_id", help="ID of the run (see `emupipeline trash list`)")
+    r.add_argument("--dry-run", action="store_true", help="Only show what it would do")
     r.add_argument(
         "--replace-existing",
         action="store_true",
-        help="Se a origem já tem um arquivo, guarda esse arquivo como original e restaura",
+        help=(
+            "If there is a file at the original location, keep that file as a kept file and restore"
+        ),
     )
 
-    p = sub.add_parser("purge", help="Apaga de vez as execuções antigas")
-    p.add_argument("--older-than", type=float, required=True, metavar="DIAS")
-    p.add_argument("--dry-run", action="store_true", help="Só mostra o que apagaria")
+    p = sub.add_parser("purge", help="Permanently delete the old runs")
+    p.add_argument("--older-than", type=float, required=True, metavar="DAYS")
+    p.add_argument("--dry-run", action="store_true", help="Only show what it would delete")
     return parser
 
 
@@ -61,64 +63,71 @@ def _cmd_list(base: Path) -> int:
 
     runs = list_runs(base)
     if not runs:
-        _say("Nenhum original guardado.")
+        _say("There are no kept files.")
         return 0
     total = 0
-    _say(f"  {'EXECUÇÃO':<24} {'ARQUIVOS':>8} {'TAMANHO':>10}  PASTAS")
+    _say(f"  {'RUN':<24} {'FILES':>8} {'SIZE':>10}  FOLDERS")
     for r in runs:
         total += r.bytes
         dirs = ", ".join(str(d) for d in r.trash_dirs) or "—"
         _say(f"  {r.run_id:<24} {r.files:>8} {human_size(r.bytes):>10}  {dirs}")
         if r.permanent:
-            _say(f"  {'':<24} {r.permanent:>8} apagados de vez (não dá para restaurar)")
+            _say(f"  {'':<24} {r.permanent:>8} permanently deleted (they cannot be restored)")
         for d in r.missing_dirs:
-            _say(f"  {'':<24} {'':>8} {'':>10}  ⚠ não encontrada (disco desligado?): {d}")
+            _say(f"  {'':<24} {'':>8} {'':>10}  ⚠ not found (is the disk off?): {d}")
         if r.damaged_lines:
             _say(f"  {'':<24} {'':>8} {'':>10}  {_damaged(r.damaged_lines)}")
-    _say(f"\n  Total guardado: {human_size(total)}")
-    _say("  Esvaziar: emupipeline trash purge --older-than <dias>")
+    _say(f"\n  Total size of the kept files: {human_size(total)}")
+    _say("  To delete them: emupipeline trash purge --older-than <days>")
     return 0
 
 
 def _damaged(n: int) -> str:
-    return f"⚠ {n} linha(s) do registro estragada(s) (manifest.jsonl), pulada(s)"
+    return f"⚠ {n} damaged line(s) of the record (manifest.jsonl) skipped"
 
 
 def _cmd_restore(base: Path, args: argparse.Namespace) -> int:
     from emupipeline.core.trash import restore
 
     res = restore(base, args.run_id, dry_run=args.dry_run, replace_existing=args.replace_existing)
-    verb = "Restauraria" if args.dry_run else "Restaurado"
+    verb = "Would restore" if args.dry_run else "Restored"
     removed = (
-        "  – Removeria a saída da execução: {}"
+        "  – Would remove the output of the run: {}"
         if args.dry_run
-        else "  – Saída da execução guardada nos originais: {}"
+        else "  – Output of the run moved to the kept files: {}"
     )
     lines = (
         (res.removed_outputs, removed),
         (res.restored, f"  ✓ {verb}: {{}}"),
-        (res.replaced, "    (o arquivo atual foi guardado antes): {}"),
-        (res.conflicts, "  ✗ Já existe, não sobrescrevi: {}  (use --replace-existing)"),
-        (res.corrupt, "  ✗ O original guardado não confere com o registrado (SHA-256): {}"),
-        (res.permanent, "  – Apagado de vez, não dá para restaurar: {}"),
-        (res.already, "  – Já restaurado antes: {}"),
-        (res.superseded, "  – Versão intermediária, continua guardada (voltou a primeira): {}"),
+        (res.replaced, "    (the current file was kept first): {}"),
+        (
+            res.conflicts,
+            ("  ✗ A file exists there, it was not replaced: {}  (use --replace-existing)"),
+        ),
+        (res.corrupt, "  ✗ The kept file does not agree with the record (SHA-256): {}"),
+        (res.permanent, "  – Permanently deleted, it cannot be restored: {}"),
+        (res.already, "  – Restored before: {}"),
+        (
+            res.superseded,
+            ("  – Intermediate version, still a kept file (the first version was restored): {}"),
+        ),
     )
     for paths, template in lines:
         for path in paths:
             _say(template.format(path))
     for changed in res.changed_outputs:
         _say(
-            f"  ✗ {changed['output']} mudou depois da execução; não removi e "
-            f"{changed['source']} não voltou  (use --replace-existing: a saída é guardada)"
+            f"  ✗ {changed['output']} changed after the run; it was not removed and "
+            f"{changed['source']} was not restored  (use --replace-existing: the output goes "
+            "to the kept files)"
         )
     for failure in res.failed:
-        _say(f"  ✗ Não consegui restaurar: {failure['source']} — {failure['reason']}")
+        _say(f"  ✗ Cannot restore: {failure['source']} — {failure['reason']}")
     for d in res.missing_dirs:
-        _say(f"  ⚠ Lixeira não encontrada (disco desligado?): {d}")
+        _say(f"  ⚠ Cannot find the folder of kept files (is the disk off?): {d}")
     if res.damaged_lines:
         _say(f"  {_damaged(res.damaged_lines)}")
-    _say(f"\n  {len(res.restored)} arquivo(s) {'a restaurar' if args.dry_run else 'restaurados'}.")
+    _say(f"\n  {len(res.restored)} file(s) {'to restore' if args.dry_run else 'restored'}.")
     return 1 if (res.conflicts or res.corrupt or res.failed or res.changed_outputs) else 0
 
 
@@ -126,25 +135,25 @@ def _cmd_purge(base: Path, args: argparse.Namespace) -> int:
     from emupipeline.core.trash import purge
 
     runs = purge(base, older_than_days=args.older_than, dry_run=args.dry_run)
-    verb = "Apagaria" if args.dry_run else "Apagado"
+    verb = "Would delete" if args.dry_run else "Deleted"
     freed = 0
     gone = [r for r in runs if r.trash_dirs]
     for r in runs:
         for d in r.missing_dirs:
-            _say(f"  ⚠ {r.run_id}: não encontrada (disco desligado?), continua na lista: {d}")
+            _say(f"  ⚠ {r.run_id}: not found (is the disk off?), it stays in the list: {d}")
     for r in gone:
         freed += r.bytes
-        _say(f"  {verb}: {r.run_id}  ({r.files} arquivo(s), {human_size(r.bytes)})")
+        _say(f"  {verb}: {r.run_id}  ({r.files} file(s), {human_size(r.bytes)})")
     if not runs:
-        _say(f"  Nenhuma execução com mais de {args.older_than:g} dia(s).")
+        _say(f"  There are no runs older than {args.older_than:g} day(s).")
     elif gone:
-        what = "a liberar" if args.dry_run else "liberados"
+        what = "to make free" if args.dry_run else "made free"
         _say(f"\n  {human_size(freed)} {what}.")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline trash …`. Devolve o código de saída."""
+    """Run `emupipeline trash …`. Return the exit code."""
     from emupipeline.core.config import NotConfigured
     from emupipeline.core.config_schema import ConfigError
     from emupipeline.core.runlock import RunInProgress
@@ -160,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_restore(base, args)
         return _cmd_purge(base, args)
     except ConfigError as exc:
-        _say(f"✗ Configuração inválida.{exc.code}", err=True)
+        _say(f"✗ The configuration is not valid.{exc.code}", err=True)
         return 2
     except (NotConfigured, TrashError, StateError, RunInProgress) as exc:
         _say(f"✗ {exc}", err=True)

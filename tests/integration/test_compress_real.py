@@ -1,7 +1,7 @@
 """
-Compressão com as ferramentas reais (WO-001 T3b). Pulado se a ferramenta não existe.
+Compression with the real tools (WO-001 T3b). Skipped if the tool does not exist.
 
-No CI o job de integração instala chdman (mame-tools).
+In the CI, the integration job installs chdman (mame-tools).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def _iso(path: Path, sectors: int = 600) -> Path:
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman não instalado")
+@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman is not installed")
 def test_chd_round_trip_with_chdman_verify(config_factory, tmp_project: Path) -> None:
     config_factory({"compress": {"delete_original": True}})
     iso = _iso(tmp_project / "source" / "roms" / "ps2" / "game.iso")
@@ -40,7 +40,7 @@ def test_chd_round_trip_with_chdman_verify(config_factory, tmp_project: Path) ->
     chd = iso.with_suffix(".chd")
     assert rc.get_stats().get("compressed") == 1, rc.get_stats()
     assert chd.exists()
-    assert not iso.exists()  # foi para a lixeira só depois do chdman verify
+    assert not iso.exists()  # it went to the kept files only after the chdman verify
     assert not list(chd.parent.glob(".emupipeline-partial-*"))
 
     (run,) = list_runs(tmp_project)
@@ -49,14 +49,14 @@ def test_chd_round_trip_with_chdman_verify(config_factory, tmp_project: Path) ->
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman não instalado")
+@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman is not installed")
 def test_reverify_redoes_a_corrupt_chd(config_factory, tmp_project: Path) -> None:
     from emupipeline.core.context import run_overrides
 
     config_factory()
     iso = _iso(tmp_project / "source" / "roms" / "ps2" / "game.iso")
     chd = iso.with_suffix(".chd")
-    chd.write_bytes(b"MComprHD" + b"\0" * 500)  # CHD quebrado de uma execução antiga
+    chd.write_bytes(b"MComprHD" + b"\0" * 500)  # broken CHD of an old run
     from emupipeline.steps.step_compress import RomCompressor
 
     rc = RomCompressor(mode=ExecutionMode.NORMAL)
@@ -71,9 +71,9 @@ def test_reverify_redoes_a_corrupt_chd(config_factory, tmp_project: Path) -> Non
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("maxcso") is None, reason="maxcso não instalado")
+@pytest.mark.skipif(shutil.which("maxcso") is None, reason="maxcso is not installed")
 def test_zso_with_real_maxcso(config_factory, tmp_project: Path) -> None:
-    """psp_format: zso usava --zst, que o maxcso não aceita."""
+    """psp_format: zso used --zst, which maxcso does not accept."""
     config_factory({"compress": {"psp_format": "zso", "verify_level": "full"}})
     iso = _iso(tmp_project / "source" / "roms" / "psp" / "game.iso")
     from emupipeline.steps.step_compress import RomCompressor
@@ -86,7 +86,7 @@ def test_zso_with_real_maxcso(config_factory, tmp_project: Path) -> None:
 
 
 def _disc(path: Path, magic: bytes, at: int, size: int) -> Path:
-    """Imagem com o cabeçalho que o Dolphin reconhece (GameCube ou Wii); o resto é aleatório."""
+    """Image with the header that Dolphin recognizes (GameCube or Wii); the other bytes are random."""
     data = bytearray(os.urandom(size))
     data[:0x440] = bytes(0x440)
     data[:6] = b"GTST01"
@@ -97,10 +97,10 @@ def _disc(path: Path, magic: bytes, at: int, size: int) -> Path:
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool não instalado")
+@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool is not installed")
 @pytest.mark.parametrize("method", ["zstd", "bzip2", "lzma", "lzma2", "none"])
 def test_rvz_with_real_dolphin_tool(config_factory, tmp_project: Path, method: str) -> None:
-    """RVZ: a ISO só sai depois de conferida, volta igual, e o RVZ devolve a mesma ISO."""
+    """RVZ: the ISO goes out only after the check, comes back equal, and the RVZ gives the same ISO."""
     from emupipeline.core.exec import run
     from emupipeline.steps.step_compress import RomCompressor
 
@@ -130,14 +130,14 @@ _WII = b"\x5d\x1c\x9e\xa3"
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool não instalado")
+@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool is not installed")
 def test_wii_disc(config_factory, tmp_project: Path) -> None:
     from emupipeline.steps.step_compress import RomCompressor
 
     config_factory()
     iso = _disc(tmp_project / "source" / "roms" / "wii" / "game.iso", _WII, 0x18, 4 * 1024 * 1024)
     data = bytearray(iso.read_bytes())
-    data[0x40000:0x50000] = bytes(0x10000)  # tabela de partições vazia
+    data[0x40000:0x50000] = bytes(0x10000)  # empty partition table
     iso.write_bytes(data)
     rc = RomCompressor(mode=ExecutionMode.NORMAL)
     rc.run()
@@ -145,9 +145,9 @@ def test_wii_disc(config_factory, tmp_project: Path) -> None:
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool não instalado")
+@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool is not installed")
 def test_a_corrupt_rvz_is_caught(config_factory, tmp_project: Path) -> None:
-    """O `dolphin-tool verify` sai com 0 para este arquivo: a ISO sairia por um RVZ ruim."""
+    """`dolphin-tool verify` ends with 0 for this file: a bad RVZ would replace the ISO."""
     from emupipeline.core import verify
     from emupipeline.steps.step_compress import RomCompressor
 
@@ -164,7 +164,7 @@ def test_a_corrupt_rvz_is_caught(config_factory, tmp_project: Path) -> None:
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("maxcso") is None, reason="maxcso não instalado")
+@pytest.mark.skipif(shutil.which("maxcso") is None, reason="maxcso is not installed")
 @pytest.mark.parametrize("fmt", ["cso", "zso"])
 def test_psp_original_leaves_only_after_the_check(
     config_factory, tmp_project: Path, fmt: str
@@ -192,9 +192,9 @@ def test_psp_original_leaves_only_after_the_check(
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool não instalado")
+@pytest.mark.skipif(shutil.which("dolphin-tool") is None, reason="dolphin-tool is not installed")
 def test_dolphin_tool_does_not_crash(tmp_path: Path) -> None:
-    """As versões 0.2603.4 a 0.2606.2 caem (SIGSEGV), conforme a pasta de uso (-u)."""
+    """The versions 0.2603.4 to 0.2606.2 crash (SIGSEGV), depending on the user folder (-u)."""
     from emupipeline.core.exec import run
 
     iso = _disc(tmp_path / "g.iso", b"\xc2\x33\x9f\x3d", 0x1C, 4 * 1024 * 1024)
@@ -209,26 +209,26 @@ def test_dolphin_tool_does_not_crash(tmp_path: Path) -> None:
 
 
 def _raw_cd(sectors: int) -> bytes:
-    """Setores brutos (2352 bytes) de um CD de dados, modo 2."""
+    """Raw sectors (2352 bytes) of a data CD, mode 2."""
     sync = b"\0" + b"\xff" * 10 + b"\0"
     return b"".join(sync + bytes([0, 2, n % 75, 2]) + os.urandom(2336) for n in range(sectors))
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman não instalado")
+@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman is not installed")
 @pytest.mark.parametrize("sheet", [None, b"\xef\xbb\xbf"])
 def test_what_chdman_cannot_take_directly(config_factory, tmp_project: Path, sheet) -> None:
-    """Um .bin sem .cue trava o chdman; um CUE do Windows (BOM, maiúsculas) ele não lê."""
+    """A .bin without a .cue hangs chdman; it does not read a CUE of Windows (BOM, uppercase)."""
     import subprocess
 
     config_factory({"compress": {"timeout_min": 1}})
     folder = tmp_project / "source" / "roms" / "psx"
     folder.mkdir(parents=True)
     data = _raw_cd(600)
-    (folder / "jogo.bin").write_bytes(data)
+    (folder / "game.bin").write_bytes(data)
     if sheet is not None:
-        lines = b'FILE "JOGO.BIN" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n'
-        (folder / "jogo.cue").write_bytes(sheet + lines)
+        lines = b'FILE "GAME.BIN" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n'
+        (folder / "game.cue").write_bytes(sheet + lines)
     from emupipeline.steps.step_compress import RomCompressor
 
     rc = RomCompressor(mode=ExecutionMode.NORMAL)
@@ -241,7 +241,7 @@ def test_what_chdman_cannot_take_directly(config_factory, tmp_project: Path, she
             shutil.which("chdman") or "",
             "extractcd",
             "-i",
-            folder / "jogo.chd",
+            folder / "game.chd",
             "-o",
             cue,
             "-ob",
@@ -254,7 +254,7 @@ def test_what_chdman_cannot_take_directly(config_factory, tmp_project: Path, she
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman não instalado")
+@pytest.mark.skipif(shutil.which("chdman") is None, reason="chdman is not installed")
 @pytest.mark.parametrize("codec", ["zstd", "chdman"])
 def test_psp_as_chd(config_factory, tmp_project: Path, codec: str) -> None:
     from emupipeline.core import verify
@@ -267,6 +267,8 @@ def test_psp_as_chd(config_factory, tmp_project: Path, codec: str) -> None:
     rc.run()
     assert rc.get_stats().get("compressed") == 1, rc.get_stats()
     chd = iso.with_suffix(".chd")
-    assert verify.chd(chd, iso) == verify.Verified("mesmo disco que a origem (SHA-1)")
-    other = _iso(tmp_project / "outro.iso")
-    assert verify.chd(chd, other) == verify.Failed("o disco no CHD é diferente da origem")
+    assert verify.chd(chd, iso) == verify.Verified("same disc as the source (SHA-1)")
+    other = _iso(tmp_project / "other.iso")
+    assert verify.chd(chd, other) == verify.Failed(
+        "the disc in the CHD is different from the source"
+    )

@@ -1,4 +1,4 @@
-"""Testes para emupipeline.tools.sources (rede simulada)."""
+"""Tests for emupipeline.tools.sources (simulated network)."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ class TestGithub:
     def test_no_matching_asset(self) -> None:
         with (
             patch.object(src_mod, "fetch_json", return_value=[_gh_release("v1", ["x.exe"])]),
-            pytest.raises(SourceError, match="Nenhum arquivo"),
+            pytest.raises(SourceError, match="There is no file"),
         ):
             latest_release(get_tool("7zip"))
 
@@ -113,18 +113,18 @@ class TestNpmAndHtml:
     def test_npm_incomplete(self) -> None:
         with (
             patch.object(src_mod, "fetch_json", return_value={"version": "1"}),
-            pytest.raises(SourceError, match="incompletos"),
+            pytest.raises(SourceError, match="not complete"),
         ):
             latest_release(get_tool("maxcso"))
 
     def test_tool_without_source(self) -> None:
-        with pytest.raises(SourceError, match="sistema"):
+        with pytest.raises(SourceError, match="system"):
             latest_release(get_tool("wine"))
 
 
 class TestHelpers:
     def test_checksum_from_list(self) -> None:
-        text = f"{'A' * 64}  a.tar.xz\n{'b' * 64} *b.zip\nlixo\n"
+        text = f"{'A' * 64}  a.tar.xz\n{'b' * 64} *b.zip\njunk\n"
         assert checksum_from_list(text, "a.tar.xz") == "a" * 64
         assert checksum_from_list(text, "b.zip") == "b" * 64
         assert checksum_from_list(text, "c") is None
@@ -136,12 +136,12 @@ class TestHelpers:
     def test_fetch_errors_become_source_errors(self) -> None:
         with (
             patch.object(src_mod, "_urlopen", side_effect=OSError("x")),
-            pytest.raises(SourceError, match="Falha ao acessar"),
+            pytest.raises(SourceError, match="Cannot get"),
         ):
             src_mod.fetch_text("https://example.org")
         with (
             patch.object(src_mod, "fetch_text", return_value="{nope"),
-            pytest.raises(SourceError, match="inválida"),
+            pytest.raises(SourceError, match="is not valid"),
         ):
             src_mod.fetch_json("https://example.org")
 
@@ -157,7 +157,7 @@ class TestHelpers:
 
 
 class _Body:
-    """Resposta HTTP simulada para urlopen (`with`, headers, read em pedaços)."""
+    """Simulated HTTP answer for urlopen (`with`, headers, read in pieces)."""
 
     def __init__(self, data: bytes, length: bool = True) -> None:
         import io
@@ -176,12 +176,12 @@ class _Body:
 
 
 class TestDownloadFile:
-    """Um só lugar para baixar um arquivo (ferramentas e DATs): D14."""
+    """One place only to download a file (tools and DATs): D14."""
 
     def test_writes_the_file_atomically(self, tmp_path: Path) -> None:
         dest = tmp_path / "sub" / "a.bin"
         with patch.object(src_mod, "_urlopen", return_value=_Body(b"x" * 1000)):
-            assert src_mod.download_file("https://exemplo/a.bin", dest) == dest
+            assert src_mod.download_file("https://example/a.bin", dest) == dest
         assert dest.read_bytes() == b"x" * 1000
         assert not dest.with_name("a.bin.part").exists()
 
@@ -189,7 +189,7 @@ class TestDownloadFile:
         seen: list[tuple[int, int]] = []
         with patch.object(src_mod, "_urlopen", return_value=_Body(b"y" * 600_000)):
             src_mod.download_file(
-                "https://exemplo/a", tmp_path / "a", on_progress=lambda d, t: seen.append((d, t))
+                "https://example/a", tmp_path / "a", on_progress=lambda d, t: seen.append((d, t))
             )
         assert seen[-1] == (600_000, 600_000)
 
@@ -198,7 +198,7 @@ class TestDownloadFile:
         body = _Body(b"z" * 10, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
             src_mod.download_file(
-                "https://exemplo/a",
+                "https://example/a",
                 tmp_path / "a",
                 size_hint=99,
                 on_progress=lambda d, t: seen.append((d, t)),
@@ -208,31 +208,32 @@ class TestDownloadFile:
     def test_failure_leaves_nothing_and_says_why(self, tmp_path: Path) -> None:
         dest = tmp_path / "a.bin"
         with (
-            patch.object(src_mod, "_urlopen", side_effect=OSError("rede caiu")),
+            patch.object(src_mod, "_urlopen", side_effect=OSError("network down")),
             pytest.raises(
-                SourceError, match="Falha no download de https://exemplo/a.bin: rede caiu"
+                SourceError, match="The download of https://example/a.bin failed: network down"
             ),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert not dest.exists() and not dest.with_name("a.bin.part").exists()
 
     def test_a_cut_connection_removes_the_partial_file(self, tmp_path: Path) -> None:
         class Cut(_Body):
             def read(self, n: int = -1) -> bytes:
                 if self._io.tell() > 0:
-                    raise OSError("conexão cortada")
+                    raise OSError("connection cut")
                 return super().read(10)
 
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=Cut(b"q" * 100)),
-            pytest.raises(SourceError, match="conexão cortada"),
+            pytest.raises(SourceError, match="connection cut"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_a_server_that_sends_more_than_it_said_is_cut(self, tmp_path: Path) -> None:
-        """Content-Length diz 1 MB e o servidor manda sem parar: o disco não enche."""
+        """Content-Length tells 1 MB and the server sends without end: the disk does not become
+        full."""
 
         class Endless(_Body):
             def read(self, n: int = -1) -> bytes:
@@ -243,25 +244,25 @@ class TestDownloadFile:
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=body),
-            pytest.raises(SourceError, match="maior que o anunciado"),
+            pytest.raises(SourceError, match="larger than its announced size"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_a_little_over_the_hint_is_fine(self, tmp_path: Path) -> None:
-        """size_hint é estimativa (versão nova pode ser um pouco maior)."""
+        """size_hint is an estimate (a new version can be a little larger)."""
         body = _Body(b"z" * 1000, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
-            src_mod.download_file("https://exemplo/a", tmp_path / "a", size_hint=900)
+            src_mod.download_file("https://example/a", tmp_path / "a", size_hint=900)
         assert (tmp_path / "a").stat().st_size == 1000
 
     def test_only_https(self, tmp_path: Path) -> None:
-        with pytest.raises(SourceError, match="Só HTTPS"):
-            src_mod.download_file("http://exemplo/a", tmp_path / "a")
+        with pytest.raises(SourceError, match="Only HTTPS"):
+            src_mod.download_file("http://example/a", tmp_path / "a")
 
 
 class TestLatestAsset:
-    """Achar o arquivo de uma release do GitHub: ferramentas e DATs usam o mesmo código."""
+    """Find the file of a GitHub release: tools and DATs use the same code."""
 
     def _patch(self, releases: Any) -> Any:
         return patch.object(src_mod, "fetch_json", return_value=releases)
@@ -279,8 +280,10 @@ class TestLatestAsset:
         import re
 
         with patch.object(src_mod, "fetch_json", return_value=[]) as fetch:
-            src_mod.latest_asset("dono/repo", re.compile("x"))
-        fetch.assert_called_once_with("https://api.github.com/repos/dono/repo/releases?per_page=10")
+            src_mod.latest_asset("owner/repo", re.compile("x"))
+        fetch.assert_called_once_with(
+            "https://api.github.com/repos/owner/repo/releases?per_page=10"
+        )
 
     def test_drafts_and_prereleases_are_skipped(self) -> None:
         import re
@@ -303,19 +306,19 @@ class TestLatestAsset:
     def test_unexpected_answer(self) -> None:
         import re
 
-        with self._patch({"message": "limite"}), pytest.raises(SourceError, match="o/r"):
+        with self._patch({"message": "limit"}), pytest.raises(SourceError, match="o/r"):
             src_mod.latest_asset("o/r", re.compile("x"))
 
 
-_REAL_URLOPEN = src_mod.urllib.request.urlopen  # antes do guarda de rede do conftest
+_REAL_URLOPEN = src_mod.urllib.request.urlopen  # before the network guard of the conftest
 _REAL_OPENER_OPEN = src_mod.urllib.request.OpenerDirector.open
 
 
 class _FakeNet:
-    """Rede simulada dentro do urllib: as rotas respondem, o resto do urllib é o real.
+    """Simulated network in urllib: the routes answer, the rest of urllib is real.
 
-    Cada rota é (código, cabeçalhos, corpo). `seen` guarda (url, Authorization) de
-    cada pedido que chegou à "rede".
+    Each route is (code, headers, body). `seen` keeps (url, Authorization) of each request that got
+    to the "network".
     """
 
     def __init__(self, routes: dict[str, tuple[int, dict[str, str], bytes]]) -> None:
@@ -334,7 +337,7 @@ class _FakeNet:
             for k, v in headers.items():
                 msg[k] = v
             resp = urllib.response.addinfourl(io.BytesIO(body), msg, req.full_url, code)
-            resp.msg = "Found" if code != 200 else "OK"  # type: ignore[attr-defined]  # — o urllib lê .msg
+            resp.msg = "Found" if code != 200 else "OK"  # type: ignore[attr-defined]  # — urllib reads .msg
             return resp
 
         class FakeHTTPS(urllib.request.HTTPSHandler):
@@ -364,7 +367,7 @@ class _FakeNet:
 
 
 class TestRedirects:
-    """Redirecionamento só para HTTPS; o token não vai para outro endereço (D14)."""
+    """A redirect only to HTTPS; the token does not go to a different address (D14)."""
 
     API = "https://api.github.com/repos/x/y/releases"
 
@@ -373,7 +376,7 @@ class TestRedirects:
         net.install(monkeypatch)
         with pytest.raises(SourceError, match="HTTPS"):
             src_mod.fetch_text(self.API)
-        assert [url for url, _ in net.seen] == [self.API]  # o http nunca foi pedido
+        assert [url for url, _ in net.seen] == [self.API]  # the http was never requested
 
     def test_a_download_redirected_to_ftp_leaves_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -384,7 +387,7 @@ class TestRedirects:
         with pytest.raises(SourceError, match="HTTPS"):
             src_mod.download_file(url, tmp_path / "x.tgz")
         assert list(tmp_path.iterdir()) == []
-        assert [u for u, _ in net.seen] == [url]  # o ftp nunca foi pedido
+        assert [u for u, _ in net.seen] == [url]  # the ftp was never requested
 
     def test_the_token_is_not_sent_to_another_host(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GITHUB_TOKEN", "t0k")
@@ -414,7 +417,7 @@ class TestRedirects:
 
 
 class TestIncompleteDownloads:
-    """Corpo menor que o anunciado, conexão cortada no meio, Ctrl-C: nada fica pela metade."""
+    """Body smaller than announced, connection cut in the middle, Ctrl-C: nothing stays half done."""
 
     def test_a_short_body_with_a_known_length_is_an_error(self, tmp_path: Path) -> None:
         body = _Body(b"x" * 500)
@@ -422,16 +425,16 @@ class TestIncompleteDownloads:
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=body),
-            pytest.raises(SourceError, match="incompleto: 500 de 1000 bytes"),
+            pytest.raises(SourceError, match="not complete: 500 of 1000 bytes"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_a_short_body_against_the_hint_alone_is_fine(self, tmp_path: Path) -> None:
-        """size_hint é estimativa: só o Content-Length do servidor é exigido."""
+        """size_hint is an estimate: only the Content-Length of the server is enforced."""
         body = _Body(b"x" * 500, length=False)
         with patch.object(src_mod, "_urlopen", return_value=body):
-            src_mod.download_file("https://exemplo/a", tmp_path / "a", size_hint=1000)
+            src_mod.download_file("https://example/a", tmp_path / "a", size_hint=1000)
         assert (tmp_path / "a").stat().st_size == 500
 
     def test_a_cut_chunked_response_is_a_source_error(self, tmp_path: Path) -> None:
@@ -446,9 +449,9 @@ class TestIncompleteDownloads:
         dest = tmp_path / "a.bin"
         with (
             patch.object(src_mod, "_urlopen", return_value=Cut(b"q" * 100, False)),
-            pytest.raises(SourceError, match="Falha no download"),
+            pytest.raises(SourceError, match="The download of"),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []
 
     def test_ctrl_c_removes_the_partial_file(self, tmp_path: Path) -> None:
@@ -463,5 +466,5 @@ class TestIncompleteDownloads:
             patch.object(src_mod, "_urlopen", return_value=Interrupted(b"q" * 100)),
             pytest.raises(KeyboardInterrupt),
         ):
-            src_mod.download_file("https://exemplo/a.bin", dest)
+            src_mod.download_file("https://example/a.bin", dest)
         assert list(tmp_path.iterdir()) == []

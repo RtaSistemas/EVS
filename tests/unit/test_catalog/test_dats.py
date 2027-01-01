@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.dats."""
+"""Tests for emupipeline.catalog.dats."""
 
 from __future__ import annotations
 

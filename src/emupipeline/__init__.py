@@ -1,14 +1,14 @@
-"""EmuPipeline v5 — Pipeline modular para organização de bibliotecas de emulação."""
+"""EmuPipeline v5 — modular pipeline to organize emulation libraries."""
 
 from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
-# A versão existe só no pyproject.toml. O binário (PyInstaller) leva os metadados
-# com --copy-metadata emupipeline; sem eles, cai no valor abaixo.
+# The version is only in pyproject.toml. The binary (PyInstaller) has the metadata with
+# --copy-metadata emupipeline; without them, the value below is used.
 try:
     __version__ = version("emupipeline")
-except PackageNotFoundError:  # pragma: no cover — só fora de uma instalação
+except PackageNotFoundError:  # pragma: no cover — only outside an installation
     __version__ = "0+unknown"
 
 __author__ = "EmuPipeline Contributors"

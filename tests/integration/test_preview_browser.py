@@ -1,6 +1,6 @@
 """
-Prévia de preset num navegador de verdade (EVS-WO-003 T11), com o ImageMagick real.
-Precisa de Node + playwright (Chromium); sem eles, é pulado.
+Preview of a preset in a real browser (EVS-WO-003 T11), with the real ImageMagick.
+It needs Node + playwright (Chromium); without them, it is skipped.
 """
 
 from __future__ import annotations
@@ -32,11 +32,11 @@ def test_preview_shows_before_and_after(config_factory: Any, tmp_project: Path) 
     imgs.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURES / "valid.png", imgs / "sf2.png")
     port = _free_port()
-    server = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
+    server = subprocess.Popen(  # noqa: S603 — arguments in a list, no shell
         [sys.executable, "-m", "emupipeline", "--web", "--no-browser", "--port", str(port)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        env=dict(os.environ),  # EMUPIPELINE_SETTINGS: o banco do teste
+        env=dict(os.environ),  # EMUPIPELINE_SETTINGS: the database of the test
     )
     try:
         deadline = time.monotonic() + 30
@@ -45,7 +45,7 @@ def test_preview_shows_before_and_after(config_factory: Any, tmp_project: Path) 
                 if s.connect_ex(("127.0.0.1", port)) == 0:
                     break
             time.sleep(0.2)
-        result = subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
+        result = subprocess.run(  # noqa: S603 — arguments in a list, no shell
             [shutil.which("node") or "node", str(SCRIPT), f"http://127.0.0.1:{port}/"],
             capture_output=True,
             text=True,

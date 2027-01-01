@@ -1,4 +1,4 @@
-"""core/run_context.py: o contexto de uma execução (EVS-WO-001 T13, EVS-WO-003 T15)."""
+"""core/run_context.py: the context of a run (EVS-WO-001 T13, EVS-WO-003 T15)."""
 
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ class TestSection:
         ctx = RunContext.from_current_config("r1", app=config_factory())
         assert ctx.section("paths") is ctx.config.paths
         assert ctx.section("global") is ctx.config.global_
-        assert ctx.section("nao_existe") is None
+        assert ctx.section("does_not_exist") is None
 
 
 class TestCancel:
-    """O pedido de cancelamento da execução chega aos steps pelo contexto."""
+    """The request to cancel the run gets to the steps through the context."""
 
     def test_the_given_event_is_the_one_steps_see(self, config_factory: Any) -> None:
         import threading

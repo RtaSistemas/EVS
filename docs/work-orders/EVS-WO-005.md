@@ -5,16 +5,10 @@
 | Repository | `rtasistemas/evs` (EmuPipeline) |
 | Base | branch `claude/attachment-system-analysis-61kuma`, commit `ea88ee3` (2026-12-04) |
 | Audience | EVS developer, and a coding agent working under the developer |
-| Language | This order in English. Commits, `CLAUDE.md`, `CHANGELOG.md`, `docs/DECISIONS.md` and the UI in Portuguese. |
+| Language | English. At the time of this order, the other documents and the panel were in Portuguese. All is in English since D41. |
 | Rules | D13, D14, D15 (every test is born red; mutation gate stays at zero). |
 | Version | v1 (2026-12-04) |
 | **Status** | **Done (2026-12-04)**, commits `53b0d95`…(this T5 commit). Found on the way: identical image bytes count as the same file (by design: the key is the content); e2e configs without `schema_version` still load through the migration. |
-
-## Resumo (pt-BR)
-
-**Tema:** uma pasta por tipo de mídia.
-
-**O que ficou decidido e feito:** uma pasta de imagens (`paths.images`, a `downloaded_media` do ES-DE) e uma de vídeos (`paths.videos`); converter, ampliar, preset, normalizar e otimizar vídeo gravam no lugar; um step não processa duas vezes o mesmo arquivo com as mesmas opções; ler subpastas e até que profundidade virou opção (`scan.recursive`, `scan.max_depth`); o step 14 (limpar originais) saiu. **Status:** concluída.
 
 ## Owner decisions (2026-12-04)
 

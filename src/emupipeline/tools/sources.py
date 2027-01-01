@@ -1,16 +1,15 @@
 """
-Descobre a versão mais nova de uma ferramenta e o arquivo a baixar.
+Find the newest version of a tool and the file to download.
 
-Fontes:
-  github     — API de releases (https://api.github.com). Procura nas últimas 10
-               releases a primeira com um arquivo que casa com o padrão. Se a API
-               falhar (limite de 60 pedidos/hora sem token, rede), usa a URL fixa
-               do manifesto quando existe. Com GITHUB_TOKEN no ambiente, o limite sobe.
-  npm        — registro npm: versão, URL do .tgz e hash SHA-512 (campo integrity).
+Sources:
+  github     — API of releases (https://api.github.com). Searches the last 10 releases for the first
+               one with a file that matches the pattern. If the API fails (limit of 60 requests each
+               hour without a token, network), uses the fixed URL of the manifest when there is one.
+               With GITHUB_TOKEN in the environment, the limit is higher.
+  npm        — npm registry: version, URL of the .tgz, and SHA-512 hash (field integrity).
 
-Só HTTPS, também nos redirecionamentos (um redirecionamento para http/ftp é
-recusado) e o token do GitHub não segue para outro endereço. Os endereços vêm do
-manifesto, nunca do usuário.
+Only HTTPS, also in redirects (a redirect to http/ftp is refused), and the GitHub token does not go
+to a different address. The addresses come from the manifest, never from the user.
 """
 
 from __future__ import annotations
@@ -38,12 +37,12 @@ TIMEOUT = 30
 
 
 class SourceError(RuntimeError):
-    """Não foi possível descobrir a versão ou o arquivo de uma ferramenta."""
+    """The version or the file of a tool could not be found."""
 
 
 @dataclass(frozen=True, slots=True)
 class Release:
-    """Um arquivo pronto para baixar."""
+    """A file ready to download."""
 
     tool_id: str
     version: str
@@ -51,12 +50,12 @@ class Release:
     filename: str
     format: str  # tar | zip | appimage | npm
     size: int | None = None
-    checksum: tuple[str, str] | None = None  # (algoritmo, hex) — sha256 ou sha512
-    checksum_url: str | None = None  # arquivo de checksums a baixar (ex.: checksums.sha256)
+    checksum: tuple[str, str] | None = None  # (algorithm, hex) — sha256 or sha512
+    checksum_url: str | None = None  # checksum file to download (example: checksums.sha256)
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        """Representação para JSON."""
+        """Representation for JSON."""
         return {
             "tool": self.tool_id,
             "version": self.version,
@@ -72,16 +71,16 @@ class Release:
 
 def _request(url: str) -> urllib.request.Request:
     if not url.startswith("https://"):
-        raise SourceError(f"Só HTTPS é aceito: {url}")
+        raise SourceError(f"Only HTTPS is accepted: {url}")
     headers = {"User-Agent": USER_AGENT}
     token = os.environ.get("GITHUB_TOKEN")
     if token and urllib.parse.urlparse(url).hostname == "api.github.com":
         headers["Authorization"] = f"Bearer {token}"
-    return urllib.request.Request(url, headers=headers)  # noqa: S310 — só https (validado antes do download)
+    return urllib.request.Request(url, headers=headers)  # noqa: S310 — only https (validated before the download)
 
 
 class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
-    """Segue redirecionamento só para HTTPS; para outro host, sem o Authorization."""
+    """Follow a redirect only to HTTPS; to a different host, without the Authorization."""
 
     def redirect_request(
         self,
@@ -92,9 +91,9 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
         headers: Any,
         newurl: str,
     ) -> urllib.request.Request | None:
-        """O pedido para `newurl`, ou SourceError se não for HTTPS."""
+        """The request for `newurl`, or SourceError if it is not HTTPS."""
         if not newurl.startswith("https://"):
-            raise SourceError(f"Só HTTPS é aceito: {req.full_url} redirecionou para {newurl}")
+            raise SourceError(f"Only HTTPS is accepted: {req.full_url} redirected to {newurl}")
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         old_host = urllib.parse.urlparse(req.full_url).hostname
         if new is not None and urllib.parse.urlparse(newurl).hostname != old_host:
@@ -103,23 +102,23 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _urlopen(req: urllib.request.Request) -> Any:
-    """Abre `req` (o único ponto de rede deste módulo), com o redirecionamento seguro."""
+    """Open `req` (the only network point of this module), with the safe redirect."""
     opener = urllib.request.build_opener(_HttpsOnlyRedirect())
     return opener.open(req, timeout=TIMEOUT)
 
 
 def fetch_text(url: str) -> str:
-    """Baixa um texto pequeno (JSON, página HTML, lista de checksums)."""
+    """Download a small text (JSON, HTML page, list of checksums)."""
     try:
         with _urlopen(_request(url)) as resp:
             data: bytes = resp.read(8 * 1024 * 1024)
             return data.decode("utf-8", errors="replace")
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-        raise SourceError(f"Falha ao acessar {url}: {exc}") from exc
+        raise SourceError(f"Cannot get {url}: {exc}") from exc
 
 
 CHUNK = 256 * 1024
-_PROGRESS_EVERY = 0.25  # segundos entre avisos de andamento
+_PROGRESS_EVERY = 0.25  # seconds between progress messages
 
 
 def download_file(
@@ -130,15 +129,15 @@ def download_file(
     on_progress: Callable[[int, int], None] | None = None,
 ) -> Path:
     """
-    Baixa `url` para `dest` (HTTPS só), por um arquivo `.part` que vira `dest` no fim.
+    Download `url` to `dest` (only HTTPS), through a `.part` file that becomes `dest` at the end.
 
-    É o único lugar que baixa arquivo grande (ferramentas e DATs: D14). Em qualquer
-    falha o `.part` é apagado e `dest` não existe. `on_progress(feito, total)` é
-    chamado a cada ~0,25 s e no fim com o total igual ao feito.
+    The only place that downloads a large file (tools and DATs: D14). In any failure the `.part` is
+    deleted and `dest` does not exist. `on_progress(done, total)` is called each ~0.25 s, and at the
+    end with the total equal to what was done.
 
     Raises:
-        SourceError: URL que não é HTTPS (também num redirecionamento), falha de
-            rede, ou corpo menor que o Content-Length anunciado.
+        SourceError: a URL that is not HTTPS (also in a redirect), a network failure, or a body
+            smaller than the declared Content-Length.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".part")
@@ -147,8 +146,8 @@ def download_file(
         with _urlopen(_request(url)) as resp:
             announced = int(resp.headers.get("Content-Length") or 0)
             total = announced or size_hint or 0
-            # Servidor que manda mais do que anunciou (ou sem parar) não enche o disco:
-            # 10% de folga sobre o anunciado/estimado, mais 1 MiB.
+            # A server that sends more than it declared (or never stops) does not fill the disk: a
+            # margin of 10% on the declared/estimated size, and 1 MiB.
             limit = int(total * 1.1) + 1024 * 1024 if total else None
             last = 0.0
             with tmp.open("wb") as fh:
@@ -156,7 +155,8 @@ def download_file(
                     done += len(chunk)
                     if limit is not None and done > limit:
                         raise SourceError(
-                            f"Download de {url} maior que o anunciado ({total} bytes); parei."
+                            f"The download of {url} is larger than its announced size "
+                            f"({total} bytes); it was stopped."
                         )
                     fh.write(chunk)
                     now = time.monotonic()
@@ -165,15 +165,16 @@ def download_file(
                         on_progress(done, total)
             if announced and done != announced:
                 raise SourceError(
-                    f"Download de {url} incompleto: {done} de {announced} bytes. Tente de novo."
+                    f"The download of {url} is not complete: {done} of {announced} bytes. Try "
+                    "again."
                 )
     except SourceError:
         tmp.unlink(missing_ok=True)
         raise
     except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         tmp.unlink(missing_ok=True)
-        raise SourceError(f"Falha no download de {url}: {exc}") from exc
-    except BaseException:  # Ctrl-C, cancelamento: nada pela metade
+        raise SourceError(f"The download of {url} failed: {exc}") from exc
+    except BaseException:  # Ctrl-C, cancel: nothing stays half done
         tmp.unlink(missing_ok=True)
         raise
     tmp.replace(dest)
@@ -183,11 +184,11 @@ def download_file(
 
 
 def fetch_json(url: str) -> Any:
-    """Baixa e lê um JSON."""
+    """Download and read a JSON."""
     try:
         return json.loads(fetch_text(url))
     except ValueError as exc:
-        raise SourceError(f"Resposta inválida de {url}") from exc
+        raise SourceError(f"The answer from {url} is not valid") from exc
 
 
 def _version_tuple(text: str) -> tuple[int, ...]:
@@ -203,17 +204,17 @@ def latest_asset(
     location: str, pattern: re.Pattern[str]
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     """
-    (release, arquivo) do primeiro arquivo que casa com `pattern` nas últimas 10 releases.
+    (release, file) of the first file that matches `pattern` in the last 10 releases.
 
-    Ignora rascunhos e pré-lançamentos. None se nenhum casa. É o único lugar que lê a
-    API de releases do GitHub (ferramentas e DATs).
+    Ignore drafts and pre-releases. None if nothing matches. The only place that reads the API of
+    releases of GitHub (tools and DATs).
 
     Raises:
-        SourceError: a API não respondeu ou a resposta não é uma lista de releases.
+        SourceError: the API did not answer, or the answer is not a list of releases.
     """
     releases = fetch_json(f"https://api.github.com/repos/{location}/releases?per_page=10")
     if not isinstance(releases, list):
-        raise SourceError(f"Resposta inesperada da API do GitHub para {location}")
+        raise SourceError(f"Unexpected answer from the GitHub API for {location}")
     for rel in releases:
         if rel.get("draft") or rel.get("prerelease"):
             continue
@@ -233,9 +234,9 @@ def _github(tool: ToolSpec, src: Source) -> Release:
         raise
     if found is None:
         if src.fallback_url:
-            return _fallback(tool, src, reason="nenhum arquivo compatível nas últimas releases")
+            return _fallback(tool, src, reason="no compatible file in the latest releases")
         raise SourceError(
-            f"Nenhum arquivo para esta máquina nas últimas releases de {src.location}."
+            f"There is no file for this computer in the latest releases of {src.location}."
         )
     rel, asset = found
     name = asset["name"]
@@ -258,7 +259,7 @@ def _github(tool: ToolSpec, src: Source) -> Release:
 
 def _fallback(tool: ToolSpec, src: Source, reason: str) -> Release:
     if src.fallback_url is None:
-        raise RuntimeError("estado interno inválido: src.fallback_url é None")
+        raise RuntimeError("invalid internal state: src.fallback_url is None")
     base = src.fallback_url.rsplit("/", 1)[0]
     return Release(
         tool_id=tool.id,
@@ -267,7 +268,7 @@ def _fallback(tool: ToolSpec, src: Source, reason: str) -> Release:
         filename=src.fallback_url.rsplit("/", 1)[1],
         format=src.format,
         checksum_url=f"{base}/{src.checksums_asset}" if src.checksums_asset else None,
-        note=f"Usando a URL fixa da última versão ({reason}).",
+        note=f"The fixed URL of the latest version is in use ({reason}).",
     )
 
 
@@ -284,7 +285,7 @@ def _npm(tool: ToolSpec, src: Source) -> Release:
         url = dist["tarball"]
         version = meta["version"]
     except (KeyError, TypeError) as exc:
-        raise SourceError(f"Metadados npm incompletos para {src.location}") from exc
+        raise SourceError(f"The npm metadata is not complete for {src.location}") from exc
     checksum = None
     integrity = str(dist.get("integrity") or "")
     if integrity.startswith("sha512-"):
@@ -301,7 +302,7 @@ def _npm(tool: ToolSpec, src: Source) -> Release:
 
 
 def pinned_release(tool: ToolSpec) -> Release | None:
-    """O arquivo da versão testada (manifesto), ou None se a ferramenta não tem pin."""
+    """The file of the tested version (manifest), or None if the tool has no pin."""
     pin = tool.pinned
     if pin is None or tool.source is None:
         return None
@@ -312,29 +313,29 @@ def pinned_release(tool: ToolSpec) -> Release | None:
         filename=pin.filename,
         format=tool.source.format,
         checksum=("sha256", pin.sha256),
-        note="versão testada (pin do manifesto)",
+        note="tested version (set in the manifest)",
     )
 
 
 def latest_release(tool: ToolSpec) -> Release:
     """
-    Versão mais nova da ferramenta e o arquivo a baixar.
+    Newest version of the tool and the file to download.
 
     Raises:
-        SourceError: ferramenta sem fonte, ou fonte fora do ar.
+        SourceError: a tool without a source, or a source that does not answer.
     """
     src = tool.source
     if src is None:
-        raise SourceError(f"{tool.label} não tem download automático. Instale pelo sistema.")
+        raise SourceError(f"{tool.label} has no automatic download. Install it with the system.")
     if src.kind == "github":
         return _github(tool, src)
     if src.kind == "npm":
         return _npm(tool, src)
-    raise SourceError(f"Tipo de fonte desconhecido: {src.kind}")
+    raise SourceError(f"Unknown type of source: {src.kind}")
 
 
 def checksum_from_list(text: str, filename: str) -> str | None:
-    """SHA-256 de `filename` numa lista no formato `<hex>  <nome>` (sha256sum)."""
+    """SHA-256 of `filename` in a list with the format `<hex>  <name>` (sha256sum)."""
     for line in text.splitlines():
         parts = line.strip().split()
         if (

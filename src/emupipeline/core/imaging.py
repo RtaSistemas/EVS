@@ -1,18 +1,18 @@
 """
-ImageMagick: o único motor de imagem do projeto (EVS-WO-003, D13/D14).
+ImageMagick: the only image engine of the project (EVS-WO-003, D13/D14).
 
-Todo `magick` passa por `run_magick`, que:
-- acha o programa por `tools.locate` (sem ele: erro com a instrução de
-  instalação; não existe caminho alternativo);
-- aplica a política do projeto (core/magick/policy.xml: só os formatos usados,
-  nada de URL, script ou vetor) e os limites de `imaging.limits`;
-- com `parallel=True`, limita o ImageMagick a uma thread (o step já usa todos
-  os núcleos com vários arquivos ao mesmo tempo).
+Each `magick` goes through `run_magick`, which:
+- finds the program with `tools.locate` (without it: an error with the installation instruction;
+  there is no alternative path);
+- applies the policy of the project (core/magick/policy.xml: only the used formats, no URL, script,
+  or vector) and the limits of `imaging.limits`;
+- with `parallel=True`, limits ImageMagick to one thread (the step already uses all the cores with
+  more than one file at the same time).
 
-Arquivos vão sempre como caminho absoluto (`file_arg`): um nome como
-`msl:x` ou `-write` nunca vira opção ou formato. Nome com `%` nunca chega ao
-magick (ele troca `%d`/`%o`/`%x` pelo número da cena: `50%d off.png` vira
-`500 off.png`): `_SafeNames` dá a ele um nome sem `%` numa pasta temporária.
+Files always go as an absolute path (`file_arg`): a name such as `msl:x` or `-write` never becomes
+an option or a format. A name with `%` never gets to magick, which replaces `%d`/`%o`/`%x` with the
+number of the scene (`50%d off.png` becomes `500 off.png`). `_SafeNames` gives it a name without `%`
+in a temporary folder.
 """
 
 from __future__ import annotations
@@ -40,38 +40,36 @@ if TYPE_CHECKING:
     from emupipeline.core.presets import Chain
 
 POLICY_DIR = Path(__file__).with_name("magick")
-INSTALL_HINT = "Instale com: emupipeline tools install imagemagick"
-GRACE_S = 30  # além de imaging.limits.time: o magick para sozinho antes
+INSTALL_HINT = "Install it with: emupipeline tools install imagemagick"
+GRACE_S = 30  # more than imaging.limits.time: magick stops itself before
 
 
 class ImagingError(RuntimeError):
-    """O ImageMagick não está disponível ou não conseguiu processar a imagem."""
+    """ImageMagick is not available, or could not process the picture."""
 
 
 class NothingLeftError(ImagingError):
-    """O preset apagaria a imagem inteira: não é defeito, a imagem fica como estava."""
+    """The preset would delete the full picture: not a defect, the picture stays as it was."""
 
 
 @dataclass(frozen=True)
 class ImageStats:
-    """Medidas da triagem (core/triage.py)."""
+    """Measures of the triage (core/triage.py)."""
 
     format: str
     width: int
     height: int
-    colors: int  # cores diferentes
-    stddev: float  # desvio do brilho, 0–1 (≈ 0: imagem vazia)
-    contrast: float  # do ponto mais escuro ao mais claro, 0–1
-    sharpness: (
-        float  # detalhe fino ÷ detalhe médio (nítida: acima de 0,55; borrada: abaixo de 0,45)
-    )
-    hard_edges: bool  # as cores mudam de uma vez, sem meio-tom (pixel art)
-    look: bytes  # a imagem em 16x16 (os R, os G e os B), para achar as parecidas
+    colors: int  # different colors
+    stddev: float  # deviation of the brightness, 0–1 (≈ 0: blank picture)
+    contrast: float  # from the darkest to the lightest point, 0–1
+    sharpness: float  # fine detail ÷ medium detail (sharp: above 0.55; blurred: below 0.45)
+    hard_edges: bool  # the colors change at once, without an intermediate tone (pixel art)
+    look: bytes  # the picture in 16x16 (the R, the G, and the B), to find similar ones
 
 
 @dataclass(frozen=True)
 class ImageInfo:
-    """Formato e tamanho de uma imagem."""
+    """Format and size of a picture."""
 
     format: str
     width: int
@@ -83,13 +81,13 @@ def _binary() -> str:
 
     path = binary_path("magick")
     if path is None:
-        # A mesma mensagem do step que confere no início (D13): motivo e instalação.
+        # The same message as a step that checks at the start (D13): reason and installation.
         raise ImagingError(str(missing_tool("imagemagick")))
     return path
 
 
 def _limits() -> ImagingLimits:
-    """Os limites da execução em andamento (um salvar no meio não muda o que ela usa)."""
+    """The limits of the run in progress (a save in the middle does not change what it uses)."""
     from emupipeline.core.run_context import run_config
 
     return run_config().schema.imaging.limits
@@ -102,7 +100,7 @@ def _limits_env(parallel: bool) -> dict[str, str]:
         "MAGICK_MEMORY_LIMIT": limits.memory,
         "MAGICK_MAP_LIMIT": limits.map,
         "MAGICK_DISK_LIMIT": limits.disk,
-        "MAGICK_TIME_LIMIT": str(limits.time),  # 0 = sem limite ("unlimited" aborta na hora)
+        "MAGICK_TIME_LIMIT": str(limits.time),  # 0 = no limit ("unlimited" stops immediately)
         "MAGICK_WIDTH_LIMIT": str(limits.width),
         "MAGICK_HEIGHT_LIMIT": str(limits.height),
         "MAGICK_AREA_LIMIT": limits.area,
@@ -115,7 +113,7 @@ def _limits_env(parallel: bool) -> dict[str, str]:
 def run_magick(
     args: Sequence[str], *, parallel: bool = False, text: bool = True
 ) -> subprocess.CompletedProcess[Any]:
-    """Roda `magick <args>` com a política e os limites do projeto."""
+    """Run `magick <args>` with the policy and the limits of the project."""
     limit = _limits().time
     return run_program(
         [_binary(), *args],
@@ -127,25 +125,25 @@ def run_magick(
 
 def file_arg(path: Path, *, fmt: str | None = None) -> str:
     """
-    Caminho absoluto para o `magick`; com `fmt`, o formato vai explícito (webp:/x).
+    Absolute path for `magick`; with `fmt`, the format is explicit (webp:/x).
 
-    Recusa `%` no caminho: o magick o expandiria (use `_SafeNames`).
+    Refuse `%` in the path: magick would expand it (use `_SafeNames`).
     """
     if not path.is_absolute():
-        raise ValueError(f"caminho de imagem precisa ser absoluto: {path}")
+        raise ValueError(f"a picture path must be absolute: {path}")
     if "%" in str(path):
-        raise ValueError(f"caminho com % não vai para o magick: {path}")
+        raise ValueError(f"a path with % cannot go to magick: {path}")
     return f"{fmt}:{path}" if fmt else str(path)
 
 
 class _SafeNames:
     """
-    Nomes sem `%` para o magick (ele expande `%d`, `%o`, `%x` nos nomes).
+    Names without `%` for magick (it expands `%d`, `%o`, `%x` in names).
 
-    `src(p)`: um link físico de `p` (cópia, se o link não é possível) numa pasta
-    temporária própria. `dest(p)`: um nome na mesma pasta; ao sair sem erro, o
-    arquivo gravado vai para `p`. Caminho sem `%` passa como está. A pasta
-    temporária some ao sair, com ou sem erro.
+    `src(p)`: a hard link to `p` (a copy, if the link is not possible) in a temporary folder of its
+    own. `dest(p)`: a name in the same folder; at the end without an error, the written file goes to
+    `p`. A path without `%` passes as it is. The temporary folder is removed at the end, with or
+    without an error.
     """
 
     def __init__(self) -> None:
@@ -168,43 +166,44 @@ class _SafeNames:
                     try:
                         shutil.move(staged, final)
                     except OSError as err:
-                        raise ImagingError(f"não consegui gravar {final}: {err}") from None
+                        raise ImagingError(f"cannot write {final}: {err}") from None
         finally:
             if self._tmp is not None:
                 self._tmp.cleanup()
 
     def _private(self, path: Path) -> Path:
-        """Um nome novo, sem `%`, na pasta temporária (criada na primeira vez)."""
+        """A new name, without `%`, in the temporary folder (made the first time)."""
         if self._tmp is None:
             self._tmp = tempfile.TemporaryDirectory(prefix="emupipeline-magick-")
         if "%" in self._tmp.name:
             raise ImagingError(
-                f"a pasta temporária {self._tmp.name} tem %: o magick não lê nomes com %"
-                f" ({path.name}); escolha outra em TMPDIR"
+                f"the temporary folder {self._tmp.name} has a %: magick does not read names "
+                f"with % ({path.name}); select a different folder in TMPDIR"
             )
         self._count += 1
         return Path(self._tmp.name) / f"{self._count}{path.suffix.replace('%', '')}"
 
     def src(self, path: Path) -> Path:
-        """Caminho que o magick pode ler com o conteúdo de `path`."""
+        """Path that magick can read, with the contents of `path`."""
         if "%" not in str(path):
             return path
         safe = self._private(path)
         try:
-            # os.link não segue link simbólico no Linux: um link relativo (o step organize_images
-            # cria assim) ficaria quebrado, ou apontando para outro arquivo, aqui.
+            # os.link does not follow a symbolic link on Linux: a relative link (the step
+            # organize_images makes them) would be broken, or would point to a different file, here.
             os.link(path.resolve(), safe)
         except OSError:
             try:
                 shutil.copyfile(path, safe)
             except OSError as err:
                 raise ImagingError(
-                    f"o magick não lê nome com % e não consegui ligar nem copiar {path}: {err}"
+                    "magick does not read a name with %, and it was not possible to link or "
+                    f"copy {path}: {err}"
                 ) from None
         return safe
 
     def dest(self, path: Path) -> Path:
-        """Caminho onde o magick grava; vai para `path` ao sair sem erro."""
+        """Path where magick writes; it goes to `path` at the end without an error."""
         if "%" not in str(path):
             return path
         safe = self._private(path)
@@ -214,25 +213,26 @@ class _SafeNames:
 
 def _error(result: subprocess.CompletedProcess[str]) -> str:
     text = " ".join((result.stderr or "").split()) or " ".join((result.stdout or "").split())
-    return text[-300:] or f"magick saiu com código {result.returncode}"
+    return text[-300:] or f"magick stopped with code {result.returncode}"
 
 
-# same_picture: diferença aceita (0 a 1) = esta parte da variação da original, com um piso.
+# same_picture: accepted difference (0 to 1) = this part of the variation of the original, with a
+# minimum.
 _SAME_SHARE = 0.6
 _SAME_FLOOR = 0.05
 
-_SAMPLE_SIDE = 512  # as medidas da triagem são feitas neste tamanho (pixels de lado)
-_FEW_COLORS = 4096  # até aqui, olha os contornos (limite de pixel_art_max_colors)
+_SAMPLE_SIDE = 512  # the measures of the triage use this size (pixels of the side)
+_FEW_COLORS = 4096  # up to here, it examines the edges (limit of pixel_art_max_colors)
 
 
 def identify(path: Path, *, parallel: bool = False) -> ImageInfo:
-    """Formato, largura e altura (primeiro quadro), só pelo cabeçalho do arquivo."""
+    """Format, width, and height (first frame), only from the header of the file."""
     with _SafeNames() as names:
         return _identify(file_arg(names.src(path)), parallel=parallel)
 
 
 def _identify(arg: str, *, parallel: bool) -> ImageInfo:
-    """`identify` com o arquivo já como argumento do magick."""
+    """`identify` with the file already as an argument of magick."""
     result = run_magick(
         ["identify", "-ping", "-format", "%m %w %h\n", f"{arg}[0]"], parallel=parallel
     )
@@ -244,10 +244,10 @@ def _identify(arg: str, *, parallel: bool) -> ImageInfo:
 
 def decode_check(path: Path, *, parallel: bool = False) -> Result:
     """
-    Decodifica a imagem inteira; qualquer aviso também reprova.
+    Decode the full picture; any warning is also a failure.
 
-    Pega arquivo truncado ou corrompido, que o cabeçalho sozinho não mostra.
-    Sem ImageMagick, o resultado é Failed (nunca "aprovado sem conferir").
+    Finds a cut or damaged file, which the header alone does not show. Without ImageMagick, the
+    result is Failed (never "approved without a check").
     """
     try:
         with _SafeNames() as names:
@@ -266,25 +266,25 @@ def decode_check(path: Path, *, parallel: bool = False) -> Result:
     except ImagingError as exc:
         return Failed(str(exc))
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return Failed(f"magick não rodou: {exc}")
-    # Aviso também reprova: um JPEG truncado só gera aviso e sai com 0, mesmo
-    # com -regard-warnings (ImageMagick 7.1.2).
+        return Failed(f"magick did not run: {exc}")
+    # A warning is also a failure: a cut JPEG gives only a warning and ends with 0, also with
+    # -regard-warnings (ImageMagick 7.1.2).
     if result.returncode != 0 or (result.stderr or "").strip():
-        return Failed(f"imagem inválida: {_error(result)}")
+        return Failed(f"the picture is not valid: {_error(result)}")
     fmt, width, height = (result.stdout.split() + ["?", "?", "?"])[:3]
     return Verified(f"{fmt} {width}x{height}")
 
 
 def is_animated(path: Path) -> bool:
     """
-    A imagem tem mais de um quadro (GIF, WebP animado, APNG)?
+    Does the picture have more than one frame (GIF, animated WebP, APNG)?
 
-    Pelo conteúdo, não pela extensão. Os steps gravam uma imagem só: uma animação viraria
-    o primeiro quadro, e por isso eles a deixam como está.
+    From the contents, not from the extension. The steps write one picture only: an animation would
+    become its first frame, thus they leave it as it is.
     """
     with path.open("rb") as fh:
-        head = fh.read(65536)  # pragma: no mutate — só o começo interessa; 1 byte a mais é igual
-    if head.startswith(b"\x89PNG"):  # APNG: o acTL vem antes dos dados; o magick não o lê
+        head = fh.read(65536)  # pragma: no mutate — 1 more byte is equal: only the start counts
+    if head.startswith(b"\x89PNG"):  # APNG: the acTL comes before the data; magick does not read it
         return b"acTL" in head.partition(b"IDAT")[0]
     if head[:4] == b"RIFF" and head[8:16] == b"WEBPVP8X":
         return bool(head[20] & 0x02)
@@ -298,14 +298,15 @@ def is_animated(path: Path) -> bool:
 
 def _source(names: _SafeNames, path: Path, *, parallel: bool) -> list[str]:
     """
-    A imagem como ela é vista: girada conforme a marca de rotação (EXIF) e em sRGB.
+    The picture as a person sees it: rotated as the rotation mark (EXIF) tells, and in sRGB.
 
-    Quem lê a saída (ES-DE, upscayl-bin) ignora a marca, e o `-strip` a apagava: a foto
-    ficava deitada. CMYK (JPEG de gráfica) sai sem o perfil dele, que não vale em RGB.
+    The programs that read the output (ES-DE, upscayl-bin) ignore the mark, and `-strip` deleted it:
+    the photo was on its side. CMYK (a JPEG for print) is written without its profile, which is not
+    valid in RGB.
     """
     first = file_arg(names.src(path)) + "[0]"
     args = [first, "-auto-orient"]
-    if _is_jpeg(path):  # dos formatos lidos, só o JPEG guarda CMYK
+    if _is_jpeg(path):  # of the formats that are read, only JPEG has CMYK
         ask = ["identify", "-ping", "-format", "%[colorspace]\n", first]
         if "CMYK" in _checked(ask, parallel=parallel).stdout:
             args += ["+profile", "icc", "-colorspace", "sRGB"]
@@ -317,23 +318,26 @@ def _is_jpeg(path: Path) -> bool:
         with path.open("rb") as fh:
             return fh.read(2) == b"\xff\xd8"
     except OSError:
-        return False  # o magick diz o que houve com o arquivo
+        return False  # magick tells what is incorrect in the file
 
 
 def same_picture(src: Path, out: Path, *, scale: int | None, parallel: bool = True) -> Result:
     """
-    `out` é a imagem `src` ampliada `scale` vezes? Compara o tamanho e o desenho.
-    Com `scale` None, só o desenho (o tamanho pode ser qualquer um).
+    Is `out` the picture `src` enlarged `scale` times? Compares the size and the drawing.
+    With `scale` None, only the drawing (the size can be any).
 
-    Uma GPU com defeito (ou sem memória) grava uma imagem preta ou com lixo, que decodifica
-    sem erro. As duas são reduzidas ao mesmo tamanho: o erro entre elas tem de ser bem
-    menor que a variação da original (uma saída de uma cor só erra pelo menos isso).
+    A defective GPU (or one without memory) writes a black or damaged picture, which decodes without
+    an error. The two are made smaller to the same size. The error between them must be much smaller
+    than the variation of the original (an output of one color has this error or more).
     """
     if scale is not None:
         before, after = identify(src, parallel=parallel), identify(out, parallel=parallel)
         want = (before.width * scale, before.height * scale)
         if (after.width, after.height) != want:
-            return Failed(f"saiu com {after.width}x{after.height}; esperava {want[0]}x{want[1]}")
+            return Failed(
+                f"the result is {after.width}x{after.height}; the correct size is "
+                f"{want[0]}x{want[1]}"
+            )
     view = ["-background", "#808080", "-alpha", "remove", "-alpha", "off"]
     view += ["-colorspace", "sRGB", "-resize", "128x128!"]
     with _SafeNames() as names:
@@ -348,43 +352,44 @@ def same_picture(src: Path, out: Path, *, scale: int | None, parallel: bool = Tr
     error, limit = float(diff.stdout), max(_SAME_FLOOR, _SAME_SHARE * float(spread.stdout))
     if error > limit:
         return Failed(
-            f"a saída não parece a mesma imagem (diferença {error:.2f}; aceito até {limit:.2f})"
+            f"the output does not look like the same picture (difference {error:.2f}; the "
+            f"limit is {limit:.2f})"
         )
-    return Verified(f"mesma imagem (diferença {error:.3f})")
+    return Verified(f"same picture (difference {error:.3f})")
 
 
 def _checked(args: Sequence[str], *, parallel: bool) -> subprocess.CompletedProcess[str]:
-    """Roda o magick; qualquer falha (código, tempo, programa) vira ImagingError."""
+    """Run magick; any failure (code, time, program) becomes an ImagingError."""
     try:
         result = run_magick(args, parallel=parallel)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ImagingError(f"magick não rodou: {exc}") from None
+        raise ImagingError(f"magick did not run: {exc}") from None
     if result.returncode != 0:
         raise ImagingError(_error(result))
     return result
 
 
-WEBP_MAX_SIDE = 16383  # o formato não guarda mais que isso
+WEBP_MAX_SIDE = 16383  # the format cannot contain more than this
 
 
 def max_side(fmt: str) -> int:
-    """O maior lado, em pixels, que uma imagem gravada em `fmt` pode ter."""
+    """The longest side, in pixels, that a picture written as `fmt` can have."""
     limits = _limits()
     most = min(limits.width, limits.height)
     return min(most, WEBP_MAX_SIDE) if fmt == "webp" else most
 
 
-# Cor com contorno nítido (letra vermelha em fundo escuro), por ~2% a mais de espaço.
+# Color with a sharp edge (red letter on a dark background), for ~2% more space.
 _SHARP = ("-define", "webp:use-sharp-yuv=true")
-_TRY_LOSSLESS = 0.35  # WebP maior que esta parte do original: a arte é de cor chapada
+_TRY_LOSSLESS = 0.35  # WebP larger than this part of the original: the art has flat colors
 
 
 def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> None:
     """
-    Converte `src` para WebP em `dest` (formato explícito, qualquer extensão).
+    Convert `src` to WebP in `dest` (explicit format, any extension).
 
-    A transparência é mantida (o WebP guarda canal alfa): um logo continua sem fundo.
-    Arte de cor chapada fica sem perda quando isso dá o arquivo menor.
+    The transparency is kept (WebP has an alpha channel): a logo stays without a background. Art
+    with flat colors stays lossless when this gives the smaller file.
     """
     with _SafeNames() as names:
         source = _source(names, src, parallel=parallel)
@@ -406,7 +411,7 @@ def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> N
         if lossy <= _TRY_LOSSLESS * src.stat().st_size:
             return
         with tempfile.TemporaryDirectory() as folder:
-            whole = Path(folder) / "o"  # pragma: no mutate — nome de um arquivo temporário
+            whole = Path(folder) / "o"  # pragma: no mutate — name of a temporary file
             lossless = ["-define", "webp:lossless=true", file_arg(whole, fmt="webp")]
             _checked([*source, *lossless], parallel=parallel)
             if whole.stat().st_size < lossy:
@@ -416,7 +421,7 @@ def to_webp(src: Path, dest: Path, *, quality: int, parallel: bool = False) -> N
 def resize(
     src: Path, dest: Path, geometry: str, *, fmt: str = "png", parallel: bool = False
 ) -> None:
-    """Grava em `dest` (formato `fmt`) o primeiro quadro de `src` no tamanho `geometry`."""
+    """Write the first frame of `src` to `dest` (format `fmt`) in the size `geometry`."""
     with _SafeNames() as names:
         args = [file_arg(names.src(src)) + "[0]", "-resize", geometry]
         _checked([*args, file_arg(names.dest(dest), fmt=fmt)], parallel=parallel)
@@ -424,9 +429,9 @@ def resize(
 
 def rmse(a: Path, b: Path) -> float:
     """
-    Erro quadrático médio normalizado (0 = iguais, 1 = opostas) entre duas imagens.
+    Normalized root mean square error (0 = equal, 1 = opposite) between two pictures.
 
-    O `magick compare` sai com 1 quando as imagens diferem; só 2 é erro.
+    `magick compare` ends with 1 when the pictures are different; only 2 is an error.
     """
     with _SafeNames() as names:
         args = ["compare", "-metric", "RMSE", file_arg(names.src(a)), file_arg(names.src(b))]
@@ -439,12 +444,13 @@ def rmse(a: Path, b: Path) -> float:
 
 def measure(path: Path, *, parallel: bool = False) -> ImageStats:
     """
-    Medidas para a triagem, com uma leitura da imagem (em pé, sobre cinza onde é transparente).
+    Measures for the triage, with one read of the picture (upright, on gray where it is
+    transparent).
 
-    - Cores: de uma amostra espalhada de até 512 px (exatas numa imagem até esse tamanho).
-    - Nitidez: quanto a imagem (em cinza, até 512 px) muda borrada de leve (0x1), dividido
-      por quanto muda borrada mais forte (0x2). Não depende do contraste: uma capa escura e
-      nítida e uma capa clara e nítida dão o mesmo.
+    - Colors: from a sample of up to 512 px (exact for a picture up to this size).
+    - Sharpness: how much the picture (gray, up to 512 px) changes with a light blur (0x1), divided
+      by how much it changes with a stronger blur (0x2). It does not depend on the contrast: a sharp
+      dark cover and a sharp light cover give the same value.
     """
     with _SafeNames() as names:
         return _measure(file_arg(names.src(path)) + "[0]", parallel=parallel)
@@ -452,19 +458,20 @@ def measure(path: Path, *, parallel: bool = False) -> ImageStats:
 
 _LOOK_SIDE = 16
 _LOOK_BYTES = _LOOK_SIDE * _LOOK_SIDE * 3
-# Depois de reduzir: na imagem inteira, metade do tempo da triagem ia nisto.
+# After the picture is smaller: on the full picture, this was half of the time of the triage.
 _OPAQUE = ("-background", "#808080", "-alpha", "remove", "-alpha", "off",
            "-colorspace", "sRGB")  # fmt: skip
 
 
 def _changed_by_blur(sigma: int) -> list[str]:
-    """Escreve quanto a última imagem da lista muda ao ser borrada (e deixa a lista igual)."""
+    """Write how much the last picture of the list changes with a blur (and leave the list the
+    same)."""
     return ["(", "+clone", "(", "+clone", "-blur", f"0x{sigma}", ")", "-metric", "RMSE",
             "-compare", "-format", "%[distortion] ", "-write", "info:-", "+delete", ")"]  # fmt: skip
 
 
 def _measure(first: str, *, parallel: bool) -> ImageStats:
-    """A chamada de `measure`: as medidas em texto e, no fim, os pixels 16x16."""
+    """The call of `measure`: the measures as text and, at the end, the 16x16 pixels."""
     small = f"{_SAMPLE_SIDE}x{_SAMPLE_SIDE}>"
     r = run_magick(
         [first, "-auto-orient", "-format", "%m %w %h ", "-write", "info:-",
@@ -483,7 +490,7 @@ def _measure(first: str, *, parallel: bool) -> ImageStats:
     fields = out[:-_LOOK_BYTES].split()
     if r.returncode != 0 or len(fields) != 8:
         err = bytes(r.stderr).decode(errors="replace").strip()[-200:]
-        raise ImagingError(err or "o magick não devolveu as medidas")
+        raise ImagingError(err or "magick did not give the size")
     fmt, w, h, k = fields[0].decode(), int(fields[1]), int(fields[2]), int(fields[3])
     spread, contrast, fine, coarse = map(float, fields[4:])
     hard = k <= _FEW_COLORS and _hard_edges(first, w, h, parallel=parallel)
@@ -491,21 +498,25 @@ def _measure(first: str, *, parallel: bool) -> ImageStats:
     return ImageStats(fmt, w, h, k, spread, contrast, sharpness, hard, out[-_LOOK_BYTES:])
 
 
-_ROWS = 128  # linhas da imagem lidas para ver os contornos
-_EDGE = 32  # diferença de brilho (de 255) que conta como contorno
-_NATIVE_SIDE = 1024  # acima disto nenhum console desenhava: pixel art só se foi ampliada
-_SOFT_EDGES = 0.4  # contornos com um meio-tom no meio: pixel art mede até 0,16; capa, 0,45 ou mais
-_SOFT_LINES = 0.25  # o mesmo, entre duas áreas lisas (a borda suave de um logo): até 0,19 × 0,40
-_BUSY = 0.015  # mudanças de cor por pixel da linha: pixel art mede 0,02 ou mais
-_GRADIENT = 0.05  # mudanças de até 3 níveis: pixel art mede até 0,02
+_ROWS = 128  # lines of the picture that are read to see the edges
+_EDGE = 32  # difference of brightness (of 255) that counts as an edge
+_NATIVE_SIDE = 1024  # above this, no console could draw it: pixel art only if it was enlarged
+_SOFT_EDGES = (
+    0.4  # edges with an intermediate tone: pixel art measures up to 0.16; a cover, 0.45 or more
+)
+_SOFT_LINES = (
+    0.25  # the same, between two smooth areas (the soft edge of a logo): up to 0.19 × 0.40
+)
+_BUSY = 0.015  # changes of color for each pixel of the line: pixel art measures 0.02 or more
+_GRADIENT = 0.05  # changes of up to 3 levels: pixel art measures up to 0.02
 
 
 def _hard_edges(first: str, width: int, height: int, *, parallel: bool) -> bool:
     """
-    As cores mudam de uma vez, como em pixel art?
+    Do the colors change at once, as in pixel art?
 
-    Poucas cores não bastam: uma foto em tons de cinza tem no máximo 256, e um PNG
-    reduzido a 256 cores também. Neles o contorno passa por um meio-tom.
+    Few colors are not sufficient: a gray photo has 256 at most, and a PNG reduced to 256 colors
+    also. In these, the edge goes through an intermediate tone.
     """
     rows = min(height, _ROWS)
     r = run_magick(
@@ -521,7 +532,7 @@ def _hard_edges(first: str, width: int, height: int, *, parallel: bool) -> bool:
 
 
 def _hard_lines(lines: list[bytes]) -> bool:
-    """`_hard_edges` a partir das linhas em cinza."""
+    """`_hard_edges` from the gray lines."""
     width = len(lines[0])
     block = changes = slight = 0
     for line in lines:
@@ -532,18 +543,19 @@ def _hard_lines(lines: list[bytes]) -> bool:
                 slight += abs(a - b) <= 3
         if block == 1 and width > _NATIVE_SIDE:
             return False
-    if changes * block < _BUSY * width * len(lines):  # meia dúzia de retângulos não é um desenho
+    if changes * block < _BUSY * width * len(lines):  # some rectangles are not a drawing
         return False
-    if block > 1:  # todo pixel virou um bloco: pixel art ampliada um número inteiro de vezes
+    if block > 1:  # each pixel became a block: pixel art enlarged by an integer
         return True
     return slight <= _GRADIENT * changes and _few_half_tones(lines)
 
 
 def _few_half_tones(lines: list[bytes]) -> bool:
-    """Quase todo contorno vai de uma cor à outra sem um meio-tom no pixel do meio?"""
+    """Do almost all edges go from one color to the other without an intermediate tone in the middle
+    pixel?"""
     edges = soft = flat = soft_flat = 0
     for line in lines:
-        five = zip(line, line[1:], line[2:], line[3:], line[4:], strict=False)  # pragma: no mutate — sem strict é igual  # fmt: skip
+        five = zip(line, line[1:], line[2:], line[3:], line[4:], strict=False)  # pragma: no mutate — without strict it is equal  # fmt: skip
         for v, a, b, c, d in five:
             if abs(a - c) < _EDGE:
                 continue
@@ -558,26 +570,26 @@ def _few_half_tones(lines: list[bytes]) -> bool:
 
 @functools.lru_cache(maxsize=1)
 def version() -> str:
-    """Versão do ImageMagick (chave do cache da triagem)."""
+    """Version of ImageMagick (key of the cache of the triage)."""
     r = run_magick(["-version"])
     match = re.search(r"ImageMagick (\S+)", r.stdout or "")
-    return match.group(1) if match else "desconhecida"
+    return match.group(1) if match else "unknown"
 
 
-# O `-strip` do magick apaga também o perfil de cor, e as cores mudavam na tela: os outros
-# metadados saem, o perfil fica.
+# The `-strip` of magick also deletes the color profile, and the colors changed on the screen: the
+# other metadata are removed, the profile stays.
 _STRIP = ("+profile", "!icc,*", "+set", "comment")
 
 
 def _output_args(fmt: str, *, lossless: bool) -> list[str]:
-    """Qualidade do WebP (a de `webp.quality`; sem ela o magick usava 75) e o fundo do JPEG."""
+    """Quality of the WebP (`webp.quality`; without it magick used 75) and the background of a JPEG."""
     from emupipeline.core.run_context import run_config
 
     if fmt == "webp" and lossless:
         return ["-define", "webp:lossless=true"]
     if fmt == "webp":
         return ["-quality", str(run_config().schema.webp.quality), *_SHARP]
-    if fmt in ("jpg", "jpeg"):  # não guarda transparência: branco no lugar de preto
+    if fmt in ("jpg", "jpeg"):  # it has no transparency: white in the place of black
         return ["-background", "white", "-alpha", "remove"]
     return []
 
@@ -586,14 +598,14 @@ def apply(
     src: Path, dest: Path, chain: Chain, *, fmt: str, parallel: bool = False, lossless: bool = False
 ) -> None:
     """
-    Grava em `dest` (formato `fmt`) a imagem `src` com as operações do preset validado.
+    Write to `dest` (format `fmt`) the picture `src` with the operations of the validated preset.
 
-    WebP sem perda com `lossless`, com uma origem sem perda ou numa ampliação de pixel art
-    (a compressão comum borra as bordas). Uma imagem que já tem transparência não perde
-    mais nenhuma cor: o branco que sobrou é do desenho (um logo branco sumia inteiro).
+    Lossless WebP with `lossless`, with a lossless source, or for enlarged pixel art (the usual
+    compression blurs the edges). A picture that is already transparent loses no more color: the
+    white that is left is a part of the drawing (a white logo went away fully).
 
     Raises:
-        NothingLeftError: o preset apagaria a imagem inteira.
+        NothingLeftError: the preset would delete the full picture.
     """
     lossless = lossless or chain.has("nearest_scale") or _is_lossless_webp(src)
     with _SafeNames() as names:
@@ -606,22 +618,25 @@ def apply(
         if not chain.has("trim", "transparent"):
             _checked([*args, target], parallel=parallel)
             return
-        # Grava e, na mesma leitura, diz o tamanho e a maior opacidade que sobraram.
+        # Write and, in the same read, tell the size and the largest opacity that are left.
         told = ["-write", target, "-alpha", "extract", "-format", "%w %h %[max]\n", "info:"]
         left = _checked([*args, *told], parallel=parallel).stdout.split()
         if left[:2] == ["1", "1"] or left[2:] == ["0"]:
-            raise NothingLeftError("o preset apagaria a imagem inteira (ela é de uma cor só)")
+            raise NothingLeftError(
+                "the preset would erase the full picture (it has one color only)"
+            )
 
 
-_FITTING = {"trim", "transparent", "resize", "srgb", "strip"}  # o que is_ready sabe conferir
+_FITTING = {"trim", "transparent", "resize", "srgb", "strip"}  # what is_ready can check
 
 
 def is_ready(path: Path, chain: Chain, *, parallel: bool) -> bool:
     """
-    A imagem já é o que este preset de tamanho faria dela (regravar só perderia qualidade)?
+    Is the picture already what this size preset would make of it (a new write would only lose
+    quality)?
 
-    Só para presets que enquadram (`resize` que reduz, com corte de margem, fundo
-    transparente e sRGB): com qualquer outra operação a resposta é não.
+    Only for presets that fit a picture in a frame (`resize` that makes it smaller, with a margin
+    cut, transparent background, and sRGB). With any other operation the answer is no.
     """
     values = {name: dict(params) for name, params in chain.steps}
     if "resize" not in values or not _FITTING.issuperset(values):
@@ -646,13 +661,13 @@ def is_ready(path: Path, chain: Chain, *, parallel: bool) -> bool:
 
 
 def _ask(arg: str, what: str, parallel: bool) -> str:
-    """Uma propriedade da imagem, lendo os pixels."""
+    """A property of the picture, from a read of its pixels."""
     args = ["identify", "-format", f"{what}\n", arg]
     return str(_checked(args, parallel=parallel).stdout).strip()
 
 
 def _is_lossless_webp(path: Path) -> bool:
-    """O quadro do WebP é do tipo sem perda (VP8L)? Anda pelos blocos do arquivo."""
+    """Is the frame of the WebP lossless (VP8L)? It goes through the blocks of the file."""
     try:
         with path.open("rb") as fh:
             head = fh.read(12)
@@ -664,5 +679,5 @@ def _is_lossless_webp(path: Path) -> bool:
                 size = int.from_bytes(block[4:], "little")
                 fh.seek(size + size % 2, 1)
     except OSError:
-        pass  # o magick diz o que houve com o arquivo
+        pass  # magick tells what is incorrect in the file
     return False

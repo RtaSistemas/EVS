@@ -1,16 +1,16 @@
 """
-Cache do DAT em SQLite (EVS-WO-001, T10; decisão D6).
+Cache of the DAT in SQLite (EVS-WO-001, T10; decision D6).
 
-Substitui o cache em `pickle` ao lado do DAT. Carregar um pickle executa código:
-quem pudesse escrever ao lado do DAT rodaria o que quisesse. Aqui só há dados.
+Replaces the `pickle` cache next to the DAT. A pickle runs code when it is loaded: a person who
+could write next to the DAT could run anything. Here there is only data.
 
-- Arquivo: `<base_dir>/.cache/dat-cache.db` (não fica ao lado do DAT).
-- Chave: SHA-256 do conteúdo **inteiro** do DAT. Mudou um byte no meio de um
-  DAT grande → outro cache; mesmo conteúdo com outra data → mesmo cache.
-- Guarda os jogos já lidos do XML (a parte lenta). Os índices de busca são
-  montados de novo em memória (rápido).
-- Esquema por `PRAGMA user_version`; um cache de esquema desconhecido é
-  descartado e refeito, nunca vira erro.
+- File: `<base_dir>/.cache/dat-cache.db` (not next to the DAT).
+- Key: SHA-256 of the **full** contents of the DAT. One changed byte in the middle of a large DAT →
+  a different cache; the same contents with a different date → the same cache.
+- It keeps the games that were read from the XML (the slow part). The search indexes are made again
+  in memory (quick).
+- Schema in `PRAGMA user_version`; a cache with an unknown schema is discarded and made again, and
+  is never an error.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from emupipeline.core.dat_parser import DatRom
 if TYPE_CHECKING:
     from pathlib import Path
 
-CACHE_SCHEMA = 2  # 2: ano, fabricante e BIOS
+CACHE_SCHEMA = 2  # 2: year, manufacturer, and BIOS
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS dat (
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS dat_game (
     parent       TEXT NOT NULL,
     description  TEXT NOT NULL,
     driver       TEXT NOT NULL,
-    roms         TEXT NOT NULL,   -- JSON: lista de DatRom
+    roms         TEXT NOT NULL,   -- JSON: list of DatRom
     year         TEXT NOT NULL,
     manufacturer TEXT NOT NULL,
     is_bios      INTEGER NOT NULL,
@@ -59,7 +59,7 @@ def _connect(db: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     version = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if version not in (0, CACHE_SCHEMA):
-        # Esquema de outra versão do programa: o cache é só cache, refaz.
+        # Schema of a different version of the program: a cache is only a cache, make it again.
         conn.executescript("DROP TABLE IF EXISTS dat_game; DROP TABLE IF EXISTS dat;")
     conn.executescript(_SCHEMA)
     conn.execute(f"PRAGMA user_version = {CACHE_SCHEMA}")
@@ -67,7 +67,7 @@ def _connect(db: Path) -> sqlite3.Connection:
 
 
 def load(db: Path, sha256: str) -> list[dict[str, Any]] | None:
-    """Jogos do DAT com este SHA-256, ou None se não há cache."""
+    """Games of the DAT with this SHA-256, or None if there is no cache."""
     if not db.exists():
         return None
     try:
@@ -75,8 +75,8 @@ def load(db: Path, sha256: str) -> list[dict[str, Any]] | None:
             if conn.execute("SELECT 1 FROM dat WHERE sha256 = ?", (sha256,)).fetchone() is None:
                 return None
             rows = conn.execute(
-                # Na ordem em que foram gravados (a do XML): quem vence um título
-                # repetido depende da ordem, e o cache dá o mesmo que ler o XML.
+                # In the sequence of the write (the one of the XML): the sequence decides which game
+                # wins a repeated title, and the cache gives the same result as the XML.
                 "SELECT name, parent, description, driver, roms, year, manufacturer, is_bios "
                 "FROM dat_game "
                 "WHERE dat_sha256 = ? ORDER BY rowid",
@@ -100,7 +100,7 @@ def load(db: Path, sha256: str) -> list[dict[str, Any]] | None:
 
 
 def save(db: Path, sha256: str, *, file_name: str, header_version: str, games: list[Any]) -> None:
-    """Grava (ou troca) o cache de um DAT. `games` são GameInfo."""
+    """Write (or replace) the cache of a DAT. `games` are GameInfo."""
     with closing(_connect(db)) as conn, conn:
         conn.execute("DELETE FROM dat WHERE sha256 = ?", (sha256,))
         conn.execute(

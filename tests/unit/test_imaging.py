@@ -1,7 +1,7 @@
-"""core/imaging.py: o único lugar que chama o ImageMagick (EVS-WO-003 T4/T5).
+"""core/imaging.py: the only place that calls ImageMagick (EVS-WO-003 T4/T5).
 
-Unidade: o `magick` é simulado pelo fixture `programs`. O comportamento real
-(política, limites, decodificação) está em tests/integration/test_imaging_real.py.
+Unit: the fixture `programs` simulates `magick`. The real behavior (policy, limits, decode) is in
+tests/integration/test_imaging_real.py.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from tests.conftest import LOOK, measured
 
 @pytest.fixture
 def magick(tmp_path: Path, config_factory: Any) -> Path:
-    """Um `magick` falso apontado pelo config (tools.imagemagick.path)."""
+    """A false `magick` that the config points to (tools.imagemagick.path)."""
     exe = tmp_path / "bin" / "magick"
     exe.parent.mkdir()
     exe.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -30,7 +30,7 @@ def magick(tmp_path: Path, config_factory: Any) -> Path:
 
 class TestBinary:
     def test_missing_magick_names_the_install_command(self, config_factory: Any) -> None:
-        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
+        config_factory({"tools": {"imagemagick": {"path": "/does/not/exist/magick"}}})
         with pytest.raises(imaging.ImagingError, match="emupipeline tools install imagemagick"):
             imaging.run_magick(["-version"])
 
@@ -48,7 +48,7 @@ class TestSafety:
         text = (imaging.POLICY_DIR / "policy.xml").read_text(encoding="utf-8")
         for coder in ("URL", "HTTPS", "MSL", "MVG", "TEXT", "PS", "PDF", "EPS", "SVG"):
             assert coder in text, coder
-        assert 'rights="none" pattern="@*"' in text  # nada de @arquivo-com-argumentos
+        assert 'rights="none" pattern="@*"' in text  # no @file-with-arguments
 
     def test_parallel_callers_limit_magick_to_one_thread(self, magick: Path, programs: Any) -> None:
         imaging.run_magick(["-version"], parallel=True)
@@ -75,7 +75,7 @@ class TestSafety:
     def test_a_save_during_a_run_does_not_change_its_limits(
         self, tmp_path: Path, config_factory: Any, programs: Any
     ) -> None:
-        """Salvar as Configurações no meio de uma execução mudava os limites dela."""
+        """A save of the Settings in the middle of a run changed its limits."""
         from emupipeline.core.run_context import RunContext, activate
 
         exe = tmp_path / "magick"
@@ -88,11 +88,11 @@ class TestSafety:
             imaging.run_magick(["-version"])
             assert programs.envs[-1]["MAGICK_MEMORY_LIMIT"] == "512MiB"
         imaging.run_magick(["-version"])
-        assert programs.envs[-1]["MAGICK_MEMORY_LIMIT"] == "1GiB"  # próximas execuções
+        assert programs.envs[-1]["MAGICK_MEMORY_LIMIT"] == "1GiB"  # next runs
 
-    @pytest.mark.parametrize("bad", ["relativo.png", "-write.png"])
+    @pytest.mark.parametrize("bad", ["relative.png", "-write.png"])
     def test_file_arguments_must_be_absolute(self, bad: str) -> None:
-        with pytest.raises(ValueError, match="absoluto"):
+        with pytest.raises(ValueError, match="absolute"):
             imaging.file_arg(Path(bad))
 
     def test_output_format_is_explicit(self, tmp_path: Path) -> None:
@@ -106,7 +106,7 @@ class TestIdentify:
         programs.on("magick", out="PNG 640 480\n")
         assert imaging.identify(img) == imaging.ImageInfo("PNG", 640, 480)
         cmd = programs.called("magick")[-1]
-        assert cmd[1:4] == ["identify", "-ping", "-format"]  # só o cabeçalho
+        assert cmd[1:4] == ["identify", "-ping", "-format"]  # only the header
         assert cmd[-1] == f"{img}[0]"
 
     def test_unreadable_image(self, magick: Path, programs: Any, tmp_path: Path) -> None:
@@ -136,7 +136,7 @@ class TestDecodeCheck:
     def test_warning_with_exit_zero_fails(
         self, magick: Path, programs: Any, tmp_path: Path
     ) -> None:
-        """JPEG truncado: o ImageMagick só avisa e sai com 0, mesmo com -regard-warnings."""
+        """Cut JPEG: ImageMagick only gives a warning and ends with 0, also with -regard-warnings."""
         programs.on(
             "magick",
             lambda cmd: (0, "JPEG 64 64\n", "magick: Corrupt JPEG data: premature end of data"),
@@ -154,12 +154,12 @@ class TestDecodeCheck:
         programs.on("magick", hang)
         result = imaging.decode_check(tmp_path / "a.webp")
         assert isinstance(result, Failed)
-        assert "não rodou" in str(result)
+        assert "did not run" in str(result)
 
     def test_missing_magick_is_a_failure_not_a_pass(
         self, config_factory: Any, tmp_path: Path
     ) -> None:
-        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
+        config_factory({"tools": {"imagemagick": {"path": "/does/not/exist/magick"}}})
         result = imaging.decode_check(tmp_path / "a.webp")
         assert isinstance(result, Failed)
         assert "tools install imagemagick" in str(result)
@@ -180,20 +180,20 @@ class TestToWebp:
         cmd = programs.called("magick")[-1]
         assert cmd[1] == str(src) + "[0]"
         assert cmd[cmd.index("-quality") : cmd.index("-quality") + 2] == ["-quality", "85"]
-        # A transparência fica (logos): nada de fundo branco pintado por baixo.
+        # The transparency stays (logos): no white background painted below it.
         assert "-alpha" not in cmd and "-background" not in cmd
         assert cmd[-1] == f"webp:{out}"
 
     @pytest.mark.parametrize(
         ("head", "size", "lossy", "lossless", "kept"),
         [
-            (b"\x89PNG", 1000, 351, 350, 350),  # cor chapada: sem perda é menor e perfeito
-            (b"\x89PNG", 1000, 351, 351, 351),  # empate: o primeiro fica
-            (b"\x89PNG", 1000, 350, None, 350),  # já ficou bem menor: nem tenta
-            (b"\xff\xd8", 1000, 900, None, 900),  # foto em JPEG: sem perda é sempre maior
+            (b"\x89PNG", 1000, 351, 350, 350),  # flat color: lossless is smaller and perfect
+            (b"\x89PNG", 1000, 351, 351, 351),  # equal: the first one stays
+            (b"\x89PNG", 1000, 350, None, 350),  # already much smaller: it does not try
+            (b"\xff\xd8", 1000, 900, None, 900),  # photo in JPEG: lossless is always larger
         ],
     )
-    def test_the_smaller_of_lossy_and_lossless(  # noqa: PLR0913 — os tamanhos do caso
+    def test_the_smaller_of_lossy_and_lossless(  # noqa: PLR0913 — the sizes of the case
         self, magick: Path, programs: Any, tmp_path: Path, head: bytes, size: int,
         lossy: int, lossless: int | None, kept: int,
     ) -> None:  # fmt: skip
@@ -223,7 +223,7 @@ class TestToWebp:
 
 
 def test_no_pillow_import_during_image_checks(magick: Path, programs: Any, tmp_path: Path) -> None:
-    """A verificação de imagem não depende do Pillow (WO-003 T5)."""
+    """The check of a picture does not depend on Pillow (WO-003 T5)."""
     from emupipeline.core import verify
 
     programs.on("magick", out="PNG 1 1\n")
@@ -233,7 +233,7 @@ def test_no_pillow_import_during_image_checks(magick: Path, programs: Any, tmp_p
 
 class TestRmse:
     def test_parses_normalized_rmse(self, magick: Path, programs: Any, tmp_path: Path) -> None:
-        # `compare` sai com 1 quando as imagens diferem: não é erro.
+        # `compare` ends with 1 when the pictures are different: it is not an error.
         programs.on("magick", lambda cmd: (1, "", "1234.5 (0.0188)"))
         assert imaging.rmse(tmp_path / "a.png", tmp_path / "b.png") == pytest.approx(0.0188)
         cmd = programs.called("magick")[-1]
@@ -255,7 +255,7 @@ def _file(tmp_path: Path) -> Path:
 
 
 class TestCommandContract:
-    """Comando exato, parallel, text e tempo-limite (mutantes de T15 sobreviviam)."""
+    """Exact command, parallel, text, and time limit (mutants of T15 survived)."""
 
     @pytest.mark.parametrize(
         "case",
@@ -300,7 +300,7 @@ class TestCommandContract:
         assert ("MAGICK_THREAD_LIMIT" in programs.envs[-1]) is parallel
         kw = programs.kwargs[-1]
         assert kw["timeout"] == 300 + imaging.GRACE_S
-        assert kw["text"] is True  # só os pixels crus da triagem vêm em bytes
+        assert kw["text"] is True  # only the raw pixels of the triage come as bytes
 
     def test_default_is_not_parallel(self, magick: Path, programs: Any, tmp_path: Path) -> None:
         from emupipeline.core import presets
@@ -363,10 +363,10 @@ class TestCommandContract:
 
 
 class TestExactResults:
-    """Mensagens, limites e casos de borda das respostas do magick."""
+    """Messages, limits, and edge cases of the answers of magick."""
 
     def test_missing_binary_message_has_the_reason(self, config_factory: Any) -> None:
-        config_factory({"tools": {"imagemagick": {"path": "/nao/existe/magick"}}})
+        config_factory({"tools": {"imagemagick": {"path": "/does/not/exist/magick"}}})
         with pytest.raises(imaging.ImagingError) as info:
             imaging.run_magick(["-version"])
         from emupipeline.tools.locate import tool_status
@@ -374,7 +374,7 @@ class TestExactResults:
         note = tool_status("imagemagick", with_version=False).binaries["magick"].note
         assert note
         assert str(info.value) == (
-            f"ImageMagick 7 (magick) não encontrado. {note}. {imaging.INSTALL_HINT}"
+            f"Cannot find ImageMagick 7 (magick). {note}. {imaging.INSTALL_HINT}"
         )
 
     def test_missing_binary_without_a_reason_has_no_double_space(
@@ -384,13 +384,13 @@ class TestExactResults:
         monkeypatch.setattr("emupipeline.tools.locate.shutil.which", lambda name: None)
         with pytest.raises(imaging.ImagingError) as info:
             imaging.run_magick(["-version"])
-        assert str(info.value) == f"ImageMagick 7 (magick) não encontrado. {imaging.INSTALL_HINT}"
+        assert str(info.value) == f"Cannot find ImageMagick 7 (magick). {imaging.INSTALL_HINT}"
 
     @pytest.mark.parametrize(
         ("answer", "expected"),
         [
-            ((1, "saida  em\nstdout", ""), "saida em stdout"),
-            ((3, "", ""), "magick saiu com código 3"),
+            ((1, "output  on\nstdout", ""), "output on stdout"),
+            ((3, "", ""), "magick stopped with code 3"),
             ((1, "", "x" * 400), "x" * 300),
         ],
     )
@@ -418,31 +418,32 @@ class TestExactResults:
     def test_rmse_exit_two_is_an_error_even_with_a_number(
         self, magick: Path, programs: Any, tmp_path: Path
     ) -> None:
-        programs.on("magick", lambda cmd: (2, "", "falhou (0.5)"))
-        with pytest.raises(imaging.ImagingError, match=r"falhou \(0.5\)"):
+        programs.on("magick", lambda cmd: (2, "", "failed (0.5)"))
+        with pytest.raises(imaging.ImagingError, match=r"failed \(0.5\)"):
             imaging.rmse(_file(tmp_path), _file(tmp_path))
 
 
 @pytest.mark.parametrize(
     ("call", "out"),
     [
-        (imaging.identify, "PNG 10 20\nPNG 10 20\n"),  # quadro a mais
+        (imaging.identify, "PNG 10 20\nPNG 10 20\n"),  # one more frame
     ],
 )
 def test_extra_output_is_ignored(
     magick: Path, programs: Any, tmp_path: Path, call: Any, out: str
 ) -> None:
-    """Só a primeira linha conta: um quadro a mais não derruba a leitura."""
+    """Only the first line counts: one more frame does not stop the read."""
     programs.on("magick", lambda cmd: (0, out, "") if cmd[1] == "identify" else (0, "0.1", ""))
     assert call(_file(tmp_path)).width in (10, 8)
 
 
 class TestProgramFailures:
-    """Timeout ou programa que não abre vira ImagingError (o chamador trata um erro só)."""
+    """A timeout, or a program that does not start, becomes an ImagingError (one error for the
+    caller)."""
 
     @pytest.mark.parametrize(
         "boom",
-        [__import__("subprocess").TimeoutExpired(["magick"], 300), OSError("sem magick")],
+        [__import__("subprocess").TimeoutExpired(["magick"], 300), OSError("no magick")],
     )
     def test_apply_and_to_webp(
         self, magick: Path, programs: Any, tmp_path: Path, boom: Exception
@@ -453,21 +454,21 @@ class TestProgramFailures:
             raise boom
 
         programs.on("magick", fail)
-        with pytest.raises(imaging.ImagingError, match="magick não rodou"):
+        with pytest.raises(imaging.ImagingError, match="magick did not run"):
             imaging.to_webp(tmp_path / "a.png", tmp_path / "o", quality=80)
-        with pytest.raises(imaging.ImagingError, match="magick não rodou"):
+        with pytest.raises(imaging.ImagingError, match="magick did not run"):
             imaging.apply(tmp_path / "a.png", tmp_path / "o", presets.parse(["strip"]), fmt="png")
 
 
 def _expand_like_magick(arg: str) -> str:
-    """O que o ImageMagick faz com um nome: `%d`/`%o`/`%x` viram número da cena."""
+    """What ImageMagick does with a name: `%d`/`%o`/`%x` become the number of the scene."""
     import re as _re
 
     return _re.sub(r"%(\d*)[dox]", lambda m: "0".zfill(int(m.group(1) or 1)), arg)
 
 
 class TestPercentInNames:
-    """`50%d off.png`: o magick lia `500 off.png` e gravava num nome errado."""
+    """`50%d off.png`: magick read `500 off.png` and wrote to an incorrect name."""
 
     @staticmethod
     def _paths_in(calls: list[list[str]]) -> list[str]:
@@ -493,13 +494,13 @@ class TestPercentInNames:
                 fmt="png"),
         ],
     )  # fmt: skip
-    @pytest.mark.parametrize("where", ["50%d off", "pasta 100%x/50%o off"])
+    @pytest.mark.parametrize("where", ["50%d off", "folder 100%x/50%o off"])
     def test_no_path_argument_has_a_percent(
         self, magick: Path, programs: Any, tmp_path: Path, call: Any, where: str
     ) -> None:
         src = tmp_path / "imgs" / f"{where}.png"
         src.parent.mkdir(parents=True, exist_ok=True)
-        src.write_bytes(b"conteudo do usuario")
+        src.write_bytes(b"contents of the user")
         seen: list[bytes] = []
 
         def answer(cmd: list[str]) -> Any:
@@ -511,7 +512,7 @@ class TestPercentInNames:
             if cmd[1] == "compare":
                 return (0, "", "0 (0)")
             if cmd[-1].startswith(("webp:", "png:")):
-                Path(cmd[-1].split(":", 1)[1]).write_bytes(b"saida")
+                Path(cmd[-1].split(":", 1)[1]).write_bytes(b"output")
             return (0, "PNG 8 6 40 0.5 0.2\n" if cmd[1] == "identify" else "0.1", "")
 
         programs.on("magick", answer)
@@ -519,16 +520,17 @@ class TestPercentInNames:
         call(src, out)
         paths = self._paths_in(programs.called("magick"))
         assert paths and all("%" not in a for a in paths), paths
-        assert seen and set(seen) == {b"conteudo do usuario"}  # leu o arquivo certo
-        assert src.read_bytes() == b"conteudo do usuario"
+        assert seen and set(seen) == {b"contents of the user"}  # it read the correct file
+        assert src.read_bytes() == b"contents of the user"
         if out.exists():
-            assert out.read_bytes() == b"saida"
+            assert out.read_bytes() == b"output"
             assert sorted(p.name for p in out.parent.iterdir()) == sorted([src.name, out.name])
 
     def test_end_to_end_with_fake_magick(
         self, fake_magick: Any, programs: Any, tmp_path: Path, config_factory: Any
     ) -> None:
-        """O magick falso expande `%d` como o real: a imagem certa vai para o destino."""
+        """The false magick expands `%d` as the real one: the correct picture goes to the
+        destination."""
         from emupipeline.core.transaction import atomic_write
 
         config_factory()
@@ -540,14 +542,14 @@ class TestPercentInNames:
         tmp_path = tmp_path / "imgs"
         tmp_path.mkdir()
         src = tmp_path / "50%d off.png"
-        src.write_bytes(b"PNG certo")
-        (tmp_path / "500 off.png").write_bytes(b"PNG errado")
+        src.write_bytes(b"PNG right")
+        (tmp_path / "500 off.png").write_bytes(b"PNG wrong")
         dest = tmp_path / "50%d off.out.png"
         from emupipeline.core import presets
 
         with atomic_write(dest) as tmp:
             imaging.apply(src, tmp, presets.parse(["strip"]), fmt="png")
-        assert dest.read_bytes() == b"PNG certo"
+        assert dest.read_bytes() == b"PNG right"
         assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
             ["50%d off.png", "500 off.png", "50%d off.out.png"]
         )
@@ -558,7 +560,7 @@ class TestPercentInNames:
     ) -> None:
         import tempfile
 
-        private = tmp_path / "privado"
+        private = tmp_path / "private"
         private.mkdir()
         monkeypatch.setattr(tempfile, "tempdir", str(private))
         tmp_path = tmp_path / "imgs"
@@ -567,11 +569,11 @@ class TestPercentInNames:
         src.write_bytes(b"x")
 
         def fail(cmd: list[str]) -> Any:
-            Path(cmd[-1].split(":", 1)[1]).write_bytes(b"meio")
-            return (1, "", "quebrou")
+            Path(cmd[-1].split(":", 1)[1]).write_bytes(b"half")
+            return (1, "", "broke")
 
         programs.on("magick", fail)
-        with pytest.raises(imaging.ImagingError, match="quebrou"):
+        with pytest.raises(imaging.ImagingError, match="broke"):
             imaging.to_webp(src, tmp_path / "50%d.webp", quality=80)
         assert sorted(p.name for p in tmp_path.iterdir()) == ["50%d.png"]
         assert list(private.iterdir()) == []
@@ -603,14 +605,14 @@ class TestPercentInNames:
         import shutil
 
         def no_copy(*a: Any, **k: Any) -> None:
-            raise AssertionError("copiou em vez de criar o link")
+            raise AssertionError("it made a copy, not a link")
 
         monkeypatch.setattr(shutil, "copyfile", no_copy)
         monkeypatch.setattr(shutil, "copy2", no_copy)
         monkeypatch.setattr(shutil, "copy", no_copy)
         import tempfile
 
-        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))  # mesmo disco: link possível
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))  # same disk: a link is possible
         src = tmp_path / "50%d.png"
         src.write_bytes(b"original")
         inodes: list[int] = []
@@ -627,24 +629,27 @@ class TestPercentInNames:
     def test_relative_symlink_is_linked_to_its_target(
         self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """O step organize_images cria links simbólicos relativos: o link físico tem de ser do alvo."""
+        """The step organize_images makes relative symbolic links: the hard link must be to the
+        target."""
         import tempfile
 
-        private = tmp_path / "privado"
+        private = tmp_path / "private"
         private.mkdir()
-        monkeypatch.setattr(tempfile, "tempdir", str(private))  # mesmo disco: link físico
+        monkeypatch.setattr(tempfile, "tempdir", str(private))  # same disk: hard link
         (tmp_path / "a").mkdir()
         real = tmp_path / "a" / "real.png"
-        real.write_bytes(b"imagem do alvo")
-        (private / "a").mkdir()  # o ../a/real.png visto da pasta temporária: outro arquivo
-        (private / "a" / "real.png").write_bytes(b"outro arquivo")
+        real.write_bytes(b"picture of the target")
+        (
+            private / "a"
+        ).mkdir()  # the ../a/real.png seen from the temporary folder: a different file
+        (private / "a" / "real.png").write_bytes(b"other file")
         (tmp_path / "b 50%d").mkdir()
         src = tmp_path / "b 50%d" / "x%d.png"
         src.symlink_to(Path("..") / "a" / "real.png")
         staged: list[Path] = []
 
         def copy_input(cmd: list[str]) -> Any:
-            # Lê a entrada como o magick: um link quebrado ou errado aparece aqui.
+            # Reads the input as magick does: a broken or incorrect link is found here.
             given = Path(cmd[1].removesuffix("[0]"))
             staged.append(given)
             Path(cmd[-1].split(":", 1)[1]).write_bytes(given.read_bytes())
@@ -654,10 +659,10 @@ class TestPercentInNames:
         dest = tmp_path / "out" / "x%d.webp"
         dest.parent.mkdir()
         imaging.to_webp(src, dest, quality=80)
-        assert dest.read_bytes() == b"imagem do alvo"
+        assert dest.read_bytes() == b"picture of the target"
         assert staged[0].parent.parent == private and "%" not in str(staged[0])
         assert src.is_symlink() and src.readlink() == Path("..") / "a" / "real.png"
-        assert real.read_bytes() == b"imagem do alvo"
+        assert real.read_bytes() == b"picture of the target"
 
     def test_neither_link_nor_copy_is_a_clear_refusal(
         self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -674,12 +679,12 @@ class TestPercentInNames:
         with pytest.raises(imaging.ImagingError) as info:
             imaging.identify(src)
         assert str(info.value) == (
-            f"o magick não lê nome com % e não consegui ligar nem copiar {src}:"
-            " [Errno 13] Permission denied"
+            "magick does not read a name with %, and it was not possible to link or copy "
+            f"{src}: [Errno 13] Permission denied"
         )
         assert programs.called("magick") == []
         result = imaging.decode_check(src)
-        assert isinstance(result, Failed) and "nome com %" in result.reason
+        assert isinstance(result, Failed) and "name with %" in result.reason
 
     def test_private_folder_with_a_percent_is_refused(
         self, magick: Path, programs: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -696,8 +701,8 @@ class TestPercentInNames:
         (private,) = info.value.args[0].split(" ")[3:4]
         assert private.startswith(f"{bad}/emupipeline-magick-")
         assert str(info.value) == (
-            f"a pasta temporária {private} tem %: o magick não lê nomes com %"
-            " (50%d.png); escolha outra em TMPDIR"
+            f"the temporary folder {private} has a %: magick does not read names with % "
+            f"(50%d.png); select a different folder in TMPDIR"
         )
         assert programs.called("magick") == []
         assert list(bad.iterdir()) == []
@@ -730,7 +735,7 @@ class TestPercentInNames:
         programs.on("magick", answer)
         imaging.rmse(a, b)
         assert [c for _, c in seen[-2:]] == [b"A", b"B"]
-        assert [n for n, _ in seen[-2:]] == ["1.png", "2.png"]  # sem o % da extensão
+        assert [n for n, _ in seen[-2:]] == ["1.png", "2.png"]  # without the % of the extension
         assert (a.read_bytes(), b.read_bytes()) == (b"A", b"B")
         parent = Path([x for x in programs.calls[-1] if "1.png" in x][0]).parent
         assert parent.parent == tmp_path and parent.name.startswith("emupipeline-magick-")
@@ -748,9 +753,7 @@ class TestPercentInNames:
         dest = tmp_path / "50%d.webp"
         with pytest.raises(imaging.ImagingError) as info:
             imaging.to_webp(tmp_path / "a.png", dest, quality=80)
-        assert str(info.value) == (
-            f"não consegui gravar {dest}: [Errno 28] No space left on device"
-        )
+        assert str(info.value) == (f"cannot write {dest}: [Errno 28] No space left on device")
 
 
 class TestResize:
@@ -765,8 +768,8 @@ class TestResize:
         assert "MAGICK_THREAD_LIMIT" not in programs.envs[-1]
 
     def test_failure_raises(self, magick: Path, programs: Any, tmp_path: Path) -> None:
-        programs.on("magick", lambda cmd: (1, "", "ruim"))
-        with pytest.raises(imaging.ImagingError, match="ruim"):
+        programs.on("magick", lambda cmd: (1, "", "bad"))
+        with pytest.raises(imaging.ImagingError, match="bad"):
             imaging.resize(tmp_path / "a.png", tmp_path / "b.png", "50%")
 
     def test_percent_names(self, magick: Path, programs: Any, tmp_path: Path) -> None:
@@ -799,7 +802,10 @@ class TestMeasure:
     def test_sharpness_is_fine_over_coarse_detail(
         self, programs: Any, magick: Path, tmp_path: Path
     ) -> None:
-        for coarse, expected in ((b"0.4", 0.5), (b"0.0", 0.0)):  # lisa: 0, sem dividir por zero
+        for coarse, expected in (
+            (b"0.4", 0.5),
+            (b"0.0", 0.0),
+        ):  # smooth: 0, without a division by zero
             out = b"PNG 9 9 9999 0.1 0.2 0.2 " + coarse + b" " + LOOK
             programs.on("magick", lambda cmd, out=out: (0, out, b""))
             assert imaging.measure(_file(tmp_path)).sharpness == expected
@@ -807,9 +813,9 @@ class TestMeasure:
     @pytest.mark.parametrize(
         ("answer", "said"),
         [
-            ((1, b"", b" \xffruim\n"), "\ufffdruim"),
+            ((1, b"", b" \xffbad\n"), "\ufffdbad"),
             ((1, b"PNG 9 9 9999 0 0 0 0 " + LOOK, b"e" * 300), "e" * 200),
-            ((0, b"PNG 9 9 " + LOOK, b""), "o magick não devolveu as medidas"),
+            ((0, b"PNG 9 9 " + LOOK, b""), "magick did not give the size"),
         ],
     )
     def test_failures(
@@ -850,16 +856,20 @@ def _bars(*widths_and_tones: tuple[int, int]) -> bytes:
 
 
 class TestHardLines:
-    """Pixel art × foto em cinza, PNG de 256 cores e logo com borda suave (step image_triage, real)."""
+    """Pixel art × gray photo, PNG of 256 colors, and logo with a soft edge (step image_triage,
+    real)."""
 
     @pytest.mark.parametrize(
         ("line", "hard"),
         [
             (_bars((3, 0), (4, 200), (5, 90)) * 4, True),
-            (_bars((3, 0), (1, 100), (4, 200), (1, 100)) * 4, False),  # meio-tom em todo contorno
-            (_bars((1, 0), (1, 60), (1, 120), (1, 60)) * 9, False),  # foto: nada é liso
-            (_bars((8, 0), (4, 200), (8, 90)) * 4, True),  # ampliada 4 vezes
-            (_bars((60, 0), (61, 200), (60, 0)) * 5, False),  # só três áreas: um retângulo
+            (
+                _bars((3, 0), (1, 100), (4, 200), (1, 100)) * 4,
+                False,
+            ),  # an intermediate tone on each edge
+            (_bars((1, 0), (1, 60), (1, 120), (1, 60)) * 9, False),  # photo: nothing is smooth
+            (_bars((8, 0), (4, 200), (8, 90)) * 4, True),  # enlarged 4 times
+            (_bars((60, 0), (61, 200), (60, 0)) * 5, False),  # only three areas: a rectangle
             (bytes(99), False),
         ],
     )
@@ -867,7 +877,7 @@ class TestHardLines:
         assert imaging._hard_lines([line] * 3) is hard
 
     def test_few_changes_count_the_enlarged_pixel(self) -> None:
-        """Ampliada 10 vezes, tem um décimo das mudanças por pixel: continua pixel art."""
+        """Enlarged 10 times, it has a tenth of the changes for each pixel: it is still pixel art."""
         line = _bars((3, 0), (4, 200), (26, 90)) * 3
         big = b"".join(bytes([t]) * 10 for t in line)
         assert imaging._hard_lines([line]) and imaging._hard_lines([big])
@@ -882,7 +892,7 @@ class TestHardLines:
 
     @pytest.mark.parametrize(("slight", "hard"), [(1, True), (2, False)])
     def test_a_gradient_is_not_pixel_art(self, slight: int, hard: bool) -> None:
-        """20 mudanças: uma de 3 níveis (5%) passa; duas, não."""
+        """20 changes: one of 3 levels (5%) passes; two do not."""
         tones = [0, 3] + ([6] if slight == 2 else [])
         while len(tones) < 21:
             tones.append(200 if tones[-1] < 150 else 100)
@@ -894,7 +904,7 @@ class TestHardLines:
 
     @pytest.mark.parametrize(("changes", "hard"), [(15, True), (14, False)])
     def test_the_least_drawing(self, changes: int, hard: bool) -> None:
-        """Mil pixels: 15 mudanças de cor já são um desenho; 14, não."""
+        """One thousand pixels: 15 changes of color are a drawing; 14 are not."""
         bars = [(7 + n % 2, 200 * (n % 2)) for n in range(changes)]
         used = sum(w for w, _ in bars)
         line = _bars(*bars, (1000 - used, 200 * (changes % 2)))
@@ -907,13 +917,13 @@ class TestHardLines:
 class TestHalfTones:
     @pytest.mark.parametrize(("soft", "few"), [(2, True), (3, False)])
     def test_share_among_all_edges(self, soft: int, few: bool) -> None:
-        """Contornos sem área lisa dos dois lados: até 40% com meio-tom."""
+        """Edges without a smooth area on the two sides: up to 40% with an intermediate tone."""
         lines = [bytes([9, 0, 50, 100, 109])] * soft + [bytes([9, 0, 0, 100, 109])] * (5 - soft)
         assert imaging._few_half_tones(lines) is few
 
     @pytest.mark.parametrize(("soft", "few"), [(1, True), (2, False)])
     def test_share_between_flat_areas(self, soft: int, few: bool) -> None:
-        """Entre duas áreas lisas (a borda suave de um logo): até 25%."""
+        """Between two smooth areas (the soft edge of a logo): up to 25%."""
         lines = [bytes([0, 0, 50, 100, 100])] * soft + [bytes([0, 0, 0, 100, 100])] * (
             4 if soft == 1 else 5
         )
@@ -941,7 +951,7 @@ class TestHalfTones:
 
 
 class TestTimeLimit:
-    """imaging.limits.time vale de verdade (antes, 300 s fixos matavam o magick antes)."""
+    """imaging.limits.time is really used (before, a fixed 300 s killed magick first)."""
 
     @pytest.mark.parametrize(("time", "timeout", "env"), [(900, 930, "900"), (0, None, "0")])
     def test_comes_from_the_config(
@@ -970,13 +980,13 @@ def _webp(flags: int, kind: bytes = b"VP8X") -> bytes:
 
 
 class TestIsAnimated:
-    """D33: uma animação viraria o primeiro quadro, sem aviso."""
+    """D33: an animation would become its first frame, without a warning."""
 
     @pytest.mark.parametrize(
         ("data", "animated"),
         [
             (_png(b"IHDR", b"acTL", b"IDAT"), True),
-            (_png(b"IHDR", b"IDAT", b"acTL"), False),  # depois dos dados não vale
+            (_png(b"IHDR", b"IDAT", b"acTL"), False),  # after the data it is not valid
             (_png(b"IHDR", b"IDAT", b"acTL", b"IDAT"), False),
             (_webp(0x01), False),
             (_webp(0x02), True),
@@ -1010,8 +1020,8 @@ class TestIsAnimated:
     def test_broken_gif_is_an_error(self, magick: Path, programs: Any, tmp_path: Path) -> None:
         path = tmp_path / "a.gif"
         path.write_bytes(b"GIF89a")
-        programs.on("magick", lambda cmd: (1, "", "quebrado"))
-        with pytest.raises(imaging.ImagingError, match="quebrado"):
+        programs.on("magick", lambda cmd: (1, "", "broken"))
+        with pytest.raises(imaging.ImagingError, match="broken"):
             imaging.is_animated(path)
 
 
@@ -1035,10 +1045,10 @@ class TestSourceAsItIsSeen:
     def test_an_unreadable_file_is_left_for_the_program_to_explain(
         self, magick: Path, programs: Any, tmp_path: Path
     ) -> None:
-        programs.on("magick", lambda cmd: (1, "", "não abre"))
-        with pytest.raises(imaging.ImagingError, match="não abre"):
-            imaging.to_webp(tmp_path / "sumiu.jpg", tmp_path / "o", quality=80)
-        assert [c[1] for c in programs.calls] == [f"{tmp_path / 'sumiu.jpg'}[0]"]
+        programs.on("magick", lambda cmd: (1, "", "does not open"))
+        with pytest.raises(imaging.ImagingError, match="does not open"):
+            imaging.to_webp(tmp_path / "gone.jpg", tmp_path / "o", quality=80)
+        assert [c[1] for c in programs.calls] == [f"{tmp_path / 'gone.jpg'}[0]"]
 
 
 def _webp(*blocks: bytes) -> bytes:
@@ -1073,7 +1083,7 @@ class TestLosslessSource:
 
 
 class TestNothingLeft:
-    """Cortar a margem ou o fundo de uma imagem de uma cor só não deixa nada."""
+    """A cut of the margin or background of a picture of one color leaves nothing."""
 
     CHAINS = {
         "trim": [{"trim": {}}],
@@ -1103,7 +1113,7 @@ class TestNothingLeft:
     ) -> None:
         with pytest.raises(
             imaging.NothingLeftError,
-            match=r"^o preset apagaria a imagem inteira \(ela é de uma cor só\)$",
+            match=r"^the preset would erase the full picture \(it has one color only\)$",
         ):
             self._apply(programs, tmp_path, chain, left, "True")
 
@@ -1146,7 +1156,7 @@ class TestNothingLeft:
 class TestIsReady:
     SIZE = ["identify", "-ping", "-format", "%w %h %[orientation] %[colorspace]\n"]
 
-    def _ready(  # noqa: PLR0913 — as três respostas do magick simulado
+    def _ready(  # noqa: PLR0913 — the three answers of the simulated magick
         self, programs: Any, tmp_path: Path, spec: list[Any], *,
         seen: str = "800 320 TopLeft sRGB", opaque: str = "False", box: str = "800x320+0+0",
     ) -> bool:  # fmt: skip
@@ -1217,7 +1227,7 @@ class TestOutputArguments:
             ("png", True, []),
         ],
     )
-    def test_by_format(  # noqa: PLR0913 — fixtures e parâmetros
+    def test_by_format(  # noqa: PLR0913 — fixtures and parameters
         self, magick: Path, programs: Any, tmp_path: Path, config_factory: Any,
         fmt: str, lossless: bool, args: list[str],
     ) -> None:  # fmt: skip
@@ -1247,9 +1257,9 @@ class TestOutputArguments:
 
 
 class TestSamePicture:
-    """D33: a imagem ampliada tem de ser a original (o real fica em integration)."""
+    """D33: the enlarged picture must be the original (the real one is in integration)."""
 
-    def _check(  # noqa: PLR0913 — as três respostas do magick simulado
+    def _check(  # noqa: PLR0913 — the three answers of the simulated magick
         self, programs: Any, tmp_path: Path, *,
         size: str = "30 60", spread: str = "0.5", diff: str = "0.1", scale: int | None = 3,
     ) -> Any:  # fmt: skip
@@ -1263,7 +1273,7 @@ class TestSamePicture:
 
     def test_the_commands(self, magick: Path, programs: Any, tmp_path: Path) -> None:
         checked = self._check(programs, tmp_path)
-        assert checked and str(checked) == "mesma imagem (diferença 0.100)"
+        assert checked and str(checked) == "same picture (difference 0.100)"
         view = ["-background", "#808080", "-alpha", "remove", "-alpha", "off",
                 "-colorspace", "sRGB", "-resize", "128x128!"]  # fmt: skip
         a, b = f"{tmp_path / 'src.png'}[0]", f"{tmp_path / 'out.png'}[0]"
@@ -1279,19 +1289,19 @@ class TestSamePicture:
         checked = self._check(programs, tmp_path, size=size)
         assert not checked
         got = size.replace(" ", "x")
-        assert str(checked) == f"saiu com {got}; esperava 30x60"
-        assert self._check(programs, tmp_path, size=size, scale=None)  # tamanho livre
+        assert str(checked) == f"the result is {got}; the correct size is 30x60"
+        assert self._check(programs, tmp_path, size=size, scale=None)  # free size
 
     @pytest.mark.parametrize(
         ("spread", "diff", "same"),
         [
-            ("0.5", "0.3", True),  # 60% da variação da original
+            ("0.5", "0.3", True),  # 60% of the variation of the original
             ("0.5", "0.31", False),
-            ("0.01", "0.05", True),  # quase lisa: vale o piso
+            ("0.01", "0.05", True),  # almost smooth: the minimum is used
             ("0.01", "0.051", False),
         ],
     )
-    def test_the_limit(  # noqa: PLR0913 — fixtures e parâmetros
+    def test_the_limit(  # noqa: PLR0913 — fixtures and parameters
         self, magick: Path, programs: Any, tmp_path: Path, spread: str, diff: str, same: bool
     ) -> None:
         checked = self._check(programs, tmp_path, spread=spread, diff=diff)
@@ -1302,5 +1312,5 @@ class TestSamePicture:
     ) -> None:
         checked = self._check(programs, tmp_path, diff="0.4")
         assert str(checked) == (
-            "a saída não parece a mesma imagem (diferença 0.40; aceito até 0.30)"
+            "the output does not look like the same picture (difference 0.40; the limit is 0.30)"
         )

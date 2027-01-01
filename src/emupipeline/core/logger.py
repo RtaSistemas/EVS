@@ -1,11 +1,10 @@
 """
-Fábrica de loggers com duas saídas:
+Factory of loggers with two outputs:
 
-  Console → texto legível, nível configurável
-  Arquivo → JSON estruturado (quando structured_logging=true no config)
-             ou texto (fallback)
+  Console → readable text, configurable level
+  File    → structured JSON (when structured_logging=true in the config) or text
 
-Separação técnico vs usuário via campo `user_facing=True` no extra.
+The field `user_facing=True` in extra separates technical lines from lines for the user.
 """
 
 from __future__ import annotations
@@ -20,31 +19,31 @@ from typing import Any
 
 from emupipeline.core.progress import printable
 
-# Correlation ID gerado lazily na primeira emissão de log estruturado
+# Correlation ID, made at the first structured log line
 _RUN_ID: str = ""
 
 
 def new_run_id() -> str:
-    """Gera e armazena um novo UUID4 como run_id. Chame no início do pipeline."""
+    """Make and keep a new UUID4 as the run_id. Call it at the start of the pipeline."""
     global _RUN_ID
     _RUN_ID = str(uuid.uuid4())
     return _RUN_ID
 
 
 def set_run_id(run_id: str) -> None:
-    """Usa `run_id` (do RunContext) nas linhas de log desta execução."""
+    """Use `run_id` (of the RunContext) in the log lines of this run."""
     global _RUN_ID
     _RUN_ID = run_id
 
 
 def reset_run_id() -> None:
-    """Limpa o run_id atual (útil em testes para isolar execuções)."""
+    """Clear the current run_id (to isolate runs in tests)."""
     global _RUN_ID
     _RUN_ID = ""
 
 
 class JsonFormatter(logging.Formatter):
-    """Uma linha JSON por evento — ingestível por ELK/Grafana/Loki."""
+    """One JSON line for each event, for ELK/Grafana/Loki."""
 
     def format(self, record: logging.LogRecord) -> str:
         global _RUN_ID
@@ -55,7 +54,7 @@ class JsonFormatter(logging.Formatter):
             "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
             "level": record.levelname,
             "logger": record.name,
-            "msg": printable(record.getMessage()),  # nome latin-1 aparece como \xe9
+            "msg": printable(record.getMessage()),  # a latin-1 name is shown as \xe9
             "thread": record.thread,
             "run_id": _RUN_ID,
         }
@@ -68,7 +67,7 @@ class JsonFormatter(logging.Formatter):
 
 
 class _PrintableFormatter(logging.Formatter):
-    """Texto que qualquer saída UTF-8 aceita: nome latin-1 (surrogate) vira `\xe9`."""
+    """Text that any UTF-8 output accepts: a latin-1 name (surrogate) becomes `\xe9`."""
 
     def format(self, record: logging.LogRecord) -> str:
         return printable(super().format(record))
@@ -80,15 +79,15 @@ _TEXT_FMT = _PrintableFormatter(
 )
 
 _configured: set[str] = set()
-_no_file: set[Path] = set()  # arquivos de log que falharam (avisados uma vez)
+_no_file: set[Path] = set()  # log files that failed (one warning for each)
 
-# Handlers extras ligados a todos os loggers do pipeline (ex.: painel web).
-# Os loggers usam propagate=False, então um handler no root não recebe nada.
+# More handlers, connected to all the loggers of the pipeline (example: web panel).
+# The loggers use propagate=False, thus a handler at the root gets nothing.
 _global_handlers: list[logging.Handler] = []
 
 
 def add_global_handler(handler: logging.Handler) -> None:
-    """Liga `handler` a todos os loggers já criados e aos que forem criados depois."""
+    """Connect `handler` to all the loggers that exist and to the ones that will be made."""
     if handler in _global_handlers:
         return
     _global_handlers.append(handler)
@@ -97,7 +96,7 @@ def add_global_handler(handler: logging.Handler) -> None:
 
 
 def remove_global_handler(handler: logging.Handler) -> None:
-    """Desliga `handler` de todos os loggers do pipeline. Ignora se não estiver ligado."""
+    """Disconnect `handler` from all the loggers of the pipeline. Ignore it if it is not connected."""
     if handler not in _global_handlers:
         return
     _global_handlers.remove(handler)
@@ -107,10 +106,10 @@ def remove_global_handler(handler: logging.Handler) -> None:
 
 def reset_loggers(*, clear_global: bool = False) -> None:
     """
-    Desfaz os handlers de console e de arquivo criados por `setup_logger`.
+    Remove the console and file handlers that `setup_logger` made.
 
-    O próximo `setup_logger(name)` lê o config de novo (ex.: depois de
-    recarregar a configuração, ou entre testes). Arquivos de log são fechados.
+    The next `setup_logger(name)` reads the config again (example: after a new load of the
+    configuration, or between tests). The log files are closed.
     """
     for name in list(_configured):
         logger = logging.getLogger(name)
@@ -131,12 +130,12 @@ def reset_loggers(*, clear_global: bool = False) -> None:
 
 
 def _warn_no_file(logger: logging.Logger, path: Path, exc: OSError) -> None:
-    """Sem arquivo de log: diz uma vez (cada step tem o seu logger)."""
+    """No log file: tell it one time (each step has its own logger)."""
     if path not in _no_file:
         _no_file.add(path)
         logger.warning(
-            f"não consigo gravar o arquivo de log {path}: {exc}. O log fica só na tela "
-            "(a pasta é paths.output_logs)."
+            f"cannot write the log file {path}: {exc}. The log is only on the screen (the "
+            "folder is paths.output_logs)."
         )
 
 
@@ -148,7 +147,7 @@ def setup_logger(name: str) -> logging.Logger:
     for handler in _global_handlers:
         logger.addHandler(handler)
 
-    # Lê config de forma lazy para evitar import circular
+    # Read the config late, to prevent a circular import
     level = logging.INFO
     log_dir: Path | None = None
     use_json = False
@@ -163,19 +162,19 @@ def setup_logger(name: str) -> logging.Logger:
         log_dir = Path(str(log_dir_raw)) if log_dir_raw else cfg.base_dir / "output" / "logs"
         use_json = bool(cfg.get("global", "structured_logging", False))
     except (FileNotFoundError, SystemExit, OSError, AttributeError, ValueError):
-        # Sem config (ou config inválido): log só no console, nível INFO.
+        # Without a config (or with an incorrect one): log only to the console, level INFO.
         log_dir = None
 
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
 
-    # Console — sempre texto legível
+    # Console — always readable text
     ch = logging.StreamHandler(sys.stdout)
     ch.setFormatter(_TEXT_FMT)
     ch.setLevel(level)
     logger.addHandler(ch)
 
-    # Arquivo — JSON ou texto, rotação automática
+    # File — JSON or text, automatic rotation
     if log_dir:
         try:
             log_dir.mkdir(parents=True, exist_ok=True)
@@ -184,7 +183,7 @@ def setup_logger(name: str) -> logging.Logger:
                 maxBytes=10 * 1024 * 1024,
                 backupCount=5,
                 encoding="utf-8",
-                errors="backslashreplace",  # nada se perde, mesmo com outro formatador
+                errors="backslashreplace",  # nothing is lost, also with a different formatter
             )
             fh.setFormatter(JsonFormatter() if use_json else _TEXT_FMT)
             fh.setLevel(logging.DEBUG)

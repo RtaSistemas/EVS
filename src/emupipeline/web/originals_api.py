@@ -1,9 +1,8 @@
 """
-Originais guardados, no painel (EVS-WO-007 T0): listar, restaurar e apagar.
+Kept files, in the panel (EVS-WO-007 T0): list, restore, and delete.
 
-Sem FastAPI aqui; cada função devolve `(status HTTP, corpo)`. O trabalho é do
-`core.trash` (o mesmo de `emupipeline trash`): o painel não tem lógica própria
-de apagar ou restaurar.
+No FastAPI here; each function returns `(HTTP status, body)`. `core.trash` does the work (the same
+as `emupipeline trash`): the panel has no logic of its own to delete or restore.
 """
 
 from __future__ import annotations
@@ -32,11 +31,12 @@ def _run(info: trash.RunInfo) -> dict[str, Any]:
 
 
 def listing(base_dir: Path) -> dict[str, Any]:
-    """Execuções que ainda guardam algo (arquivos, apagados de vez ou disco ausente) e os totais."""
+    """Runs that still keep something (files, permanently deleted ones, or missing disk) and the
+    totals."""
     runs = [
         r
         for r in trash.list_runs(base_dir)
-        if r.files or r.permanent or r.missing_dirs  # já restaurada: nada ocupa espaço
+        if r.files or r.permanent or r.missing_dirs  # already restored: nothing uses space
     ]
     return {
         "runs": [_run(r) for r in runs],
@@ -48,32 +48,32 @@ def listing(base_dir: Path) -> dict[str, Any]:
 def restore(
     base_dir: Path, run_id: str, *, dry_run: bool, replace_existing: bool
 ) -> tuple[int, dict[str, Any]]:
-    """Devolve os arquivos de uma execução aos lugares de origem.
+    """Put the files of a run back in their source places.
 
-    O que não voltou por erro vem em `failed` (`source`, `reason`), com status 200: os
-    outros arquivos voltaram. Erro de disco fora de um arquivo (ex.: o banco de estado
-    sem permissão) vira 500 com a mensagem, não um erro genérico.
+    What did not come back because of an error is in `failed` (`source`, `reason`), with the status
+    200: the other files came back. A disk error that is not of a file (example: the state database
+    without permission) becomes 500 with the message, not a general error.
     """
     try:
         result = trash.restore(base_dir, run_id, dry_run=dry_run, replace_existing=replace_existing)
     except trash.TrashError as exc:
-        missing = "não encontrada" in str(exc)
+        missing = "Cannot find the run" in str(exc)
         return (404 if missing else 400), {"detail": str(exc)}
     except runlock.RunInProgress as exc:
         return 409, {"detail": str(exc)}
     except StateError as exc:
         return 500, {"detail": str(exc)}
     except OSError as exc:
-        return 500, {"detail": f"Erro de disco ao restaurar: {exc}"}
+        return 500, {"detail": f"Disk error in the restore: {exc}"}
     return 200, {**asdict(result), "dry_run": dry_run}
 
 
 def purge(
     base_dir: Path, older_than_days: float, *, dry_run: bool, everything: bool
 ) -> tuple[int, dict[str, Any]]:
-    """Apaga de vez as execuções com mais de N dias. Zero dia exige `everything`."""
+    """Delete permanently the runs older than N days. Zero days needs `everything`."""
     if older_than_days <= 0 and not everything:
-        return 422, {"detail": "Para apagar tudo, confirme (everything)."}
+        return 422, {"detail": "To delete all of them, confirm (everything)."}
     try:
         runs = trash.purge(base_dir, older_than_days=older_than_days, dry_run=dry_run)
     except trash.TrashError as exc:

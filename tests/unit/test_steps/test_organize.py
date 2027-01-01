@@ -1,14 +1,14 @@
 """
-Testes para step_organize (ImageOrganizer).
+Tests for step_organize (ImageOrganizer).
 
-Cobertura alvo: 75%
-Foco em:
-  - 3 camadas de match (exact_rom, exact_title, fuzzy)
-  - symlink relativo vs cópia
-  - consolidação de clone → parent
-  - dry-run e audit-mode
-  - arquivos sem match → relatório unmatched
-  - extensões inválidas ignoradas
+Target coverage: 75%
+Focus on:
+  - 3 layers of match (exact_rom, exact_title, fuzzy)
+  - relative symlink or copy
+  - clone → parent
+  - dry-run and audit mode
+  - files without a match → unmatched report
+  - incorrect extensions ignored
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from emupipeline.core.execution_mode import AuditReport, ExecutionMode
 
 @pytest.fixture(autouse=True)
 def _any_content_is_a_picture(request, monkeypatch):
-    """Aqui o conteúdo é simulado (b"PNG"); TestBadPictures usa a checagem de verdade."""
+    """Here the contents are simulated (b"PNG"); TestBadPictures uses the real check."""
     if request.cls is not TestBadPictures:
         monkeypatch.setattr("emupipeline.steps.step_organize.quick_problem", lambda path: None)
 
@@ -69,13 +69,13 @@ def organizer_symlink(dat, config_factory):
 
 
 # ---------------------------------------------------------------------------
-# Match de 3 camadas
+# Match in 3 layers
 # ---------------------------------------------------------------------------
 
 
 class TestMatchLayers:
     def test_exact_rom_match(self, organizer, tmp_path):
-        """Imagem com nome idêntico ao ROM → exact_rom."""
+        """Picture with a name identical to the ROM → exact_rom."""
         src = tmp_path / "sf2.png"
         src.write_bytes(b"PNG")
         out_dir = tmp_path / "out"
@@ -85,8 +85,9 @@ class TestMatchLayers:
         assert result in ("copied", "linked")
 
     def test_exact_title_match(self, organizer, tmp_path):
-        """Nome normalizado do arquivo == clean_title do DAT."""
-        # "Street Fighter II The World Warrior.png" normaliza para "street fighter ii the world warrior"
+        """Normalized name of the file == clean_title of the DAT."""
+        # "Street Fighter II The World Warrior.png" normalizes to "street fighter ii the world
+        # warrior"
         src = tmp_path / "Street Fighter II The World Warrior.png"
         src.write_bytes(b"PNG")
         out_dir = tmp_path / "out"
@@ -96,14 +97,14 @@ class TestMatchLayers:
         assert result in ("copied", "linked")
 
     def test_fuzzy_match(self, organizer, tmp_path):
-        """Título com variação pequena deve casar via fuzzy."""
-        src = tmp_path / "King of Fighterss 97.png"  # sem "The" → fuzzy match
+        """A title with a small variation must match with fuzzy."""
+        src = tmp_path / "King of Fighterss 97.png"  # without "The" → fuzzy match
         src.write_bytes(b"PNG")
         out_dir = tmp_path / "out"
         out_dir.mkdir()
 
         result = organizer._match_and_place(src, out_dir)
-        assert result in ("copied", "linked", "no_match")  # depende do threshold
+        assert result in ("copied", "linked", "no_match")  # depends on the threshold
 
     def test_no_match_returns_no_match(self, organizer, tmp_path):
         src = tmp_path / "completely_unknown_game_xyz_123.png"
@@ -115,7 +116,7 @@ class TestMatchLayers:
         assert result == "no_match"
 
     def test_invalid_extension_ignored(self, organizer, tmp_path):
-        src = tmp_path / "sf2.bmp"  # .bmp não está em valid_extensions
+        src = tmp_path / "sf2.bmp"  # .bmp is not in valid_extensions
         src.write_bytes(b"BMP")
         out_dir = tmp_path / "out"
         out_dir.mkdir()
@@ -131,7 +132,7 @@ class TestMatchLayers:
 
 class TestCloneConsolidation:
     def test_clone_uses_parent_name(self, organizer, tmp_path):
-        """sf2ce.png (clone de sf2) deve ser salvo como sf2.png."""
+        """sf2ce.png (clone of sf2) must be saved as sf2.png."""
         src = tmp_path / "sf2ce.png"
         src.write_bytes(b"PNG")
         out_dir = tmp_path / "out"
@@ -139,18 +140,18 @@ class TestCloneConsolidation:
 
         organizer._match_and_place(src, out_dir)
 
-        # Deve existir sf2.png (parent), não sf2ce.png
+        # sf2.png (parent) must exist, not sf2ce.png
         assert (out_dir / "sf2.png").exists()
 
 
 # ---------------------------------------------------------------------------
-# Symlink relativo
+# Relative symlink
 # ---------------------------------------------------------------------------
 
 
 class TestSymlinkMode:
     def test_symlink_is_relative(self, organizer_symlink, tmp_path):
-        """Symlink criado deve ser relativo, não absoluto."""
+        """The symlink must be relative, not absolute."""
         src = tmp_path / "source_images" / "sf2.png"
         src.parent.mkdir()
         src.write_bytes(b"PNG")
@@ -159,15 +160,15 @@ class TestSymlinkMode:
 
         organizer_symlink._match_and_place(src, out_dir)
 
-        # Verifica se algum symlink foi criado
+        # Check if a symlink was made
         links = [f for f in out_dir.rglob("*") if f.is_symlink()]
         if links:
             link = links[0]
             target = link.readlink()
-            assert not target.is_absolute(), f"Symlink deve ser relativo, mas é: {target}"
+            assert not target.is_absolute(), f"The symlink must be relative, but it is: {target}"
 
     def test_symlink_resolves_correctly(self, organizer_symlink, tmp_path):
-        """Symlink criado deve apontar para o arquivo correto."""
+        """The symlink must point to the correct file."""
         src = tmp_path / "sources" / "sf2.png"
         src.parent.mkdir()
         src.write_bytes(b"REAL_IMAGE_DATA")
@@ -182,7 +183,7 @@ class TestSymlinkMode:
 
 
 # ---------------------------------------------------------------------------
-# Dry-run e Audit
+# Dry-run and Audit
 # ---------------------------------------------------------------------------
 
 
@@ -210,7 +211,7 @@ class TestExecutionModes:
 
         org._match_and_place(src, out_dir)
 
-        # Nenhum arquivo deve ter sido criado em out_dir
+        # No file must be in out_dir
         assert list(out_dir.iterdir()) == []
 
     def test_audit_records_planned_operation(self, dat, config_factory, tmp_path):
@@ -257,7 +258,7 @@ class TestOverwrite:
 
         result = organizer._match_and_place(src, out_dir)
         assert result == "skipped_exists"
-        assert existing.read_bytes() == b"OLD"  # não sobrescreveu
+        assert existing.read_bytes() == b"OLD"  # it was not overwritten
 
     def test_overwrite_replaces_existing(self, dat, config_factory, tmp_path):
         config_factory(
@@ -287,7 +288,7 @@ class TestOverwrite:
 
 
 # ---------------------------------------------------------------------------
-# Relatório de unmatched
+# Unmatched report
 # ---------------------------------------------------------------------------
 
 
@@ -306,13 +307,13 @@ class TestUnmatchedReport:
 
 
 # ---------------------------------------------------------------------------
-# Modo AUDIT sem AuditReport
+# AUDIT mode without an AuditReport
 # ---------------------------------------------------------------------------
 
 
 class TestAuditWithoutReport:
     def test_audit_without_report_returns_error(self, dat, config_factory, tmp_path):
-        """AUDIT sem AuditReport injetado retorna 'error' em _match_and_place."""
+        """AUDIT without an AuditReport returns 'error' in _match_and_place."""
         config_factory(
             {
                 "images": {
@@ -338,7 +339,7 @@ class TestAuditWithoutReport:
 
 
 # ---------------------------------------------------------------------------
-# Planejar → decidir → colocar (WO-001 T4 / D3)
+# Plan → decide → place (WO-001 T4 / D3)
 # ---------------------------------------------------------------------------
 
 EXACT = "The King of Fighters 97.png"  # exact_title
@@ -378,22 +379,23 @@ class TestPlanDecidePlace:
     def test_names_from_the_dat_cannot_leave_the_output_folder(
         self, config_factory, tmp_project, mode
     ):
-        """DAT baixado decide o nome e a pasta: '..' ou '/' nele não sai de paths.images."""
+        """A downloaded DAT decides the name and the folder: '..' or '/' in it does not go out of
+        paths.images."""
         src, out = self._setup(config_factory, tmp_project, organization_mode=mode)
         dat = tmp_project / "dats" / "evil.dat"
         dat.parent.mkdir(parents=True, exist_ok=True)
         dat.write_text(
-            '<?xml version="1.0"?><datafile><header><n>x</n></header>'
-            '<game name="evil" cloneof="../../../fora" sourcefile="../x.cpp">'
-            "<description>Evil</description></game>"
-            '<game name="../../../fora" sourcefile="../x.cpp"><description>Fora</description></game>'
-            "</datafile>",
+            '<?xml version="1.0"?><datafile><header><n>x</n></header><game name="evil" '
+            'cloneof="../../../outside" '
+            'sourcefile="../x.cpp"><description>Evil</description></game><game '
+            'name="../../../outside" '
+            'sourcefile="../x.cpp"><description>Outside</description></game></datafile>',
             encoding="utf-8",
         )
         self._images(src, "evil.png")
         org = self._run(dat)
-        # "../../../fora" sairia de output/images e até do projeto.
-        assert not (tmp_project.parent / "fora.png").exists()
+        # "../../../outside" would go out of output/images, and also of the project.
+        assert not (tmp_project.parent / "outside.png").exists()
         assert not list(out.rglob("*.png")) or all(out in p.parents for p in out.rglob("*.png"))
         assert org.get_stats().get("skipped_unsafe_name") == 1, org.get_stats()
 
@@ -411,12 +413,12 @@ class TestPlanDecidePlace:
             assert org.get_stats()["matched"] == 1
             assert org.get_stats()["skipped_better_match"] == 2
 
-    CLONE_TITLE = "Street Fighter II' - Champion Edition.png"  # exact_title do clone sf2ce
+    CLONE_TITLE = "Street Fighter II' - Champion Edition.png"  # exact_title of the clone sf2ce
 
     def test_parent_rom_beats_clone_title_in_the_same_run(
         self, config_factory, tmp_project, sample_dat
     ):
-        """sf2.png e a capa do clone sf2ce: sf2.png fica com a do próprio jogo."""
+        """sf2.png and the cover of the clone sf2ce: sf2.png keeps the one of the game itself."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "sf2.png", self.CLONE_TITLE)
         org = self._run(sample_dat)
@@ -424,19 +426,20 @@ class TestPlanDecidePlace:
         assert org.get_stats()["skipped_better_match"] == 1
 
     def test_own_title_beats_clone_title(self, config_factory, tmp_project, sample_dat):
-        """Dois exact_title: o do próprio jogo vence o do clone (não a ordem alfabética)."""
+        """Two exact_title: the one of the game itself wins over the clone (not the alphabetical
+        order)."""
         src, out = self._setup(config_factory, tmp_project)
-        own = "Street Fighter II_ The World Warrior.png"  # "_" vem depois de "'" no caminho
+        own = "Street Fighter II_ The World Warrior.png"  # "_" comes after "'" in the path
         self._images(src, self.CLONE_TITLE, own)
         self._run(sample_dat)
         assert (out / "sf2.png").read_bytes() == own.encode()
 
-    OWN_TITLE = "Street Fighter II_ The World Warrior.png"  # exact_title do próprio sf2
+    OWN_TITLE = "Street Fighter II_ The World Warrior.png"  # exact_title of sf2 itself
 
     def test_own_title_beats_clone_rom_in_the_same_run(
         self, config_factory, tmp_project, sample_dat
     ):
-        """A capa do próprio jogo (título) vence o nome da ROM de um clone."""
+        """The cover of the game itself (title) wins over the ROM name of a clone."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, self.OWN_TITLE, "sf2ce.png")
         org = self._run(sample_dat)
@@ -460,13 +463,13 @@ class TestPlanDecidePlace:
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "sf2ce.png")
         self._run(sample_dat)
-        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"  # sem imagem própria: o clone
+        assert (out / "sf2.png").read_bytes() == b"sf2ce.png"  # no picture of its own: the clone
         self._images(src, self.OWN_TITLE)
         self._run(sample_dat)
         assert (out / "sf2.png").read_bytes() == self.OWN_TITLE.encode()
 
     def _old_sidecar(self, out, source=None):
-        """Reescreve o registro como a versão anterior gravava: sem a chave `clone`."""
+        """Writes the record as the previous version wrote it: without the key `clone`."""
         import json
 
         sidecar = out / ".emupipeline-placements.json"
@@ -480,7 +483,7 @@ class TestPlanDecidePlace:
     def test_old_sidecar_clone_is_replaced_by_own_image(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Registro sem `clone`: o DAT diz, pela origem, que era um clone."""
+        """Record without `clone`: the DAT tells, from the source, that it was a clone."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "sf2ce.png")
         self._run(sample_dat)
@@ -504,7 +507,7 @@ class TestPlanDecidePlace:
     def test_old_sidecar_unknown_origin_gives_way_to_own_image(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Origem que o DAT não reconhece: a imagem do próprio jogo vence."""
+        """A source that the DAT does not recognize: the picture of the game itself wins."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "sf2ce.png")
         self._run(sample_dat)
@@ -516,7 +519,7 @@ class TestPlanDecidePlace:
     def test_old_sidecar_origin_of_another_game_is_unknown(
         self, config_factory, tmp_project, sample_dat
     ):
-        """A origem casa com outro jogo (o DAT mudou): conta como desconhecida."""
+        """The source matches a different game (the DAT changed): it counts as unknown."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "sf2ce.png")
         self._run(sample_dat)
@@ -528,7 +531,8 @@ class TestPlanDecidePlace:
     def test_old_sidecar_unknown_origin_is_not_replaced_by_clone(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Desconhecida não dá vez a outro clone: só a imagem própria certa substitui."""
+        """An unknown one is not replaced by a clone: only the sure picture of the game itself
+        replaces it."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "sf2.png")
         self._run(sample_dat)
@@ -546,7 +550,7 @@ class TestPlanDecidePlace:
         assert (out / "sf2.png").read_bytes() == b"sf2.png"
 
     def test_exact_rom_beats_exact_title(self, config_factory, tmp_project, sample_dat):
-        """'Aaa…' viria antes de 'kof97.png' no caminho; o nome da ROM vence o título."""
+        """'Aaa…' would come before 'kof97.png' in the path; the ROM name wins over the title."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, "kof97.png", "The King of Fighters '97.png")
         self._run(sample_dat)
@@ -555,14 +559,14 @@ class TestPlanDecidePlace:
     def test_clone_title_placed_earlier_is_replaced_by_parent_rom(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Uma execução antiga colocou a capa do clone: o nome da ROM do jogo a substitui."""
+        """An old run placed the cover of the clone: the ROM name of the game replaces it."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, self.CLONE_TITLE)
         self._run(sample_dat)
         self._images(src, "sf2.png")
         org = self._run(sample_dat)
         assert (out / "sf2.png").read_bytes() == b"sf2.png"
-        # Estável: a próxima execução não troca de novo.
+        # Stable: the next run does not replace it again.
         org = self._run(sample_dat)
         assert (out / "sf2.png").read_bytes() == b"sf2.png"
         assert org.get_stats().get("matched", 0) == 0
@@ -615,7 +619,7 @@ class TestPlanDecidePlace:
         assert dest.read_bytes() == FUZZY_HI.encode()
 
     def test_earlier_fuzzy_is_replaced_by_exact(self, config_factory, tmp_project, sample_dat):
-        """Antes, com overwrite: false, o aproximado bloqueava o exato para sempre."""
+        """Before, with overwrite: false, the close match blocked the exact one forever."""
         dest, _ = self._two_runs(config_factory, tmp_project, sample_dat, FUZZY_HI, EXACT)
         assert dest.read_bytes() == EXACT.encode()
 
@@ -629,10 +633,10 @@ class TestPlanDecidePlace:
     def test_untracked_file_is_kept(self, config_factory, tmp_project, sample_dat):
         src, out = self._setup(config_factory, tmp_project)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "kof97.png").write_bytes(b"DO USUARIO")
+        (out / "kof97.png").write_bytes(b"OF THE USER")
         self._images(src, FUZZY_HI)
         org = self._run(sample_dat)
-        assert (out / "kof97.png").read_bytes() == b"DO USUARIO"
+        assert (out / "kof97.png").read_bytes() == b"OF THE USER"
         assert org.get_stats()["skipped_exists"] == 1
 
     def test_untracked_file_not_replaced_by_fuzzy_even_with_overwrite(
@@ -640,10 +644,10 @@ class TestPlanDecidePlace:
     ):
         src, out = self._setup(config_factory, tmp_project, overwrite=True)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "kof97.png").write_bytes(b"DO USUARIO")
+        (out / "kof97.png").write_bytes(b"OF THE USER")
         self._images(src, FUZZY_HI)
         org = self._run(sample_dat)
-        assert (out / "kof97.png").read_bytes() == b"DO USUARIO"
+        assert (out / "kof97.png").read_bytes() == b"OF THE USER"
         assert org.get_stats()["skipped_untracked"] == 1
 
     def test_placements_are_recorded(self, config_factory, tmp_project, sample_dat):
@@ -663,15 +667,16 @@ class TestPlanDecidePlace:
         self._images(src, FUZZY_HI, "sf2.png")
         org = self._run(sample_dat)
         assert not (out / "kof97.png").exists()
-        assert (out / "sf2.png").exists()  # exato continua sendo colocado
+        assert (out / "sf2.png").exists()  # the exact one is still placed
         assert org.get_stats()["fuzzy_reported"] == 1
 
-    OWN_FUZZY = "Street Fighter II The World Warior.png"  # aproximado do próprio sf2
+    OWN_FUZZY = "Street Fighter II The World Warior.png"  # close match of sf2 itself
 
     def test_exact_clone_beats_fuzzy_own_in_the_same_run(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Exato vence aproximado: a imagem exata do clone fica, não a aproximada do jogo."""
+        """Exact wins over close: the exact picture of the clone stays, not the close one of the
+        game."""
         src, out = self._setup(config_factory, tmp_project)
         self._images(src, self.OWN_FUZZY, "sf2ce.png")
         org = self._run(sample_dat)
@@ -681,7 +686,7 @@ class TestPlanDecidePlace:
     def test_report_only_fuzzy_own_does_not_take_the_exact_clone_slot(
         self, config_factory, tmp_project, sample_dat
     ):
-        """report_only: o aproximado só é relatado; a imagem exata do clone é colocada."""
+        """report_only: the close one is only reported; the exact picture of the clone is placed."""
         src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
         self._images(src, self.OWN_FUZZY, "sf2ce.png")
         org = self._run(sample_dat)
@@ -692,7 +697,7 @@ class TestPlanDecidePlace:
     def test_report_only_reports_every_fuzzy_of_a_slot(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Só aproximados para um destino: todos são relatados, nenhum é colocado."""
+        """Only close ones for a destination: all are reported, none is placed."""
         src, out = self._setup(config_factory, tmp_project, fuzzy_action="report_only")
         self._images(src, FUZZY_LO, FUZZY_HI)
         org = self._run(sample_dat)
@@ -714,7 +719,7 @@ class TestPlanDecidePlace:
     def test_fuzzy_clone_placed_earlier_is_replaced_by_fuzzy_own(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Entre aproximados, o do próprio jogo ainda vence o do clone."""
+        """Between close ones, the one of the game itself still wins over the clone."""
         src, out = self._setup(config_factory, tmp_project)
         clone_fuzzy = "Street Fighter II' - Champion Editon.png"
         self._images(src, clone_fuzzy)
@@ -757,24 +762,25 @@ class TestAuditHtml:
         html = out.read_text(encoding="utf-8")
         assert "<script>alert(1)</script>" not in html
         assert "&lt;script&gt;" in html
-        assert "1 aproximados" in html
+        assert "1 close" in html
         assert "0.84" in html
 
 
 # ---------------------------------------------------------------------------
-# Execuções repetidas: o registro guarda o conteúdo da origem (SHA-256)
+# Repeated runs: the record has the contents of the source (SHA-256)
 # ---------------------------------------------------------------------------
 
 
 class TestRepeatedRuns:
-    """Caixa de entrada igual não custa nada; imagem trocada chega à biblioteca."""
+    """An equal inbox costs nothing; a replaced picture gets to the library."""
 
     _setup = TestPlanDecidePlace._setup
     _run = TestPlanDecidePlace._run
 
     @staticmethod
     def _convert(out, name="sf2"):
-        """O que o step convert_webp faz: sf2.png vira sf2.webp (o PNG sai da pasta)."""
+        """What the step convert_webp does: sf2.png becomes sf2.webp (the PNG goes out of the
+        folder)."""
         (out / f"{name}.png").replace(out / f"{name}.webp")
 
     @staticmethod
@@ -782,7 +788,7 @@ class TestRepeatedRuns:
         return sorted(p.name for p in out.glob(".emupipeline-original/*/files/*"))
 
     def test_converted_placement_is_not_placed_again(self, config_factory, tmp_project, sample_dat):
-        """Antes: o PNG voltava a cada execução e o step convert_webp o jogava fora."""
+        """Before: the PNG came back in each run and the step convert_webp removed it."""
         src, out = self._setup(config_factory, tmp_project)
         (src / "sf2.png").write_bytes(b"PNG sf2")
         self._run(sample_dat)
@@ -803,27 +809,27 @@ class TestRepeatedRuns:
         assert self._kept(out) == []
 
     def test_changed_image_replaces_the_placement(self, config_factory, tmp_project, sample_dat):
-        """Antes: mesma origem = 'já existe', e a arte nova nunca chegava."""
+        """Before: same source = 'exists already', and the new art never arrived."""
         src, out = self._setup(config_factory, tmp_project)
-        (src / "sf2.png").write_bytes(b"PNG velho")
+        (src / "sf2.png").write_bytes(b"old PNG")
         self._run(sample_dat)
-        (src / "sf2.png").write_bytes(b"PNG novo")
+        (src / "sf2.png").write_bytes(b"PNG new")
         org = self._run(sample_dat)
         assert org.get_stats().get("matched") == 1, org.get_stats()
-        assert (out / "sf2.png").read_bytes() == b"PNG novo"
+        assert (out / "sf2.png").read_bytes() == b"PNG new"
         assert self._kept(out) == ["sf2.png"]
 
     def test_changed_image_is_placed_again_after_conversion(
         self, config_factory, tmp_project, sample_dat
     ):
         src, out = self._setup(config_factory, tmp_project)
-        (src / "sf2.png").write_bytes(b"PNG velho")
+        (src / "sf2.png").write_bytes(b"old PNG")
         self._run(sample_dat)
         self._convert(out)
-        (src / "sf2.png").write_bytes(b"PNG novo")
+        (src / "sf2.png").write_bytes(b"PNG new")
         org = self._run(sample_dat)
         assert org.get_stats().get("matched") == 1, org.get_stats()
-        assert (out / "sf2.png").read_bytes() == b"PNG novo"
+        assert (out / "sf2.png").read_bytes() == b"PNG new"
 
     def test_record_keeps_the_source_hash(self, config_factory, tmp_project, sample_dat):
         import json
@@ -837,11 +843,11 @@ class TestRepeatedRuns:
         assert data["entries"]["sf2.png"]["sha256"] == text_sha256("PNG sf2")
 
     @pytest.mark.parametrize(("dest_bytes", "status"), [(b"PNG sf2", "skipped_exists"),
-                                                         (b"outro", "matched")])  # fmt: skip
+                                                         (b"other", "matched")])  # fmt: skip
     def test_record_without_hash_compares_the_placed_file(
         self, config_factory, tmp_project, sample_dat, dest_bytes, status
     ):
-        """Registro de versão antiga (sem sha256): o arquivo colocado decide."""
+        """Record of an old version (without sha256): the placed file decides."""
         import json
 
         src, out = self._setup(config_factory, tmp_project)
@@ -875,7 +881,8 @@ class TestRepeatedRuns:
     def test_record_without_hash_and_converted_sibling_counts_as_unchanged(
         self, config_factory, tmp_project, sample_dat, ext
     ):
-        """Antes: o PNG voltava e o step convert_webp trocava o WebP pronto (ampliado) por outro."""
+        """Before: the PNG came back and the step convert_webp replaced the finished (enlarged)
+        WebP."""
         import json
 
         from emupipeline.core.hashing import text_sha256
@@ -883,7 +890,7 @@ class TestRepeatedRuns:
         src, out = self._setup(config_factory, tmp_project)
         (src / "sf2.png").write_bytes(b"PNG sf2")
         out.mkdir(parents=True, exist_ok=True)
-        (out / f"sf2{ext}").write_bytes(b"WEBP pronto")
+        (out / f"sf2{ext}").write_bytes(b"WEBP ready")
         entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
         sidecar = out / ".emupipeline-placements.json"
         sidecar.write_text(
@@ -903,7 +910,7 @@ class TestRepeatedRuns:
         src, out = self._setup(config_factory, tmp_project)
         (src / "sf2.png").write_bytes(b"PNG sf2")
         out.mkdir(parents=True, exist_ok=True)
-        (out / "sf2.txt").write_bytes(b"nota")
+        (out / "sf2.txt").write_bytes(b"note")
         entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
         (out / ".emupipeline-placements.json").write_text(
             json.dumps({"version": 1, "entries": {"sf2.png": entry}}), encoding="utf-8"
@@ -919,7 +926,7 @@ class TestRepeatedRuns:
         src, out = self._setup(config_factory, tmp_project)
         (src / "sf2.png").write_bytes(b"PNG sf2")
         out.mkdir(parents=True, exist_ok=True)
-        (out / "sf2.webp").write_bytes(b"WEBP pronto")
+        (out / "sf2.webp").write_bytes(b"WEBP ready")
         entry = {"source": str(src / "sf2.png"), "match_type": "exact_rom", "score": 1.0}
         sidecar = out / ".emupipeline-placements.json"
         sidecar.write_text(
@@ -932,7 +939,7 @@ class TestRepeatedRuns:
     def test_latin1_source_name_round_trips_in_the_record(
         self, config_factory, tmp_project, sample_dat
     ):
-        """Antes: nome não UTF-8 derrubava a gravação do registro da pasta inteira."""
+        """Before: a name that is not UTF-8 stopped the write of the record of the full folder."""
         import json
         import os
 
@@ -942,7 +949,7 @@ class TestRepeatedRuns:
         latin1.write_bytes(b"PNG kof")
         self._run(sample_dat)
         raw = (out / ".emupipeline-placements.json").read_bytes()
-        raw.decode("ascii")  # tudo escapado: \udce3 volta igual no json
+        raw.decode("ascii")  # all escaped: \udce3 comes back the same in json
         entries = json.loads(raw)["entries"]
         assert {e["source"] for e in entries.values()} >= {str(src / "sf2.png")}
         assert str(latin1) in {e["source"] for e in entries.values()}
@@ -963,13 +970,14 @@ class TestRepeatedRuns:
     def test_worse_match_does_not_return_after_conversion(
         self, config_factory, tmp_project, sample_dat
     ):
-        """O exato virou WebP: um aproximado não toma o lugar dele por o PNG ter saído."""
+        """The exact one became WebP: a close match does not take its place because the PNG went
+        out."""
         src, out = self._setup(config_factory, tmp_project)
-        (src / EXACT).write_bytes(b"exato")
+        (src / EXACT).write_bytes(b"exact")
         self._run(sample_dat)
         self._convert(out, "kof97")
         (src / EXACT).unlink()
-        (src / FUZZY_HI).write_bytes(b"aproximado")
+        (src / FUZZY_HI).write_bytes(b"close")
         org = self._run(sample_dat)
         assert org.get_stats().get("skipped_better_match") == 1, org.get_stats()
         assert not (out / "kof97.png").exists()
@@ -977,14 +985,14 @@ class TestRepeatedRuns:
     def test_organize_then_convert_twice_costs_nothing_the_second_time(
         self, config_factory, tmp_project, sample_dat, fake_magick
     ):
-        """Pipeline inteiro (5 → 6) duas vezes; depois a arte nova chega à biblioteca."""
+        """Full pipeline (5 → 6) two times; then the new art gets to the library."""
         from pathlib import Path
 
         from emupipeline.steps.step_convert import WebPConverter
 
         png = (Path(__file__).resolve().parents[2] / "fixtures" / "valid.png").read_bytes()
         src, out = self._setup(config_factory, tmp_project)
-        (src / "sf2.png").write_bytes(png + b"velha")
+        (src / "sf2.png").write_bytes(png + b"old")
 
         def both():
             org = self._run(sample_dat)
@@ -995,16 +1003,16 @@ class TestRepeatedRuns:
         both()
         org, conv = both()
         assert org == {"skipped_exists": 1} and not conv.get("converted"), (org, conv)
-        assert self._kept(out) == ["sf2.png"]  # só o da primeira conversão
+        assert self._kept(out) == ["sf2.png"]  # only the one of the first conversion
 
-        (src / "sf2.png").write_bytes(png + b"nova")
+        (src / "sf2.png").write_bytes(png + b"new")
         org, conv = both()
         assert org.get("matched") == 1 and conv.get("converted") == 1, (org, conv)
         assert sorted(self._kept(out)) == ["sf2.png", "sf2.png", "sf2.webp"]
 
 
 class TestImageDestination:
-    """Onde o step organize_images coloca a imagem de um jogo (o step generate_metadata procura no mesmo lugar)."""
+    """Where the step organize_images puts the picture of a game (generate_metadata searches there)."""
 
     def _game(self, dat, name):
         game = dat.get_game(name)
@@ -1035,7 +1043,7 @@ class TestImageDestination:
 
 
 class TestEsDeLayout:
-    """organization_mode es-de: a imagem fica onde o ES-DE procura, com o nome da ROM."""
+    """organization_mode es-de: the picture is where ES-DE searches, with the name of the ROM."""
 
     def _run(self, dat, config_factory, tmp_project, **roms):
         from emupipeline.steps.step_organize import ImageOrganizer
@@ -1061,46 +1069,47 @@ class TestEsDeLayout:
 
     def test_the_place_of_the_rom_wins(self, dat, config_factory, tmp_project):
         """
-        ROM numa subpasta feita à mão: o ES-DE procura em covers/<mesma subpasta>/.
+        ROM in a subfolder made by hand: ES-DE searches in covers/<same subfolder>/.
 
-        Visto no ES-DE 3.5.0: com capcom/dino.zip, a covers/dino.webp não aparece. O nome
-        também é o do arquivo (o Linux diferencia maiúsculas).
+        Seen in ES-DE 3.5.0: with capcom/dino.zip, covers/dino.webp is not shown. The name is also
+        the one of the file (uppercase is important on Linux).
         """
         roms = tmp_project / "output" / "roms"
-        (roms / "minhas" / "lutas").mkdir(parents=True)
-        (roms / "minhas" / "lutas" / "KOF97.zip").write_bytes(b"ROM")
-        (roms / "minhas" / "sf2ce.zip").write_bytes(b"ROM")
+        (roms / "mine" / "fights").mkdir(parents=True)
+        (roms / "mine" / "fights" / "KOF97.zip").write_bytes(b"ROM")
+        (roms / "mine" / "sf2ce.zip").write_bytes(b"ROM")
         inbox = tmp_project / "source" / "images"
         (inbox / "kof97.png").write_bytes(b"KOF")
         (inbox / "sf2.png").write_bytes(b"SF2")
         _, found = self._run(dat, config_factory, tmp_project)
         assert found == {
-            "arcade/covers/minhas/lutas/KOF97.png": b"KOF",
-            "arcade/covers/minhas/sf2ce.png": b"SF2",
+            "arcade/covers/mine/fights/KOF97.png": b"KOF",
+            "arcade/covers/mine/sf2ce.png": b"SF2",
             "arcade/covers/sf2.png": b"SF2",
         }
         step, again = self._run(dat, config_factory, tmp_project)
         assert again == found and "copied" not in step.get_stats()
 
     def test_the_same_rom_in_two_folders(self, dat, config_factory, tmp_project):
-        """As duas entradas do ES-DE têm capa."""
+        """The two entries of ES-DE have a cover."""
         roms = tmp_project / "output" / "roms"
-        (roms / "favoritos").mkdir(parents=True)
-        for folder in (roms, roms / "favoritos"):
+        (roms / "favorites").mkdir(parents=True)
+        for folder in (roms, roms / "favorites"):
             (folder / "kof97.zip").write_bytes(b"ROM")
         (tmp_project / "source" / "images" / "kof97.png").write_bytes(b"KOF")
         _, found = self._run(dat, config_factory, tmp_project)
-        assert sorted(found) == ["arcade/covers/favoritos/kof97.png", "arcade/covers/kof97.png"]
+        assert sorted(found) == ["arcade/covers/favorites/kof97.png", "arcade/covers/kof97.png"]
 
     def test_a_clone_in_the_library_gets_a_picture_too(self, dat, config_factory, tmp_project):
-        """O ES-DE procura pelo nome da ROM: com sf2ce.zip, sf2.png não aparece."""
+        """ES-DE searches by the name of the ROM: with sf2ce.zip, sf2.png is not shown."""
         (tmp_project / "output" / "roms" / "sf2ce.zip").write_bytes(b"ROM")
         inbox = tmp_project / "source" / "images"
         (inbox / "sf2.png").write_bytes(b"SF2")
         step, found = self._run(dat, config_factory, tmp_project)
         assert found == {"arcade/covers/sf2.png": b"SF2", "arcade/covers/sf2ce.png": b"SF2"}
         assert step.get_stats()["placed_for_clones"] == 1
-        # A imagem própria do clone vence a do parent; de novo, nada muda.
+        # The picture of the clone itself wins over the one of the parent; a second run changes
+        # nothing.
         (inbox / "sf2ce.png").write_bytes(b"CE")
         _, found = self._run(dat, config_factory, tmp_project)
         assert found == {"arcade/covers/sf2.png": b"SF2", "arcade/covers/sf2ce.png": b"CE"}
@@ -1119,7 +1128,7 @@ class TestEsDeLayout:
 
 
 class TestCancel:
-    """Cancelar no painel: o laço de colocar para entre uma imagem e outra."""
+    """Cancel in the panel: the loop that places stops between two pictures."""
 
     def test_cancel_stops_before_the_next_image(self, config_factory, tmp_project, sample_dat):
         from unittest.mock import patch
@@ -1148,7 +1157,7 @@ PNG_1x1_BYTES = b"PNG"
 
 
 class TestScraperPictures:
-    """Os nomes que o LaunchBox, o Skraper e o libretro dão às imagens."""
+    """The names that LaunchBox, Skraper, and libretro give to the pictures."""
 
     def _run(self, config_factory, tmp_project, sample_dat, names, images=None):
         from emupipeline.core.dat_manager import DatMaster
@@ -1181,7 +1190,7 @@ class TestScraperPictures:
         assert placed == {"arcade/marquees/sf2.png": "sf2-marquee.png"}
 
     def test_the_region_of_the_settings_wins_the_tie(self, config_factory, tmp_project, sample_dat):
-        """Antes, a ordem alfabética: a capa japonesa vencia a americana."""
+        """Before, the alphabetical order: the Japanese cover won over the American one."""
         names = [f"Street Fighter II ({r}).png" for r in ("Brazil", "Japan", "USA")]
         flat = {"organization_mode": "flat"}
         placed, _ = self._run(config_factory, tmp_project, sample_dat, names, flat)
@@ -1189,7 +1198,7 @@ class TestScraperPictures:
 
 
 class TestOnePicturePerGame:
-    """sf2.png e sf2.webp juntos: o ES-DE mostra um deles, talvez o errado."""
+    """sf2.png and sf2.webp together: ES-DE shows one of them, possibly the incorrect one."""
 
     FLAT = {"organization_mode": "flat", "valid_extensions": [".png", ".webp"]}  # noqa: RUF012 — constante
 
@@ -1211,17 +1220,17 @@ class TestOnePicturePerGame:
         assert placed == {"sf2.webp": "sf2.webp"}
         kept = tmp_project / "output" / "images" / ".emupipeline-original"
         assert [p.name for p in kept.rglob("*.png")] == ["sf2.png"]
-        placed, stats = self._run(*args, [], self.FLAT)  # e não oscila
+        placed, stats = self._run(*args, [], self.FLAT)  # and it does not change back and forth
         assert placed == {"sf2.webp": "sf2.webp"} and not stats.get("matched")
 
     def test_the_users_picture_in_another_format_stays(
         self, config_factory, tmp_project, sample_dat
     ):
         out = tmp_project / "output" / "images"
-        (out / "sf2.webp").write_bytes(PNG_1x1_BYTES + b"minha")
+        (out / "sf2.webp").write_bytes(PNG_1x1_BYTES + b"mine")
         args = (config_factory, tmp_project, sample_dat, ["sf2.png"])
         placed, stats = self._run(*args, self.FLAT)
-        assert placed == {"sf2.webp": "minha"} and stats["skipped_exists"] == 1
+        assert placed == {"sf2.webp": "mine"} and stats["skipped_exists"] == 1
         placed, _ = self._run(*args, {**self.FLAT, "overwrite": True})
         assert placed == {"sf2.png": "sf2.png"}
 
@@ -1233,11 +1242,11 @@ class TestOnePicturePerGame:
             ImageOrganizer, "_log_notes", lambda self, level=20: told.extend(self.notes)
         )
         self._run(config_factory, tmp_project, sample_dat, ["King of Figthers 97.png"], self.FLAT)
-        assert told == ["Pelo nome parecido, confira: King of Figthers 97.png → kof97"]
+        assert told == ["Found by a similar name, examine them: King of Figthers 97.png → kof97"]
 
 
 class TestBadPictures:
-    """Um arquivo vazio ou uma página "404" salva como .png virava a capa do jogo."""
+    """An empty file or a "404" page saved as .png became the cover of the game."""
 
     def test_are_left_out_and_told(self, config_factory, tmp_project, sample_dat, caplog):
         good = b"\x89PNG\r\n\x1a\nIEND"
@@ -1245,7 +1254,7 @@ class TestBadPictures:
         (src / "sf2.png").write_bytes(b"<html>404</html>")
         (src / "Street Fighter II.png").write_bytes(good)
         (src / "kof97.png").write_bytes(b"")
-        (src / "mslug.png").symlink_to("nada")
+        (src / "mslug.png").symlink_to("nothing")
         from emupipeline.core.dat_manager import DatMaster
         from emupipeline.steps.step_organize import ImageOrganizer
 
@@ -1257,5 +1266,5 @@ class TestBadPictures:
         assert step.get_stats() == {"matched": 1, "skipped_bad_picture": 2}
         out = tmp_project / "output" / "images"
         assert (out / "sf2.png").read_bytes() == good and not (out / "kof97.png").exists()
-        assert "Não são imagens inteiras: kof97.png (vazio); sf2.png (não é uma imagem)" in told
-        assert "Links quebrados, não lidos: mslug.png" in told
+        assert "Not complete pictures: kof97.png (empty); sf2.png (not a picture)" in told
+        assert "Broken links, not read: mslug.png" in told

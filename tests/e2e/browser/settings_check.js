@@ -1,7 +1,7 @@
-// Tela de Configurações (EVS-WO-006) num navegador de verdade.
-// Uso: node settings_check.js <url> <edit|empty>   (precisa do pacote "playwright" do Node)
-//   edit:  recusa campo inválido, grava, mostra o histórico e o que mudou, usa o seletor de pasta
-//   empty: sem configuração, o painel abre sozinho nas Configurações
+// Settings screen (EVS-WO-006) in a real browser.
+// Use: node settings_check.js <url> <edit|empty>   (needs the Node package "playwright")
+//   edit:  refuse an incorrect field, save, show the history and the changes, use the folder picker
+//   empty: without a configuration, the panel opens the settings
 const { chromium } = require("playwright");
 
 (async () => {
@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
   const browser = await chromium.launch();
   const page = await browser.newPage();
   page.on("console", (m) => {
-    // 422 é a recusa esperada (campo inválido); o resto é problema.
+    // 422 is the expected refusal (incorrect field); all other errors are problems.
     if (m.type() === "error" && !/status of 422/.test(m.text())) problems.push(`console: ${m.text()}`);
   });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -26,7 +26,7 @@ const { chromium } = require("playwright");
     await page.waitForSelector("#settings-overlay:not(.hidden) #cfg-paths-images", { timeout: 15000 });
     out.opened = true;
     out.alert = await page.textContent("#config-alert");
-    // Falta configurar não é erro: âmbar. Todo estado tem desenho além da cor e do texto.
+    // A missing configuration is not an error: amber. Each status has an icon, a color, and a text.
     out.alertColor = await page.evaluate(() => getComputedStyle(document.querySelector("#config-alert")).color);
     out.warnColor = await page.evaluate(() => {
       const probe = document.body.appendChild(document.createElement("i"));
@@ -35,13 +35,13 @@ const { chromium } = require("playwright");
       probe.remove();
       return color;
     });
-    await page.waitForFunction(() => /Conectado/.test(document.querySelector("#server-status").textContent));
+    await page.waitForFunction(() => /Connected/.test(document.querySelector("#server-status").textContent));
     out.noIcon = await page.evaluate(() =>
       [...document.querySelectorAll(".badge, .tag-missing, .nav-note-warn:not(:empty), #config-alert")]
         .filter((e) => getComputedStyle(e, "::before").maskImage.indexOf("icons/") < 0)
         .map((e) => e.id || e.textContent));
     const waiting = () => [...document.querySelectorAll("main .hint, main .muted, .view .hint, .view .muted, .badge, #pv-image option")]
-      .filter((e) => /Carregando|Verificando|Ferramentas…|Clique em/.test(e.textContent)).map((e) => e.id || e.textContent);
+      .filter((e) => /Loading|Checking|Tools…|Click Check/.test(e.textContent)).map((e) => e.id || e.textContent);
     for (let i = 0; i < 20; i += 1) {
       out.waiting = await page.evaluate(waiting);
       if (!out.waiting.length) break;
@@ -54,9 +54,9 @@ const { chromium } = require("playwright");
   } else {
     await page.waitForSelector('.step-list input[value="compare_folders"]');
     await page.click("#btn-settings-open");
-    await page.waitForFunction(() => /^Versão \d+ /.test(document.querySelector("#settings-where").textContent));
-    const before = Number((await page.textContent("#settings-where")).match(/^Versão (\d+)/)[1]);
-    await page.click('.nav-item:has-text("Vídeos")');
+    await page.waitForFunction(() => /^Version \d+ /.test(document.querySelector("#settings-where").textContent));
+    const before = Number((await page.textContent("#settings-where")).match(/^Version (\d+)/)[1]);
+    await page.click('.nav-item:has-text("Videos")');
     await page.fill("#cfg-videos-crf", "99");
     await page.press("#cfg-videos-crf", "Tab");
     await page.click("#btn-settings-save");
@@ -65,19 +65,19 @@ const { chromium } = require("playwright");
     await page.fill("#cfg-videos-crf", "22");
     await page.press("#cfg-videos-crf", "Tab");
     await page.click("#btn-settings-save");
-    await page.waitForFunction((v) => document.querySelector("#settings-where").textContent.startsWith(`Versão ${v + 1} `), before);
+    await page.waitForFunction((v) => document.querySelector("#settings-where").textContent.startsWith(`Version ${v + 1} `), before);
     out.where = await page.textContent("#settings-where");
     out.before = before;
 
-    await page.click('.nav-item:has-text("Histórico")');
+    await page.click('.nav-item:has-text("History")');
     await page.waitForSelector(".cfg-rev");
     out.revisions = await page.locator(".cfg-rev").count();
-    await page.locator(".cfg-rev").nth(1).locator('button:has-text("o que muda")').click();
+    await page.locator(".cfg-rev").nth(1).locator('button:has-text("show changes")').click();
     await page.waitForSelector(".cfg-diff");
     out.diff = await page.textContent(".cfg-diff");
 
-    await page.click('.nav-item:has-text("Pastas")');
-    await page.click('button[aria-label="Escolher pasta para paths.images"]');
+    await page.click('.nav-item:has-text("Folders")');
+    await page.click('button[aria-label="Select a folder for paths.images"]');
     await page.waitForSelector("#picker-overlay:not(.hidden) .picker-dir");
     await page.locator(".picker-dir:has(.ico-folder)").first().click();
     await page.waitForTimeout(300);

@@ -1,8 +1,8 @@
 """
-Testes de core/titles.py e da busca do DatMaster com títulos do FBNeo.
+Tests of core/titles.py and of the search of DatMaster with titles of FBNeo.
 
-Antes (medido no DAT real, 9.355 jogos): a capa de KOF 98 ia para o KOF 97, a de Mortal
-Kombat 2 para o 3, a de Metal Slug para um bootleg; Samurai Shodown nem casava.
+Before (measured in the real DAT, 9,355 games): the cover of KOF 98 went to KOF 97, the one of
+Mortal Kombat 2 to 3, the one of Metal Slug to a bootleg; Samurai Shodown did not match.
 """
 
 from __future__ import annotations
@@ -95,14 +95,20 @@ class TestThePictureGoesToTheRightGame:
             ("King of Fighters 97, The", "kof97"),
             ("Simpsons, The", "simpsons"),
             ("OutRun", "outrun1"),
-            ("Darius_II", "darius2"),  # o "_" sumia e colava: "dariusii" não é "darius 2"
+            (
+                "Darius_II",
+                "darius2",
+            ),  # the "_" went away and joined the words: "dariusii" is not "darius 2"
             ("King_of_Fighters_97", "kof97"),
-            ("Pac _ Pal", "pacnpal"),  # o libretro troca & por _
-            ("Gladiator", "gladiatr"),  # o título igual vence o que só difere no "The"
+            ("Pac _ Pal", "pacnpal"),  # libretro replaces & with _
+            (
+                "Gladiator",
+                "gladiatr",
+            ),  # the equal title wins over the one that is different only in "The"
             ("The Gladiator", "theglad"),
             ("Battlezone", "btzone"),
             ("Battle Zone", "batlzone"),
-            ("Block", "blockgal"),  # com maiúscula é título; "block" é o nome da ROM
+            ("Block", "blockgal"),  # with uppercase it is a title; "block" is the name of the ROM
             ("Dead Or Alive ++", "doapp"),
             ("S.O.S.", "sosterm"),
         ],
@@ -129,7 +135,7 @@ class TestThePictureGoesToTheRightGame:
             "Street Fighter III",
             "Street Fighter EX",
             "Double Dragon IV",
-            "Dungeons & Dragons",  # serve a dois jogos
+            "Dungeons & Dragons",  # it is good for two games
             "F-Zero (USA)",
             "Donkey Kong Country (USA)",
             "Skyblazer (Europe)",
@@ -143,7 +149,8 @@ class TestThePictureGoesToTheRightGame:
         assert dat.search_scored("Metal Slug.png")[2] == 0.99
 
     def test_the_full_description_finds_the_version(self, dat) -> None:
-        """libretro: o nome é a descrição inteira do DAT, com _ no lugar de & * / : e outros."""
+        """libretro: the name is the full description of the DAT, with _ in the place of & * / : and
+        others."""
         for picture, game in {
             "Arkanoid (Game Corporation bootleg, set 1)": "arkgcbl",
             "Arkanoid (World, older)": "arkanoid",
@@ -159,7 +166,7 @@ class TestThePictureGoesToTheRightGame:
 
 
 class TestScraperNames:
-    """LaunchBox e Skraper põem um final no nome: nenhuma imagem deles casava."""
+    """LaunchBox and Skraper put an ending in the name: none of their pictures matched."""
 
     @pytest.mark.parametrize(
         ("picture", "game"),
@@ -204,7 +211,7 @@ class TestParts:
              "garou densetsu 3 tatakai"],
             ["fatal fury 3", "garou densetsu 3"],
         )  # fmt: skip
-        assert variants("(tudo entre parênteses)") == ([], [])
+        assert variants("(all in parentheses)") == ([], [])
 
     @pytest.mark.parametrize(
         ("a", "b", "same"),

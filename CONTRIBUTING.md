@@ -1,202 +1,202 @@
-# Contribuindo com o EmuPipeline
+# How to contribute to EmuPipeline
 
-Obrigado pelo interesse em contribuir! Este guia cobre o processo de desenvolvimento do projeto.
+This guide tells how to develop the project. All the text of the project is in English, in the style
+of ASD-STE100: the code, the comments, the tests, the screen, the documents, and the commits (D41).
 
-## Índice
+## Contents
 
-1. [Configurando o ambiente](#1-configurando-o-ambiente)
-2. [Estrutura do projeto](#2-estrutura-do-projeto)
-3. [Fluxo de trabalho](#3-fluxo-de-trabalho)
-4. [Padrões de código](#4-padrões-de-código)
-5. [Escrevendo testes](#5-escrevendo-testes)
-6. [Adicionando um novo step](#6-adicionando-um-novo-step)
-7. [Adicionando um plugin externo](#7-adicionando-um-plugin-externo)
-8. [Commit e Pull Request](#8-commit-e-pull-request)
-9. [Versionamento](#9-versionamento)
+1. [Set up the environment](#1-set-up-the-environment)
+2. [Structure of the project](#2-structure-of-the-project)
+3. [Workflow](#3-workflow)
+4. [Code rules](#4-code-rules)
+5. [Write tests](#5-write-tests)
+6. [Add a new step](#6-add-a-new-step)
+7. [Add an external plugin](#7-add-an-external-plugin)
+8. [Commit and pull request](#8-commit-and-pull-request)
+9. [Versions](#9-versions)
 
 ---
 
-## 1. Configurando o ambiente
+## 1. Set up the environment
 
 ```bash
-# Clone o repositório
+# Clone the repository
 git clone https://github.com/rtasistemas/evs.git
 cd evs
 
-# Crie um virtualenv (Python 3.11+)
+# Make a virtual environment (Python 3.11 or newer)
 python3 -m venv .venv
-source .venv/bin/activate   # Linux/macOS
-# .venv\Scripts\activate    # Windows
+source .venv/bin/activate
 
-# Instale o pacote em modo editável com todas as dependências de dev
+# Install the package in editable mode with all the development dependencies
 pip install -e ".[dev]"
 
-# Instale os pre-commit hooks
+# Install the pre-commit hooks
 pre-commit install
 pre-commit install --hook-type commit-msg
 
-# Verifique que tudo funciona
+# Make sure that all operates
 pytest tests/unit/ -v
 emupipeline --help
 ```
 
 ---
 
-## 2. Estrutura do projeto
+## 2. Structure of the project
 
-A árvore comentada, arquivo por arquivo, está no [CLAUDE.md](CLAUDE.md#arquitetura). Um
-resumo com diagrama está em [docs/developers.md](docs/developers.md#structure).
+The tree with a comment for each file is in [CLAUDE.md](CLAUDE.md#architecture). A summary with a
+diagram is in [docs/developers.md](docs/developers.md#structure).
 
-### Convenções de nomenclatura
+### Names
 
-| Elemento | Convenção | Exemplo |
+| Item | Rule | Example |
 |---|---|---|
-| Arquivo de step | `step_{nome}.py` | `step_convert.py` |
-| Classe do step | PascalCase + sufixo funcional | `WebPConverter` |
-| ID no registry | snake_case | `"convert_webp"` |
-| Teste unitário | `test_{módulo}.py` | `test_convert.py` |
+| File of a step | `step_{name}.py` | `step_convert.py` |
+| Class of a step | PascalCase, and a word for its function | `WebPConverter` |
+| ID in the register | snake_case | `"convert_webp"` |
+| Unit test | `test_{module}.py` | `test_convert.py` |
 
 ---
 
-## 3. Fluxo de trabalho
+## 3. Workflow
 
 ```
-main (protegido) ← PR ← feature/meu-step ← desenvolvimento local
+main (protected) ← pull request ← feature/my-step ← your computer
 ```
 
-1. Crie uma branch a partir de `develop` (não de `main`):
+1. Make a branch from `main`:
 
 ```bash
-git checkout develop
-git checkout -b feature/meu-step
+git switch main && git pull
+git switch -c feature/my-step
 ```
 
-2. Desenvolva com TDD (escreva o teste antes da implementação).
+2. Write the test first. Run it and see it fail before you write the code (D15).
 
-3. Garanta que os hooks passam antes do commit:
+3. Make sure that the hooks and the tests pass before the commit:
 
 ```bash
 pre-commit run --all-files
 pytest tests/unit/ --cov=src/emupipeline
 ```
 
-4. Abra um PR para `develop`. Um revisor irá aprová-lo antes do merge para `main`.
+4. Open a pull request to `main`. Only the owner merges it (D26).
 
 ---
 
-## 4. Padrões de código
+## 4. Code rules
 
-### Type hints obrigatórios
+### Type hints are mandatory
 
-Todos os métodos públicos e privados devem ter type hints completos:
+All the public and private methods have full type hints:
 
 ```python
-# ✅ Correto
+# ✅ Correct
 def process_file(self, file_path: Path) -> str:
     ...
 
-# ❌ Incorreto
+# ❌ Incorrect
 def process_file(self, file_path):
     ...
 ```
 
 ### Docstrings
 
-Módulos, classes públicas e métodos públicos devem ter docstrings:
+Modules, public classes, and public methods have a docstring:
 
 ```python
 def search(self, filename: str, fuzzy_threshold: float = 0.80) -> tuple[GameInfo | None, str | None]:
     """
-    Busca em 3 camadas: exact_rom → exact_title → fuzzy.
+    Search in 3 layers: exact_rom → exact_title → fuzzy.
 
     Args:
-        filename: Nome do arquivo (com ou sem extensão).
-        fuzzy_threshold: Threshold de similaridade (0.0–1.0).
+        filename: Name of the file (with or without its extension).
+        fuzzy_threshold: Threshold of the similarity (0.0–1.0).
 
     Returns:
-        Tupla (GameInfo, match_type) ou (None, None) se não encontrado.
+        Tuple (GameInfo, match_type), or (None, None) if nothing is found.
     """
 ```
 
-### Sem prints diretos
+### No direct print
 
-Use `self.logger` em vez de `print()` em steps e core:
+In the steps and in the core, use `self.logger`, not `print()`:
 
 ```python
 # ✅
-self.logger.info(f"Processando {file_path.name}")
+self.logger.info(f"Work on {file_path.name}")
 
 # ❌
-print(f"Processando {file_path.name}")
+print(f"Work on {file_path.name}")
 ```
 
-Exceção: `cli.py` pode usar `print()` para output ao usuário.
+Exception: `cli.py` can use `print()` for the output to the user.
 
-### Operações destrutivas
+### Destructive operations
 
-Todo método que deleta ou sobrescreve arquivos deve:
+Each method that deletes or replaces files must:
 
-1. Usar `atomic_write` ou `StagingTransaction`
-2. Validar o output antes de deletar o original
-3. Respeitar o `ExecutionMode`
+1. Use `atomic_write` or `StagingTransaction`
+2. Check the output before it discards the original
+3. Obey the `ExecutionMode`
 
 ```python
 from emupipeline.core.transaction import atomic_write
 
 def process_file(self, path: Path) -> str:
     if self._mode == ExecutionMode.DRY_RUN:
-        self.logger.info(f"[DRY] Converteria: {path.name}")
+        self.logger.info(f"[DRY] Would convert: {path.name}")
         return "dry_run"
 
     dest = path.with_suffix(".webp")
     with atomic_write(dest) as tmp:
-        # ... escreve em tmp ...
+        # ... write to tmp ...
     return "converted"
 ```
 
 ---
 
-## 5. Escrevendo testes
+## 5. Write tests
 
-### Regras básicas
+### Basic rules
 
-- **Um arquivo de teste por módulo**: `test_convert.py` → `step_convert.py`
-- **Classes de teste por comportamento**: `TestSmartSkip`, `TestAtomicWrite`, `TestDryRun`
-- **Use fixtures do `conftest.py`**: `tmp_project`, `sample_dat`, `config_factory`
-- **Mocke subprocess sempre**: nunca chame ffmpeg/igir em testes unitários
-- **Teste os três modos** (NORMAL, DRY_RUN, AUDIT) em todo step destrutivo
+- **One test file for each module**: `test_convert.py` → `step_convert.py`
+- **One test class for each behavior**: `TestSmartSkip`, `TestAtomicWrite`, `TestDryRun`
+- **Use the fixtures of `conftest.py`**: `tmp_project`, `sample_dat`, `config_factory`
+- **Always simulate subprocess**: never call ffmpeg or igir in unit tests
+- **Test the three modes** (NORMAL, DRY_RUN, AUDIT) of each destructive step
 
-### Fixtures disponíveis
+### Fixtures
 
 ```python
-def test_exemplo(tmp_project, sample_dat, config_factory):
-    # tmp_project: Path com estrutura de diretórios mínima em /tmp
-    # sample_dat: Path para DAT XML com 4 jogos de teste
-    # config_factory(): grava uma versão no banco de configurações do teste
+def test_example(tmp_project, sample_dat, config_factory):
+    # tmp_project: Path with a minimum structure of folders in /tmp
+    # sample_dat: Path of an XML DAT with 4 test games
+    # config_factory(): saves a version in the settings database of the test
 
-    config_factory()   # usa defaults
-    config_factory({"videos": {"crf": 23}})  # com overrides
+    config_factory()   # the defaults
+    config_factory({"videos": {"crf": 23}})  # with different values
 ```
 
-### Nomenclatura de testes
+### Names of tests
 
 ```python
-# Formato: test_{o_que_faz}_{dado_estado}
+# Format: test_{what_it_does}_{condition}
 def test_smart_skip_returns_skipped_when_codec_matches(): ...
 def test_atomic_write_preserves_original_on_error(): ...
 def test_audit_report_records_all_operations(): ...
 ```
 
-### Cobertura mínima
+### Minimum coverage
 
-A média geral mínima é 75% (`pyproject.toml`). As metas por arquivo estão em
-`.github/scripts/coverage_gates.sh`: os módulos que protegem os arquivos do usuário exigem 100%.
+The minimum mean is 75% (`pyproject.toml`). The targets for each file are in
+`.github/scripts/coverage_gates.sh`: the modules that protect the files of the user need 100%.
 
 ---
 
-## 6. Adicionando um novo step
+## 6. Add a new step
 
-1. **Crie o arquivo** `src/emupipeline/steps/step_meu_step.py`:
+1. **Make the file** `src/emupipeline/steps/step_my_step.py`:
 
 ```python
 from __future__ import annotations
@@ -210,14 +210,14 @@ from emupipeline.core.step_interface import StepMeta
 
 
 @register
-class MeuStep(BaseProcessor):
+class MyStep(BaseProcessor):
     meta = StepMeta(
-        id="meu_step",            # o nome no terminal: --step meu_step
-        label="Descrição no menu",
-        group="Grupo no Menu",    # "ROMs & DATs" | "Imagens" | "Vídeo & Metadados" | "Extras"
-        description="Descrição longa para --help",
-        requires_dat=False,        # True se precisar de DatMaster
-        pipeline_order=999,        # 999 = não incluso no pipeline automático
+        id="my_step",             # the name in the terminal: --step my_step
+        label="Text in the menu",
+        group="Group in the menu",  # "ROMs & DATs" | "Pictures" | "Videos & Metadata" | "Extras"
+        description="Long description",
+        requires_dat=False,        # True if it needs DatMaster
+        pipeline_order=999,        # 999 = not in the automatic pipeline
     )
 
     def __init__(
@@ -225,23 +225,23 @@ class MeuStep(BaseProcessor):
         mode: ExecutionMode = ExecutionMode.NORMAL,
         audit: AuditReport | None = None,
     ) -> None:
-        super().__init__("MeuStep", mode=mode, audit=audit)
-        self._quality = self.config.get("webp", "quality", 85)  # config desta execução
+        super().__init__("MyStep", mode=mode, audit=audit)
+        self._quality = self.config.get("webp", "quality", 85)  # config of this run
 
     def process_file(self, file_path: Path) -> str:
         if self._mode == ExecutionMode.DRY_RUN:
-            self.logger.info(f"[DRY] Processaria: {file_path.name}")
+            self.logger.info(f"[DRY] Would process: {file_path.name}")
             return "dry_run"
 
         if self._mode == ExecutionMode.AUDIT:
             self._audit.record(  # type: ignore[union-attr]
                 step=self.name,
-                action="minha_acao",
+                action="my_action",
                 source=str(file_path),
             )
             return "audit_recorded"
 
-        # Implementação real aqui
+        # The real work is here
         return "processed"
 
     def run(self, **kwargs) -> None:
@@ -249,107 +249,108 @@ class MeuStep(BaseProcessor):
         self.run_parallel(files)
 ```
 
-2. **Crie os testes** `tests/unit/test_steps/test_meu_step.py` (ver seção 5).
+2. **Make the tests** `tests/unit/test_steps/test_my_step.py` (see section 5).
 
-3. **Verifique o registro**:
+3. **Check the register**:
 
 ```bash
 python -c "
 from emupipeline.core.registry import autodiscover, get_all_steps
 autodiscover()
-steps = get_all_steps()
-print('meu_step' in steps)  # deve imprimir True
+print('my_step' in get_all_steps())  # must print True
 "
 ```
 
-4. O step aparecerá **automaticamente** no menu e no painel, na ordem de `position` (ou `pipeline_order`).
+4. The step shows **automatically** in the menu and in the panel, in the sequence of `position` (or `pipeline_order`).
 
 ---
 
-## 7. Adicionando um plugin externo
+## 7. Add an external plugin
 
-Plugins externos permitem adicionar steps sem modificar o repositório principal.
+An external plugin adds steps without a change in this repository.
 
-1. Crie um pacote Python separado (`pip install -e meu-plugin`)
+1. Make a separate Python package (`pip install -e my-plugin`).
 
-2. Declare o entry point no `pyproject.toml` do plugin:
+2. Declare the entry point in the `pyproject.toml` of the plugin:
 
 ```toml
 [project.entry-points."emupipeline.steps"]
-meu_step = "meu_pacote.meu_step:MeuStep"
+my_step = "my_package.my_step:MyStep"
 ```
 
-3. O `autodiscover()` carregará o plugin automaticamente.
+3. `autodiscover()` loads the plugin automatically.
 
 ---
 
-## 8. Commit e Pull Request
+## 8. Commit and pull request
 
-### Formato de commits (Conventional Commits)
+### Format of the commits (Conventional Commits)
 
 ```
-<tipo>(<escopo>): <descrição curta>
+<type>(<scope>): <short description>
 
-[corpo opcional — explica O QUÊ e POR QUÊ, não o como]
+[optional body: tells WHAT and WHY, not how]
 
-[rodapé opcional — BREAKING CHANGE, closes #N]
+Red: <test> — <failure before the change>
+
+[optional footer: BREAKING CHANGE, closes #N]
 ```
 
-| Tipo | Uso |
+| Type | Use |
 |---|---|
-| `feat` | Nova feature |
-| `fix` | Correção de bug |
-| `refactor` | Refatoração sem mudança de comportamento |
-| `test` | Adição ou correção de testes |
-| `docs` | Documentação |
-| `chore` | Manutenção (deps, CI, config) |
-| `perf` | Melhoria de performance |
+| `feat` | New function |
+| `fix` | Correction of a defect |
+| `refactor` | Change of the code without a change of behavior |
+| `test` | New or corrected tests |
+| `docs` | Documents |
+| `chore` | Maintenance (dependencies, CI, config) |
+| `perf` | Better performance |
 
-Exemplos:
+Examples:
 
 ```
-feat(step_optimize): adiciona controle de oversubscription de CPU
+feat(step_optimize): limit the workers to prevent CPU oversubscription
 
-O VideoOptimizer agora usa threads // 2 como limite de workers Python
-para evitar competição com os processos ffmpeg filhos.
+VideoOptimizer now uses threads // 2 as the limit of Python workers.
+Thus it does not compete with the ffmpeg child processes.
 
-fix(dat_manager): substitui MD5 de 64KB por SHA-256 híbrido
+fix(dat_manager): replace the MD5 of 64KB by a hybrid SHA-256
 
-MD5 de 64KB não detectava mudanças no meio/fim de DATs grandes.
-O SHA-256 híbrido cobre primeiros 512KB + últimos 64KB + metadados.
+The MD5 of 64KB did not find changes in the middle or at the end of a large DAT.
 
 Closes #42
 ```
 
-### Checklist do PR
+### Checklist of the pull request
 
-- [ ] Testes escritos e passando (`pytest tests/unit/`)
-- [ ] Cobertura não regrediu (`--cov-fail-under=75`)
-- [ ] Mypy sem erros (`mypy src/emupipeline/`)
-- [ ] Ruff sem erros (`ruff check src/ tests/`)
-- [ ] CHANGELOG.md atualizado
-- [ ] Docstrings em métodos públicos novos
+- [ ] Tests written, and they pass (`pytest tests/unit/`)
+- [ ] The coverage did not decrease (`--cov-fail-under=75`)
+- [ ] Mypy without errors (`mypy src/emupipeline/`)
+- [ ] Ruff without errors (`ruff check src/ tests/`)
+- [ ] CHANGELOG.md has the change
+- [ ] New public methods have a docstring
 
 ---
 
-## 9. Versionamento
+## 9. Versions
 
-Seguimos [Semantic Versioning](https://semver.org/). A versão está só no `pyproject.toml`
-(e no `uv.lock`); o programa a lê de lá.
+The project uses [Semantic Versioning](https://semver.org/). The version is only in `pyproject.toml`
+(and in `uv.lock`); the program reads it from there.
 
-Para preparar uma release:
+To prepare a release:
 
-1. Mude a versão no `pyproject.toml` e rode `uv lock`.
-2. No `CHANGELOG.md`, dê a versão e a data ao bloco `[Não lançado]`.
-3. Escreva `docs/releases/v<versão>.md`: é o texto da página da release.
-4. Abra um pull request para a `main` e espere o CI.
+1. Change the version in `pyproject.toml` and run `uv lock`.
+2. In `CHANGELOG.md`, give the version and the date to the block `[Unreleased]`.
+3. Write `docs/releases/v<version>.md`: it is the text of the release page.
+4. Open a pull request to `main` and wait for the CI.
 
-Depois do merge, a tag (só por ordem do dono):
+After the merge, the tag (only by order of the owner):
 
 ```bash
 git switch main && git pull
-git tag -a v<versão> -m "EmuPipeline <versão>"
-git push origin v<versão>
+git tag -a v<version> -m "EmuPipeline <version>"
+git push origin v<version>
 ```
 
-O CI confere se a tag é a versão do pacote, faz o build e cria o GitHub Release com o binário.
+The CI checks that the tag is the version of the package, makes the build, and makes the GitHub
+Release with the binary.

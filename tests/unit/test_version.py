@@ -1,4 +1,4 @@
-"""A versão existe num lugar só: pyproject.toml."""
+"""The version is in one place only: pyproject.toml."""
 
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ def test_cli_version_flag(capsys: pytest.CaptureFixture[str], monkeypatch) -> No
 
 
 def test_tag_matches_version() -> None:
-    """Num build de tag (CI), a tag é v + versão."""
+    """In a build of a tag (CI), the tag is v + version."""
     ref = os.environ.get("GITHUB_REF", "")
     if not ref.startswith("refs/tags/v"):
-        pytest.skip("não é build de tag")
+        pytest.skip("not a tag build")
     assert ref.removeprefix("refs/tags/") == f"v{_pyproject_version()}"

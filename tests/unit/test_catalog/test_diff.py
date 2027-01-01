@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.diff (o que falta em cada dispositivo)."""
+"""Tests for emupipeline.catalog.diff (what is missing on each device)."""
 
 from __future__ import annotations
 
@@ -67,11 +67,11 @@ class TestCompare:
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
         _scan(conn, _put(pc, {"snes/A (USA).sfc": b"aa"}), "pc")
-        _scan(conn, _put(deck, {"snes/jogo a.sfc": b"aa"}), "deck")
+        _scan(conn, _put(deck, {"snes/game a.sfc": b"aa"}), "deck")
         diff = compare(conn, "pc", "deck")
         assert diff.only_left == [] and diff.only_right == []
         assert [(a.relpath, b.relpath) for a, b in diff.moved] == [
-            ("snes/A (USA).sfc", "snes/jogo a.sfc")
+            ("snes/A (USA).sfc", "snes/game a.sfc")
         ]
 
     def test_folder_names_of_the_same_system_match(self, conn: Any, pc: Path, deck: Path) -> None:
@@ -99,7 +99,7 @@ class TestCompare:
     def test_iso_and_chd_of_the_same_name_are_the_same_game(
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
-        """O PC tem o .iso e o Deck o .chd: outro formato, não "falta"."""
+        """The PC has the .iso and the other device the .chd: a different format, not "missing"."""
         _scan(conn, _put(pc, {"psx/Game.iso": b"iso"}), "pc")
         make_chd(deck / "psx" / "Game.chd")
         _scan(conn, deck, "deck")
@@ -128,7 +128,7 @@ class TestCompare:
         _scan(conn, _put(deck, {"snes/x.sfc": b"x"}), "deck")
         (game,) = compare(conn, "pc", "deck").only_left
         assert game.relpath == "psx/G.cue"
-        assert game.bytes == len(cue) + 12  # o que falta copiar: o CUE e as faixas
+        assert game.bytes == len(cue) + 12  # what must be copied: the CUE and the tracks
 
     def test_a_cue_with_other_text_but_the_same_tracks_is_equal(
         self, conn: Any, pc: Path, deck: Path
@@ -139,7 +139,7 @@ class TestCompare:
         assert compare(conn, "pc", "deck").same == {"psx": 1}
 
     def test_playlists_are_not_games(self, conn: Any, pc: Path, deck: Path) -> None:
-        """A lista .m3u não é um jogo; os discos dela são comparados um a um."""
+        """The .m3u list is not a game; its discs are compared one by one."""
         make_chd(pc / "psx" / "G (Disc 1).chd")
         make_chd(pc / "psx" / "G (Disc 2).chd", digest="a" * 40)
         _put(pc, {"psx/G.m3u": b"G (Disc 1).chd\nG (Disc 2).chd\n"})
@@ -160,7 +160,7 @@ class TestCompare:
         assert len(diff.moved) == 1
 
     def test_empty_files_only_match_by_name(self, conn: Any, pc: Path, deck: Path) -> None:
-        """Dois arquivos vazios têm o mesmo hash, mas não são o mesmo jogo."""
+        """Two empty files have the same hash, but they are not the same game."""
         _scan(conn, _put(pc, {"ports/A.sh": b""}), "pc")
         _scan(conn, _put(deck, {"ports/B.sh": b""}), "deck")
         diff = compare(conn, "pc", "deck")
@@ -182,7 +182,8 @@ class TestCompare:
     def test_two_full_hashes_beat_an_equal_fingerprint(
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
-        """A impressão rápida não vê o meio do arquivo; com os dois hashes, vale o hash."""
+        """The quick fingerprint does not see the middle of the file; with the two hashes, the hash
+        decides."""
         edge = b"e" * QUICK_SPAN
         _scan(conn, _put(pc, {"gc/Z.rvz": edge + b"1" + edge}), "pc", force_full=True)
         _scan(conn, _put(deck, {"gc/Z.rvz": edge + b"2" + edge}), "deck", force_full=True)
@@ -192,20 +193,22 @@ class TestCompare:
     def test_a_full_hash_without_the_fingerprint_is_not_called_another_version(
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
-        """Catálogo antigo: a varredura completa não guardava a impressão rápida."""
+        """Old catalog: the full scan did not keep the quick fingerprint."""
         data = b"z" * (2 * QUICK_SPAN + 9)
         _scan(conn, _put(pc, {"gc/Z.rvz": data, "gc/T.rvz": data + b"+"}), "pc", force_full=True)
         conn.execute("UPDATE file SET fingerprint = NULL")
         _scan(conn, _put(deck, {"gc/Z.rvz": data, "gc/T.rvz": data}), "deck")
         diff = compare(conn, "pc", "deck")
         assert [a.relpath for a, _ in diff.unknown] == ["gc/Z.rvz"]
-        assert [a.relpath for a, _ in diff.versions] == ["gc/T.rvz"]  # o tamanho já difere
+        assert [a.relpath for a, _ in diff.versions] == [
+            "gc/T.rvz"
+        ]  # the size is already different
 
     def test_unread_files_are_not_called_another_version(
         self, conn: Any, pc: Path, deck: Path
     ) -> None:
-        _scan(conn, _put(pc, {"psx/f.chd": b"ruim", "snes/z.zip": b"quebrado"}), "pc")
-        _scan(conn, _put(deck, {"psx/f.chd": b"ruim2"}), "deck")
+        _scan(conn, _put(pc, {"psx/f.chd": b"bad", "snes/z.zip": b"broken"}), "pc")
+        _scan(conn, _put(deck, {"psx/f.chd": b"bad2"}), "deck")
         make_zip(deck / "snes" / "z.zip", {"z.sfc": b"z"})
         _scan(conn, deck, "deck")
         diff = compare(conn, "pc", "deck")
@@ -227,16 +230,16 @@ class TestCompare:
 
     def test_unknown_device_names_the_known_ones(self, conn: Any, pc: Path) -> None:
         _scan(conn, _put(pc, {"snes/A.sfc": b"aa"}), "pc")
-        with pytest.raises(CatalogError, match=r"Dispositivo não varrido: deck\..*: pc"):
+        with pytest.raises(CatalogError, match=r"The device is not scanned: deck\..*: pc"):
             compare(conn, "pc", "deck")
 
     def test_a_device_against_itself_is_refused(self, conn: Any, pc: Path) -> None:
         _scan(conn, _put(pc, {"snes/A.sfc": b"aa"}), "pc")
-        with pytest.raises(CatalogError, match="dois dispositivos diferentes"):
+        with pytest.raises(CatalogError, match="two different devices"):
             compare(conn, "pc", "pc")
 
     def test_an_unfinished_scan_is_reported(self, conn: Any, pc: Path, deck: Path) -> None:
-        """Varredura interrompida: o que "falta" pode só não ter sido lido."""
+        """Interrupted scan: what is "missing" can be only not read."""
         _scan(conn, _put(pc, {"snes/A.sfc": b"aa"}), "pc")
         _scan(conn, _put(deck, {"snes/A.sfc": b"aa"}), "deck")
         assert compare(conn, "pc", "deck").incomplete == []
@@ -250,7 +253,7 @@ class TestCommand:
         path = tmp_path / "c.db"
         conn = connect(path)
         _scan(conn, _put(pc, {f"snes/J{i:02}.sfc": bytes([i]) * 9 for i in range(1, 26)}), "pc")
-        _put(deck, {"snes/J01.sfc": b"\x01" * 9, "snes/novo.sfc": b"\x02" * 9})
+        _put(deck, {"snes/J01.sfc": b"\x01" * 9, "snes/new.sfc": b"\x02" * 9})
         _put(deck, {"snes/J03.sfc": b"hack", os.fsdecode(b"gb/Pok\xe9mon.gb"): b"poke"})
         _scan(conn, deck, "deck")
         conn.close()
@@ -259,33 +262,35 @@ class TestCommand:
     def test_summary_and_lists(self, db: str, capsys: Any) -> None:
         assert catalog_cli.main(["--db", db, "diff", "pc", "deck"]) == 0
         out = capsys.readouterr().out
-        assert "Falta em deck: 22 jogo(s)" in out and "198 B" in out
-        assert "Falta em pc: 1 jogo(s)" in out and "gb/Pok\\xe9mon.gb" in out
+        assert "Missing on deck: 22 game(s)" in out and "198 B" in out
+        assert "Missing on pc: 1 game(s)" in out and "gb/Pok\\xe9mon.gb" in out
         assert "snes/J04.sfc" in out and "snes/J25.sfc" not in out
-        assert "… e mais 2" in out
-        assert "snes/J02.sfc  =  snes/novo.sfc" in out
+        assert "… and 2 more" in out
+        assert "snes/J02.sfc  =  snes/new.sfc" in out
         assert "snes/J03.sfc  ≠  snes/J03.sfc" in out
 
     def test_equal_devices(self, tmp_path: Path, pc: Path, deck: Path, capsys: Any) -> None:
-        path = tmp_path / "igual.db"
+        path = tmp_path / "same.db"
         conn = connect(path)
         for root, name in ((pc, "pc"), (deck, "deck")):
             _scan(conn, _put(root, {"snes/A.sfc": b"aa"}), name)
         conn.close()
         assert catalog_cli.main(["--db", str(path), "diff", "pc", "deck"]) == 0
-        assert "Nada falta" in capsys.readouterr().out
+        assert "Nothing is missing" in capsys.readouterr().out
 
     def test_csv_has_everything(self, db: str, tmp_path: Path, capsys: Any) -> None:
-        target = tmp_path / "falta.csv"
+        target = tmp_path / "missing.csv"
         assert catalog_cli.main(["--db", db, "diff", "pc", "deck", "--csv", str(target)]) == 0
         with target.open(encoding="utf-8", errors="surrogateescape", newline="") as fh:
             rows = list(csv.DictReader(fh))
-        assert len(rows) == 25  # 22 + 1 que faltam, 1 com outro nome, 1 com outra versão
-        assert {r["situacao"] for r in rows} == {
-            "falta em deck",
-            "falta em pc",
-            "outro nome ou pasta",
-            "outro formato ou versao",
+        assert (
+            len(rows) == 25
+        )  # 22 + 1 missing, 1 with a different name, 1 with a different version
+        assert {r["status"] for r in rows} == {
+            "missing on deck",
+            "missing on pc",
+            "different name or folder",
+            "different format or version",
         }
         assert os.fsdecode(b"gb/Pok\xe9mon.gb") in {r["deck"] for r in rows}
 
@@ -294,7 +299,7 @@ class TestCommand:
         target.write_text("meu", encoding="utf-8")
         assert catalog_cli.main(["--db", db, "diff", "pc", "deck", "--csv", str(target)]) == 2
         assert target.read_text(encoding="utf-8") == "meu"
-        assert "já existe" in capsys.readouterr().err
+        assert "exists" in capsys.readouterr().err
 
     def test_warns_about_an_unfinished_scan(self, db: str, capsys: Any) -> None:
         conn = connect(db)
@@ -302,7 +307,7 @@ class TestCommand:
             conn.execute("UPDATE scan SET status = 'cancelled'")
         conn.close()
         assert catalog_cli.main(["--db", db, "diff", "pc", "deck"]) == 0
-        assert "não terminou" in capsys.readouterr().out
+        assert "is not complete" in capsys.readouterr().out
 
     def test_unknown_device_exits_2(self, db: str, capsys: Any) -> None:
         assert catalog_cli.main(["--db", db, "diff", "pc", "rg35xx"]) == 2
@@ -313,13 +318,13 @@ class TestCommand:
     ) -> None:
         path = tmp_path / "u.db"
         conn = connect(path)
-        _scan(conn, _put(pc, {"psx/f.chd": b"ruim"}), "pc")
-        _scan(conn, _put(deck, {"psx/f.chd": b"ruim2"}), "deck")
+        _scan(conn, _put(pc, {"psx/f.chd": b"bad"}), "pc")
+        _scan(conn, _put(deck, {"psx/f.chd": b"bad2"}), "deck")
         conn.close()
         target = tmp_path / "u.csv"
         assert (
             catalog_cli.main(["--db", str(path), "diff", "pc", "deck", "--csv", str(target)]) == 0
         )
         out = capsys.readouterr().out
-        assert "não deu para comparar: 1 jogo(s)" in out and "--rescan" in out
-        assert "nao deu para comparar" in target.read_text(encoding="utf-8")
+        assert "it was not possible to compare: 1 game(s)" in out and "--rescan" in out
+        assert "not possible to compare" in target.read_text(encoding="utf-8")

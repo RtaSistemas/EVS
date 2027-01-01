@@ -1,25 +1,25 @@
 """
-Banco SQLite do catálogo.
+SQLite database of the catalog.
 
-Um arquivo só (`catalog.db`), sem servidor. Pode ser copiado entre máquinas.
+One file (`catalog.db`), no server. You can copy it between computers.
 
-Tabelas
--------
-device    um aparelho ou disco com nome dado pelo usuário (pc, steamdeck, hd-1…)
-volume    uma pasta raiz varrida num dispositivo (identificada pelo UUID do disco)
-scan      cada varredura de um volume
-file      cada arquivo visto, com tamanho, mtime, tipo e hashes
-member    arquivos dentro de zip/7z
-file_ref  arquivos citados por .cue/.gdi/.m3u
-dat       DATs importados
-dat_game  jogos de cada DAT
-dat_rom   arquivos esperados de cada jogo, com hashes
-
-Visões
+Tables
 ------
-content_unit   cada "pedaço de conteúdo" a identificar: membros de arquivos
-               compactados e arquivos soltos (menos listas .m3u)
-unit_match     unidades que batem com algum arquivo de DAT (por SHA1 ou CRC32+tamanho)
+device    a device or a disk with a name from the user (pc, portable, hd-1…)
+volume    a root folder that was scanned on a device (identified by the UUID of the disk)
+scan      each scan of a volume
+file      each file, with size, mtime, type, and hashes
+member    files in a zip/7z
+file_ref  files named by .cue/.gdi/.m3u
+dat       imported DATs
+dat_game  games of each DAT
+dat_rom   expected files of each game, with hashes
+
+Views
+-----
+content_unit   each piece of contents to identify: members of compressed files and loose files
+               (not the .m3u lists)
+unit_match     units that agree with a file of a DAT (by SHA1 or CRC32+size)
 """
 
 from __future__ import annotations
@@ -31,10 +31,10 @@ from typing import Any
 
 SCHEMA_VERSION = 2
 
-# Migrações: versão → SQL que leva da anterior até ela.
+# Migrations: version → SQL that changes the previous version to it.
 _MIGRATIONS: dict[int, str] = {
-    # Índice para ligar faixas ao CUE/GDI/M3U: sem ele cada varredura era quadrática
-    # (10 mil arquivos: 10 s; 60 mil: minutos).
+    # Index that connects tracks to the CUE/GDI/M3U: without it each scan was quadratic (10 thousand
+    # files: 10 s; 60 thousand: minutes).
     2: "CREATE INDEX IF NOT EXISTS file_ref_path ON file_ref(ref_relpath);",
 }
 
@@ -48,12 +48,12 @@ CREATE TABLE device (
 CREATE TABLE volume (
     id            INTEGER PRIMARY KEY,
     device_id     INTEGER NOT NULL REFERENCES device(id) ON DELETE CASCADE,
-    key           TEXT NOT NULL,          -- "uuid:<UUID>:<pasta no disco>" ou "path:<caminho>"
+    key           TEXT NOT NULL,          -- "uuid:<UUID>:<folder on the disk>" or "path:<path>"
     uuid          TEXT,
     label         TEXT,
     fs_type       TEXT,
-    root          TEXT NOT NULL,          -- caminho absoluto na última varredura
-    system_forced TEXT,                   -- sistema fixo (--system) ou NULL
+    root          TEXT NOT NULL,          -- absolute path in the last scan
+    system_forced TEXT,                   -- fixed system (--system) or NULL
     last_scan_id  INTEGER,
     UNIQUE (device_id, key)
 );
@@ -75,16 +75,16 @@ CREATE TABLE scan (
 CREATE TABLE file (
     id             INTEGER PRIMARY KEY,
     volume_id      INTEGER NOT NULL REFERENCES volume(id) ON DELETE CASCADE,
-    relpath        TEXT NOT NULL,         -- relativo à raiz do volume, com "/" (path_to_db)
+    relpath        TEXT NOT NULL,         -- relative to the root of the volume, with "/" (path_to_db)
     system         TEXT,
     size           INTEGER NOT NULL,
     mtime_ns       INTEGER NOT NULL,
     kind           TEXT NOT NULL,         -- archive | chd | index | playlist | opaque | raw
     crc32          TEXT,
     sha1           TEXT,
-    fingerprint    TEXT,                  -- impressão digital rápida (não casa com DAT)
+    fingerprint    TEXT,                  -- quick fingerprint (no match with a DAT)
     hash_quality   TEXT NOT NULL,         -- full | header | quick | none
-    group_relpath  TEXT,                  -- .cue/.gdi/.m3u que usa este arquivo
+    group_relpath  TEXT,                  -- .cue/.gdi/.m3u that uses this file
     last_seen_scan INTEGER NOT NULL,
     error          TEXT,
     UNIQUE (volume_id, relpath)
@@ -115,7 +115,7 @@ CREATE INDEX file_ref_path ON file_ref(ref_relpath);
 
 CREATE TABLE dat (
     id           INTEGER PRIMARY KEY,
-    name         TEXT NOT NULL UNIQUE,    -- um DAT por nome; nova versão substitui
+    name         TEXT NOT NULL UNIQUE,    -- one DAT for each name; a new version replaces it
     version      TEXT,
     description  TEXT,
     system       TEXT,
@@ -175,12 +175,12 @@ CREATE VIEW unit_match AS
 
 def path_to_db(path: str) -> str | bytes:
     """
-    Caminho (ou nome) como o catálogo guarda: texto, ou os bytes do nome se não é UTF-8.
+    Path (or name) as the catalog keeps it: text, or the bytes of the name if it is not UTF-8.
 
-    Nome gravado em Latin-1 num HD antigo chega do sistema como surrogate (\\udce9), que o
-    SQLite recusa. Os bytes originais vão como BLOB na mesma coluna: sem perda, sem
-    ambiguidade com um nome que tenha "\\xe9" escrito, e a próxima varredura gera os mesmos
-    bytes e acha a mesma linha (UNIQUE e "=" comparam BLOB com BLOB).
+    A name in latin-1 on an old disk comes from the system as a surrogate (\\udce9), which SQLite
+    refuses. The original bytes go as a BLOB in the same column: no loss, and no confusion with a
+    name that contains "\\xe9". The next scan makes the same bytes and finds the same row (UNIQUE
+    and "=" compare a BLOB with a BLOB).
     """
     try:
         path.encode("utf-8")
@@ -190,32 +190,32 @@ def path_to_db(path: str) -> str | bytes:
 
 
 def path_from_db(value: str | bytes) -> str:
-    """O inverso de `path_to_db`: BLOB volta ao nome do sistema (com surrogates)."""
+    """The opposite of `path_to_db`: a BLOB becomes the name of the system again (with surrogates)."""
     return os.fsdecode(value) if isinstance(value, bytes) else value
 
 
 class CatalogError(RuntimeError):
-    """Problema com o arquivo do catálogo."""
+    """Problem with the file of the catalog."""
 
 
 def configured_db_path(cfg: Any) -> Path:
-    """O catálogo da configuração: `paths.catalog_db` ou `<base_dir>/output/catalog.db`."""
+    """The catalog of the configuration: `paths.catalog_db` or `<base_dir>/output/catalog.db`."""
     configured = cfg.get("paths", "catalog_db")
     return Path(str(configured)) if configured else Path(cfg.base_dir) / "output" / "catalog.db"
 
 
 def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:
     """
-    Abre o catálogo e cria as tabelas se for um arquivo novo.
+    Open the catalog and make the tables if the file is new.
 
     Raises:
-        CatalogError: arquivo não existe (com create=False), não é um catálogo
-            ou foi criado por uma versão mais nova do EmuPipeline.
+        CatalogError: the file does not exist (with create=False), is not a catalog, or was made by
+            a newer version of EmuPipeline.
     """
     path = Path(path)
     if not path.exists():
         if not create:
-            raise CatalogError(f"Catálogo não encontrado: {path}")
+            raise CatalogError(f"Cannot find the catalog: {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     try:
@@ -225,13 +225,15 @@ def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
     except sqlite3.DatabaseError as exc:
         conn.close()
-        raise CatalogError(f"{path} não é um banco SQLite válido: {exc}") from exc
+        raise CatalogError(f"{path} is not a valid SQLite database: {exc}") from exc
 
     if version == 0:
         tables = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
         if tables:
             conn.close()
-            raise CatalogError(f"{path} é um banco SQLite, mas não é um catálogo do EmuPipeline.")
+            raise CatalogError(
+                f"{path} is a SQLite database, but it is not an EmuPipeline catalog."
+            )
         with conn:
             conn.executescript(_SCHEMA)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -243,7 +245,7 @@ def connect(path: str | Path, *, create: bool = True) -> sqlite3.Connection:
     elif version > SCHEMA_VERSION:
         conn.close()
         raise CatalogError(
-            f"{path} foi criado por uma versão mais nova do EmuPipeline "
-            f"(schema {version}; esta versão lê até {SCHEMA_VERSION})."
+            f"A newer version of EmuPipeline made {path} (schema {version}; this version "
+            f"reads up to {SCHEMA_VERSION})."
         )
     return conn

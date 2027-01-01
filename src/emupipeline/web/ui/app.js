@@ -1,47 +1,47 @@
 /* ============================================================
    EmuPipeline Control Center — app.js
-   Sem framework. Fala com /api/* e recebe o andamento por SSE.
+   No framework. It uses /api/* and gets the progress by SSE.
    ============================================================ */
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
 
 const state = {
-  steps: [],            // metadados vindos de /api/steps
-  sequence: [],         // ids dos steps escolhidos, na ordem em que rodam
-  job: null,            // última execução conhecida
+  steps: [],            // metadata from /api/steps
+  sequence: [],         // IDs of the selected steps, in the sequence of the run
+  job: null,            // the last known run
   running: false,
   lastSeq: 0,
-  instance: "",          // id do processo do servidor (muda quando ele reinicia)
+  instance: "",          // ID of the server process (it changes when the server starts again)
   source: null,         // EventSource
   logLines: 0,
-  logJob: null,         // execução dona das linhas do log (uma nova limpa o log)
-  logDir: "",           // paths.output_logs, para dizer onde está o log inteiro
+  logJob: null,         // the run of the lines in the log (a new run clears the log)
+  logDir: "",           // paths.output_logs, to tell where the full log is
   timer: null,
 };
 
 const MAX_LOG_LINES = 3000;
 const LEVELS = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
 const STATE_ICON = { pending: "○", running: "►", done: "✓", error: "✗", skipped: "–", cancelled: "■" };
-const STATE_TEXT = { pending: "aguardando", running: "rodando", done: "concluído", error: "erro",
-                     skipped: "pulado", cancelled: "cancelado" };
+const STATE_TEXT = { pending: "waiting", running: "running", done: "completed", error: "error",
+                     skipped: "skipped", cancelled: "cancelled" };
 const JOB_BADGE = {
-  queued:    ["badge-run",   "Na fila"],
-  running:   ["badge-run",   "Rodando"],
-  done:      ["badge-ok",    "Concluído"],
-  failed:    ["badge-error", "Com erro"],
-  cancelled: ["badge-warn",  "Cancelado"],
+  queued:    ["badge-run",   "In the queue"],
+  running:   ["badge-run",   "Running"],
+  done:      ["badge-ok",    "Completed"],
+  failed:    ["badge-error", "With errors"],
+  cancelled: ["badge-warn",  "Cancelled"],
 };
 const MODE_INFO = {
-  "dry-run": { button: "▶ Simular",  help: "Simulação: os steps só registram no log o que fariam. Nenhum arquivo muda." },
-  "audit":   { button: "▶ Auditar",  help: "Auditoria: nenhum arquivo muda. No fim, grava audit_report.html com cada ação planejada." },
-  "normal":  { button: "▶ Executar", help: "Execução real: os arquivos mudam. Simule ou audite antes." },
+  "dry-run": { button: "▶ Simulate", help: "Simulation: the steps only write to the log what they would do. No file changes." },
+  "audit":   { button: "▶ Audit",    help: "Audit: no file changes. At the end, audit_report.html shows each planned action." },
+  "normal":  { button: "▶ Run",      help: "Real run: files change. Do a simulation or an audit first." },
 };
 const STORE_KEY = "emupipeline.cc.v1";
 
-/* ── utilidades ─────────────────────────────────────────────────── */
+/* ── utilities ──────────────────────────────────────────────────── */
 
-/** Desenho de icons/<name>.svg na cor do texto; quem usa diz o nome em texto ou aria-label. */
+/** Drawing of icons/<name>.svg in the color of the text; the caller gives a text or an aria-label. */
 function icon(name) {
   return el("span", { class: `ico ico-${name}`, "aria-hidden": "true" });
 }
@@ -52,7 +52,7 @@ function el(tag, attrs = {}, ...children) {
     if (v === null || v === undefined || v === false) continue;
     if (k === "class") node.className = v;
     else if (k === "text") node.textContent = v;
-    // CSP sem 'unsafe-inline': estilo só pelo CSSOM, nunca pelo atributo style (T15).
+    // CSP without 'unsafe-inline': styles only by CSSOM, never by the style attribute (T15).
     else if (k === "style") {
       for (const decl of String(v).split(";")) {
         const i = decl.indexOf(":");
@@ -77,19 +77,19 @@ async function api(path, options = {}) {
   }
   const res = await fetch(path, opts);
   let data = null;
-  try { data = await res.json(); } catch { /* resposta sem JSON */ }
+  try { data = await res.json(); } catch { /* answer without JSON */ }
   if (!res.ok) {
     let detail = data && data.detail;
     if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join("; ");
     if (!detail && data && Array.isArray(data.errors)) {
       detail = data.errors.map((e) => `${e.field}: ${e.message}`).join("; ");
     }
-    throw Object.assign(new Error(detail || `Erro ${res.status}`), { status: res.status });
+    throw Object.assign(new Error(detail || `Error ${res.status}`), { status: res.status });
   }
   return data;
 }
 
-// Diálogos pelo teclado: cada um lembra quem o abriu e devolve o foco ao fechar.
+// Dialogs by keyboard: each one remembers what opened it and gives the focus back when it closes.
 const dialogOpeners = new Map();
 function rememberOpener(overlay) {
   if (!dialogOpeners.has(overlay)) dialogOpeners.set(overlay, document.activeElement);
@@ -100,7 +100,7 @@ function restoreFocus(overlay) {
   if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus();
 }
 
-// Diálogos abertos, do mais de cima para o de baixo (a mesma ordem do Esc).
+// Open dialogs, from the top one to the bottom one (the same sequence as Esc).
 const DIALOG_ORDER = ["picker", "settings", "fav", "favdel", "confirm", "missing", "tools", "cmd", "tri"];
 const FOCUSABLE_IN_DIALOG = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
 
@@ -112,7 +112,7 @@ function topDialog() {
   return null;
 }
 
-/* Tab e Shift+Tab ficam dentro do diálogo de cima (o fundo não recebe o foco). */
+/* Tab and Shift+Tab stay in the top dialog (the background does not get the focus). */
 function trapTab(e) {
   const modal = topDialog();
   if (!modal) return;
@@ -136,7 +136,7 @@ function toast(message, isError = false) {
   $("#btn-toast-close").classList.toggle("hidden", !isError);
   announce(message, isError);
   clearTimeout(toastTimer);
-  // Um erro fica até ser fechado; um aviso, o tempo de ler (15 letras por segundo).
+  // An error stays until it is closed; a message stays for the time to read it (15 letters each second).
   if (!isError) toastTimer = setTimeout(hideToast, Math.max(4000, message.length * 67));
 }
 
@@ -144,7 +144,7 @@ function hideToast() {
   $("#toast").classList.add("hidden");
 }
 
-/* Fala com o leitor de tela (a região existe desde o começo: só assim a mudança é lida). */
+/* Speaks to the screen reader (the region exists from the start: if not, the change is not read). */
 function announce(message, isError = false) {
   const box = $(isError ? "#announce-error" : "#announce");
   box.textContent = "";
@@ -152,7 +152,7 @@ function announce(message, isError = false) {
 }
 
 function fmtTime(ts) {
-  return new Date(ts * 1000).toLocaleTimeString("pt-BR", { hour12: false });
+  return new Date(ts * 1000).toLocaleTimeString("en-GB", { hour12: false });
 }
 
 function fmtDuration(seconds) {
@@ -163,7 +163,7 @@ function fmtDuration(seconds) {
   return m < 60 ? `${m}m${String(s).padStart(2, "0")}s` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`;
 }
 
-/** Corta o começo de um caminho longo e mantém o fim, que é a parte que importa. */
+/** Cuts the start of a long path and keeps the end, which is the important part. */
 function shortPath(path, max = 46) {
   if (!path) return "—";
   return path.length > max ? `…${path.slice(-(max - 1))}` : path;
@@ -176,18 +176,18 @@ function fmtSize(bytes) {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
-/** "faltam cerca de 4 min" a partir de segundos (null = ainda sem estimativa). */
+/** "approximately 4 min to go" from seconds (null = there is no estimate yet). */
 function fmtEta(seconds) {
   if (seconds === null || seconds === undefined) return "";
-  if (seconds < 60) return "faltam menos de 1 min";
+  if (seconds < 60) return "less than 1 min to go";
   const m = Math.round(seconds / 60);
-  return m < 60 ? `faltam cerca de ${m} min` : `faltam cerca de ${Math.floor(m / 60)} h ${m % 60} min`;
+  return m < 60 ? `approximately ${m} min to go` : `approximately ${Math.floor(m / 60)} h ${m % 60} min to go`;
 }
 
-// Estatísticas que guardam bytes (aparecem na linha de economia, não como contagem).
+// Statistics in bytes (they show in the line of the disk space, not as a count).
 const SIZE_KEYS = new Set(["bytes_before", "bytes_after"]);
 
-/** Chips "otimizados 110 · pulados — já estão em H.265 1951". */
+/** Chips "optimized 110 · skipped — already in H.265 1951". */
 function statChips(counts, labels) {
   return Object.entries(counts || {})
     .filter(([k]) => !SIZE_KEYS.has(k))
@@ -211,10 +211,10 @@ function savePrefs() {
       threads: $("#opt-threads").value,
       errors: $("#opt-errors").value,
     }));
-  } catch { /* armazenamento indisponível */ }
+  } catch { /* no local storage */ }
 }
 
-/* ── configuração e pastas ──────────────────────────────────────── */
+/* ── configuration and folders ───────────────────────────────────── */
 
 async function loadInfo() {
   const info = await api("/api/info");
@@ -223,8 +223,8 @@ async function loadInfo() {
   alert.classList.toggle("alert-missing", info.configured === false);
   if (info.config_error) {
     alert.textContent = info.configured === false
-      ? "Nada configurado ainda: preencha as Configurações (as pastas, no mínimo) e grave."
-      : `Configuração com problema: ${info.config_error}`;
+      ? "Nothing is configured yet: fill in the Settings (at a minimum, the folders) and save."
+      : `Problem in the configuration: ${info.config_error}`;
     alert.classList.remove("hidden");
   } else {
     alert.classList.add("hidden");
@@ -242,19 +242,19 @@ async function loadInfo() {
   const list = $("#path-list");
   list.replaceChildren();
   if (!info.paths.length) {
-    list.append(el("li", { class: "muted", text: "Sem configuração." }));
+    list.append(el("li", { class: "muted", text: "There is no configuration." }));
     return info;
   }
-  const statusText = { ok: "existe", missing: "não existe", pending: "será criado", unset: "não configurado" };
+  const statusText = { ok: "it exists", missing: "it does not exist", pending: "EmuPipeline will make it", unset: "not configured" };
   for (const p of info.paths) {
     const row = el("li", { class: "path-row", title: `${p.path || "—"} (${statusText[p.status]})` },
       el("span", { class: `dot dot-${p.status}`, role: "img", "aria-label": statusText[p.status] }),
       el("span", { class: "path-text" },
         el("span", { class: "path-label", text: p.label }),
-        el("span", { class: "path-value", text: p.path ? shortPath(p.path) : "não configurado" })),
+        el("span", { class: "path-value", text: p.path ? shortPath(p.path) : "not configured" })),
       p.status === "ok" || p.status === "pending"
-        ? el("button", { class: "btn-chip", type: "button", title: "Abrir pasta",
-                         "aria-label": `Abrir pasta ${p.label}`, onclick: () => openFolder(p.key) }, icon("folder"))
+        ? el("button", { class: "btn-chip", type: "button", title: "Open the folder",
+                         "aria-label": `Open the folder ${p.label}`, onclick: () => openFolder(p.key) }, icon("folder"))
         : el("span"));
     list.append(row);
   }
@@ -264,23 +264,23 @@ async function loadInfo() {
 async function openFolder(key) {
   try {
     const r = await api("/api/open-folder", { method: "POST", body: { key } });
-    if (!r.opened) toast(r.detail || "Não foi possível abrir a pasta.", true);
+    if (!r.opened) toast(r.detail || "Cannot open the folder.", true);
   } catch (e) { toast(e.message, true); }
 }
 
 /* ── steps ──────────────────────────────────────────────────────── */
 
-/* Step automático que tem a pasta e o programa de que precisa. */
+/* An automatic step that has the folder and the program that it needs. */
 function stepReady(s) {
   return s.in_pipeline && !s.missing_paths.length && !s.missing_tools.length;
 }
 
-/* Marca os prontos e diz o que ficou de fora e por quê. */
+/* Selects the ready steps and tells which ones are not selected, and why. */
 function selectReady() {
   setSelection(state.steps.filter(stepReady).map((s) => s.id));
   const left = state.steps.filter((s) => s.in_pipeline && !stepReady(s));
   if (left.length) {
-    toast(`Ficaram de fora: ${left.map((s) => `${s.label} (falta ${
+    toast(`Not selected: ${left.map((s) => `${s.label} (missing: ${
       [...s.missing_paths, ...s.missing_tools].map((m) => m.label).join(", ")})`).join("; ")}.`);
   }
 }
@@ -289,12 +289,12 @@ async function loadSteps() {
   const data = await api("/api/steps");
   state.steps = data.steps;
   const prefs = loadPrefs();
-  // `selected`: o que uma versão anterior guardava, sem a ordem.
+  // `selected`: what an older version saved, without the sequence.
   state.sequence = prefs.sequence ? prefs.sequence.filter(stepById)
     : byPlace(prefs.selected || state.steps.filter(stepReady).map((s) => s.id));
   const selected = new Set(state.sequence);
 
-  // Grupos e steps na ordem recomendada, como o servidor mandou.
+  // Groups and steps in the recommended sequence, as the server sent them.
   const groups = new Map();
   for (const s of state.steps) {
     if (!groups.has(s.group)) groups.set(s.group, []);
@@ -306,13 +306,13 @@ async function loadSteps() {
     const g = el("div", { class: "step-group" }, el("h3", { class: "step-group-title", text: name }));
     for (const s of items) {
       const tags = [];
-      if (!s.in_pipeline) tags.push(el("span", { class: "tag", title: "Não entra no --pipeline do terminal: você escolhe quando rodar", text: "manual" }));
-      if (s.warnings.length) tags.push(el("span", { class: "tag", title: s.warnings.join("\n"), text: "muda arquivos" }));
+      if (!s.in_pipeline) tags.push(el("span", { class: "tag", title: "Not in the --pipeline of the terminal: you decide when to run it", text: "manual" }));
+      if (s.warnings.length) tags.push(el("span", { class: "tag", title: s.warnings.join("\n"), text: "changes files" }));
       for (const m of s.missing_paths) {
-        tags.push(el("span", { class: "tag tag-missing", title: `${m.key} não está configurado ou não existe`, text: `falta: ${m.label}` }));
+        tags.push(el("span", { class: "tag tag-missing", title: `${m.key} is not configured or does not exist`, text: `missing: ${m.label}` }));
       }
       for (const t of s.missing_tools || []) {
-        tags.push(el("span", { class: "tag tag-missing", title: `${t.label} não foi encontrado`, text: `falta ${t.id}` }));
+        tags.push(el("span", { class: "tag tag-missing", title: `Cannot find ${t.label}`, text: `missing: ${t.id}` }));
       }
       const input = el("input", { type: "checkbox", value: s.id, checked: selected.has(s.id),
                                   onchange: (e) => toggleStep(s.id, e.target.checked) });
@@ -347,14 +347,14 @@ function refreshRunButton() {
   btn.classList.toggle("danger", mode === "normal");
   btn.classList.toggle("running", state.running);
   if (state.running) {
-    btn.textContent = "Rodando…";
+    btn.textContent = "Running…";
     btn.disabled = true;
     btn.title = "";
   } else {
     const n = selectedSteps().length;
-    // Instalação ou comando rodando: o servidor recusaria (409); espere terminar.
-    const busy = toolsState.busy ? "Espere a instalação de ferramentas terminar."
-      : cmdState.running || cmdState.starting ? "Espere o comando em andamento terminar." : "";
+    // An installation or a command is running: the server would refuse (409); wait for the end.
+    const busy = toolsState.busy ? "Wait until the installation of tools stops."
+      : cmdState.running || cmdState.starting ? "Wait until the current command stops." : "";
     btn.textContent = n ? `${MODE_INFO[mode].button} (${n})` : MODE_INFO[mode].button;
     btn.disabled = n === 0 || busy !== "";
     btn.title = busy;
@@ -366,7 +366,7 @@ function refreshRunButton() {
   $("#btn-seq-reset").disabled = state.running;
 }
 
-/* ── execução ───────────────────────────────────────────────────── */
+/* ── run ────────────────────────────────────────────────────────── */
 
 function buildPayload() {
   const threads = parseInt($("#opt-threads").value, 10);
@@ -381,16 +381,16 @@ function buildPayload() {
 }
 
 async function onRunClick() {
-  if (state.preparing) return;  // clique duplo: um pedido só
+  if (state.preparing) return;  // double click: one request only
   const payload = buildPayload();
   if (!payload.steps.length) return;
   state.preparing = true;
   try {
-    // Avisos ("muda arquivos") e ferramentas que faltam vêm da config de AGORA:
-    // ela pode ter mudado depois que a página abriu (Configurações, outra aba, terminal).
+    // The warnings ("changes files") and the missing tools come from the configuration of NOW:
+    // it can change after the page opens (Settings, a different tab, the terminal).
     await loadSteps();
   } catch (e) {
-    toast(`Não consegui conferir os steps: ${e.message}`, true);
+    toast(`Cannot check the steps: ${e.message}`, true);
     return;
   } finally {
     state.preparing = false;
@@ -417,7 +417,7 @@ function openConfirm(payload) {
   const chosen = payload.steps.map(stepById).filter(Boolean);
   const risky = chosen.filter((s) => s.warnings.length);
   if (!risky.length) {
-    list.append(el("li", {}, "Os steps escolhidos gravam o resultado nas pastas de saída. Os arquivos de entrada não mudam."));
+    list.append(el("li", {}, "The selected steps write the result to the output folders. The input files do not change."));
   }
   for (const s of risky) {
     for (const w of s.warnings) {
@@ -425,7 +425,7 @@ function openConfirm(payload) {
     }
   }
   for (const text of orderWarnings(payload.steps.filter(stepById))) {
-    list.append(el("li", {}, el("b", { text: "Ordem: " }), text));
+    list.append(el("li", {}, el("b", { text: "Sequence: " }), text));
   }
   const ok = $("#btn-confirm-ok");
   ok.onclick = () => {
@@ -443,12 +443,12 @@ function closeConfirm() {
 
 async function startRun(payload) {
   try {
-    // O log não é limpo aqui: uma recusa (409) apagaria o da execução anterior.
-    // A primeira linha da execução nova limpa o log (appendLog).
+    // The log is not cleared here: a refusal (409) would delete the log of the last run.
+    // The first line of the new run clears the log (appendLog).
     const r = await api("/api/run", { method: "POST", body: payload });
     savePrefs();
-    // Um job curto pode terminar antes desta resposta chegar. Se o SSE já
-    // mostrou este job, o estado dele é mais novo que o da resposta.
+    // A short job can stop before this answer arrives. If the SSE showed
+    // this job already, its state is newer than the state in the answer.
     if (!state.job || state.job.id !== r.job.id) applyJob(r.job);
   } catch (e) {
     toast(e.message, true);
@@ -458,11 +458,11 @@ async function startRun(payload) {
 async function cancelRun() {
   try {
     const r = await api("/api/cancel", { method: "POST" });
-    if (r.cancelled) toast("Cancelamento pedido. Os arquivos em andamento terminam; nenhum outro começa.");
+    if (r.cancelled) toast("Cancel requested. The files in progress will be completed; no other file starts.");
   } catch (e) { toast(e.message, true); }
 }
 
-/* ── andamento ──────────────────────────────────────────────────── */
+/* ── progress ───────────────────────────────────────────────────── */
 
 function applyJob(job) {
   const wasRunning = state.running;
@@ -472,7 +472,7 @@ function applyJob(job) {
   refreshRunButton();
   if (wasRunning !== state.running && state.steps.length) renderSequence();
   if (wasRunning && !state.running && job) {
-    const msg = { done: "Execução concluída.", failed: "Execução terminou com erro.", cancelled: "Execução cancelada." }[job.status];
+    const msg = { done: "The run is completed.", failed: "The run stopped with an error.", cancelled: "The run was cancelled." }[job.status];
     if (msg) toast(msg, job.status === "failed");
     loadReports();
     loadOriginals();
@@ -481,7 +481,7 @@ function applyJob(job) {
   }
 }
 
-/** A execução criou pastas: os pontos e os "falta: …" mudam; a seleção e o foco ficam. */
+/** The run made folders: the dots and the "missing: …" change; the selection and the focus stay. */
 async function refreshAfterRun() {
   savePrefs();
   const active = document.activeElement;
@@ -490,7 +490,7 @@ async function refreshAfterRun() {
     await Promise.all([loadInfo(), loadSteps()]);
   } catch (e) { toast(e.message, true); }
   if (focused) $(`#step-list input[value="${focused}"]`)?.focus();
-  loadPreviewLists();  // as imagens podem ter mudado de formato e de nome
+  loadPreviewLists();  // the format and the name of the pictures can be different now
 }
 
 function applyStep(step) {
@@ -505,7 +505,7 @@ function renderJob() {
   const badge = $("#job-badge");
   if (!job) {
     badge.className = "badge badge-dim";
-    badge.textContent = "Sem execução";
+    badge.textContent = "No run";
     $("#nav-run-state").textContent = "";
     $("#idle-msg").classList.remove("hidden");
     $("#job-view").classList.add("hidden");
@@ -514,7 +514,7 @@ function renderJob() {
   $("#idle-msg").classList.add("hidden");
   $("#job-view").classList.remove("hidden");
   const [cls, text] = JOB_BADGE[job.status] || ["badge-dim", job.status];
-  const modeLabel = { "dry-run": "simulação", audit: "auditoria", normal: "de verdade" }[job.mode] || job.mode;
+  const modeLabel = { "dry-run": "simulation", audit: "audit", normal: "real run" }[job.mode] || job.mode;
   badge.className = `badge ${cls}`;
   badge.textContent = `${text} · ${modeLabel}`;
 
@@ -522,20 +522,20 @@ function renderJob() {
   const finished = job.steps.filter((s) => !["pending", "running"].includes(s.state)).length;
   const current = job.steps.find((s) => s.state === "running");
   const cp = current && current.progress;
-  // Dentro do step atual, a barra avança por arquivo.
+  // In the current step, the bar moves with each file.
   const frac = cp && cp.total ? cp.done / cp.total : 0;
   const percent = total ? Math.round(((finished + frac) / total) * 100) : 0;
   $("#progress-fill").style.width = `${percent}%`;
   $("#progress-bar").setAttribute("aria-valuenow", percent);
   $("#nav-run-state").textContent = state.running ? `${percent}%` : "";
-  // Cada step que começa é anunciado; os arquivos, não (seriam milhares).
+  // Each step that starts is announced; the files are not (there can be thousands).
   const speaking = current ? `${job.id}:${current.id}` : "";
-  if (current && state.spoken !== speaking) announce(`Step ${finished + 1} de ${total}: ${current.label}`);
+  if (current && state.spoken !== speaking) announce(`Step ${finished + 1} of ${total}: ${current.label}`);
   state.spoken = speaking;
   let ptext = `${finished}/${total} steps`;
   if (current) {
     ptext = `[${finished + 1}/${total}] ${current.label}`;
-    if (cp && cp.total) ptext += ` · ${cp.done}/${cp.total} arquivos (${Math.floor(frac * 100)}%)`;
+    if (cp && cp.total) ptext += ` · ${cp.done}/${cp.total} files (${Math.floor(frac * 100)}%)`;
   }
   $("#progress-text").textContent = ptext;
 
@@ -550,8 +550,8 @@ function renderJob() {
         s.error ? el("div", { class: "tl-error", text: s.error }) : null),
       el("span", { class: "tl-time", text: fmtDuration(s.state === "running" && s.progress ? s.progress.elapsed_s : s.duration_s) })));
   }
-  const error = $("#job-error");  // falha geral (ex.: outra execução segura a biblioteca)
-  error.textContent = job.error ? `Falha geral: ${job.error}` : "";
+  const error = $("#job-error");  // general failure (example: a different run holds the library)
+  error.textContent = job.error ? `General failure: ${job.error}` : "";
   error.classList.toggle("hidden", !job.error);
   renderTrash(job);
   updateElapsed();
@@ -559,28 +559,28 @@ function renderJob() {
   if (state.running) state.timer = setInterval(updateElapsed, 1000);
 }
 
-/** "N arquivos na pasta de originais (X MB)…" depois de uma execução que descartou arquivos. */
+/** "N files are kept (X MB)…" after a run that replaced files. */
 function renderTrash(job) {
   const box = $("#job-trash");
   const t = job.trash || {};
   if (!t.files) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
   if (state.undone === job.run_id) {
-    box.textContent = "↩ Desfeito: os originais voltaram ao lugar.";
+    box.textContent = "↩ Undone: the original files are back.";
     return;
   }
   box.replaceChildren(
-    el("span", { text: `Os ${t.files} arquivo(s) de antes estão guardados (${fmtSize(t.bytes || 0)}). ` +
-      "Para liberar o espaço, apague-os em Resultados. " }),
+    el("span", { text: `The ${t.files} replaced file(s) are kept (${fmtSize(t.bytes || 0)}). ` +
+      "To make disk space free, delete them in Results. " }),
     el("button", { id: "btn-job-undo", type: "button", class: "btn-chip",
                    onclick: async () => {
                      if (!await restoreOriginals({ run_id: job.run_id })) return;
                      state.undone = job.run_id;
                      renderTrash(job);
-                   } }, "↩ Desfazer"));
+                   } }, "↩ Undo"));
 }
 
-/** Andamento (step rodando) ou resultado (step terminado) de um step. */
+/** Progress (the step is running) or result (the step is completed) of a step. */
 function stepDetails(s) {
   const p = s.progress;
   if (s.state === "running" && p && p.total) {
@@ -588,15 +588,15 @@ function stepDetails(s) {
     const chips = statChips(p.counts, p.labels);
     return el("div", { class: "tl-progress" },
       el("div", { class: "tl-meta" },
-        el("span", { text: `${p.done}/${p.total} arquivos · ${pct}%` }),
+        el("span", { text: `${p.done}/${p.total} files · ${pct}%` }),
         el("span", { text: fmtEta(p.eta_s) })),
       el("div", { class: "progress-track tl-track", "aria-hidden": "true" },
         el("div", { class: "progress-fill", style: `width:${pct}%` })),
       chips.length ? el("div", { class: "tl-stats" }, chips) : null,
       p.current && p.current.length
-        ? el("div", { class: "tl-current", title: p.current.join("\n") }, `agora: ${p.current.join(", ")}`)
+        ? el("div", { class: "tl-current", title: p.current.join("\n") }, `now: ${p.current.join(", ")}`)
         : null,
-      p.tripped ? el("div", { class: "tl-error", text: `Disjuntor: ${p.tripped}` }) : null);
+      p.tripped ? el("div", { class: "tl-error", text: `Breaker: ${p.tripped}` }) : null);
   }
   const chips = statChips(s.stats, s.labels);
   if (!chips.length && !s.savings && !s.file_report) return null;
@@ -605,7 +605,7 @@ function stepDetails(s) {
     s.savings ? el("div", { class: "tl-savings", text: s.savings }) : null,
     s.file_report
       ? el("a", { class: "tl-report", href: `/api/reports/${encodeURIComponent(s.file_report)}`, target: "_blank", rel: "noopener" },
-          icon("file"), ` relatório por arquivo (${s.file_report})`)
+          icon("file"), ` report for each file (${s.file_report})`)
       : null);
 }
 
@@ -633,24 +633,24 @@ function clearLog() {
   state.logLines = 0;
 }
 
-// Linhas novas entram em lote, uma vez por quadro de tela: com centenas de linhas
-// por segundo, rolar a cada linha fazia o navegador refazer o layout a cada uma.
+// New lines go in as a batch, one time for each screen frame: with hundreds of lines
+// each second, a scroll for each line made the browser calculate the layout each time.
 const logPending = [];
 let logFlush = 0;
 
 function appendLog(ev) {
   if (ev.job && ev.job !== state.logJob) {
-    if (state.logJob) clearLog();  // linhas de uma execução nova: começa limpo
+    if (state.logJob) clearLog();  // lines of a new run: start with a clear log
     state.logJob = ev.job;
   }
   logPending.push(ev);
   if (!logFlush) logFlush = requestAnimationFrame(flushLog);
 }
 
-// A tela guarda só o fim do log: diz isso, e onde está o resto.
+// The screen keeps only the end of the log: tell this, and where the other lines are.
 function showLogTrimmed() {
   const note = $("#log-trimmed");
-  note.textContent = `Há linhas mais antigas que não estão na tela. Elas estão em pipeline.log${state.logDir ? `, em ${state.logDir}` : ""}.`;
+  note.textContent = `The screen does not show the older lines. They are in pipeline.log${state.logDir ? `, in ${state.logDir}` : ""}.`;
   note.classList.remove("hidden");
 }
 
@@ -692,16 +692,16 @@ function filterLog() {
   }
 }
 
-/* ── eventos do servidor ────────────────────────────────────────── */
+/* ── events of the server ───────────────────────────────────────── */
 
 function setServerStatus(online, text = null) {
   const b = $("#server-status");
   b.className = `badge ${online ? "badge-ok" : "badge-error"}`;
-  b.textContent = text || (online ? "Conectado" : "Sem conexão");
+  b.textContent = text || (online ? "Connected" : "No connection");
 }
 
-// Uma resposta de erro (401, 5xx) fecha o EventSource de vez: o navegador não tenta de
-// novo. A página tenta, com espera crescente, e diz o que fazer quando o token mudou.
+// An error answer (401, 5xx) closes the EventSource permanently: the browser does not try
+// again. The page tries, with a longer wait each time, and tells what to do if the token changed.
 const RECONNECT_FIRST_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
 let reconnectDelay = RECONNECT_FIRST_MS;
@@ -715,12 +715,12 @@ async function onEventsClosed(src) {
   let status = 0;
   try {
     status = (await fetch("/api/info", { cache: "no-store" })).status;
-  } catch { /* sem resposta: servidor fora do ar */ }
-  if (src !== state.source || reconnectTimer) return;  // já reconectou ou já agendou
+  } catch { /* no answer: the server is off */ }
+  if (src !== state.source || reconnectTimer) return;  // connected again or scheduled already
   const lostToken = status === 401;
   showSessionAlert(lostToken);
-  setServerStatus(false, lostToken ? "Sem acesso" : null);
-  // Mesmo sem token, tenta de novo: o endereço novo aberto noutra aba vale para esta.
+  setServerStatus(false, lostToken ? "No access" : null);
+  // Also without a token, try again: the new address in a different tab is valid for this one.
   reconnectTimer = setTimeout(() => { reconnectTimer = null; connectEvents(); }, reconnectDelay);
   reconnectDelay = Math.min(reconnectDelay * 2, RECONNECT_MAX_MS);
 }
@@ -739,7 +739,7 @@ function connectEvents() {
     if (src.readyState === EventSource.CLOSED) {
       onEventsClosed(src);
     } else {
-      setServerStatus(false);  // CONNECTING: o próprio navegador tenta de novo
+      setServerStatus(false);  // CONNECTING: the browser tries again
     }
   };
   const track = (handler) => (msg) => {
@@ -758,8 +758,8 @@ function connectEvents() {
   src.addEventListener("cmdjob", track((ev) => applyCmdJob(ev.job)));
 }
 
-// O servidor manda "hello" a cada conexão. Se o id mudou, ele reiniciou:
-// a numeração dos eventos recomeçou e o estado da tela ficou velho.
+// The server sends "hello" on each connection. If the ID changed, the server started again:
+// the event numbers start from zero and the state of the screen is old.
 async function onHello(hello) {
   const restarted = state.instance && hello.instance !== state.instance;
   state.instance = hello.instance;
@@ -771,7 +771,7 @@ async function onHello(hello) {
   state.logJob = null;
   renderJob();
   refreshRunButton();
-  toast("O servidor reiniciou. A tela foi atualizada.");
+  toast("The server started again. The screen is up to date.");
   toolsState.busy = false;
   refreshRunButton();
   syncCommandState();
@@ -779,30 +779,30 @@ async function onHello(hello) {
     await Promise.all([loadInfo(), loadSteps()]);
     const snap = await api("/api/status");
     if (snap.job && (!state.job || state.job.id !== snap.job.id)) applyJob(snap.job);
-  } catch { /* o SSE tenta de novo */ }
+  } catch { /* the SSE tries again */ }
   loadReports();
   loadEnv();
 }
 
-/* ── ferramentas e relatórios ───────────────────────────────────── */
+/* ── tools and reports ──────────────────────────────────────────── */
 
 async function loadEnv() {
   const btn = $("#btn-env");
   const list = $("#env-list");
   const badge = $("#env-badge");
   btn.disabled = true;
-  list.replaceChildren(el("li", { class: "muted", text: "Verificando…" }));
+  list.replaceChildren(el("li", { class: "muted", text: "Checking…" }));
   try {
     const data = await api("/api/env");
     list.replaceChildren();
     let missing = 0;
-    let neededMissing = 0;  // faltando e algum step não roda sem ela (ToolSpec.needed_by)
+    let neededMissing = 0;  // missing, and a step cannot run without it (ToolSpec.needed_by)
     for (const t of data.tools) {
       const ok = t.found && t.version_ok;
       if (!ok) missing += 1;
       if (!ok && t.needed_for) neededMissing += 1;
       const status = ok ? "ok" : (t.required ? "missing" : "pending");
-      const note = !t.found ? (t.required ? "obrigatório" : (t.needed_for ? `precisa: ${t.needed_for}` : "opcional"))
+      const note = !t.found ? (t.required ? "required" : (t.needed_for ? `necessary for: ${t.needed_for}` : "optional"))
         : (!t.version_ok ? `v${t.version} < v${t.min_version}` : (t.version ? `v${t.version}` : "ok"));
       list.append(el("li", { class: "tool-row" },
         el("span", { class: `dot dot-${status}` }),
@@ -811,25 +811,25 @@ async function loadEnv() {
           !ok && t.hint ? el("div", { class: "tool-hint", text: t.hint }) : null),
         el("span", { class: "tool-ver", text: note })));
     }
-    // No menu, só o que impede algum step: a falta de uma opcional não pede ação.
-    $("#nav-tools-state").textContent = data.critical || neededMissing ? "falta algo" : "";
+    // In the menu, only what prevents a step: a missing optional tool needs no action.
+    $("#nav-tools-state").textContent = data.critical || neededMissing ? "missing tool" : "";
     if (data.critical) {
       badge.className = "badge badge-error";
-      badge.textContent = "Falta uma ferramenta obrigatória";
+      badge.textContent = "A required tool is missing";
     } else if (neededMissing) {
       badge.className = "badge badge-warn";
-      badge.textContent = neededMissing === 1 ? "Falta 1 ferramenta de um step manual" : `Faltam ${neededMissing} ferramentas de steps manuais`;
+      badge.textContent = neededMissing === 1 ? "1 tool of a manual step is missing" : `${neededMissing} tools of manual steps are missing`;
     } else if (missing) {
       badge.className = "badge badge-warn";
-      badge.textContent = missing === 1 ? "Falta 1 ferramenta opcional" : `Faltam ${missing} ferramentas opcionais`;
+      badge.textContent = missing === 1 ? "1 optional tool is missing" : `${missing} optional tools are missing`;
     } else {
       badge.className = "badge badge-ok";
-      badge.textContent = "Todas as ferramentas prontas";
+      badge.textContent = "All the tools are ready";
     }
   } catch (e) {
     list.replaceChildren(el("li", { class: "muted", text: e.message }));
     badge.className = "badge badge-dim";
-    badge.textContent = "Não consegui verificar";
+    badge.textContent = "Cannot check the tools";
   } finally {
     btn.disabled = false;
   }
@@ -841,14 +841,14 @@ async function loadReports() {
     const data = await api("/api/reports");
     list.replaceChildren();
     if (!data.files.length) {
-      list.append(el("li", { class: "muted", text: data.folder ? "Nenhum relatório ainda." : "Pasta de relatórios não configurada." }));
+      list.append(el("li", { class: "muted", text: data.folder ? "There are no reports yet." : "The folder of reports is not configured." }));
       return;
     }
     const since = state.job && state.job.started ? state.job.started - 1 : Infinity;
     for (const f of data.files) {
       list.append(el("li", { class: `report-row${f.mtime >= since ? " fresh" : ""}` },
         el("a", { href: `/api/reports/${encodeURIComponent(f.name)}`, target: "_blank", rel: "noopener",
-                  title: `${f.name} · ${new Date(f.mtime * 1000).toLocaleString("pt-BR")}` },
+                  title: `${f.name} · ${new Date(f.mtime * 1000).toLocaleString("en-GB")}` },
           el("span", { class: "report-name", text: f.name }),
           el("span", { class: "report-meta", text: fmtSize(f.size) }))));
     }
@@ -867,10 +867,10 @@ async function loadPreviewLists() {
       api(`/api/imaging/images?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent($("#pv-filter").value)}`),
       api("/api/imaging/presets"),
     ]);
-    if (mine !== previewListRequest) return;  // trocaram de pasta enquanto carregava
+    if (mine !== previewListRequest) return;  // the folder changed during the load
     $("#pv-image").replaceChildren(...imgs.images.map((i) => el("option", { value: i, text: i })));
     $("#pv-count").textContent = imgs.total > imgs.images.length
-      ? `Mostrando ${imgs.images.length} de ${imgs.total}: filtre pelo nome para achar as outras.` : "";
+      ? `${imgs.images.length} of ${imgs.total} are in the list: filter by name to find the others.` : "";
     const current = $("#pv-preset").value;
     $("#pv-preset").replaceChildren(...pres.presets.map((p) => el("option", { value: p, text: p })));
     if (current) $("#pv-preset").value = current;
@@ -883,11 +883,11 @@ async function showPreview() {
   const btn = $("#btn-preview");
   btn.disabled = true;
   const label = btn.textContent;
-  btn.textContent = "Preparando…";
+  btn.textContent = "Working…";
   const asked = { folder: $("#pv-folder").value, image: $("#pv-image").value, preset: $("#pv-preset").value };
   try {
     const data = await api("/api/imaging/preview", { method: "POST", body: asked });
-    // A escolha mudou enquanto o ImageMagick trabalhava: não mostra a prévia de outra imagem.
+    // The selection changed while ImageMagick operated: do not show the preview of a different picture.
     if (asked.folder !== $("#pv-folder").value || asked.image !== $("#pv-image").value
         || asked.preset !== $("#pv-preset").value) return;
     $("#pv-before").src = `/api/imaging/preview/${data.before}`;
@@ -895,7 +895,7 @@ async function showPreview() {
     $("#pv-compare").classList.remove("hidden");
     syncPreviewWidth();
   } catch (e) {
-    toast(`Prévia: ${e.message}`, true);
+    toast(`Preview: ${e.message}`, true);
   } finally {
     btn.textContent = label;
     btn.disabled = false;
@@ -903,7 +903,7 @@ async function showPreview() {
 }
 
 function syncPreviewWidth() {
-  // Estilo só pelo CSSOM (CSP sem 'unsafe-inline').
+  // Styles only by CSSOM (CSP without 'unsafe-inline').
   const pct = $("#pv-slider").value;
   $("#pv-after-wrap").style.setProperty("width", `${pct}%`);
   $("#pv-after").style.setProperty("width", `${$("#pv-before").clientWidth}px`);
@@ -913,12 +913,12 @@ async function reloadConfig() {
   try {
     await api("/api/config/reload", { method: "POST" });
     await Promise.all([loadInfo(), loadSteps(), loadReports()]);
-    toast("Config recarregado.");
+    toast("The configuration is loaded again.");
   } catch (e) { toast(e.message, true); }
 }
 
 
-/* ── faltam ferramentas antes de executar ───────────────────────── */
+/* ── missing tools before a run ─────────────────────────────────── */
 
 function openMissing(payload, steps) {
   const list = $("#missing-list");
@@ -927,7 +927,7 @@ function openMissing(payload, steps) {
   for (const s of steps) {
     for (const t of s.missing_tools) {
       ids.add(t.id);
-      list.append(el("li", { class: "danger" }, el("b", { text: `${s.label}: ` }), `falta ${t.label}`));
+      list.append(el("li", { class: "danger" }, el("b", { text: `${s.label}: ` }), `missing: ${t.label}`));
     }
   }
   $("#btn-missing-run").onclick = () => { closeMissing(); proceedRun(payload); };
@@ -942,17 +942,17 @@ function closeMissing() {
   restoreFocus("missing");
 }
 
-/* ── tela de ferramentas ────────────────────────────────────────── */
+/* ── tools screen ───────────────────────────────────────────────── */
 
 const toolsState = {
-  data: null,        // resposta de /api/tools
+  data: null,        // answer from /api/tools
   selected: new Set(),
-  plan: null,        // resposta de /api/tools/plan aguardando confirmação
+  plan: null,        // answer from /api/tools/plan, before the confirmation
   busy: false,
-  bars: new Map(),   // tool → elemento da barra
+  bars: new Map(),   // tool → element of the bar
 };
 
-const ORIGIN = { config: "Configurações", managed: "EmuPipeline", legacy: "/opt (manual)", path: "sistema" };
+const ORIGIN = { config: "Settings", managed: "EmuPipeline", legacy: "/opt (manual)", path: "system" };
 
 function currentPrefix() {
   const r = document.querySelector('input[name="tools-prefix"]:checked');
@@ -981,7 +981,7 @@ async function loadTools() {
     toolsState.data = data;
     toolsState.busy = data.running;
     refreshRunButton();
-    $("#tools-os").textContent = `${data.os.name}${data.os.atomic ? " (sistema imutável)" : ""}`;
+    $("#tools-os").textContent = `${data.os.name}${data.os.atomic ? " (immutable system)" : ""}`;
     const opts = data.prefix.options;
     $("#prefix-user-path").textContent = shortPath(opts.user.root, 40);
     $("#prefix-system-path").textContent = shortPath(opts.system.root, 40);
@@ -992,8 +992,8 @@ async function loadTools() {
     sysRadio.disabled = sysBlocked;
     sysLabel.classList.toggle("disabled", sysBlocked);
     $("#prefix-system-note").textContent = sysBlocked
-      ? "Precisa de senha, mas o pkexec não está disponível. Use o terminal com sudo."
-      : sysNeedsPwd ? "Pede a senha de administrador." : "Sem senha (você já tem permissão).";
+      ? "A password is necessary, but pkexec is not available. Use the terminal with sudo."
+      : sysNeedsPwd ? "The administrator password is necessary." : "No password (you have the permission already).";
     if (!document.querySelector('input[name="tools-prefix"]:checked')) {
       const preferred = data.prefix.default === "system" && !sysBlocked ? "system" : "user";
       document.querySelector(`input[name="tools-prefix"][value="${preferred}"]`).checked = true;
@@ -1006,7 +1006,7 @@ async function loadTools() {
 
 function stepLabel(id) {
   const s = state.steps.find((x) => x.id === id);
-  return s ? s.label : (id === "catalog" ? "Catálogo" : id);
+  return s ? s.label : (id === "catalog" ? "Catalog" : id);
 }
 
 function renderTools() {
@@ -1017,22 +1017,22 @@ function renderTools() {
     const status = ok ? "ok" : (t.found ? "pending" : "missing");
     const check = el("input", {
       type: "checkbox", value: t.id, checked: toolsState.selected.has(t.id),
-      disabled: !t.installable || toolsState.busy, "aria-label": `Selecionar ${t.label}`,
+      disabled: !t.installable || toolsState.busy, "aria-label": `Select ${t.label}`,
       onchange: (e) => { e.target.checked ? toolsState.selected.add(t.id) : toolsState.selected.delete(t.id); resetPlan(); },
     });
     const where = t.path
       ? el("div", { class: "tool-where", title: t.path },
           el("span", { class: `tool-origin ${t.origin}`, text: ORIGIN[t.origin] || t.origin }), shortPath(t.path, 44))
-      : el("div", { class: "tool-where", text: "não encontrado" });
+      : el("div", { class: "tool-where", text: "not found" });
     const version = t.version || (t.found ? "—" : "");
-    const verText = !t.version_ok && t.min_version ? `${version} (mín. ${t.min_version})` : version;
+    const verText = !t.version_ok && t.min_version ? `${version} (min. ${t.min_version})` : version;
     const actions = el("div", { class: "tool-actions" });
     if (t.installable && !toolsState.busy) {
-      actions.append(el("button", { class: "btn-chip", type: "button", text: t.origin === "managed" ? "Atualizar" : "Instalar",
+      actions.append(el("button", { class: "btn-chip", type: "button", text: t.origin === "managed" ? "Update" : "Install",
         onclick: () => { toolsState.selected = new Set([t.id]); renderTools(); requestPlan(t.origin === "managed" ? "update" : "install"); } }));
     }
     if (t.origin === "managed" && !toolsState.busy) {
-      actions.append(el("button", { class: "btn-chip", type: "button", text: "Remover", onclick: () => removeTool(t) }));
+      actions.append(el("button", { class: "btn-chip", type: "button", text: "Remove", onclick: () => removeTool(t) }));
     }
     rows.append(el("tr", {},
       el("td", {}, check),
@@ -1062,7 +1062,7 @@ function selectMissingTools() {
 async function cancelTools() {
   try {
     const r = await api("/api/cancel", { method: "POST" });
-    if (!r.cancelled) toast("Nada em andamento para cancelar.");
+    if (!r.cancelled) toast("Nothing is in progress.");
   } catch (e) { toast(e.message, true); }
 }
 
@@ -1070,20 +1070,20 @@ function updateToolsPrimary() {
   $("#btn-tools-cancel").classList.toggle("hidden", !toolsState.busy);
   const btn = $("#btn-tools-install");
   if (toolsState.busy) {
-    btn.textContent = "Instalando…";
+    btn.textContent = "Installing…";
     btn.disabled = true;
   } else if (toolsState.plan) {
-    btn.replaceChildren(...(toolsState.plan.needsPassword ? [icon("lock"), " Instalar (pede senha)"] : ["▶ Instalar"]));
+    btn.replaceChildren(...(toolsState.plan.needsPassword ? [icon("lock"), " Install (password necessary)"] : ["▶ Install"]));
     btn.disabled = !toolsState.plan.plans.some((p) => !p.up_to_date);
   } else {
     const n = toolsState.selected.size;
-    btn.textContent = n ? `Ver plano de instalação (${n})` : "Ver plano de instalação";
+    btn.textContent = n ? `Show the installation plan (${n})` : "Show the installation plan";
     btn.disabled = n === 0;
   }
 }
 
 function resetPlan() {
-  planRequest += 1;  // um plano que ainda está chegando não vale mais
+  planRequest += 1;  // a plan that arrives later is not valid
   toolsState.plan = null;
   $("#tools-plan").classList.add("hidden");
   $("#tools-plan").replaceChildren();
@@ -1106,21 +1106,21 @@ async function requestPlan(action) {
   const latest = $("#tools-latest").checked;
   const box = $("#tools-plan");
   box.classList.remove("hidden");
-  box.replaceChildren(el("div", { class: "muted", text: "Consultando a versão mais nova…" }));
+  box.replaceChildren(el("div", { class: "muted", text: "Looking for the newest version…" }));
   try {
     const data = await api("/api/tools/plan", { method: "POST", body: { action, tools, prefix, latest } });
-    if (mine !== planRequest) return;  // outro plano foi pedido (ou o diálogo fechou)
+    if (mine !== planRequest) return;  // a different plan was requested (or the dialog closed)
     const needsPassword = data.prefix.needs_root && !toolsState.data.prefix.is_root;
-    // O destino e a versão do plano são os que serão instalados (não os da tela na hora do clique).
+    // The destination and the version of the plan are installed (not those on the screen at the click).
     toolsState.plan = { action, plans: data.plans, needsPassword, prefix, latest };
-    box.replaceChildren(el("h3", { class: "card-title", text: "Plano: confira antes de instalar" }));
+    box.replaceChildren(el("h3", { class: "card-title", text: "Plan: examine it before the installation" }));
     for (const p of data.plans) {
-      const state = p.up_to_date ? "já está na versão mais nova" : (p.installed_version ? `atualiza de ${p.installed_version}` : "nova instalação");
+      const state = p.up_to_date ? "up to date" : (p.installed_version ? `updates from ${p.installed_version}` : "new installation");
       box.append(el("div", { class: "plan-item" },
         el("b", { text: `${p.label} ${p.version}` }), ` — ${state}`, el("br"),
-        el("span", { class: "mono", text: `origem: ${p.url}` }), el("br"),
-        el("span", { class: "mono", text: `tamanho: ${p.size ? fmtSize(p.size) : "?"} · checksum: ${p.checksum || p.checksum_url ? "conferido" : "não publicado"}` }), el("br"),
-        el("span", { class: "mono", text: `destino: ${p.dest}` }), el("br"),
+        el("span", { class: "mono", text: `source: ${p.url}` }), el("br"),
+        el("span", { class: "mono", text: `size: ${p.size ? fmtSize(p.size) : "?"} · checksum: ${p.checksum || p.checksum_url ? "checked" : "not published"}` }), el("br"),
+        el("span", { class: "mono", text: `destination: ${p.dest}` }), el("br"),
         el("span", { class: "mono", text: `links: ${p.links.join(", ")}` }),
         ...p.conflicts.map((c) => el("div", { class: "plan-warn", text: `⚠ ${c}` })),
         p.note ? el("div", { class: "plan-warn", text: p.note }) : null));
@@ -1128,7 +1128,7 @@ async function requestPlan(action) {
     for (const e of data.errors) {
       box.append(el("div", { class: "plan-item err", text: `${e.tool}: ${e.msg}` }));
     }
-    if (needsPassword) box.append(el("div", { class: "plan-warn" }, icon("lock"), " O sistema vai pedir a senha de administrador."));
+    if (needsPassword) box.append(el("div", { class: "plan-warn" }, icon("lock"), " The system will ask for the administrator password."));
   } catch (e) {
     if (mine !== planRequest) return;
     toolsState.plan = null;
@@ -1138,14 +1138,14 @@ async function requestPlan(action) {
 }
 
 async function removeTool(t) {
-  if (!window.confirm(`Remover ${t.label} instalado pelo EmuPipeline?`)) return;
+  if (!window.confirm(`Remove ${t.label}, which EmuPipeline installed?`)) return;
   await runTools("remove", [t.id]);
 }
 
 async function runTools(action, tools, prefix = currentPrefix(), latest = $("#tools-latest").checked) {
   if (!tools.length || toolsState.busy) return;
-  // Ocupado ANTES do pedido: um clique duplo mandava dois e o segundo limpava o
-  // andamento do primeiro.
+  // Busy BEFORE the request: a double click sent two, and the second one cleared the
+  // progress of the first one.
   toolsState.busy = true;
   $("#tools-bars").replaceChildren();
   $("#tools-log").replaceChildren();
@@ -1192,22 +1192,22 @@ function applyToolEvent(ev) {
     bar.pct.textContent = ev.total ? `${pct}%` : fmtSize(ev.done);
   } else if (ev.type === "start" && tool) {
     toolBar(tool);
-    toolsLog(`${tool}: versão ${ev.version}`);
+    toolsLog(`${tool}: version ${ev.version}`);
   } else if (ev.type === "done" && tool) {
     const bar = toolBar(tool);
     bar.row.classList.add("done");
     bar.fill.style.width = "100%";
     bar.pct.textContent = "✓";
-    toolsLog(`✓ ${tool} ${ev.version} instalado.`);
+    toolsLog(`✓ ${tool} ${ev.version} installed.`);
   } else if (ev.type === "removed") {
-    toolsLog(`✓ ${tool} removido.`);
+    toolsLog(`✓ ${tool} removed.`);
   } else if (ev.type === "error") {
     if (tool) { const bar = toolBar(tool); bar.row.classList.add("failed"); bar.pct.textContent = "✗"; }
     toolsLog(`✗ ${tool ? tool + ": " : ""}${ev.msg}`, "err");
   } else if (ev.type === "log") {
     toolsLog(`${tool ? tool + ": " : ""}${ev.msg}`, ev.level === "WARNING" ? "warn" : "");
   } else if (ev.type === "plan" || ev.type === "summary") {
-    // o plano já foi mostrado; o resumo vem pelo evento toolsjob
+    // the plan was shown already; the summary comes with the event toolsjob
   }
 }
 
@@ -1216,8 +1216,8 @@ async function applyToolsJob(job) {
   refreshRunButton();
   if (job.status === "running") return;
   if (job.status === "done") toolsState.selected.clear();
-  if (job.status === "cancelled") toast("Instalação cancelada.");
-  else toast(job.status === "done" ? "Ferramentas atualizadas." : "A instalação terminou com erro. Veja o log.", job.status !== "done");
+  if (job.status === "cancelled") toast("The installation was cancelled.");
+  else toast(job.status === "done" ? "The tools are up to date." : "The installation stopped with an error. See the log.", job.status !== "done");
   updateToolsPrimary();
   if (!$("#tools-overlay").classList.contains("hidden")) await loadTools();
   loadEnv();
@@ -1228,7 +1228,7 @@ async function loadDoctor() {
   const list = $("#tools-doctor");
   try {
     const data = await api("/api/tools/doctor");
-    const marks = { ok: "✓", info: "·", aviso: "⚠", falta: "✗" };
+    const marks = { ok: "✓", info: "·", warning: "⚠", missing: "✗" };
     list.replaceChildren(...data.items.map((d) => el("li", {},
       el("span", {}, d.state === "root" ? icon("lock") : marks[d.state] || "?"), el("span", { text: d.item }),
       el("span", { class: "d-detail", text: d.detail }))));
@@ -1237,13 +1237,13 @@ async function loadDoctor() {
   }
 }
 
-/* ── início ─────────────────────────────────────────────────────── */
+/* ── start ──────────────────────────────────────────────────────── */
 
 function restorePrefs() {
   const prefs = loadPrefs();
   if (prefs.mode) {
     const radio = document.querySelector(`input[name="mode"][value="${prefs.mode}"]`);
-    // Nunca abre já em "Executar": o modo real precisa ser escolhido a cada sessão.
+    // Never open in "Run": the user must select the real mode in each session.
     if (radio && prefs.mode !== "normal") radio.checked = true;
   }
   if (prefs.threads) $("#opt-threads").value = prefs.threads;
@@ -1255,7 +1255,7 @@ function bindEvents() {
   $("#btn-run").addEventListener("click", onRunClick);
   $("#btn-cancel").addEventListener("click", cancelRun);
   $("#btn-tools-cancel").addEventListener("click", cancelTools);
-  // Trocar o destino ou "versão mais nova" invalida o plano mostrado: confira de novo.
+  // A new destination or "newest version" makes the plan invalid: examine it again.
   for (const input of document.querySelectorAll('input[name="tools-prefix"], #tools-latest')) {
     input.addEventListener("change", resetPlan);
   }
@@ -1273,7 +1273,7 @@ function bindEvents() {
   let filterWait = 0;
   $("#pv-filter").addEventListener("input", () => {
     clearTimeout(filterWait);
-    filterWait = setTimeout(loadPreviewLists, 250);  // espera parar de digitar
+    filterWait = setTimeout(loadPreviewLists, 250);  // wait for the end of the typing
   });
   $("#btn-preview").addEventListener("click", showPreview);
   $("#pv-slider").addEventListener("input", syncPreviewWidth);
@@ -1305,15 +1305,15 @@ function bindEvents() {
   $("#opt-errors").addEventListener("change", () => { savePrefs(); renderFavorites(); });
 }
 
-/** Os cartões que dependem da configuração dizem o que falta, em vez de "Carregando…". */
+/** The cards that need the configuration tell what is missing, not "Loading…". */
 function showNotConfigured() {
-  const message = "Ainda não configurado. Preencha as pastas em Configurações.";
+  const message = "Not configured yet. Fill in the folders in Settings.";
   for (const id of ["tri-summary", "cat-summary", "dats-summary", "orig-summary"]) $(`#${id}`).textContent = message;
   $("#env-list").replaceChildren(el("li", { class: "muted", text: message }));
-  $("#pv-image").replaceChildren(el("option", { value: "", text: "Ainda não configurado" }));
+  $("#pv-image").replaceChildren(el("option", { value: "", text: "Not configured yet" }));
   const badge = $("#env-badge");
   badge.className = "badge badge-warn";
-  badge.textContent = "Falta configurar";
+  badge.textContent = "Not configured";
 }
 
 async function init() {
@@ -1327,12 +1327,12 @@ async function init() {
   bindTriage();
   let info = null;
   try {
-    await loadFavorites();  // antes dos steps: desenhar a lista apagaria o favorito atual
+    await loadFavorites();  // before the steps: the drawing of the list would clear the current favorite
     [info] = await Promise.all([loadInfo(), loadSteps()]);
   } catch (e) {
-    toast(`Falha ao carregar: ${e.message}`, true);
+    toast(`Cannot load: ${e.message}`, true);
   }
-  // Sem configuração: abre direto nas Configurações (EVS-WO-006).
+  // Without a configuration: open the Settings (EVS-WO-006).
   if (info && info.configured === false) openSettings(ESSENTIALS).catch((e) => toast(e.message, true));
   try {
     const snap = await api("/api/status");
@@ -1340,14 +1340,14 @@ async function init() {
     state.instance = snap.instance || "";
     if (snap.job) {
       applyJob(snap.job);
-      state.logJob = snap.job.id;  // o começo do log dele saiu antes de esta página abrir
+      state.logJob = snap.job.id;  // the start of its log was written before this page opened
       showLogTrimmed();
     }
-  } catch { /* servidor fora do ar: o SSE mostra o estado */ }
+  } catch { /* the server is off: the SSE shows the state */ }
   connectEvents();
   syncCommandState();
   loadReports();
-  // Sem configuração, ferramentas e prévia não têm o que mostrar (voltam ao gravar).
+  // Without a configuration, the tools and the preview are empty (they load after the first save).
   if (!info || info.configured !== false) {
     loadEnv();
     loadPreviewLists();

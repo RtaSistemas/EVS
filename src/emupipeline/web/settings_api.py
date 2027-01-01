@@ -1,9 +1,9 @@
 """
-Configurações no painel (EVS-WO-006): ler, gravar, histórico e escolher pasta.
+Settings in the panel (EVS-WO-006): read, save, history, and folder selector.
 
-Sem FastAPI aqui: cada função devolve `(status HTTP, corpo)` ou só o corpo, e o
-`server.py` só faz a rota. A validação é a do carregamento (`core.config.parse`):
-o que o terminal recusa, o painel recusa igual, campo a campo.
+No FastAPI here: each function returns `(HTTP status, body)` or only the body, and `server.py` only
+makes the route. The validation is the one of the load (`core.config.parse`): what the terminal
+refuses, the panel also refuses, field by field.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def _revision_body(rev: settings.Revision) -> dict[str, Any]:
 
 
 def read() -> dict[str, Any]:
-    """A versão atual: gravado (`values`), o que vale (`effective`) e o `schema` da tela."""
+    """The current version: saved (`values`), valid (`effective`), and the `schema` of the screen."""
     rev = settings.current()
     body: dict[str, Any] = {
         "settings_path": str(settings.settings_path()),
@@ -47,17 +47,17 @@ def read() -> dict[str, Any]:
     body.update(_revision_body(rev))
     body["values"] = rev.data
     try:
-        schema, *_ = parse(rev.data, "configuração")  # pragma: no mutate — só na mensagem do SystemExit  # fmt: skip
-        body["effective"] = schema.model_dump(mode="json", by_alias=True)  # pragma: no mutate — o mode ignora maiúsculas e valor desconhecido  # fmt: skip
-    except ConfigError as exc:  # gravada por uma versão do programa que aceitava outra coisa
+        schema, *_ = parse(rev.data, "configuration")  # pragma: no mutate — only in the message of the SystemExit  # fmt: skip
+        body["effective"] = schema.model_dump(mode="json", by_alias=True)  # pragma: no mutate — mode ignores uppercase and an unknown value  # fmt: skip
+    except ConfigError as exc:  # saved by a version of the program that accepted different values
         body["error"] = [e.as_dict() for e in exc.errors]
     return body
 
 
 def save(values: dict[str, Any], expected: int | None) -> tuple[int, dict[str, Any]]:
-    """Grava uma versão nova (200), recusa campo a campo (422) ou avisa conflito (409)."""
+    """Save a new version (200), refuse field by field (422), or tell a conflict (409)."""
     try:
-        rev = settings.save(values, source="painel", expected=expected)
+        rev = settings.save(values, source="panel", expected=expected)
     except ConfigError as exc:
         return 422, {"errors": [e.as_dict() for e in exc.errors]}
     except settings.Conflict as exc:
@@ -68,12 +68,12 @@ def save(values: dict[str, Any], expected: int | None) -> tuple[int, dict[str, A
 
 
 def history() -> dict[str, Any]:
-    """Versões gravadas (sem os valores)."""
+    """Saved versions (without the values)."""
     return {"revisions": [_revision_body(r) for r in settings.history()]}
 
 
 def revision(revision_id: int) -> tuple[int, dict[str, Any]]:
-    """Os valores de uma versão."""
+    """The values of a version."""
     try:
         rev = settings.get(revision_id)
     except KeyError as exc:
@@ -82,7 +82,7 @@ def revision(revision_id: int) -> tuple[int, dict[str, Any]]:
 
 
 def restore(revision_id: int) -> tuple[int, dict[str, Any]]:
-    """Volta a uma versão antiga (vira a mais nova)."""
+    """Go back to an old version (it becomes the newest)."""
     try:
         rev = settings.restore(revision_id)
     except KeyError as exc:
@@ -92,41 +92,42 @@ def restore(revision_id: int) -> tuple[int, dict[str, Any]]:
     return 200, _revision_body(rev)
 
 
-# Onde ficam cartões SD e discos externos (SteamOS/Linux), para atalhos no seletor.
+# Where SD cards and external disks are (SteamOS/Linux), for shortcuts in the selector.
 MOUNT_ROOTS = (Path("/run/media"), Path("/mnt"), Path("/media"))
 _NAME_MAX = 200
 
 
 def _folder(raw: str) -> tuple[Path | None, tuple[int, dict[str, Any]] | None]:
-    """A pasta absoluta e existente de `raw` (vazio = a home), ou a recusa."""
+    """The absolute and existing folder of `raw` (empty = the home), or the refusal."""
     if "\x00" in raw:
-        return None, (400, {"detail": "caminho inválido"})
+        return None, (400, {"detail": "the path is not valid"})
     try:
-        # `~ninguem` (RuntimeError) e nome longo demais (ENAMETOOLONG) são pedido ruim.
+        # `~nobody` (RuntimeError) and a name that is too long (ENAMETOOLONG) are an incorrect
+        # request.
         path = Path(raw).expanduser() if raw else Path.home()
         if not path.is_absolute():
-            return None, (400, {"detail": "use um caminho absoluto"})
+            return None, (400, {"detail": "use an absolute path"})
         path = path.resolve()
-        # stat() e não is_dir(): no Python 3.14 is_dir() engole o ENAMETOOLONG.
+        # stat() and not is_dir(): on Python 3.14 is_dir() hides the ENAMETOOLONG.
         try:
             found = stat.S_ISDIR(path.stat().st_mode)
         except (FileNotFoundError, NotADirectoryError):
-            found = False  # pragma: no mutate — só lido como booleano
+            found = False  # pragma: no mutate — only read as a boolean
     except (OSError, RuntimeError) as exc:
-        return None, (400, {"detail": f"caminho inválido: {exc}"})
+        return None, (400, {"detail": f"the path is not valid: {exc}"})
     if not found:
-        return None, (404, {"detail": f"pasta não encontrada: {path}"})
+        return None, (404, {"detail": f"cannot find the folder: {path}"})
     return path, None
 
 
 def list_dirs(raw: str, *, files: bool = False, hidden: bool = False) -> tuple[int, dict[str, Any]]:
     """
-    Subpastas de uma pasta (absoluta; vazio = a home). Com `files`, também os arquivos
-    (seletor de DAT, catver.ini…). Ocultos (nome começa com ponto) só com `hidden`.
+    Subfolders of a folder (absolute; empty = the home). With `files`, also the files (selector of a
+    DAT, catver.ini…). Hidden ones (name that starts with a period) only with `hidden`.
     """
     path, refused = _folder(raw)
     if path is None:
-        return refused  # type: ignore[return-value]  # — refused existe quando path é None
+        return refused  # type: ignore[return-value]  # — refused exists when path is None
 
     def shown(entry: Path) -> bool:
         return hidden or not entry.name.startswith(".")
@@ -134,7 +135,7 @@ def list_dirs(raw: str, *, files: bool = False, hidden: bool = False) -> tuple[i
     try:
         entries = [e for e in path.iterdir() if shown(e)]
     except OSError as exc:
-        return 403, {"detail": f"sem acesso a {path}: {exc.strerror}"}
+        return 403, {"detail": f"no access to {path}: {exc.strerror}"}
     body: dict[str, Any] = {
         "path": str(path),
         "parent": str(path.parent),
@@ -146,7 +147,7 @@ def list_dirs(raw: str, *, files: bool = False, hidden: bool = False) -> tuple[i
 
 
 def make_dir(parent: str, name: str) -> tuple[int, dict[str, Any]]:
-    """Cria uma pasta nova dentro de `parent` (só criar; nunca apaga nem renomeia)."""
+    """Make a new folder in `parent` (only make; it never deletes or renames)."""
     name = name.strip()
     if (
         not name
@@ -154,31 +155,31 @@ def make_dir(parent: str, name: str) -> tuple[int, dict[str, Any]]:
         or any(c in name for c in "/\\\x00")
         or len(name) > _NAME_MAX
     ):
-        return 400, {"detail": "nome inválido: use um nome simples, sem barras"}
+        return 400, {"detail": "this name is not valid: use a simple name, without slashes"}
     base, refused = _folder(parent)
     if base is None:
-        return refused  # type: ignore[return-value]  # — refused existe quando base é None
+        return refused  # type: ignore[return-value]  # — refused exists when base is None
     target = base / name
     try:
         target.mkdir()
     except FileExistsError:
-        return 409, {"detail": f"já existe: {target}"}
+        return 409, {"detail": f"{target} exists"}
     except OSError as exc:
-        return 403, {"detail": f"sem permissão em {base}: {exc.strerror}"}
+        return 403, {"detail": f"no permission in {base}: {exc.strerror}"}
     return 200, {"path": str(target)}
 
 
 def shortcuts(
     home: Path | None = None, mounts: tuple[Path, ...] | None = None
 ) -> list[dict[str, str]]:
-    """Atalhos do seletor: a home e cada disco ou cartão montado (um nível)."""
-    found = [{"label": "Início", "path": str(home or Path.home())}]
+    """Shortcuts of the selector: the home and each mounted disk or card (one level)."""
+    found = [{"label": "Home", "path": str(home or Path.home())}]
     for root in MOUNT_ROOTS if mounts is None else mounts:
         try:
             volumes = sorted(
                 (e for e in root.iterdir() if e.is_dir()), key=lambda e: e.name.casefold()
             )
         except OSError:
-            continue  # não existe ou sem acesso
+            continue  # does not exist, or no access
         found += [{"label": v.name, "path": str(v)} for v in volumes]
     return found

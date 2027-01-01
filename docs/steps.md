@@ -60,9 +60,9 @@ emupipeline --favorite "Pictures" --dry-run   # run the favorite as a simulation
 
 | Mode | Terminal | Control Center | Changes files? | Result |
 |---|---|---|---|---|
-| Simulation | `--dry-run` | **Simular** | No | The log shows what the step would do. |
-| Audit | `--audit` | **Auditar** | No | The log, and a report with each planned action. |
-| Real run | *(none)* | **Executar** | **Yes** | The real result. |
+| Simulation | `--dry-run` | **Simulate** | No | The log shows what the step would do. |
+| Audit | `--audit` | **Audit** | No | The log, and a report with each planned action. |
+| Real run | *(none)* | **Run** | **Yes** | The real result. |
 
 Use this procedure for a new library:
 

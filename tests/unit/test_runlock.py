@@ -1,4 +1,4 @@
-"""core/runlock.py: uma execução que muda arquivos por vez, entre processos (relatório, item 4)."""
+"""core/runlock.py: one run that changes files at a time, between processes (report, item 4)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ HOLDER = """
 import sys, time
 from pathlib import Path
 from emupipeline.core import runlock
-with runlock.hold(Path(sys.argv[1]), "outro terminal"):
+with runlock.hold(Path(sys.argv[1]), "other terminal"):
     print("held", flush=True)
     sys.stdin.read()
 """
@@ -28,21 +28,21 @@ class TestHold:
         import os
 
         with (
-            runlock.hold(tmp_path, "execução de steps"),
+            runlock.hold(tmp_path, "a run of steps"),
             pytest.raises(runlock.RunInProgress) as info,
-            runlock.hold(tmp_path, "restaurar originais"),
+            runlock.hold(tmp_path, "restore of kept files"),
         ):
             pass
         text = str(info.value)
-        assert text.startswith("outra execução está mudando os arquivos")
-        assert f"PID {os.getpid()}" in text and "execução de steps" in text
+        assert text.startswith("a different run is changing the files")
+        assert f"PID {os.getpid()}" in text and "a run of steps" in text
 
     def test_released_on_exit_and_on_error(self, tmp_path: Path) -> None:
         with runlock.hold(tmp_path, "a"):
             pass
         with pytest.raises(ValueError), runlock.hold(tmp_path, "b"):
-            raise ValueError("falhou no meio")
-        with runlock.hold(tmp_path, "c"):  # liberou nas duas saídas
+            raise ValueError("failed in the middle")
+        with runlock.hold(tmp_path, "c"):  # free after the two exits
             pass
 
     def test_each_base_dir_has_its_own_lock(self, tmp_path: Path) -> None:
@@ -54,7 +54,7 @@ class TestHold:
             assert (tmp_path / ".emupipeline" / "run.lock").is_file()
 
     def test_another_process_holds_it(self, tmp_path: Path) -> None:
-        proc = subprocess.Popen(  # noqa: S603 — python do próprio teste, argumentos fixos
+        proc = subprocess.Popen(  # noqa: S603 — python of the test itself, fixed arguments
             [sys.executable, "-c", HOLDER, str(tmp_path)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -64,19 +64,19 @@ class TestHold:
             assert proc.stdout is not None and proc.stdout.readline().strip() == "held"
             with (
                 pytest.raises(runlock.RunInProgress, match=f"PID {proc.pid}"),
-                runlock.hold(tmp_path, "este"),
+                runlock.hold(tmp_path, "this one"),
             ):
                 pass
         finally:
             assert proc.stdin is not None
             proc.stdin.close()
             proc.wait(10)
-        with runlock.hold(tmp_path, "depois"):  # o outro processo saiu: liberou
+        with runlock.hold(tmp_path, "after"):  # the other process ended: free
             pass
 
     def test_a_crashed_holder_does_not_leave_the_lock(self, tmp_path: Path) -> None:
-        """O lock é do sistema (flock): se o processo morre, ele some sozinho."""
-        proc = subprocess.Popen(  # noqa: S603 — python do próprio teste, argumentos fixos
+        """The lock is of the system (flock): if the process dies, it goes away."""
+        proc = subprocess.Popen(  # noqa: S603 — python of the test itself, fixed arguments
             [sys.executable, "-c", HOLDER, str(tmp_path)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -85,7 +85,7 @@ class TestHold:
         assert proc.stdout is not None and proc.stdout.readline().strip() == "held"
         proc.kill()
         proc.wait(10)
-        with runlock.hold(tmp_path, "depois da queda"):
+        with runlock.hold(tmp_path, "after the crash"):
             pass
 
 
@@ -95,13 +95,13 @@ class TestHolderText:
 
         path = runlock.lock_path(tmp_path)
         path.parent.mkdir(parents=True)
-        with path.open("w") as other:  # alguém segura o lock sem escrever quem é
+        with path.open("w") as other:  # somebody holds the lock and did not write who it is
             fcntl.flock(other, fcntl.LOCK_EX)
             with pytest.raises(runlock.RunInProgress) as info, runlock.hold(tmp_path, "x"):
                 pass
         assert str(info.value) == (
-            "outra execução está mudando os arquivos desta biblioteca (outro processo). "
-            "Espere ela terminar."
+            "a different run is changing the files of this library (a different process). "
+            "Wait until it stops."
         )
 
     def test_unreadable_holder_text(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -111,13 +111,13 @@ class TestHolderText:
         path.parent.mkdir(parents=True)
 
         def broken(*a: object) -> bytes:
-            raise OSError("sem leitura")
+            raise OSError("no read permission")
 
         monkeypatch.setattr(runlock.os, "pread", broken)
         with path.open("w") as other:
             fcntl.flock(other, fcntl.LOCK_EX)
             with (
-                pytest.raises(runlock.RunInProgress, match=r"\(outro processo\)"),
+                pytest.raises(runlock.RunInProgress, match=r"\(a different process\)"),
                 runlock.hold(tmp_path, "x"),
             ):
                 pass

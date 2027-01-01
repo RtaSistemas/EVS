@@ -10,7 +10,7 @@
 
 Version 5.1 · Linux PC (desktop) · ES-DE and EmuDeck · FBNeo and MAME arcade sets
 
-You can use the **Control Center**, a page that opens in your browser, or the terminal. The text on the screen is in Portuguese.
+You can use the **Control Center**, a page that opens in your browser, or the terminal.
 
 ![The Control Center after a run of six steps](docs/images/control-center.webp)
 
@@ -66,11 +66,11 @@ To install from the source code, see [Install](docs/install.md#install-from-the-
    emupipeline --web
    ```
 
-2. Fill in the **Comece aqui** screen: your folders and your DAT file. See [Prepare your folders](docs/folders.md).
-3. Open **Ferramentas e pastas**. Click **Instalar ou atualizar…** to install the programs that are missing.
-4. Open **Executar**. Click **Marcar os prontos** to select the steps that can run now.
-5. Keep the mode on **Simular**. Start the run and read the result.
-6. Select the **Executar** mode and start the run again. Your files change now.
+2. Fill in the **Start here** screen: your folders and your DAT file. See [Prepare your folders](docs/folders.md).
+3. Open **Tools and folders**. Click **Install or update…** to install the programs that are missing.
+4. Open **Run**. Click **Select the ready steps** to select the steps that can run now.
+5. Keep the mode on **Simulate**. Start the run and read the result.
+6. Select the **Run** mode and start the run again. Your files change now.
 
 To do the same work in the terminal:
 
@@ -99,7 +99,7 @@ emupipeline --pipeline                # the real run
 | [Words](docs/glossary.md) | See the meaning of a word. |
 | [Developers](docs/developers.md) | Change the code or add a step. |
 
-The design decisions are in [DECISIONS.md](docs/DECISIONS.md) (in Portuguese). The measurements for each step are in [EVIDENCE.md](docs/EVIDENCE.md).
+The design decisions are in [DECISIONS.md](docs/DECISIONS.md). The measurements for each step are in [EVIDENCE.md](docs/EVIDENCE.md).
 
 ## Related projects
 

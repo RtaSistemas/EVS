@@ -1,15 +1,13 @@
 """
-Programas externos: o único lugar do projeto que inicia um processo
-(EVS-WO-003, D14).
+External programs: the only place of the project that starts a process (EVS-WO-003, D14).
 
-- `run`: espera o fim, captura stdout e stderr. Sem shell. No timeout, o
-  processo é morto e `subprocess.TimeoutExpired` sobe. Programa ausente:
-  `OSError` (FileNotFoundError) sobe.
-- `lines`: lê a saída linha a linha enquanto o programa roda (stderr junto).
-- `spawn`: inicia e não espera (ex.: abrir uma pasta no gerenciador de arquivos).
+- `run`: waits for the end, gets stdout and stderr. No shell. At the time limit, the process is
+  killed and `subprocess.TimeoutExpired` is raised. Missing program: `OSError` (FileNotFoundError).
+- `lines`: reads the output line by line while the program runs (with stderr).
+- `spawn`: starts and does not wait (example: open a folder in the file manager).
 
-`env` é acrescentado ao ambiente atual, nunca o substitui.
-Nenhum programa herda o stdin (é /dev/null): nada pode parar esperando uma resposta.
+`env` is added to the current environment and never replaces it.
+No program gets the stdin (it is /dev/null): nothing can stop to wait for an answer.
 """
 
 from __future__ import annotations
@@ -49,19 +47,19 @@ def run(
     env: Mapping[str, str] | None = None,
     text: bool = True,
 ) -> subprocess.CompletedProcess[Any]:
-    """Roda `cmd` e espera. Devolve código, stdout e stderr (texto, ou bytes com text=False)."""
+    """Run `cmd` and wait. Return the code, stdout, and stderr (text, or bytes with text=False)."""
     args = [str(c) for c in cmd]
     _log.debug("exec: %s", _show(args))
-    return subprocess.run(  # noqa: S603 — argumentos em lista, sem shell
+    return subprocess.run(  # noqa: S603 — arguments in a list, no shell
         args,
-        stdin=subprocess.DEVNULL,  # pedido escondido (senha do 7z) lê fim de arquivo, não espera
+        stdin=subprocess.DEVNULL,  # a hidden question (password of 7z) reads an end of file and does not wait
         capture_output=True,
         text=text,
         errors="replace" if text else None,
         timeout=timeout,
         cwd=cwd,
         env=_env(env),
-        check=False,  # pragma: no mutate — False já é o padrão; fica escrito por clareza
+        check=False,  # pragma: no mutate — False is the default already; written to be clear
     )
 
 
@@ -70,13 +68,13 @@ def lines(
     cmd: Sequence[str], *, env: Mapping[str, str] | None = None
 ) -> Iterator[subprocess.Popen[str]]:
     """
-    Processo com a saída (stdout + stderr) para ler linha a linha.
+    Process with its output (stdout + stderr) to read line by line.
 
-    Ao sair do `with`, espera o fim; `proc.returncode` fica disponível.
+    At the end of the `with`, it waits for the end; `proc.returncode` is then available.
     """
     args = [str(c) for c in cmd]
-    _log.debug("exec (linhas): %s", _show(args))
-    proc = subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
+    _log.debug("exec (line", _show(args))
+    proc = subprocess.Popen(  # noqa: S603 — arguments in a list, no shell
         args,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -89,7 +87,7 @@ def lines(
     try:
         yield proc
     finally:
-        proc.stdout.close()  # type: ignore[union-attr]  # — stdout=PIPE: nunca é None
+        proc.stdout.close()  # type: ignore[union-attr]  # — stdout=PIPE: it is never None
         proc.wait()
 
 
@@ -97,15 +95,15 @@ STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 
 def was_stopped(returncode: int) -> bool:
-    """O programa morreu por Ctrl+C ou por um pedido de término (não é defeito do arquivo)?"""
+    """Did the program stop because of Ctrl+C or a request to stop (not a defect of the file)?"""
     return -returncode in STOP_SIGNALS
 
 
 def spawn(cmd: Sequence[str]) -> None:
-    """Inicia `cmd` desligado deste processo e não espera."""
+    """Start `cmd` disconnected from this process and do not wait."""
     args = [str(c) for c in cmd]
-    _log.debug("exec (solto): %s", _show(args))
-    subprocess.Popen(  # noqa: S603 — argumentos em lista, sem shell
+    _log.debug("exec (spawn): %s", _show(args))
+    subprocess.Popen(  # noqa: S603 — arguments in a list, no shell
         args,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

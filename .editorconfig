@@ -12,7 +12,7 @@ insert_final_newline = true
 indent_size = 2
 
 [*.md]
-trim_trailing_whitespace = false  # Markdown usa trailing spaces para <br>
+trim_trailing_whitespace = false  # Markdown uses trailing spaces for <br>
 
 [Makefile]
 indent_style = tab

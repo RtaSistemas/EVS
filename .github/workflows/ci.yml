@@ -1,13 +1,13 @@
 name: CI
 
-# Roda em todo push (qualquer branch), em PRs e sob demanda.
-# Antes rodava só em main/develop, e o repositório não tem essas branches:
-# o CI nunca tinha rodado (EVS-WO-001, T0).
+# Runs on each push (any branch), on PRs, and on request.
+# Before, it ran only on main/develop, and the repository did not have them:
+# the CI had never run (EVS-WO-001, T0).
 on:
   push:
     branches: ["**"]
     tags:
-      - "v*"          # v1.0.0, v2.3.1-beta, etc.
+      - "v*"          # v1.0.0, v2.3.1-beta…
   pull_request:
   workflow_dispatch:
 
@@ -18,16 +18,16 @@ concurrency:
 env:
   UV_VERSION: "0.11.32"
   IGIR_VERSION: "5.8.1"
-  AXE_VERSION: "4.14.1"          # acessibilidade do painel (a11y_check.js)
-  PLAYWRIGHT_VERSION: "1.63.0"   # navegador dos testes do painel (tests/*/browser/*.js)
+  AXE_VERSION: "4.14.1"          # accessibility of the panel (a11y_check.js)
+  PLAYWRIGHT_VERSION: "1.63.0"   # browser of the panel tests (tests/*/browser/*.js)
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Lint + Type check (tudo instalado a partir do uv.lock)
+  # Lint + Type check (all installed from uv.lock)
   # ---------------------------------------------------------------------------
   lint:
     name: Lint & Type Check
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -44,11 +44,11 @@ jobs:
         run: uv run --frozen mypy src/emupipeline/
 
   # ---------------------------------------------------------------------------
-  # Testes em múltiplas versões de Python (unit + e2e: sem ferramentas externas)
+  # Tests on more than one version of Python (unit + e2e: no external tools)
   # ---------------------------------------------------------------------------
   test:
     name: Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     strategy:
       fail-fast: false
       matrix:
@@ -79,14 +79,14 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   # ---------------------------------------------------------------------------
-  # Testes de integração (ferramentas reais, versões impressas no log)
+  # Integration tests (real tools, versions in the log)
   # ---------------------------------------------------------------------------
   integration:
     name: Integration Tests
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     needs: test
     env:
-      # Teste de navegador sem Playwright falha aqui, em vez de ser pulado (browser_ready).
+      # A browser test without Playwright fails here, and is not skipped (browser_ready).
       EMUPIPELINE_REQUIRE_BROWSER: "1"
     steps:
       - uses: actions/checkout@v4
@@ -94,19 +94,19 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           python-version: "3.12"
-      - name: Install ffmpeg + chdman + Vulkan por software (lavapipe, para o upscayl)
+      - name: Install ffmpeg + chdman + software Vulkan (lavapipe, for upscayl)
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg mame-tools mesa-vulkan-drivers libvulkan1
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"   # igir 5.8 exige Node ^22.22.2 || ^24.15.0
-      - name: Install igir (versão fixa)
+          node-version: "24"   # igir 5.8 needs Node ^22.22.2 || ^24.15.0
+      - name: Install igir (fixed version)
         run: npm install -g "igir@${IGIR_VERSION}"
-      - name: Install Playwright + Chromium (versão fixa)
+      - name: Install Playwright + Chromium (fixed version)
         run: |
-          # Lugar fixo do Chromium: os testes trocam XDG_CACHE_HOME por uma máquina falsa.
-          # Fica num step porque o `env` do job não aceita o contexto `runner`.
+          # Fixed place of Chromium: the tests point XDG_CACHE_HOME to a simulated computer.
+          # It is in a step because the `env` of the job does not accept the context `runner`.
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/pw-browsers" >> "$GITHUB_ENV"
           export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers"
           npm install -g "playwright@${PLAYWRIGHT_VERSION}" "axe-core@${AXE_VERSION}"
@@ -119,25 +119,25 @@ jobs:
           npm ls -g igir playwright --depth=0
       - name: Install (frozen)
         run: uv sync --frozen --extra dev
-      - name: Install ImageMagick, dolphin-tool e maxcso (versões do manifesto, pelo próprio instalador)
+      - name: Install ImageMagick, dolphin-tool, and maxcso (versions of the manifest, with our installer)
         run: |
           uv run --frozen emupipeline tools install imagemagick dolphin-tool maxcso --prefix user --yes
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Install upscayl + modelos (versões fixadas no manifesto)
+      - name: Install upscayl + models (versions pinned in the manifest)
         run: |
           uv run --frozen emupipeline tools install upscayl --prefix user --yes
           echo "EMUPIPELINE_TEST_UPSCAYL_MODELS=$HOME/.local/opt/emupipeline/tools/upscayl/current/models" >> "$GITHUB_ENV"
       - name: ImageMagick version
         run: magick -version | head -1
-      - name: Run integration tests (com os testes do painel num navegador de verdade)
+      - name: Run integration tests (with the panel tests in a real browser)
         run: uv run --frozen pytest tests/integration/ tests/e2e/test_panel_browser.py -q --tb=short --no-cov -rs
 
   # ---------------------------------------------------------------------------
-  # Build do pacote Python (wheel + sdist)
+  # Build of the Python package (wheel + sdist)
   # ---------------------------------------------------------------------------
   build:
     name: Build Package (wheel + sdist)
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     needs: [lint, test]
     steps:
       - uses: actions/checkout@v4
@@ -159,24 +159,24 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # Build do executável standalone (PyInstaller — Linux x86_64)
-  # Incluído na release para quem não quer instalar Python (Linux PC, D27).
+  # Build of the standalone binary (PyInstaller — Linux x86_64)
+  # In the release for a user who does not want to install Python (Linux PC, D27).
   # ---------------------------------------------------------------------------
   build-binary:
     name: Build Standalone Binary (Linux x86_64)
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     needs: [lint, test]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: ${{ env.UV_VERSION }}
-          python-version: "3.13"   # D28: a versão mais estável vai dentro do binário
-      - name: Install (frozen; PyInstaller vem do extra dev)
+          python-version: "3.13"   # D28: the most stable version goes into the binary
+      - name: Install (frozen; PyInstaller comes from the extra dev)
         run: uv sync --frozen --extra dev
 
-      # Steps, catalog e tools são carregados pelo nome (importlib): o PyInstaller
-      # não os enxerga sem --collect-submodules. Sem isso o binário não tinha steps.
+      # Steps, catalog, and tools are loaded by name (importlib): PyInstaller
+      # does not see them without --collect-submodules. Without it the binary had no steps.
       - name: Build standalone binary
         run: |
           uv run --frozen pyinstaller \
@@ -211,22 +211,22 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # GitHub Release — cria release e anexa TODOS os artefatos
-  # Ativado apenas em tags v* (ex: git tag v5.1.0 && git push --tags)
+  # GitHub Release — makes the release and attaches ALL the artifacts
+  # Only on v* tags (example: git tag v5.1.0 && git push --tags)
   # ---------------------------------------------------------------------------
   github-release:
     name: Create GitHub Release
-    runs-on: ubuntu-24.04   # fixo: o -latest muda sozinho (D26)
+    runs-on: ubuntu-24.04   # fixed: -latest changes by itself (D26)
     needs: [build, build-binary, integration]
     if: startsWith(github.ref, 'refs/tags/v')
 
     permissions:
-      contents: write   # obrigatório para criar releases e fazer upload de assets
+      contents: write   # mandatory to make releases and upload assets
 
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # histórico completo para gerar changelog
+          fetch-depth: 0   # full history for the changelog
 
       - name: Download Python dist (wheel + sdist)
         uses: actions/download-artifact@v4
@@ -242,17 +242,17 @@ jobs:
 
       - name: List all release assets
         run: |
-          echo "=== Assets que serão incluídos na release ==="
+          echo "=== Assets of the release ==="
           ls -lh release-assets/
 
-      - name: Generate checksums para todos os assets
+      - name: Generate checksums for all the assets
         run: |
           cd release-assets
           sha256sum * > SHA256SUMS.txt
           echo "=== SHA256SUMS.txt ==="
           cat SHA256SUMS.txt
 
-      - name: A tag é a versão do pacote, e as notas existem
+      - name: The tag is the version of the package, and the notes exist
         id: version
         run: |
           .github/scripts/release_notes.sh "${GITHUB_REF#refs/tags/}" > notes.md
@@ -263,8 +263,8 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: "EmuPipeline ${{ steps.version.outputs.tag }}"
-          generate_release_notes: true     # changelog automático via GitHub
-          fail_on_unmatched_files: true    # falha se algum arquivo não for encontrado
+          generate_release_notes: true     # automatic changelog of GitHub
+          fail_on_unmatched_files: true    # fails if a file is missing
           files: |
             release-assets/*.whl
             release-assets/*.tar.gz

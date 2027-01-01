@@ -1,5 +1,5 @@
-// Triagem com miniaturas no painel (EVS-WO-007 T3): as imagens têm que carregar de verdade.
-// Uso: node triage_check.js <url>
+// Triage with thumbnails in the panel (EVS-WO-007 T3): the pictures must load fully.
+// Use: node triage_check.js <url>
 const { chromium } = require("playwright");
 
 (async () => {
@@ -15,7 +15,7 @@ const { chromium } = require("playwright");
       console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   });
   await page.goto(url);
-  await page.waitForFunction(() => /vazias: |duplicadas: /.test(document.querySelector("#tri-summary").textContent));
+  await page.waitForFunction(() => /blank: |duplicates: /.test(document.querySelector("#tri-summary").textContent));
   out.summary = await page.textContent("#tri-summary");
   await page.click("#nav-images");
   await page.click("#btn-tri-open");

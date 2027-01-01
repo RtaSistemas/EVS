@@ -1,8 +1,8 @@
 """
-Step validate_roms — Conferir as ROMs com o DAT, pelo conteúdo (core/romcheck.py).
+Step validate_roms — compare the ROMs with the DAT, by the contents (core/romcheck.py).
 
-Só lê as ROMs. Grava dois relatórios: um CSV com cada arquivo da pasta e o
-`validation_report.txt`, com os jogos que faltam.
+It only reads the ROMs. It writes two reports: a CSV with each file of the folder, and the
+`validation_report.txt`, with the missing games.
 """
 
 from __future__ import annotations
@@ -23,34 +23,36 @@ if TYPE_CHECKING:
     from emupipeline.core.romset import Game
 
 REPORT = "validation_report.txt"
-_NAMES = 15  # nomes citados no log por motivo (os relatórios têm todos)
-_MANY = 100  # com menos zips que isto, conferir é rápido e o andamento só polui o log
+_NAMES = 15  # names in the log for each reason (the reports have all)
+_MANY = (
+    100  # with fewer zips than this, the check is quick and the progress is only noise in the log
+)
 
 
 @register
 class RomValidator(WholeRunStep):
     meta = StepMeta(
         id="validate_roms",
-        label="Conferir ROMs com o DAT",
+        label="Validate ROMs",
         group="ROMs & DATs",
-        description="Lê cada zip e diz o que está bom, estragado, incompleto ou faltando.",
+        description="Reads each zip and shows what is good, damaged, incomplete, or missing.",
         pipeline_order=999,
         needs=("paths.input_roms", "paths.dat_file"),
         position=15,
     )
     default_stat_labels = {
-        "rom_ok": "completas",
-        "rom_renamed": "completas, com outro nome",
-        "rom_split": "completas com o zip do principal",
-        "rom_inner_names": "completas, com outros nomes por dentro",
-        "rom_unchecked": "em .7z (só o nome foi conferido)",
-        "rom_incomplete": "incompletas ou de outra versão",
-        "rom_no_disk": "sem o disco (CHD)",
-        "rom_corrupt": "estragadas",
-        "rom_duplicate": "repetidas",
-        "rom_piece": "pedaços de um jogo",
-        "rom_not_in_dat": "fora do DAT",
-        "missing": "jogos do DAT que faltam",
+        "rom_ok": "complete",
+        "rom_renamed": "complete, with a different name",
+        "rom_split": "complete with the zip of the parent",
+        "rom_inner_names": "complete, with different names in the zip",
+        "rom_unchecked": "in .7z (only the name was checked)",
+        "rom_incomplete": "incomplete or of a different version",
+        "rom_no_disk": "without the disc (CHD)",
+        "rom_corrupt": "damaged",
+        "rom_duplicate": "duplicates",
+        "rom_piece": "parts of a game",
+        "rom_not_in_dat": "not in the DAT",
+        "missing": "games of the DAT that are missing",
     }
 
     def __init__(
@@ -62,17 +64,17 @@ class RomValidator(WholeRunStep):
 
     def run(self, **kwargs: Any) -> None:
         began = time.monotonic()
-        folder = self._resolve_dir(self.config.get("paths", "input_roms"), "Diretório de ROMs")
+        folder = self._resolve_dir(self.config.get("paths", "input_roms"), "Folder of ROMs")
         if folder is None or (self._mode == ExecutionMode.AUDIT and not self._require_audit()):
             return
         dat = Path(self.config.get("paths", "dat_file"))
         if not dat.is_file():
-            self.logger.error(f"DAT mestre não encontrado (paths.dat_file): {dat}")
+            self.logger.error(f"Cannot find the master DAT (paths.dat_file): {dat}")
             return
         try:
             games = romset.read_games(dat)[0]
         except (OSError, DatParseError) as exc:
-            self.logger.error(f"DAT ilegível: {exc}")
+            self.logger.error(f"Cannot read the DAT: {exc}")
             return
         files = self.scan(folder, extensions={*archives.EXTENSIONS, ".chd"})
         zips = [f for f in files if f.suffix.lower() != ".chd"]
@@ -88,39 +90,41 @@ class RomValidator(WholeRunStep):
         self._tell_missing(check, games)
         self.end_files()
         for bios, count in sorted(check.bios_missing.items()):
-            self.logger.warning(f"Falta a BIOS {bios}.zip: {count} jogo(s) não abrem sem ela.")
+            self.logger.warning(
+                f"The BIOS {bios}.zip is missing: {count} game(s) do not open without it."
+            )
         self._write(check, folder)
 
     def _tell_files(self, check: Check) -> None:
-        """Um registro por arquivo; no log, os nomes de tudo que não está perfeito."""
+        """One record for each file; in the log, the names of all that is not perfect."""
         names: dict[str, list[str]] = {}
         for found in check.files:
             name = found.game.name if found.game else ""
             self.record_file(
                 found.path, found.status, detail=" — ".join(t for t in (name, found.detail) if t)
             )
-            why = f"é {name}" if found.status == "rom_renamed" else found.detail
+            why = f"is {name}" if found.status == "rom_renamed" else found.detail
             names.setdefault(found.status, []).append(
                 found.path.name + (f" ({why})" if why else "")
             )
-        for status in self.default_stat_labels:  # do melhor para o pior
+        for status in self.default_stat_labels:  # from the best to the worst
             told = names.get(status)
             if told and status != "rom_ok":
-                more = f" e mais {len(told) - _NAMES}" if len(told) > _NAMES else ""
+                more = f" and {len(told) - _NAMES} more" if len(told) > _NAMES else ""
                 label = self.stat_label(status)
                 self.notes.append(
                     f"{label[0].upper()}{label[1:]}: {'; '.join(told[:_NAMES])}{more}"
                 )
 
     def _problems(self, zips: list[Path]) -> dict[Path, str]:
-        """Os que não abrem inteiros, com o andamento a cada 10%."""
+        """The ones that are not fully readable, with the progress at each 10%."""
         shown = 0
 
         def tell(done: int, total: int) -> None:
             nonlocal shown
             if total >= _MANY and done * 10 // total > shown:
                 shown = done * 10 // total
-                self.logger.info(f"Lendo os zips: {done} de {total}")
+                self.logger.info(f"Reading the zips: {done} of {total}")
 
         return archives.problems(
             zips,
@@ -132,7 +136,8 @@ class RomValidator(WholeRunStep):
         )
 
     def _wanted(self, missing: list[Game]) -> list[Game]:
-        """Sem os que a lista de exclusão tira: o usuário disse que não os quer."""
+        """Without the ones that the exclusion list removes: the user told that they are not
+        necessary."""
         words = self.config.get("roms").blacklist
         return [g for g in missing if not romset.blacklisted(g, words)]
 
@@ -141,18 +146,20 @@ class RomValidator(WholeRunStep):
         clones = sum(bool(g.parent) for g in missing)
         total = len({g.name for g in games})
         have = len(check.have)
-        self.logger.info(f"Jogos do DAT: {total}. Você tem {have} ({have * 100 // total}%).")
+        self.logger.info(f"Games of the DAT: {total}. You have {have} ({have * 100 // total}%).")
         if missing:
             self.update_stat("missing", len(missing))
             families = {g.parent or g.name for g in check.have}
             none = {g.parent or g.name for g in missing if not g.is_bios} - families
             self.notes.append(
-                f"Faltam {len(missing)} ({clones} são clones). "
-                f"Jogos sem nenhuma versão na pasta: {len(none)}"
+                f"{len(missing)} are missing ({clones} are clones). Games with no version in "
+                f"the folder: {len(none)}"
             )
         barred = len(check.missing) - len(missing)
         if barred:
-            self.notes.append(f"Não contei {barred} que a lista roms.blacklist tira.")
+            self.notes.append(
+                f"{barred} that the list roms.blacklist removes are not in this count."
+            )
 
     def _write(self, check: Check, folder: Path) -> None:
         report = Path(self.config.get("paths", "output_reports")) / REPORT
@@ -162,18 +169,22 @@ class RomValidator(WholeRunStep):
                 action="write_validation_report",
                 source=str(folder),
                 dest=str(report),
-                reason=f"{len(check.missing)} jogos faltam",
+                reason=f"{len(check.missing)} games are missing",
             )
         elif self._mode == ExecutionMode.DRY_RUN:
-            self.logger.info(f"[DRY] Gravaria {report}")
+            self.logger.info(f"[DRY] Would write {report}")
         else:
             report.parent.mkdir(parents=True, exist_ok=True)
             here = {f.game: self.stat_label(f.status) for f in check.files if f.game}
-            lines = ["Jogos do DAT que faltam (nome, título, principal, o que há na pasta):", ""]
+            lines = [
+                ("Games of the DAT that are missing (name, title, parent, what is in the folder):"),
+                "",
+            ]
             lines += [
                 "\t".join((g.name, g.description, g.parent, here.get(g, "")))
                 for g in sorted(self._wanted(check.missing), key=lambda g: g.name)
             ]
-            # Nome latin-1 vai com os bytes do disco (como o unmatched_images.txt do organize).
+            # A latin-1 name goes with the bytes of the disk (as the unmatched_images.txt of
+            # organize).
             report.write_text("\n".join(lines) + "\n", "utf-8", errors="surrogateescape")
-            self.logger.info(f"Jogos que faltam: {report}")
+            self.logger.info(f"Missing games: {report}")

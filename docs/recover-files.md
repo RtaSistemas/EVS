@@ -25,9 +25,9 @@ flowchart LR
 
 ![The Results area, with the kept files and the reports](images/results.webp)
 
-- Immediately after a run: click **↩ Desfazer** below the progress.
-- Later: open **Resultados**, find the run, and click **Restaurar**. The window shows what will come back.
-- To free the disk space: type the number of days and click **Apagar…**. The window shows the space first. `0` deletes all the kept files.
+- Immediately after a run: click **↩ Undo** below the progress.
+- Later: open **Results**, find the run, and click **Restore**. The window shows what will come back.
+- To free the disk space: type the number of days and click **Delete…**. The window shows the space first. `0` deletes all the kept files.
 
 ## Undo in the terminal
 

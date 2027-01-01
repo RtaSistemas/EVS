@@ -1,15 +1,15 @@
 """
-Testes de integração — smoke tests do pipeline completo.
+Integration tests — smoke tests of the full pipeline.
 
-Estes testes verificam que os steps se integram corretamente:
-  - DatSplitter lê → escreve DATs por driver
-  - ImageOrganizer lê DAT + imagens → organiza
-  - WebPConverter converte no lugar e guarda o original
-  - Pipeline completo não crasha com fixtures mínimas
+These tests check that the steps operate together:
+  - DatSplitter reads → writes DATs for each driver
+  - ImageOrganizer reads the DAT + pictures → organizes them
+  - WebPConverter converts in place and keeps the original
+  - The full pipeline does not crash with minimum fixtures
 
-Programas externos (ffmpeg, igir, upscayl, magick) são sempre simulados.
+External programs (ffmpeg, igir, upscayl, magick) are always simulated.
 
-Marcador: @pytest.mark.integration
+Marker: @pytest.mark.integration
 """
 
 from __future__ import annotations
@@ -24,32 +24,32 @@ pytestmark = pytest.mark.integration
 
 
 # ---------------------------------------------------------------------------
-# Fixture de projeto mínimo com imagens reais (PNGs 1x1 pixel)
+# Fixture of a minimum project with real pictures (PNGs of 1x1 pixel)
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
 def full_project(tmp_project, sample_dat, config_factory):
-    """Projeto completo: DAT + 3 imagens + 1 vídeo fake."""
+    """Full project: DAT + 3 pictures + 1 fake video."""
     config_factory()
 
-    # Imagens com nomes que devem casar com o DAT
+    # Pictures with names that must match the DAT
     imgs_dir = tmp_project / "source" / "images"
     for name in ("sf2.png", "kof97.jpg", "Unknown Game XYZ.png"):
         (imgs_dir / name).write_bytes(
-            # PNG 1x1 pixel válido
+            # Correct PNG of 1x1 pixel
             b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
             b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00"
             b"\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18"
             b"\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
         )
 
-    # Vídeo fake (não é vídeo real, apenas para testar o fluxo)
+    # Fake video (not a real video, only to test the flow)
     vids_dir = tmp_project / "source" / "videos"
     vids_dir.mkdir(exist_ok=True)
     (vids_dir / "sf2.avi").write_bytes(b"FAKE_VIDEO_CONTENT" * 10)
 
-    # ROMs fake
+    # False ROMs
     roms_dir = tmp_project / "source" / "roms"
     for name in ("sf2.zip", "kof97.zip"):
         (roms_dir / name).write_bytes(b"PK\x03\x04")  # ZIP magic bytes
@@ -64,7 +64,7 @@ def full_project(tmp_project, sample_dat, config_factory):
 
 class TestDatSplitterIntegration:
     def test_dat_split_creates_driver_files(self, full_project, sample_dat, config_factory):
-        """DatSplitter deve criar pelo menos um arquivo .dat por driver."""
+        """DatSplitter must make one .dat file or more for each driver."""
         config_factory(
             {
                 "roms": {
@@ -92,10 +92,10 @@ class TestDatSplitterIntegration:
 
         out_dir = full_project / "output" / "dats"
         dat_files = list(out_dir.glob("*.dat"))
-        assert len(dat_files) >= 1, f"Nenhum .dat gerado em {out_dir}"
+        assert len(dat_files) >= 1, f"No .dat made in {out_dir}"
 
     def test_dat_split_excludes_blacklist(self, full_project, sample_dat, config_factory):
-        """Jogos na blacklist não devem aparecer nos DATs gerados."""
+        """Games in the blacklist must not be in the DATs that it makes."""
         config_factory(
             {
                 "roms": {
@@ -126,7 +126,7 @@ class TestDatSplitterIntegration:
         assert "hackgame" not in all_content
 
     def test_dat_split_keeps_clones_for_step_2(self, full_project, sample_dat, config_factory):
-        """Mesmo com exclude_clones=True: quem escolhe é o step rom_manager, que vê as ROMs (D30)."""
+        """Also with exclude_clones=True: the step rom_manager, which sees the ROMs, selects (D30)."""
         config_factory(
             {
                 "roms": {
@@ -153,7 +153,7 @@ class TestDatSplitterIntegration:
         out_dir = full_project / "output" / "dats"
         all_content = " ".join(f.read_text(errors="replace") for f in out_dir.glob("*.dat"))
         assert "sf2ce" in all_content
-        assert "sf2" in all_content  # parent permanece
+        assert "sf2" in all_content  # the parent stays
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +163,7 @@ class TestDatSplitterIntegration:
 
 class TestImageOrganizerIntegration:
     def test_known_images_are_organized(self, full_project, sample_dat, config_factory):
-        """sf2.png e kof97.jpg devem ser organizados na pasta de saída."""
+        """sf2.png and kof97.jpg must go to the output folder."""
         config_factory(
             {
                 "images": {
@@ -188,7 +188,7 @@ class TestImageOrganizerIntegration:
         assert "sf2.png" in organized or "sf2.jpg" in organized
 
     def test_unknown_images_not_organized(self, full_project, sample_dat, config_factory):
-        """'Unknown Game XYZ.png' não deve aparecer na saída."""
+        """'Unknown Game XYZ.png' must not be in the output."""
         config_factory(
             {
                 "images": {
@@ -213,13 +213,13 @@ class TestImageOrganizerIntegration:
 
 
 # ---------------------------------------------------------------------------
-# Smoke test: WebPConverter no lugar (EVS-WO-005: não há mais step de limpeza)
+# Smoke test: WebPConverter in place (EVS-WO-005: there is no cleanup step now)
 # ---------------------------------------------------------------------------
 
 
 class TestConvertInPlace:
     def test_png_becomes_webp_and_the_png_is_kept(self, full_project, config_factory, fake_magick):
-        """O WebP fica na pasta; o PNG vai para .emupipeline-original (restaurável)."""
+        """The WebP stays in the folder; the PNG goes to .emupipeline-original (you can restore it)."""
         config_factory()
         out_imgs = full_project / "output" / "images"  # paths.images
         out_imgs.mkdir(parents=True, exist_ok=True)
@@ -236,7 +236,7 @@ class TestConvertInPlace:
 
 
 # ---------------------------------------------------------------------------
-# Smoke test: Pipeline completo (com mocks de subprocess)
+# Smoke test: full pipeline (with mocks of subprocess)
 # ---------------------------------------------------------------------------
 
 
@@ -247,7 +247,7 @@ class TestFullPipelineSmoke:
     def test_pipeline_completes_without_crash(
         self, mock_popen, mock_opt_run, mock_igir_run, full_project, sample_dat, config_factory
     ):
-        """Pipeline completo não deve levantar exceção com fixtures mínimas."""
+        """The full pipeline must not raise an exception with minimum fixtures."""
         config_factory()
 
         # IGIR mock
@@ -255,7 +255,7 @@ class TestFullPipelineSmoke:
 
         from tests.conftest import probed
 
-        # ffprobe: todos os vídeos já estão em hevc → smart-skip
+        # ffprobe: all the videos are already in hevc → smart-skip
         mock_opt_run.return_value = MagicMock(stdout=probed("hevc"), returncode=0)
 
         from emupipeline.cli import _run_pipeline
@@ -263,13 +263,13 @@ class TestFullPipelineSmoke:
 
         dat = DatMaster(sample_dat)
 
-        # Não deve levantar exceção
-        # SystemExit de fail_fast é OK em ambiente sem ffmpeg
+        # It must not raise an exception
+        # SystemExit of fail_fast is OK in an environment without ffmpeg
         with contextlib.suppress(SystemExit):
             _run_pipeline(dat=dat, stop_on_error=False)
 
     def test_pipeline_audit_mode_zero_disk_writes(self, full_project, sample_dat, config_factory):
-        """No modo AUDIT, nenhum arquivo deve ser criado/modificado."""
+        """In the AUDIT mode, no file must be made or changed."""
         config_factory()
 
         from emupipeline.cli import _run_pipeline
@@ -279,7 +279,7 @@ class TestFullPipelineSmoke:
         dat = DatMaster(sample_dat)
         report = AuditReport()
 
-        # Snapshot dos arquivos antes
+        # Snapshot of the files before
         before = {
             str(p): p.stat().st_mtime
             for p in full_project.rglob("*")
@@ -288,16 +288,16 @@ class TestFullPipelineSmoke:
 
         _run_pipeline(dat=dat, mode=ExecutionMode.AUDIT, audit=report, stop_on_error=False)
 
-        # Snapshot depois
+        # Snapshot after
         after = {
             str(p): p.stat().st_mtime
             for p in full_project.rglob("*")
             if p.is_file() and "output" not in str(p) and "logs" not in str(p)
         }
 
-        # Nenhum arquivo de entrada foi modificado
+        # No input file changed
         for path, mtime in before.items():
-            assert after.get(path) == mtime, f"Arquivo modificado em modo AUDIT: {path}"
+            assert after.get(path) == mtime, f"File changed in AUDIT mode: {path}"
 
-        # Mas o audit report deve ter registros
+        # But the audit report must have records
         assert report.total > 0

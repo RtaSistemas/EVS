@@ -1,19 +1,19 @@
 """
-Step dat_split — Split DAT por driver.
+Step dat_split — divide the DAT by driver.
 
-Divide o DAT Mestre em arquivos por driver (cps1, neogeo…)
-aplicando a blacklist. A BIOS fica sempre; os clones, quem escolhe é o step rom_manager (D30).
+Divides the master DAT into one file for each driver (cps1, neogeo…) and applies the blacklist. The
+BIOS always stays; the step rom_manager selects the clones (D30).
 
-Mudanças v5:
-  - @register + StepMeta (autodiscovery)
-  - StagingTransaction: output limpo e atômico
-  - A pasta fica só com os DATs desta execução: o que sobrou de uma anterior (driver
-    sem jogos, DATs por driver depois de desligar split_by_driver, BIOS desligado)
-    vai para a pasta de originais — o step rom_manager passa todos os *.dat ao igir. Só sai o
-    que o step gerou antes (manifesto `.emupipeline-dat-split.json` na pasta); sem
-    manifesto nada sai, e o DAT mestre (paths.dat_file) nunca sai.
-  - ExecutionMode: suporte a dry_run e audit
-  - Herda BaseProcessor (arquitetura consistente)
+Differences from v4:
+  - @register + StepMeta (automatic discovery)
+  - StagingTransaction: clean and atomic output
+  - The folder has only the DATs of this run. What is left from a previous one goes to the folder of
+    kept files (driver without games, DATs for each driver after split_by_driver is off, BIOS off):
+    the step rom_manager gives all the *.dat to igir. Only what the step made before goes out
+    (manifest `.emupipeline-dat-split.json` in the folder). Without a manifest nothing goes out, and
+    the master DAT (paths.dat_file) never does.
+  - ExecutionMode: dry_run and audit
+  - Inherits from BaseProcessor (consistent architecture)
 """
 
 from __future__ import annotations
@@ -31,29 +31,29 @@ from emupipeline.core.romset import DatStream, DatWriter, blacklisted
 from emupipeline.core.step_interface import StepMeta
 from emupipeline.core.transaction import StagingTransaction, atomic_write
 
-# Nomes que o step gravou na última execução: só esses podem sair da pasta depois.
+# Names that the step wrote in the last run: only these can go out of the folder later.
 MANIFEST_NAME = ".emupipeline-dat-split.json"
-# Quantos jogos barrados o log mostra (o relatório tem todos).
+# How many games that were left out the log shows (the report has all).
 _SHOWN = 10
 
 
 class _NothingLeft(Exception):
-    """A lista de palavras tirou todos os jogos."""
+    """The list of words removed all the games."""
 
 
 @register
 class DatSplitter(WholeRunStep):
     meta = StepMeta(
         id="dat_split",
-        label="Dividir o DAT por sistema",
+        label="Split DAT",
         group="ROMs & DATs",
-        description="Divide o DAT Mestre em arquivos por driver com blacklist.",
+        description="Splits the master DAT into one file for each driver, with a blacklist.",
         pipeline_order=10,
         destructive=True,
         needs=("paths.dat_file",),
     )
     default_stat_labels = {
-        "stale_dats_removed": "DATs de execuções anteriores guardados",
+        "stale_dats_removed": "DATs of other runs, kept",
     }
 
     def __init__(
@@ -68,18 +68,18 @@ class DatSplitter(WholeRunStep):
         dat_path = Path(self.config.get("paths", "dat_file"))
         out_dir = Path(self.config.get("paths", "output_dats"))
         if not dat_path.exists():
-            self.logger.error(f"DAT não encontrado: {dat_path}")
+            self.logger.error(f"Cannot find the DAT: {dat_path}")
             return
         if dat_path.is_dir():
-            self.logger.error(f"{dat_path} é uma pasta: escolha o arquivo do DAT (paths.dat_file)")
+            self.logger.error(f"{dat_path} is a folder: select the DAT file (paths.dat_file)")
             return
 
-        self.logger.info(f"Lendo DAT: {dat_path.name}")
+        self.logger.info(f"Reading the DAT: {dat_path.name}")
         normal = self._mode == ExecutionMode.NORMAL
         try:
             counts = self._write(dat_path, out_dir) if normal else self._split(dat_path, None)
         except (DatParseError, _NothingLeft, OSError) as exc:
-            # Nada foi trocado: os DATs da última execução continuam lá.
+            # Nothing was replaced: the DATs of the last run are still there.
             self.logger.error(str(exc))
             return
 
@@ -91,22 +91,22 @@ class DatSplitter(WholeRunStep):
                         action="create_dat",
                         source=str(dat_path),
                         dest=str(out_dir / fname),
-                        reason=f"{games} jogos",
+                        reason=f"{games} games",
                     )
         elif self._mode == ExecutionMode.DRY_RUN:
-            self.logger.info(f"[DRY] Geraria {len(counts)} DAT(s) em {out_dir}")
+            self.logger.info(f"[DRY] Would make {len(counts)} DAT(s) in {out_dir}")
         else:
             self.update_stat("dats_created", len(counts))
-            self.logger.info(f"{len(counts)} DAT(s) em: {out_dir}")
+            self.logger.info(f"{len(counts)} DAT(s) in: {out_dir}")
             self._finish_step_metrics()
 
     def _split(self, dat_path: Path, writer: DatWriter | None) -> dict[str, int]:
         """
-        Nome de cada DAT → quantos jogos; com `writer`, grava. Igual em todos os modos.
+        Name of each DAT → how many games; with `writer`, write them. The same in all the modes.
 
         Raises:
-            DatParseError: o DAT mestre não serve.
-            _NothingLeft: a lista de palavras tira todos os jogos.
+            DatParseError: the master DAT is not good.
+            _NothingLeft: the list of words removes all the games.
         """
         roms = self.config.get("roms")
         counts: dict[str, int] = {}
@@ -115,7 +115,7 @@ class DatSplitter(WholeRunStep):
         stream = DatStream(dat_path)
         for game in stream:
             total += 1
-            # A BIOS vai sempre: sem ela os jogos do sistema não abrem (D30).
+            # The BIOS always goes: without it the games of the system do not start (D30).
             if game.is_bios and roms.generate_bios_file:
                 fname = roms.bios_filename
             elif blacklisted(game, roms.blacklist):
@@ -132,75 +132,75 @@ class DatSplitter(WholeRunStep):
 
         if not counts:
             raise _NothingLeft(
-                f"A lista roms.blacklist tira todos os {total} jogos de {dat_path.name}. "
-                "Nada foi gravado."
+                f"The list roms.blacklist removes all the {total} games of {dat_path.name}. "
+                "Nothing was written."
             )
-        self.logger.info(
-            f"Total: {total} | Mantidos: {total - len(barred)} | Excluídos: {len(barred)}"
-        )
+        self.logger.info(f"Total: {total} | Kept: {total - len(barred)} | Removed: {len(barred)}")
         self._tell_barred(barred)
         if roms.exclude_clones and clones:
             self.logger.info(
-                f"  → {clones} clones continuam no DAT: “Organizar ROMs” deixa de fora os de jogos "
-                "que você tem (roms.exclude_clones)"
+                f"  → {clones} clones stay in the DAT: “Organize ROMs” does not copy the "
+                "clones of games that you have (roms.exclude_clones)"
             )
         return counts
 
     def _tell_barred(self, barred: list[tuple[str, str]]) -> None:
-        """Diz quais jogos a lista tirou: alguns no log, todos no relatório."""
+        """Tell which games the list removed: some in the log, all in the report."""
         if not barred:
             return
         self.update_stat("blacklisted", len(barred))
         some = "; ".join(title for _, title in barred[:_SHOWN])
-        more = f"; e mais {len(barred) - _SHOWN}" if len(barred) > _SHOWN else ""
-        self.logger.info(f"  → {len(barred)} com palavra de roms.blacklist no título: {some}{more}")
+        more = f"; and {len(barred) - _SHOWN} more" if len(barred) > _SHOWN else ""
+        self.logger.info(
+            f"  → {len(barred)} with a word of roms.blacklist in the title: {some}{more}"
+        )
         reports = self.config.get("paths", "output_reports")
         if reports and self._mode == ExecutionMode.NORMAL:
             report = Path(reports) / "blacklisted_games.txt"
             report.parent.mkdir(parents=True, exist_ok=True)
             lines = "".join(f"{name}\t{title}\n" for name, title in barred)
             report.write_text(lines, encoding="utf-8")
-            self.logger.info(f"  → a lista inteira: {report}")
+            self.logger.info(f"  → the full list: {report}")
 
     def _write(self, dat_path: Path, out_dir: Path) -> dict[str, int]:
-        """Grava os DATs de uma vez (StagingTransaction) e tira os de execuções anteriores."""
+        """Write the DATs at once (StagingTransaction) and remove the ones of previous runs."""
         previous = self._read_manifest(out_dir)
 
-        # Um DAT diferente com o mesmo nome (talvez do usuário) vai para os originais.
+        # A different DAT with the same name (possibly of the user) goes to the kept files.
         def keep(old: Path) -> None:
             if old.name != MANIFEST_NAME:
-                self.discard(old, reason="DAT gerado de novo")
+                self.discard(old, reason="the DAT was made again")
 
         with StagingTransaction(out_dir, discard_existing=keep) as txn:
             writer = DatWriter(txn.stage_path)
             counts = self._split(dat_path, writer)
             writer.close()
             written = set(counts)
-            # Até os antigos saírem, eles continuam sendo nossos (queda no meio).
+            # Until the old ones go out, they are still ours (power failure in the middle).
             txn.stage_path(MANIFEST_NAME).write_text(
                 self._manifest_text(written | previous), encoding="utf-8"
             )
             txn.commit()
 
-        # O que esta execução não gerou não pode chegar ao igir (step rom_manager). Só sai o que o
-        # step gerou antes: um DAT do usuário na pasta, e o DAT mestre, ficam.
+        # What this run did not make must not get to igir (step rom_manager). Only what the step
+        # made before goes out: a DAT of the user in the folder, and the master DAT, stay.
         master = dat_path.resolve()
         for name in sorted(previous - written):
             stale = out_dir / name
             if stale.is_file() and stale.resolve() != master:
-                self.discard(stale, reason="não faz parte da divisão desta execução")
+                self.discard(stale, reason="is not a part of the division of this run")
                 self.update_stat("stale_dats_removed")
         self._write_manifest(out_dir, written)
         return counts
 
     @staticmethod
     def _manifest_text(names: set[str]) -> str:
-        """Conteúdo do manifesto: os nomes de DAT que o step gravou."""
+        """Contents of the manifest: the names of the DATs that the step wrote."""
         return json.dumps({"written": sorted(names)}, ensure_ascii=True, indent=1) + "\n"
 
     @staticmethod
     def _read_manifest(out_dir: Path) -> set[str]:
-        """Nomes do manifesto anterior; sem manifesto (ou ilegível), nenhum."""
+        """Names of the previous manifest; without a manifest (or with an unreadable one), none."""
         try:
             data = json.loads((out_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -218,6 +218,6 @@ class DatSplitter(WholeRunStep):
         }
 
     def _write_manifest(self, out_dir: Path, names: set[str]) -> None:
-        """Regrava o manifesto com os nomes desta execução (arquivo do próprio step)."""
+        """Write the manifest again with the names of this run (a file of the step itself)."""
         with atomic_write(out_dir / MANIFEST_NAME) as tmp:
             tmp.write_text(self._manifest_text(names), encoding="utf-8")

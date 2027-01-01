@@ -1,8 +1,8 @@
 """
-Testes unitários para DatMaster.
+Unit tests for DatMaster.
 
-Prioridade P0 — lógica de negócio central do pipeline.
-Meta de cobertura: 90%
+Priority P0 — central logic of the pipeline.
+Coverage target: 90%
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class TestNormalizeString:
         assert normalize_string("") == ""
 
     def test_removes_accents(self):
-        assert normalize_string("Três Mosqueteiros") == "tres mosqueteiros"
+        assert normalize_string("Três Musketeers") == "tres musketeers"
 
     def test_ampersand_to_and(self):
         assert normalize_string("Tom & Jerry") == "tom and jerry"
@@ -82,7 +82,7 @@ class TestResolveDriver:
 
 
 # ===========================================================================
-# DatMaster — carregamento
+# DatMaster — load
 # ===========================================================================
 
 
@@ -113,8 +113,8 @@ class TestDatMasterLoad:
 
     def test_title_map_points_to_parent(self, sample_dat):
         dat = DatMaster(sample_dat)
-        # sf2ce (clone) não deve substituir sf2 (parent) no title_map
-        # para titles que só existem no clone, o clone é adicionado
+        # sf2ce (clone) must not replace sf2 (parent) in the title_map
+        # for titles that exist only in the clone, the clone is added
         assert "street fighter ii the world warrior" in dat.title_map
 
     def test_nonexistent_dat(self, tmp_path):
@@ -134,10 +134,10 @@ class TestDatMasterLoad:
 
 
 class TestDatMasterCache:
-    """Cache em SQLite fora da pasta do DAT, sem pickle (WO-001 T10).
+    """Cache in SQLite outside the folder of the DAT, without pickle (WO-001 T10).
 
-    Os testes antigos desta classe verificavam o cache em pickle ao lado do DAT,
-    que a ordem de serviço substitui (carregar pickle executa código).
+    The old tests of this class checked the pickle cache next to the DAT, which the work order
+    replaces (a load of a pickle runs code).
     """
 
     def _cache_db(self) -> Path:
@@ -176,10 +176,10 @@ class TestDatMasterCache:
         assert second.get_game("sf2").roms == first.get_game("sf2").roms
 
     def test_content_change_in_the_middle_of_a_big_dat_is_a_miss(self, tmp_path, monkeypatch):
-        """O cache antigo só olhava início e fim de DATs > 10 MB."""
+        """The old cache only read the start and the end of DATs > 10 MB."""
         filler = "<!-- " + "x" * (11 * 1024 * 1024) + " -->"
         head = '<?xml version="1.0"?><datafile><header><name>t</name></header>'
-        game = '<game name="g1"><description>Jogo Um</description><rom name="a" size="1"/></game>'
+        game = '<game name="g1"><description>Game One</description><rom name="a" size="1"/></game>'
         p = tmp_path / "big.dat"
         p.write_text(head + game + filler + "</datafile>", encoding="utf-8")
         DatMaster(p)
@@ -207,7 +207,7 @@ class TestDatMasterCache:
 
     def test_planted_pickle_is_never_opened(self, sample_dat, monkeypatch):
         planted = sample_dat.with_suffix(".pickle")
-        planted.write_bytes(b"nao sou um cache confiavel")
+        planted.write_bytes(b"not a cache to trust")
         opened: list[str] = []
         real_open = Path.open
 
@@ -239,7 +239,7 @@ class TestDatMasterCache:
         return p
 
     def test_cached_load_maps_a_title_to_the_same_game_as_a_fresh_parse(self, tmp_path):
-        """O cache devolvia os jogos pela chave primária (nome), não na ordem do XML."""
+        """The cache returned the games by the primary key (name), not in the sequence of the XML."""
         dat = self._same_title_dat(
             tmp_path,
             '<game name="zzz"><description>Tetris (USA)</description></game>'
@@ -280,7 +280,7 @@ class TestDatMasterCache:
     def test_without_config_there_is_no_cache(self, tmp_path, monkeypatch):
         from emupipeline.core import dat_manager
 
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         warnings: list[str] = []
         monkeypatch.setattr(dat_manager.log, "warning", warnings.append)
         assert dat_manager._default_cache_db() is None
@@ -292,13 +292,13 @@ class TestDatMasterCache:
         from emupipeline.core import dat_manager
 
         bad = tmp_path / "config.yaml"
-        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        bad.write_text("videos: {crf: much}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
         warnings: list[str] = []
         monkeypatch.setattr(dat_manager.log, "warning", warnings.append)
         assert dat_manager._default_cache_db() is None
-        assert len(warnings) == 1 and "crf" in warnings[0] and "sem cache" in warnings[0]
+        assert len(warnings) == 1 and "crf" in warnings[0] and "without the cache" in warnings[0]
 
     def test_identity(self, sample_dat):
         from emupipeline.core.hashing import file_sha256
@@ -309,7 +309,7 @@ class TestDatMasterCache:
 
 
 # ===========================================================================
-# DatMaster — busca
+# DatMaster — search
 # ===========================================================================
 
 
@@ -322,7 +322,8 @@ class TestDatMasterSearch:
         assert game.name == "sf2"
 
     def test_exact_rom_name_with_punctuation(self, tmp_path):
-        """No-Intro: 'Tetris (Tengen)' é o nome do jogo; não pode cair em 'Tetris (Nintendo)'."""
+        """No-Intro: 'Tetris (Tengen)' is the name of the game; it must not become 'Tetris
+        (Nintendo)'."""
         dat_path = tmp_path / "nes.dat"
         dat_path.write_text(
             '<?xml version="1.0"?><datafile><header><n>NES</n></header>'
@@ -350,15 +351,15 @@ class TestDatMasterSearch:
 
     def test_clone_search_returns_the_clone_with_its_parent(self, sample_dat):
         dat = DatMaster(sample_dat)
-        # Busca direto pelo nome do clone: o próprio clone, que aponta o parent
-        # (o step organize_images precisa saber que a imagem é do clone).
+        # Direct search by the name of the clone: the clone itself, which points to the parent (the
+        # step organize_images must know that the picture is of the clone).
         game, _ = dat.search("sf2ce.png")
         assert game is not None
         assert (game.name, game.parent) == ("sf2ce", "sf2")
 
     def test_fuzzy_match_finds_close_title(self, sample_dat):
         dat = DatMaster(sample_dat)
-        # "Street Fighter 2 World Warrior" deve encontrar sf2
+        # "Street Fighter 2 World Warrior" must find sf2
         game, match_type = dat.search("Street Fighter 2 World Warrior.png", fuzzy_threshold=0.5)
         assert game is not None
 
@@ -407,11 +408,11 @@ class TestGameInfo:
     def test_slots_prevent_extra_attributes(self):
         g = GameInfo(name="sf2", parent="sf2", description="SF2", driver="capcom")
         with pytest.raises(AttributeError):
-            g.nonexistent_field = "value"  # type: ignore[attr-defined]  # — o teste prova que o atributo não existe
+            g.nonexistent_field = "value"  # type: ignore[attr-defined]  # — the test proves that the attribute does not exist
 
 
 # ===========================================================================
-# Hashes dos arquivos (fase 1 do catálogo)
+# Hashes of the files (phase 1 of the catalog)
 # ===========================================================================
 
 

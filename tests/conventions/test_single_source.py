@@ -1,8 +1,8 @@
 """
-Uma ferramenta por função e uma implementação por função (EVS-WO-003, D13/D14).
+One tool for each function and one implementation for each function (EVS-WO-003, D13/D14).
 
-Cada teste lê o código com `ast` e falha apontando arquivo e linha. Para mudar
-uma regra daqui, mude primeiro a decisão em docs/DECISIONS.md.
+Each test reads the code with `ast` and fails with the file and the line. To change a rule here,
+first change the decision in docs/DECISIONS.md.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ def _rel(path: Path) -> str:
 
 
 def _attr_calls(module: str, names: set[str], *, allowed: set[str]) -> list[str]:
-    """Chamadas `module.name(...)` fora dos arquivos permitidos."""
+    """Calls `module.name(...)` outside the permitted files."""
     bad = []
     for path in _py(SRC):
         rel = _rel(path)
@@ -77,8 +77,8 @@ def test_human_size_only_in_core_progress() -> None:
     assert not bad, f"Use core.progress.human_size (D14): {bad}"
 
 
-# O único "except ImportError" aceito: avisar que o extra [web] não está instalado.
-# Não é fallback: o comando para com a instrução de instalação.
+# The only accepted "except ImportError": tell that the extra [web] is not installed. It is not a
+# fallback: the command stops with the installation instruction.
 ALLOW_IMPORT_ERROR = {"src/emupipeline/cli.py"}
 
 
@@ -97,7 +97,7 @@ def test_no_optional_fallbacks() -> None:
                 ]
                 if names:
                     bad.append(f"{rel}:{node.lineno} except {names[0]}")
-    assert not bad, f"Sem caminho alternativo quando falta uma dependência (D13): {bad}"
+    assert not bad, f"No alternative path when a dependency is missing (D13): {bad}"
 
 
 def test_open_folder_uses_only_xdg_open() -> None:
@@ -108,11 +108,11 @@ def test_open_folder_uses_only_xdg_open() -> None:
                 first = node.elts[0]
                 if isinstance(first, ast.Constant) and first.value == "open":
                     bad.append(f"{_rel(path)}:{node.lineno}")
-    assert not bad, f"macOS está fora do escopo; só xdg-open (D13): {bad}"
+    assert not bad, f"macOS is out of scope; only xdg-open (D13): {bad}"
 
 
 def test_no_pillow_anywhere() -> None:
-    """ImageMagick é o único motor de imagem (D13); nem os testes usam Pillow."""
+    """ImageMagick is the only image engine (D13); the tests also do not use Pillow."""
     bad = []
     for folder in (SRC, ROOT / "tests"):
         for path in _py(folder):
@@ -143,19 +143,21 @@ def test_magick_only_in_core_imaging() -> None:
                 in ("binary_path", "binary_or_name")
             ):
                 bad.append(f"{rel}:{node.lineno}")
-    assert not bad, f"Chame o ImageMagick só por core.imaging (D14): {bad}"
+    assert not bad, f"Call ImageMagick only with core.imaging (D14): {bad}"
 
 
-# Varreduras recursivas que não são de pastas do usuário (EVS-WO-004 T0).
+# Recursive scans that are not of folders of the user (EVS-WO-004 T0).
 ALLOW_RECURSIVE_WALK = {
-    "src/emupipeline/core/paths.py": "o varredor único",
-    "src/emupipeline/tools/installer.py": "pasta temporária do próprio instalador",
-    "src/emupipeline/catalog/scanner.py": "os.walk com poda própria (pula ocultas e ignoradas)",
+    "src/emupipeline/core/paths.py": "the only walker",
+    "src/emupipeline/tools/installer.py": "temporary folder of the installer",
+    "src/emupipeline/catalog/scanner.py": (
+        "os.walk with its own pruning (it skips hidden and ignored folders)"
+    ),
 }
 
 
 def test_recursive_walk_only_in_core_paths() -> None:
-    """Pasta do usuário se percorre só por core.paths.walk_files (pula pastas ocultas)."""
+    """Only core.paths.walk_files walks a folder of the user (it skips hidden folders)."""
     bad = []
     for path in _py(SRC):
         if _rel(path) in ALLOW_RECURSIVE_WALK:

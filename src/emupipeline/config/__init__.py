@@ -1,1 +1,1 @@
-"""`emupipeline config`: a configuração no terminal (EVS-WO-006)."""
+"""`emupipeline config`: the configuration in the terminal (EVS-WO-006)."""

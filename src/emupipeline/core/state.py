@@ -1,24 +1,26 @@
 """
-Estado local da máquina em SQLite: `<base_dir>/.emupipeline/state.db` (decisão D6).
+Local state of the computer in SQLite: `<base_dir>/.emupipeline/state.db` (decision D6).
 
-O que fica aqui é produzido pelo programa e vale só para esta máquina:
+The program makes what is here, and it is valid only for this computer:
 
-- `trash_dirs`: onde ficaram os originais de cada execução (uma pasta por pasta de arquivos);
-- `dat_cache` / `dat_cache_game` (T10): índice do DAT, sem pickle.
-- `image_measures` (WO-003 T8): medidas da triagem por conteúdo (SHA-256) e versão do ImageMagick.
-- `produced` (WO-005 T2): o que cada step já produziu (core/done.py), para não refazer.
-- `archives_ok`: zips de ROMs já lidos e bons (core/archives.py), para não ler de novo.
+- `trash_dirs`: where the kept files of each run are (one folder for each folder of files);
+- `dat_cache` / `dat_cache_game` (T10): index of the DAT, without pickle.
+- `image_measures` (WO-003 T8): measures of the triage by contents (SHA-256) and version of
+  ImageMagick.
+- `produced` (WO-005 T2): what each step already made (core/done.py), to not do it again.
+- `archives_ok`: zips of ROMs that were read and are good (core/archives.py), to not read them
+  again.
 
-O que fica fora daqui, e por quê:
+What is not here, and why:
 
-- a configuração (`settings.db`, core/settings.py): tem histórico próprio e vai de uma
-  máquina para outra por `emupipeline config export/import` (D23).
-- `catalog.db`: inventário de ROMs, feito para ser copiado entre máquinas.
-- manifesto de cada pasta de originais (`manifest.jsonl`): fica no mesmo disco dos arquivos,
-  para a restauração funcionar mesmo sem este banco.
+- the configuration (`settings.db`, core/settings.py): it has its own history and goes from one
+  computer to another with `emupipeline config export/import` (D23).
+- `catalog.db`: inventory of ROMs, made to be copied between computers.
+- the manifest of each folder of kept files (`manifest.jsonl`): it stays on the same disk as the
+  files, thus a restore operates also without this database.
 
-Esquema versionado por `PRAGMA user_version`. Um banco mais novo que o código é
-recusado (mesma política do catálogo).
+Schema with a version in `PRAGMA user_version`. A database newer than the code is refused (the same
+policy as the catalog).
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 SCHEMA_VERSION = 6
-_PRODUCED_SINCE = 3  # versão que criou `produced`: dali em diante `peek` responde
+_PRODUCED_SINCE = 3  # version that made `produced`: from there, `peek` answers
 
 _MIGRATIONS: dict[int, str] = {
     1: """
@@ -75,7 +77,7 @@ _MIGRATIONS: dict[int, str] = {
             mtime_ns   INTEGER NOT NULL
         )
     """,
-    # Medidas novas da triagem; as antigas são só cache e são refeitas.
+    # New measures of the triage; the old ones are only a cache and are made again.
     5: "DROP TABLE IF EXISTS image_facts",
     6: """
         CREATE TABLE IF NOT EXISTS image_measures (
@@ -99,17 +101,17 @@ _lock = threading.Lock()
 
 
 class StateError(RuntimeError):
-    """O banco de estado não pode ser usado (ex.: versão mais nova que o código)."""
+    """The state database cannot be used (example: version newer than the code)."""
 
 
 def state_path(base_dir: Path) -> Path:
-    """Caminho do banco de estado desta máquina."""
+    """Path of the state database of this computer."""
     return Path(base_dir) / ".emupipeline" / "state.db"
 
 
 @contextmanager
 def connect(base_dir: Path) -> Iterator[sqlite3.Connection]:
-    """Conexão curta, já migrada; commit ao sair sem erro. Thread-safe."""
+    """Short connection, already migrated; commit at the end without an error. Thread-safe."""
     path = state_path(base_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _lock, closing(sqlite3.connect(path, timeout=30)) as conn:
@@ -126,11 +128,11 @@ def connect(base_dir: Path) -> Iterator[sqlite3.Connection]:
 @contextmanager
 def peek(base_dir: Path) -> Iterator[sqlite3.Connection | None]:
     """
-    Conexão só de leitura, sem migrar e sem a trava do processo (consultas rápidas).
+    Read-only connection, without a migration and without the lock of the process (quick queries).
 
-    Banco de antes da tabela `produced`: devolve None (o que ele não tem, não foi feito);
-    quem grava (`connect`) migra depois. Um banco que já a tem responde, mesmo sem as tabelas
-    mais novas: "nada feito" faria o upscale ampliar de novo. Mais novo que o programa:
+    Database from before the table `produced`: return None (what it does not have was not done); the
+    write (`connect`) migrates it later. A database that has it answers, also without the newer
+    tables: "nothing done" would make the upscale enlarge again. Newer than the program:
     `StateError`.
     """
     path = state_path(base_dir)
@@ -141,10 +143,10 @@ def peek(base_dir: Path) -> Iterator[sqlite3.Connection | None]:
 @contextmanager
 def read_only(base_dir: Path) -> Iterator[sqlite3.Connection]:
     """
-    Conexão só de leitura em qualquer esquema conhecido: não migra nem liga o WAL.
+    Read-only connection for any known schema: it does not migrate and does not start the WAL.
 
-    Para quem só lê o que já existe (auditar e simular não gravam nada). Banco mais
-    novo que o programa: `StateError`. Quem lê confere se a tabela existe na versão.
+    For a caller that only reads what exists (audit and simulate write nothing). Database newer than
+    the program: `StateError`. The caller checks if the table exists in the version.
     """
     path = state_path(base_dir)
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)) as conn:
@@ -154,10 +156,10 @@ def read_only(base_dir: Path) -> Iterator[sqlite3.Connection]:
 
 def _use_wal(conn: sqlite3.Connection, *, wait_s: float = 30.0) -> None:
     """
-    Liga o modo WAL (fica gravado no arquivo).
+    Start the WAL mode (it is recorded in the file).
 
-    Num banco novo aberto por vários processos ao mesmo tempo, a troca de modo
-    responde "database is locked" sem esperar pelo timeout: tenta de novo até `wait_s`.
+    In a new database that more than one process opens at the same time, the change of mode answers
+    "database is locked" and does not wait for the timeout: try again until `wait_s`.
     """
     deadline = time.monotonic() + wait_s
     while True:
@@ -172,18 +174,18 @@ def _use_wal(conn: sqlite3.Connection, *, wait_s: float = 30.0) -> None:
 
 def _migrate(conn: sqlite3.Connection, path: Path) -> None:
     """
-    Leva o banco à versão do código, entre processos.
+    Bring the database to the version of the code, between processes.
 
-    A migração roda numa transação BEGIN IMMEDIATE (trava de escrita do SQLite) e
-    relê user_version lá dentro: outro processo que migrou antes não faz esta
-    conexão criar a tabela de novo. Erro no meio desfaz tudo.
+    The migration runs in a BEGIN IMMEDIATE transaction (write lock of SQLite) and reads
+    user_version again in it: if a different process migrated first, this connection does not make
+    the table again. An error in the middle cancels all of it.
     """
     if _version(conn, path) == SCHEMA_VERSION:
         return
     conn.execute("BEGIN IMMEDIATE")
     try:
         for version in range(_version(conn, path) + 1, SCHEMA_VERSION + 1):
-            conn.execute(_MIGRATIONS[version])  # um comando só: executescript faria COMMIT
+            conn.execute(_MIGRATIONS[version])  # one command only: executescript would do a COMMIT
             conn.execute(f"PRAGMA user_version = {version}")
         conn.commit()
     except BaseException:
@@ -192,12 +194,12 @@ def _migrate(conn: sqlite3.Connection, path: Path) -> None:
 
 
 def _version(conn: sqlite3.Connection, path: Path) -> int:
-    """user_version do banco; mais novo que o código levanta StateError."""
-    # fetchall: o comando termina e não segura a leitura (o BEGIN IMMEDIATE daria BUSY).
+    """user_version of the database; newer than the code raises StateError."""
+    # fetchall: the command ends and does not hold the read (the BEGIN IMMEDIATE would give BUSY).
     ((current,),) = conn.execute("PRAGMA user_version").fetchall()
     if current > SCHEMA_VERSION:
         raise StateError(
-            f"{path} foi criado por uma versão mais nova do EmuPipeline "
-            f"(esquema {current}, este programa conhece até {SCHEMA_VERSION})."
+            f"A newer version of EmuPipeline made {path} (schema {current}; this program "
+            f"reads up to {SCHEMA_VERSION})."
         )
     return int(current)

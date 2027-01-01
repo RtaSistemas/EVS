@@ -1,25 +1,24 @@
 """
-Pasta de originais: o único lugar que descarta arquivos do usuário
-(EVS-WO-001 T2; lugar pela EVS-WO-004 T1, decisão D21).
+Folder of kept files: the only place that discards files of the user (EVS-WO-001 T2; its place comes
+from EVS-WO-004 T1, decision D21).
 
-- O arquivo é **movido**, nunca copiado,
-  para `.emupipeline-original/` **na pasta do próprio arquivo**: mesma pasta,
-  mesmo disco, a mudança é um rename (ex.: ISO de 4 GB num HD externo fica lá).
-- A pasta ganha um `noload.txt` vazio: o ES-DE (≥ 3.1.0) não carrega subpasta
-  com esse arquivo; sem ele, a pasta oculta apareceria no menu (D16).
-- Dentro dela: `<run_id>/files/<nome>` e `<run_id>/manifest.jsonl`, uma linha
-  por arquivo: source, trash_path, step, reason, sha256, size, time; e `replaced_by`
-  (caminho, tamanho e data da saída) quando outro arquivo tomou o lugar dele
-  (kof97.avi → kof97.mp4), ou, na gravação no lugar (mslug.mp4 recodificado), o
-  próprio caminho com o tamanho e a data da saída nova: restaurar guarda essa saída
-  (se ainda for a gravada) antes de devolver o original.
-- Execuções antigas (`.emupipeline-trash/`, `$XDG_DATA_HOME/emupipeline/trash/`)
-  continuam listáveis, restauráveis e apagáveis.
-- O banco local (`core/state.py`) guarda onde ficou cada pasta de originais, para
-  `emupipeline trash list|restore|purge` acharem todas.
-- Nada é apagado aqui. Uma versão antiga podia apagar de vez (`trash_path` vazio no
-  manifesto): list e restore ainda dizem quais foram.
-- O espaço só volta com `emupipeline trash purge`.
+- The file is **moved**, never copied, to `.emupipeline-original/` **in the folder of the file**:
+  the same folder, the same disk, and the change is a rename (example: an ISO of 4 GB on an external
+  disk stays there).
+- The folder gets an empty `noload.txt`: ES-DE (≥ 3.1.0) does not load a subfolder with this file.
+  Without it, the hidden folder would be in the menu (D16).
+- It contains `<run_id>/files/<name>` and `<run_id>/manifest.jsonl`, with one line for each file:
+  source, trash_path, step, reason, sha256, size, time. There is also `replaced_by` (path, size, and
+  date of the output) when a different file replaced it (kof97.avi → kof97.mp4). For a write in
+  place (mslug.mp4 encoded again), it is the same path with the size and the date of the new output.
+  A restore keeps this output (if it is still the written one) before it puts the original back.
+- Old runs (`.emupipeline-trash/`, `$XDG_DATA_HOME/emupipeline/trash/`) can still be listed,
+  restored, and deleted.
+- The local database (`core/state.py`) records where each folder of kept files is, thus
+  `emupipeline trash list|restore|purge` find all of them.
+- Nothing is deleted here. An old version could delete permanently (empty `trash_path` in the
+  manifest): list and restore still tell which ones.
+- The space comes back only with `emupipeline trash purge`.
 """
 
 from __future__ import annotations
@@ -43,8 +42,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 ORIGINALS_DIRNAME = ".emupipeline-original"
-NOLOAD = "noload.txt"  # o ES-DE pula a subpasta que tem este arquivo
-# Pastas de execução que o purge aceita apagar: a atual e as da lixeira antiga.
+NOLOAD = "noload.txt"  # ES-DE skips the subfolder that has this file
+# Run folders that purge can delete: the current one and the ones of the old trash.
 RUN_PARENTS = (ORIGINALS_DIRNAME, ".emupipeline-trash", "trash")
 MANIFEST = "manifest.jsonl"
 FILES = "files"
@@ -53,12 +52,12 @@ _manifest_lock = threading.Lock()
 
 
 class TrashError(RuntimeError):
-    """O descarte não pôde ser feito; o arquivo de origem não foi alterado."""
+    """The discard was not possible; the source file did not change."""
 
 
 @dataclass
 class TrashSummary:
-    """Totais de uma execução."""
+    """Totals of a run."""
 
     files: int = 0
     bytes: int = 0
@@ -73,7 +72,7 @@ class TrashSummary:
 
 
 class Trash:
-    """Lixeira de uma execução (um `run_id`)."""
+    """Kept files of a run (one `run_id`)."""
 
     def __init__(self, base_dir: Path, run_id: str) -> None:
         self.base_dir = Path(base_dir).resolve()
@@ -83,21 +82,22 @@ class Trash:
         self._registered: set[str] = set()
         self._reserved: set[str] = set()
 
-    # ── onde fica ─────────────────────────────────────────────────────────
+    # ── location ─────────────────────────────────────────────────────────
 
     @staticmethod
     def root_for(path: Path) -> tuple[Path, Path]:
-        """A pasta de originais de `path` e a âncora do caminho relativo (a pasta dele)."""
+        """The folder of kept files of `path` and the anchor of the relative path (its folder)."""
         folder = Path(path).absolute().parent
         return folder / ORIGINALS_DIRNAME, folder
 
     @staticmethod
     def _mark(root: Path) -> None:
-        """Cria a pasta com o noload.txt (o ES-DE não a mostra). A pasta-mãe é a do arquivo."""
+        """Make the folder with the noload.txt (ES-DE does not show it). The parent folder is the
+        one of the file."""
         root.mkdir(exist_ok=True)
         (root / NOLOAD).touch()
 
-    # ── descarte ──────────────────────────────────────────────────────────
+    # ── discard ──────────────────────────────────────────────────────────
 
     def discard(
         self,
@@ -109,26 +109,26 @@ class Trash:
         written: Path | None = None,
     ) -> Path:
         """
-        Move `path` para a pasta de originais e registra.
+        Move `path` to the folder of kept files and record it.
 
-        `replaced_by`: a saída com outro nome que tomou o lugar de `path` (kof97.avi →
-        kof97.mp4). O manifesto guarda o caminho, o tamanho e a data dela; restaurar a
-        guarda antes de devolver o original, se ela ainda for o arquivo gravado.
+        `replaced_by`: the output with a different name that replaced `path` (kof97.avi →
+        kof97.mp4). The manifest records its path, size, and date; a restore keeps it before it puts
+        the original back, if it is still the written file.
 
-        `written`: o arquivo (ainda temporário) que vai tomar o lugar de `path` com o
-        mesmo nome (gravação no lugar). O manifesto guarda em `replaced_by` o próprio
-        caminho com o tamanho e a data dele; não vale junto com `replaced_by`.
+        `written`: the file (still temporary) that replaces `path` with the same name (write in
+        place). The manifest records in `replaced_by` the same path with its size and date; not
+        valid together with `replaced_by`.
 
-        Devolve o caminho na pasta de originais.
+        Return the path in the folder of kept files.
 
         Raises:
-            TrashError: o arquivo não pôde ser movido no mesmo disco; nada mudou.
+            TrashError: the file could not be moved on the same disk; nothing changed.
         """
         if replaced_by is not None and written is not None:
-            raise ValueError("discard: use replaced_by ou written, não os dois")
+            raise ValueError("discard: use replaced_by or written, not the two")
         path = Path(path).absolute()
         if not path.is_file() and not path.is_symlink():
-            raise TrashError(f"Não é um arquivo: {path}")
+            raise TrashError(f"Not a file: {path}")
         size = path.lstat().st_size
         digest = file_sha256(path) if path.is_file() else ""
         root, anchor = self.root_for(path)
@@ -147,30 +147,30 @@ class Trash:
         }
         if replaced_by is not None or written is not None:
             out = Path(replaced_by).absolute() if replaced_by is not None else path
-            # Tamanho e data: conferir sem ler um vídeo de GBs de novo. A troca por
-            # rename (atomic_write) mantém os do temporário.
+            # Size and date: a check without a new read of a video of some GB. The change with a
+            # rename (atomic_write) keeps the ones of the temporary file.
             st = (out if written is None else Path(written)).lstat()
             entry["replaced_by"] = {
                 "path": str(out),
                 "size": st.st_size,
                 "mtime_ns": st.st_mtime_ns,
             }
-        # Registra antes de mexer: um original que sai do lugar sem linha no manifesto
-        # some de list/restore/purge (um kill entre mover e registrar o perdia). O índice
-        # (state.db) também vem antes. Linha sem arquivo guardado (kill antes do move) é
-        # inofensiva: restore a conta como `already`.
+        # Record before the change: an original that moves without a line in the manifest is lost
+        # from list/restore/purge (a kill between the move and the record lost it). The index
+        # (state.db) also comes first. A line without a kept file (kill before the move) has no
+        # effect: restore counts it as `already`.
         self._register(run_dir)
         try:
             self._write_manifest(run_dir, entry)
         except Exception as exc:
             raise TrashError(
-                f"{path} ficou no lugar: não consegui registrar na pasta de originais: {exc}"
+                f"{path} was not moved: cannot record it in the folder of kept files: {exc}"
             ) from exc
 
         try:
             self._move(path, trash_path, root)
         except TrashError:
-            # Não saiu do lugar: a linha é cancelada (list/restore a ignoram).
+            # It did not move: the line is canceled (list/restore ignore it).
             with suppress(OSError):
                 self._write_manifest(run_dir, {"cancelled": str(trash_path)})
             raise
@@ -183,19 +183,19 @@ class Trash:
 
     @staticmethod
     def _move(path: Path, trash_path: Path, root: Path) -> None:
-        """Move no mesmo disco; qualquer erro vira TrashError (o arquivo fica onde estava)."""
+        """Move on the same disk; any error becomes a TrashError (the file stays in its place)."""
         try:
             path.replace(trash_path)
         except OSError as exc:
             if exc.errno == errno.EXDEV:
                 raise TrashError(
-                    f"{path} e a pasta de originais {root} estão em discos diferentes; "
-                    "o arquivo não foi alterado."
+                    f"{path} and the folder of kept files {root} are on different disks; the "
+                    "file was not changed."
                 ) from exc
-            raise TrashError(f"Não consegui mover {path} para a pasta de originais: {exc}") from exc
+            raise TrashError(f"Cannot move {path} to the folder of kept files: {exc}") from exc
 
     def _free_name(self, wanted: Path) -> Path:
-        """O mesmo arquivo descartado duas vezes na execução ganha sufixo .1, .2…"""
+        """The same file, discarded two times in the run, gets the suffix .1, .2…"""
         with self._lock:
             candidate = wanted
             n = 1
@@ -206,21 +206,23 @@ class Trash:
             return candidate
 
     def _write_manifest(self, run_dir: Path, entry: dict[str, Any]) -> None:
-        run_dir.mkdir(exist_ok=True)  # dentro da pasta de originais, já criada por _mark
-        line = json.dumps(entry, ensure_ascii=False)  # pragma: no mutate — None também é falso
+        run_dir.mkdir(exist_ok=True)  # in the folder of kept files, already made by _mark
+        line = json.dumps(entry, ensure_ascii=False)  # pragma: no mutate — None is also false
         try:
             data = (line + "\n").encode("utf-8")
         except UnicodeEncodeError:
-            # Nome que não é UTF-8 (ex.: latin-1 de um HD antigo): os.fsdecode deixa
-            # surrogates (\udce9). Em ASCII o json os escreve como \udce9 e os lê de volta.
+            # A name that is not UTF-8 (example: latin-1 of an old disk): os.fsdecode leaves
+            # surrogates (\udce9). In ASCII, json writes them as \udce9 and reads them back.
             text = json.dumps(entry) + "\n"
-            data = text.encode("ascii")  # pragma: no mutate — "ASCII" é o mesmo codec
+            data = text.encode("ascii")  # pragma: no mutate — "ASCII" is the same codec
         with _manifest_lock, (run_dir / MANIFEST).open("a+b") as fh:
             end = fh.seek(0, os.SEEK_END)
             if end:
                 fh.seek(end - 1)
                 if fh.read() != b"\n":
-                    data = b"\n" + data  # linha cortada por uma queda: não grudar nela
+                    data = (
+                        b"\n" + data
+                    )  # a line cut by a power failure: do not write on the same line
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
@@ -234,7 +236,7 @@ class Trash:
                 "INSERT OR IGNORE INTO trash_dirs (run_id, trash_dir, created) VALUES (?, ?, ?)",
                 (self.run_id, key, time.strftime("%Y-%m-%dT%H:%M:%S")),
             )
-        self._registered.add(key)  # pragma: no mutate — cache: sem ele só registra de novo
+        self._registered.add(key)  # pragma: no mutate — cache: without it, it only records again
 
 
 # ---------------------------------------------------------------------------
@@ -244,7 +246,7 @@ class Trash:
 
 @dataclass
 class RunInfo:
-    """Uma execução com originais guardados."""
+    """A run with kept files."""
 
     run_id: str
     created: str
@@ -254,11 +256,12 @@ class RunInfo:
     permanent: int = 0
     missing_dirs: list[Path] = field(default_factory=list)
     damaged_lines: int = 0
-    """Linhas do manifesto que não deu para ler (ex.: queda no meio da escrita): puladas."""
+    """Lines of the manifest that are not readable (example: power failure during the write):
+    skipped."""
 
 
 def _good_entry(entry: object) -> bool:
-    """Linha com o formato que list/restore usam (o resto é linha estragada)."""
+    """Line with the format that list/restore use (any other is a damaged line)."""
     if not isinstance(entry, dict) or not isinstance(entry.get("source"), str):
         return False
     if not isinstance(entry.get("trash_path"), str | None):
@@ -269,8 +272,8 @@ def _good_entry(entry: object) -> bool:
 
 
 def _output_of(entry: dict[str, Any]) -> dict[str, Any] | None:
-    """A saída que tomou o lugar do arquivo (`replaced_by`), ou None (manifesto antigo ou
-    registro estragado: restaura como antes)."""
+    """The output that replaced the file (`replaced_by`), or None (old manifest or damaged record:
+    restore as before)."""
     out = entry.get("replaced_by")
     if not isinstance(out, dict) or not isinstance(out.get("path"), str):
         return None
@@ -280,13 +283,13 @@ def _output_of(entry: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _same_output(path: Path, out: dict[str, Any]) -> bool:
-    """`path` ainda é o arquivo que a execução gravou (mesmo tamanho e mesma data)?"""
+    """Is `path` still the file that the run wrote (same size and same date)?"""
     st = path.lstat()
     return bool(st.st_size == out["size"] and st.st_mtime_ns == out["mtime_ns"])
 
 
 def _cancel_of(entry: object) -> str | None:
-    """`trash_path` que a linha cancela (`{"cancelled": …}`: o move falhou), ou None."""
+    """`trash_path` that the line cancels (`{"cancelled": …}`: the move failed), or None."""
     if isinstance(entry, dict) and list(entry) == ["cancelled"]:
         value = entry["cancelled"]
         return value if isinstance(value, str) else None
@@ -295,9 +298,9 @@ def _cancel_of(entry: object) -> str | None:
 
 def _read_manifest(run_dir: Path) -> tuple[list[dict[str, Any]], int]:
     """
-    As linhas boas do manifesto e quantas estavam estragadas (puladas, nunca erro).
+    The good lines of the manifest and how many were damaged (skipped, never an error).
 
-    Uma linha cancelada (o move falhou depois de registrar) sai junto com o cancelamento.
+    A canceled line (the move failed after the record) goes out together with its cancel line.
     """
     manifest = run_dir / MANIFEST
     if not manifest.exists():
@@ -310,7 +313,7 @@ def _read_manifest(run_dir: Path) -> tuple[list[dict[str, Any]], int]:
             continue
         try:
             entry = json.loads(raw.decode("utf-8"))
-        except ValueError:  # UnicodeDecodeError e JSONDecodeError
+        except ValueError:  # UnicodeDecodeError and JSONDecodeError
             damaged += 1
             continue
         cancel = _cancel_of(entry)
@@ -324,7 +327,7 @@ def _read_manifest(run_dir: Path) -> tuple[list[dict[str, Any]], int]:
 
 
 def list_runs(base_dir: Path) -> list[RunInfo]:
-    """Execuções registradas nesta máquina, da mais nova para a mais velha."""
+    """Runs recorded on this computer, from the newest to the oldest."""
     runs: dict[str, RunInfo] = {}
     with state.connect(base_dir) as conn:
         rows = conn.execute(
@@ -334,7 +337,7 @@ def list_runs(base_dir: Path) -> list[RunInfo]:
         info = runs.setdefault(run_id, RunInfo(run_id, created, []))
         d = Path(trash_dir)
         if not d.exists():
-            info.missing_dirs.append(d)  # ex.: HD externo desligado
+            info.missing_dirs.append(d)  # example: external disk not connected
             continue
         info.trash_dirs.append(d)
         entries, damaged = _read_manifest(d)
@@ -350,7 +353,7 @@ def list_runs(base_dir: Path) -> list[RunInfo]:
 
 @dataclass
 class RestoreResult:
-    """O que `restore` fez (ou faria, com dry_run)."""
+    """What `restore` did (or would do, with dry_run)."""
 
     restored: list[str] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
@@ -359,18 +362,19 @@ class RestoreResult:
     permanent: list[str] = field(default_factory=list)
     corrupt: list[str] = field(default_factory=list)
     superseded: list[str] = field(default_factory=list)
-    """Versões intermediárias (o mesmo arquivo guardado de novo na execução): ficam."""
+    """Intermediate versions (the same file kept again in the run): they stay."""
     removed_outputs: list[str] = field(default_factory=list)
-    """Saídas com outro nome (kof97.mp4 de kof97.avi) guardadas antes de o original
-    voltar, nos originais de uma execução `restore-…` (restauráveis)."""
+    """Outputs with a different name (kof97.mp4 from kof97.avi), kept before the original came back,
+    in the kept files of a run `restore-…` (you can restore them)."""
     changed_outputs: list[dict[str, str]] = field(default_factory=list)
-    """`source` e `output`: a saída mudou depois da execução; nada foi apagado e o
-    original não voltou (com `replace_existing`, a saída é guardada e ele volta)."""
+    """`source` and `output`: the output changed after the run; nothing was deleted and the original
+    did not come back (with `replace_existing`, the output is kept and the original comes back)."""
     missing_dirs: list[str] = field(default_factory=list)
     failed: list[dict[str, str]] = field(default_factory=list)
-    """Arquivos que não voltaram por erro (`source` e `reason`); os outros seguiram."""
+    """Files that did not come back because of an error (`source` and `reason`); the others
+    continued."""
     damaged_lines: int = 0
-    """Linhas do manifesto que não deu para ler: puladas."""
+    """Lines of the manifest that are not readable: skipped."""
 
 
 def restore(
@@ -380,14 +384,14 @@ def restore(
     dry_run: bool = False,
     replace_existing: bool = False,
 ) -> RestoreResult:
-    """Devolve os arquivos de `run_id` aos lugares de origem (ver `_restore`).
+    """Put the files of `run_id` back in their source places (see `_restore`).
 
-    Restaurar de verdade muda arquivos: segura o lock da biblioteca (core.runlock) e
-    recusa com `RunInProgress` se uma execução está mudando os mesmos arquivos.
+    A real restore changes files: it holds the lock of the library (core.runlock), and refuses with
+    `RunInProgress` if a run changes the same files.
     """
     if dry_run:
         return _restore(base_dir, run_id, dry_run=True, replace_existing=replace_existing)
-    with runlock.hold(base_dir, f"restaurar {run_id}"):
+    with runlock.hold(base_dir, f"restore of {run_id}"):
         return _restore(base_dir, run_id, dry_run=False, replace_existing=replace_existing)
 
 
@@ -399,33 +403,33 @@ def _restore(
     replace_existing: bool,
 ) -> RestoreResult:
     """
-    Devolve os arquivos de `run_id` aos lugares de origem.
+    Put the files of `run_id` back in their source places.
 
-    Um arquivo que já existe na origem não é sobrescrito (vai para `conflicts`),
-    a não ser com `replace_existing`: aí o arquivo atual vai para a pasta de originais de
-    uma nova execução `restore-<run_id>-…` e o original volta. O SHA-256 é
-    conferido antes de mover; um arquivo diferente do registrado não volta.
+    A file that exists at the source is not overwritten (it goes to `conflicts`), unless
+    `replace_existing` is given. Then the current file goes to the kept files of a new run
+    `restore-<run_id>-…` and the original comes back. The SHA-256 is checked before the move; a file
+    that is different from the record does not come back.
 
-    O mesmo arquivo guardado mais de uma vez na execução (preset e depois upscale):
-    só a primeira entrada é o original. As outras são versões intermediárias; ficam
-    guardadas e vão para `superseded`, senão sobrescreveriam o original recém-voltado.
+    The same file, kept more than one time in the run (preset and then upscale): only the first
+    entry is the original. The others are intermediate versions; they stay kept and go to
+    `superseded`. If not, they would overwrite the original that came back.
 
-    Um arquivo que deu lugar a uma saída (`replaced_by`: com outro nome, kof97.avi →
-    kof97.mp4, ou com o mesmo, mslug.mp4 recodificado no lugar): antes de ele voltar,
-    a saída vai para os originais da execução `restore-…` (`removed_outputs`), se
-    ainda for o arquivo gravado (tamanho e data) e o original for mesmo voltar. Saída
-    mudada depois vai para `changed_outputs` e fica, com o original guardado (com
-    `replace_existing`, é guardada e ele volta). Vale também para a saída de uma
-    versão intermediária (preset no PNG e depois WebP).
+    A file that an output replaced (`replaced_by`: with a different name, kof97.avi → kof97.mp4, or
+    with the same one, mslug.mp4 encoded again in place): before it comes back, the output goes to
+    the kept files of the run `restore-…` (`removed_outputs`). This occurs if the output is still
+    the written file (size and date) and the original does come back. An output that changed later
+    goes to `changed_outputs` and stays, with the original kept (with `replace_existing`, the output
+    is kept and the original comes back). This is also valid for the output of an intermediate
+    version (preset on the PNG and then WebP).
 
-    Cadeia na mesma execução (a.png → a.webp no convert e a.webp regravado no
-    upscale): a linha cujo arquivo é uma saída anterior da execução é dela mesma
-    (intermediária): não volta (`superseded`), e a saída atual é conferida com a
-    última gravação. Sem a identidade dessa gravação (manifesto antigo), a cadeia é
-    da execução: a saída vai para os originais `restore-…` (nunca é apagada).
+    Chain in the same run (a.png → a.webp in convert, and a.webp written again in the upscale): a
+    line with a file that is a previous output of the run belongs to the run (intermediate). It does
+    not come back (`superseded`), and the current output is checked against the last write. Without
+    the identity of this write (old manifest), the chain belongs to the run: the output goes to the
+    kept files `restore-…` (it is never deleted).
 
-    Um arquivo que dá erro (disco, permissão) vai para `failed` com o motivo; os outros
-    seguem, e o resultado parcial volta (não se perde o que já foi restaurado).
+    A file with an error (disk, permission) goes to `failed` with the reason. The others continue,
+    and the partial result is returned (what was restored is not lost).
     """
     from emupipeline.core.run_context import new_run_id
 
@@ -433,17 +437,17 @@ def _restore(
     runs = {r.run_id: r for r in list_runs(base_dir)}
     info = runs.get(run_id)
     if info is None:
-        raise TrashError(f"Execução {run_id} não encontrada nos originais guardados desta máquina.")
+        raise TrashError(f"Cannot find the run {run_id} in the kept files of this computer.")
     result.missing_dirs = [str(d) for d in info.missing_dirs]
     result.damaged_lines = info.damaged_lines
     swap: Trash | None = None
 
     def put_aside(source: Path) -> None:
-        """O arquivo atual na origem vai para os originais de uma execução `restore-…`."""
+        """The current file at the source goes to the kept files of a run `restore-…`."""
         nonlocal swap
         if swap is None:
             swap = Trash(base_dir, f"restore-{run_id}-{new_run_id()}")
-        swap.discard(source, step="trash restore", reason=f"restaurar {run_id}")
+        swap.discard(source, step="trash restore", reason=f"restore of {run_id}")
 
     entries = [e for run_dir in info.trash_dirs for e in _read_manifest(run_dir)[0]]
     outputs, intermediate = _run_outputs(entries)
@@ -466,7 +470,7 @@ def _restore(
         seen.add(str(source))
         state = states.get(str(source))
         if state is None or str(source) in blocked:
-            continue  # já em `failed` ou `changed_outputs`
+            continue  # already in `failed` or `changed_outputs`
         try:
             buckets = _restore_entry(
                 e,
@@ -477,7 +481,7 @@ def _restore(
                 freed=freed,
             )
         except (OSError, TrashError) as exc:
-            # Um arquivo que não volta não joga fora o que já voltou: segue e relata.
+            # A file that does not come back does not lose what came back: continue and report.
             result.failed.append({"source": str(source), "reason": str(exc)})
             continue
         for bucket in buckets:
@@ -486,8 +490,8 @@ def _restore(
 
 
 def _held_states(entries: list[dict[str, Any]], result: RestoreResult) -> dict[str, str]:
-    """Estado do original de cada arquivo (a primeira linha dele; as outras são
-    intermediárias). Erro ao ler vai para `failed` e o arquivo fica de fora."""
+    """State of the original of each file (its first line; the others are intermediate). A read
+    error goes to `failed`, and the file is left out."""
     states: dict[str, str] = {}
     seen: set[str] = set()
     for e in entries:
@@ -503,7 +507,7 @@ def _held_states(entries: list[dict[str, Any]], result: RestoreResult) -> dict[s
 
 
 def _held_state(e: dict[str, Any]) -> str:
-    """`ok` se o original guardado pode voltar; senão a lista do RestoreResult dele."""
+    """`ok` if the kept original can come back; if not, its list in the RestoreResult."""
     if e.get("trash_path") is None:
         return "permanent"
     held = Path(e["trash_path"])
@@ -518,14 +522,14 @@ def _run_outputs(
     entries: list[dict[str, Any]],
 ) -> tuple[dict[str, tuple[dict[str, Any] | None, str]], set[int]]:
     """
-    As saídas que a execução deixou e as linhas intermediárias (índices em `entries`).
+    The outputs that the run left, and the intermediate lines (indexes in `entries`).
 
-    Saída: caminho → (identidade da última gravação, ou None se não registrada; o
-    original que ela substitui). Uma linha cujo arquivo é uma saída anterior da
-    execução é intermediária: o original dela é o da saída.
+    Output: path → (identity of the last write, or None if not recorded; the original that it
+    replaces). A line with a file that is a previous output of the run is intermediate: its original
+    is the one of the output.
     """
-    owner: dict[str, str] = {}  # saída da execução → original que ela substitui
-    last: dict[str, dict[str, Any] | None] = {}  # saída → identidade da última gravação
+    owner: dict[str, str] = {}  # output of the run → original that it replaces
+    last: dict[str, dict[str, Any] | None] = {}  # output → identity of the last write
     intermediate: set[int] = set()
     for i, e in enumerate(entries):
         source = e["source"]
@@ -534,10 +538,10 @@ def _run_outputs(
         if root is not None:
             intermediate.add(i)
             if out is None:
-                last[source] = None  # gravada de novo sem registro (manifesto antigo)
+                last[source] = None  # written again without a record (old manifest)
             else:
-                # A saída nova (abaixo) toma o lugar: se tem outro nome, o que houver
-                # neste nome depois não é da execução; se é o mesmo, volta registrada.
+                # The new output (below) takes its place. With a different name, what is later at
+                # this name is not of the run; with the same name, it is recorded again.
                 del owner[source], last[source]
         else:
             root = source
@@ -557,17 +561,17 @@ def _put_outputs_aside(
     put_aside: Callable[[Path], None],
 ) -> tuple[set[str], set[str]]:
     """
-    Guarda as saídas com outro nome cujos originais vão voltar.
+    Keep the outputs with a different name when their originals come back.
 
-    Devolve (originais que não voltam porque a saída não saiu, saídas que saíram).
+    Return (originals that do not come back because the output did not move, outputs that moved).
     """
     blocked: set[str] = set()
     freed: set[str] = set()
     for path, (out, source) in outputs.items():
         if states.get(source) != "ok":
-            continue  # o original não volta: a saída fica
+            continue  # the original does not come back: the output stays
         if path != source and os.path.lexists(source) and not replace_existing:
-            continue  # outro arquivo no lugar do original: ele não volta
+            continue  # a different file in the place of the original: it does not come back
         if not os.path.lexists(path):
             continue
         if out is not None and not replace_existing and not _same_output(Path(path), out):
@@ -595,9 +599,9 @@ def _restore_entry(
     put_aside: Callable[[Path], None],
     freed: set[str],
 ) -> tuple[str, ...]:
-    """Devolve um arquivo; diz em que listas do RestoreResult ele entra.
+    """Put one file back; tell which lists of the RestoreResult it goes to.
 
-    `freed`: saídas já guardadas (na simulação, ainda no lugar): não contam como ocupadas.
+    `freed`: outputs already kept (in a simulation, still in place): they do not count as in use.
     """
     if state != "ok":
         return (state,)
@@ -617,27 +621,28 @@ def _restore_entry(
 
 
 def _drop_if_empty(root: Path) -> None:
-    """Apaga a pasta de originais que só tem o noload.txt (a última execução saiu)."""
+    """Delete the folder of kept files that has only the noload.txt (the last run went out)."""
     if root.name == ORIGINALS_DIRNAME and {p.name for p in root.iterdir()} <= {NOLOAD}:
         (root / NOLOAD).unlink(missing_ok=True)
         root.rmdir()
 
 
 def purge(base_dir: Path, *, older_than_days: float, dry_run: bool = False) -> list[RunInfo]:
-    """Apaga de vez as execuções com mais de `older_than_days` dias. Devolve as apagadas.
+    """Delete permanently the runs older than `older_than_days` days. Return the deleted ones.
 
-    Apagar de verdade segura o lock da biblioteca (core.runlock), como `restore`.
+    A real delete holds the lock of the library (core.runlock), as `restore` does.
 
     Raises:
-        TrashError: idade negativa ou que não é número (`nan` apagaria tudo).
+        TrashError: an age that is negative or is not a number (`nan` would delete all).
     """
     if not math.isfinite(older_than_days) or older_than_days < 0:
         raise TrashError(
-            f"Idade inválida: {older_than_days} dias. Use um número de dias igual ou maior que 0."
+            f"This age is not valid: {older_than_days} days. Use a number of days that is 0 "
+            "or more."
         )
     if dry_run:
         return _purge(base_dir, older_than_days=older_than_days, dry_run=True)
-    with runlock.hold(base_dir, "apagar originais"):
+    with runlock.hold(base_dir, "deletion of kept files"):
         return _purge(base_dir, older_than_days=older_than_days, dry_run=False)
 
 
@@ -650,9 +655,11 @@ def _purge(base_dir: Path, *, older_than_days: float, dry_run: bool) -> list[Run
             continue
         if not dry_run:
             for d in info.trash_dirs:
-                # Só apaga o que tem cara de pasta de execução de originais.
+                # Delete only what looks like a run folder of kept files.
                 if d.name != info.run_id or d.parent.name not in RUN_PARENTS:
-                    raise TrashError(f"Recusei apagar {d}: não parece uma pasta de originais.")
+                    raise TrashError(
+                        f"{d} was not deleted: it does not look like a folder of kept files."
+                    )
                 shutil.rmtree(d)
                 _drop_if_empty(d.parent)
                 with state.connect(base_dir) as conn:
@@ -660,6 +667,6 @@ def _purge(base_dir: Path, *, older_than_days: float, dry_run: bool) -> list[Run
                         "DELETE FROM trash_dirs WHERE run_id = ? AND trash_dir = ?",
                         (info.run_id, str(d)),
                     )
-            # Lixeiras em discos desligados continuam no índice para depois.
+            # Folders on disks that are not connected stay in the index for later.
         purged.append(info)
     return purged

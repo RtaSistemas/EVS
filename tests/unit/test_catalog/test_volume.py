@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.volume."""
+"""Tests for emupipeline.catalog.volume."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ class TestKey:
 
 
 class TestFsRoot:
-    """Bind mount e subvolume btrfs: o mesmo UUID e caminho relativo em pastas diferentes."""
+    """Bind mount and btrfs subvolume: the same UUID and relative path in different folders."""
 
     def test_findmnt_is_asked_for_fsroot(self, tmp_path: Path) -> None:
         payload = {"filesystems": [{"target": "/mnt/r", "uuid": "U", "fsroot": "/roms"}]}
@@ -105,7 +105,7 @@ class TestFsRoot:
         part = VolumeInfo("U", None, None, bind, "/roms")
         assert whole.key_for(sd) == "uuid:U:/"
         assert part.key_for(bind) == "uuid:U:/roms"
-        assert whole.key_for(sd / "roms") == part.key_for(bind)  # a mesma pasta no disco
+        assert whole.key_for(sd / "roms") == part.key_for(bind)  # the same folder on the disk
 
     def test_btrfs_subvolumes_do_not_collide(self, tmp_path: Path) -> None:
         (tmp_path / "home" / "x").mkdir(parents=True)

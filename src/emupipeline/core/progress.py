@@ -1,15 +1,15 @@
 """
-Andamento por arquivo, nomes legíveis de resultados e relatório por arquivo.
+Progress of the files, readable names of the results, and the report of the files.
 
-Três peças usadas pelo BaseProcessor:
+Three parts that BaseProcessor uses:
 
-- `ProgressTracker`: conta os arquivos terminados de um step. Avisa quem está
-  ouvindo (o painel web, via `progress_sink`) no máximo uma vez por segundo, e
-  grava uma linha de andamento no log a cada 10% ou a cada minuto (terminal).
-- `stat_label()`: "skipped_codec" → "pulados — já estão no codec alvo".
-- `FileRecord` + `write_file_report()`: uma linha por arquivo num CSV.
+- `ProgressTracker`: counts the files of a step that ended. It tells the listener (the web panel,
+  with `progress_sink`) one time each second at most, and writes a progress line to the log at each
+  10% or each minute (terminal).
+- `stat_label()`: "skipped_codec" → "skipped — already in the target codec".
+- `FileRecord` + `write_file_report()`: one line for each file in a CSV.
 
-Quem ouve o andamento é definido por contexto (ContextVar), como as threads:
+The listener is set for each context (ContextVar), as the threads are:
 
     with progress_sink(lambda snap: seen.append((snap["done"], snap["total"]))):
         step.run()
@@ -32,16 +32,16 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
-# Avisos ao painel: no máximo um a cada N segundos (mais o último).
+# Messages to the panel: one each N seconds at most (and the last one).
 SINK_INTERVAL_S = 1.0
-# Linha de andamento no log: a cada 10% ou a cada N segundos, o que vier antes.
+# Progress line in the log: at each 10% or each N seconds, the one that comes first.
 LOG_INTERVAL_S = 60.0
-# Intervalo mínimo entre duas linhas de andamento no log.
+# Minimum time between two progress lines in the log.
 MIN_LOG_GAP_S = 10.0
-# Quantos nomes de arquivos "em processamento" o andamento mostra.
+# How many names of files "in progress" are shown.
 MAX_CURRENT = 4
 
-# Estatísticas que guardam bytes, não contagem de arquivos.
+# Statistics that are bytes, not a count of files.
 SIZE_BEFORE = "bytes_before"
 SIZE_AFTER = "bytes_after"
 SIZE_KEYS = frozenset({SIZE_BEFORE, SIZE_AFTER})
@@ -53,7 +53,7 @@ _sink: ContextVar[Callable[[dict[str, Any]], None] | None] = ContextVar(
 
 @contextmanager
 def progress_sink(callback: Callable[[dict[str, Any]], None] | None) -> Iterator[None]:
-    """Define quem recebe o andamento dos steps executados dentro do `with`."""
+    """Set who gets the progress of the steps that run in the `with`."""
     token = _sink.set(callback)
     try:
         yield
@@ -62,110 +62,111 @@ def progress_sink(callback: Callable[[dict[str, Any]], None] | None) -> Iterator
 
 
 def current_sink() -> Callable[[dict[str, Any]], None] | None:
-    """Quem recebe o andamento agora (None se ninguém)."""
+    """Who gets the progress now (None if nobody)."""
     return _sink.get()
 
 
 # ---------------------------------------------------------------------------
-# Nomes legíveis
+# Readable names
 # ---------------------------------------------------------------------------
 
 STAT_LABELS: dict[str, str] = {
-    "error": "erros",
-    "skipped_no_space": "não processados (sem espaço)",
-    "skipped_collision": "pulados — outro arquivo vira o mesmo destino",
-    "dry_run": "simulados (nada mudou)",
-    "audit_recorded": "registrados na auditoria",
-    "not_applicable": "não se aplica",
-    "processed": "processados",
-    "optimized": "otimizados",
-    "converted": "convertidos",
-    "compressed": "comprimidos",
-    "post_processed": "pós-processados",
-    "deleted": "apagados",
-    "copied": "copiados",
-    "linked": "ligados",
-    "created": "criados",
-    "success": "concluídos",
-    "matched": "associados ao DAT",
-    "unmatched": "sem correspondência no DAT",
-    "no_match": "sem correspondência no DAT",
-    "missing": "faltando",
-    "found": "encontrados",
+    "error": "errors",
+    "skipped_no_space": "not processed (disk full)",
+    "skipped_collision": "skipped — a different file has the same destination",
+    "dry_run": "simulated (nothing changed)",
+    "audit_recorded": "recorded in the audit",
+    "not_applicable": "not applicable",
+    "processed": "processed",
+    "optimized": "optimized",
+    "converted": "converted",
+    "compressed": "compressed",
+    "post_processed": "post-processed",
+    "deleted": "deleted",
+    "copied": "copied",
+    "linked": "linked",
+    "created": "made",
+    "success": "completed",
+    "matched": "found in the DAT",
+    "unmatched": "no match in the DAT",
+    "no_match": "no match in the DAT",
+    "missing": "missing",
+    "found": "found",
     "extras": "extras",
-    "misc": "outros",
-    "no_webp": "sem WebP",
-    "dats_created": "DATs gerados",
-    "dat_total": "jogos no DAT",
-    "blacklisted": "na lista de exclusão",
-    "directories_analyzed": "pastas analisadas",
-    "invalid_webp": "mantidos — o WebP não decodifica",
-    "verify_failed": "mantidos — a saída não passou na verificação",
-    "reverified_bad": "refeitos — o destino existente falhou na conferência",
-    "skipped_better_match": "pulados — outra imagem tem match melhor",
-    "skipped_untracked": "pulados — o destino não foi colocado pelo programa",
-    "fuzzy_reported": "aproximados só relatados (images.fuzzy_action)",
-    "only_a": "só na pasta A",
-    "only_b": "só na pasta B",
-    "common": "em comum (mesmo nome e conteúdo)",
-    "different": "mesmo nome, conteúdo diferente",
-    "skipped_nothing_left": "o preset apagaria a imagem inteira (ficaram como estavam)",
-    "interrupted": "interrompidos (Ctrl+C)",
-    "skipped_bad_video": "não são vídeos inteiros (vazio, cortado, sem imagem…)",
-    "skipped_bad_picture": "não são imagens inteiras (vazio, cortada…)",
-    "renamed": "mesmo conteúdo, outro nome",
-    "skipped": "pulados",
-    "skipped_exists": "pulados — o destino já existe",
-    "kept_smaller": "ficaram como estavam — o novo não sairia menor",
-    "skipped_animated": "pulados — animação (ficaria só o primeiro quadro)",
-    "skipped_ext": "pulados — extensão não tratada",
-    "skipped_codec": "pulados — já estão no codec alvo",
-    "skipped_no_bin": "pulados — falta o programa",
-    "skipped_no_exec": "pulados — sem executável",
-    "skipped_bad_name": "pulados — nome de pasta que não dá para usar",
-    SIZE_BEFORE: "tamanho antes",
-    SIZE_AFTER: "tamanho depois",
+    "misc": "others",
+    "no_webp": "without WebP",
+    "dats_created": "Generated DATs",
+    "dat_total": "games in the DAT",
+    "blacklisted": "in the blacklist",
+    "directories_analyzed": "folders examined",
+    "invalid_webp": "kept — it is not possible to decode the WebP",
+    "verify_failed": "kept — the output did not pass the check",
+    "reverified_bad": "made again — the file at the destination did not pass the check",
+    "skipped_better_match": "skipped — a different picture has a better match",
+    "skipped_untracked": "skipped — EmuPipeline did not put the file at the destination",
+    "fuzzy_reported": "close matches, only reported (images.fuzzy_action)",
+    "only_a": "only in folder A",
+    "only_b": "only in folder B",
+    "common": "in the two folders (same name and contents)",
+    "different": "same name, different contents",
+    "skipped_nothing_left": "the preset would erase the full picture (not changed)",
+    "interrupted": "interrupted (Ctrl+C)",
+    "skipped_bad_video": "not complete videos (empty, cut, no picture…)",
+    "skipped_bad_picture": "not complete pictures (empty, cut…)",
+    "renamed": "same contents, different name",
+    "skipped": "skipped",
+    "skipped_exists": "skipped — the destination exists",
+    "kept_smaller": "not changed — the new file would not be smaller",
+    "skipped_animated": "skipped — animation (only the first frame would stay)",
+    "skipped_ext": "skipped — the step does not use this extension",
+    "skipped_codec": "skipped — already in the target codec",
+    "skipped_no_bin": "skipped — a program is missing",
+    "skipped_no_exec": "skipped — no program to start",
+    "skipped_bad_name": "skipped — the folder name cannot be used",
+    SIZE_BEFORE: "size before",
+    SIZE_AFTER: "size after",
 }
 
 
 def stat_label(key: str, overrides: Mapping[str, str] | None = None) -> str:
-    """Nome legível de uma estatística. Chave desconhecida: '_' vira espaço."""
+    """Readable name of a statistic. Unknown key: '_' becomes a space."""
     if overrides and key in overrides:
         return overrides[key]
     if key in STAT_LABELS:
         return STAT_LABELS[key]
     if key.startswith("skipped_"):
-        return "pulados — " + key[len("skipped_") :].replace("_", " ")
+        return "skipped — " + key[len("skipped_") :].replace("_", " ")
     return key.replace("_", " ")
 
 
-# Resultados "nada a fazer": o arquivo já estava pronto. Contam como pulados (métricas
-# e disjuntor), não como processados.
+# "Nothing to do" results: the file was already done. They count as skipped (metrics and breaker),
+# not as processed.
 NOTHING_TO_DO = frozenset({"already_done", "up_to_date", "no_profile", "already_converted"})
 
 
 def is_skip(key: str) -> bool:
-    """True para estatísticas de arquivos pulados (inclusive os que já estavam prontos)."""
+    """True for the statistics of skipped files (also the ones that were already done)."""
     return key == "skipped" or key.startswith("skipped_") or key in NOTHING_TO_DO
 
 
 def human_size(n: float) -> str:
-    """1536 → '1.5 KB'. Usa base 1024 e uma casa decimal a partir de KB."""
+    """1536 → '1.5 KB'. Uses base 1024 and one decimal from KB."""
     value = float(n)
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if abs(value) < 1024 or unit == "TB":
             return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
         value /= 1024
-    return f"{value:.1f} TB"  # pragma: no cover — o laço sempre retorna
+    return f"{value:.1f} TB"  # pragma: no cover — the loop always returns
 
 
 def freed_size(path: Path) -> int:
     """
-    Bytes que saem do disco quando `path` é trocado por outro arquivo (o "antes" da economia).
+    Bytes that go out of the disk when a different file replaces `path` (the "before" of the
+    savings).
 
-    Link simbólico conta 0: o conteúdo é de outro arquivo (ex.: o PNG da caixa de entrada,
-    ligado pelo step organize_images), que continua no disco. Seguir o link mostraria uma economia que
-    não existe.
+    A symbolic link counts as 0: the contents are of a different file (example: the PNG of the
+    inbox, linked by the step organize_images), which stays on the disk. To follow the link would
+    show savings that do not exist.
     """
     return 0 if path.is_symlink() else path.stat().st_size
 
@@ -190,24 +191,24 @@ def size_change(before: int, after: int) -> str:
 
 
 def savings_line(stats: Mapping[str, int]) -> str | None:
-    """Linha de economia de espaço, ou None se o step não mediu tamanhos."""
+    """Line with the saved space, or None if the step did not measure sizes."""
     before = stats.get(SIZE_BEFORE, 0)
     after = stats.get(SIZE_AFTER, 0)
     if not before:
         return None
     saved = before - after
-    word = "Economia" if saved >= 0 else "Aumento"
+    word = "Decrease" if saved >= 0 else "Increase"
     return f"{word}: {human_size(abs(saved))} — {size_change(before, after)}"
 
 
 # ---------------------------------------------------------------------------
-# Registro por arquivo
+# Record of each file
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class FileRecord:
-    """O que aconteceu com um arquivo."""
+    """What occurred with a file."""
 
     path: str
     status: str
@@ -219,37 +220,37 @@ class FileRecord:
 
 def printable(text: str) -> str:
     """
-    `text` pronto para um terminal UTF-8 estrito (o único lugar que faz isso).
+    `text` ready for a strict UTF-8 terminal (the only place that does this).
 
-    Nome que não é UTF-8 (latin-1 de um HD antigo) chega como surrogate (\\udce9) e
-    derrubaria o print: os bytes inválidos viram `\\xe9`; o resto fica igual.
+    A name that is not UTF-8 (latin-1 of an old disk) comes as a surrogate (\\udce9) and would stop
+    the print: the incorrect bytes become `\\xe9`; all other characters stay the same.
     """
     try:
         data = text.encode("utf-8", "surrogateescape")
-    except UnicodeEncodeError:  # surrogate que não veio de bytes (fora de \\udc80–\\udcff)
+    except UnicodeEncodeError:  # a surrogate that did not come from bytes (outside \\udc80–\\udcff)
         data = text.encode("utf-8", "backslashreplace")
     return data.decode("utf-8", "backslashreplace")
 
 
 CSV_COLUMNS = [
-    "arquivo",
-    "resultado",
-    "descricao",
-    "tamanho_antes",
-    "tamanho_depois",
-    "variacao_pct",
-    "segundos",
-    "detalhe",
+    "file",
+    "result",
+    "description",
+    "size_before",
+    "size_after",
+    "change_pct",
+    "seconds",
+    "detail",
 ]
 
 
 def write_file_report(
     path: Path, records: list[FileRecord], labels: Mapping[str, str] | None = None
 ) -> None:
-    """Grava o CSV (escrita atômica): uma linha por arquivo, na ordem em que terminaram."""
+    """Write the CSV (atomic write): one line for each file, in the sequence of their end."""
     from emupipeline.core.transaction import atomic_write
 
-    # Nome que não é UTF-8 (latin-1 de um HD antigo): os bytes originais vão para o CSV.
+    # A name that is not UTF-8 (latin-1 of an old disk): the original bytes go to the CSV.
     with (
         atomic_write(path) as tmp,
         tmp.open("w", encoding="utf-8", errors="surrogateescape", newline="") as fh,
@@ -275,21 +276,21 @@ def write_file_report(
 
 
 # ---------------------------------------------------------------------------
-# Disjuntor (WO-001 T8)
+# Breaker (WO-001 T8)
 # ---------------------------------------------------------------------------
 
-# Resultados que não são uma tentativa de processar o arquivo (não entram na taxa).
+# Results that are not an attempt to process the file (not in the rate).
 _NOT_ATTEMPTED = frozenset({"dry_run", "audit_recorded", "not_applicable"})
 
 
 @dataclass(frozen=True)
 class BreakerLimits:
     """
-    Quando parar um lote em que tudo está falhando.
+    When to stop a batch in which all the files fail.
 
-    Para depois de `max_consecutive_errors` erros seguidos, ou quando os erros
-    chegam a `max_error_ratio` dos arquivos tentados (com pelo menos
-    `min_errors` erros). Pulados, simulados e auditados não contam como tentados.
+    Stop after `max_consecutive_errors` errors in sequence, or when the errors are `max_error_ratio`
+    of the attempted files (with `min_errors` errors or more). Skipped, simulated, and audited files
+    do not count as attempts.
     """
 
     max_consecutive_errors: int = 10
@@ -303,20 +304,20 @@ def _attempted(status: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Andamento
+# Progress
 # ---------------------------------------------------------------------------
 
 
 class ProgressTracker:
     """
-    Andamento de um step que processa uma lista de arquivos.
+    Progress of a step that processes a list of files.
 
-    Thread-safe. `start()` marca um arquivo como em processamento; `finish()`
-    conta o resultado. `tick()` pode ser chamado a qualquer momento (ex.: a
-    cada 0.5 s enquanto um arquivo longo roda) para atualizar tempo e ETA.
+    Thread-safe. `start()` marks a file as in progress; `finish()` counts the result. You can call
+    `tick()` at any moment (example: each 0.5 s while a long file runs) to update the time and the
+    ETA.
     """
 
-    def __init__(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
+    def __init__(  # noqa: PLR0913 — named options; an object of options would not be clearer
         self,
         step: str,
         total: int,
@@ -339,30 +340,30 @@ class ProgressTracker:
         self._started = time.monotonic()
         self._done = 0
         self._counts: dict[str, int] = {}
-        self._current: dict[str, float] = {}  # nome → início
-        self._last_sink = float("-inf")  # o primeiro aviso sai na hora
+        self._current: dict[str, float] = {}  # name → start
+        self._last_sink = float("-inf")  # the first message goes at once
         self._last_log = self._started
         self._last_log_decile = 0
         self._breaker = breaker
         self._attempted = 0
         self._errors = 0
         self._consecutive = 0
-        # Motivo do disparo do disjuntor (None enquanto o lote segue).
+        # Reason why the breaker stopped the batch (None while the batch continues).
         self.tripped: str | None = None
 
-    # ── eventos ────────────────────────────────────────────────────────────
+    # ── events ────────────────────────────────────────────────────────────
 
     def start(self, name: str) -> None:
-        """Um arquivo começou a ser processado (chamar de novo não muda o início)."""
+        """The work on a file started (a second call does not change the start)."""
         with self._lock:
             self._current.setdefault(name, time.monotonic())
 
     def finish(self, name: str, status: str) -> None:
         """
-        Um arquivo terminou com `status`.
+        A file ended with `status`.
 
-        O painel recebe o arquivo antes de o disjuntor ser avaliado: quem fez o
-        disjuntor disparar aparece no andamento.
+        The panel gets the file before the breaker is evaluated: the file that stopped the batch is
+        in the progress.
         """
         with self._lock:
             self._current.pop(name, None)
@@ -378,7 +379,7 @@ class ProgressTracker:
         self.tick(force=self._done >= self.total)
         reason = self._check_breaker(name)
         if reason is not None:
-            self.tick(force=True)  # avisa o painel do disparo
+            self.tick(force=True)  # tells the panel about the stop
 
     def _check_breaker(self, name: str) -> str | None:
         b = self._breaker
@@ -389,7 +390,9 @@ class ProgressTracker:
                 return None
             reason = None
             if self._consecutive >= b.max_consecutive_errors:
-                reason = f"{self._consecutive} erros seguidos (limite {b.max_consecutive_errors})"
+                reason = (
+                    f"{self._consecutive} errors in sequence (limit {b.max_consecutive_errors})"
+                )
             elif (
                 self._errors >= b.min_errors
                 and self._attempted
@@ -397,42 +400,43 @@ class ProgressTracker:
             ):
                 pct = self._errors * 100 / self._attempted
                 reason = (
-                    f"{self._errors} erros em {self._attempted} arquivos tentados "
-                    f"({pct:.0f}%, limite {b.max_error_ratio * 100:.0f}%)"
+                    f"{self._errors} errors in {self._attempted} files tried ({pct:.0f}%, "
+                    f"limit {b.max_error_ratio * 100:.0f}%)"
                 )
             if reason is not None:
-                self.tripped = f"{reason}; último: {PurePath(name).name}"
+                self.tripped = f"{reason}; the last one: {PurePath(name).name}"
             return self.tripped
 
     @property
     def attempted(self) -> int:
-        """Arquivos tentados até agora (pulados, simulados e auditados não contam)."""
+        """Attempted files until now (skipped, simulated, and audited ones do not count)."""
         with self._lock:
             return self._attempted
 
     @property
     def errors(self) -> int:
-        """Arquivos com erro até agora."""
+        """Files with an error until now."""
         with self._lock:
             return self._errors
 
     def stop(self, reason: str) -> None:
-        """Para o lote por um motivo que não é erro de arquivo (ex.: sem espaço). A 1ª razão vale."""
+        """Stop the batch for a reason that is not an error of a file (example: no space). The 1st
+        one is kept."""
         with self._lock:
             if self.tripped is None:
                 self.tripped = reason
 
     def close(self) -> None:
         """
-        Fim do lote: o painel recebe as contagens finais, mesmo dentro do intervalo.
+        End of the batch: the panel gets the final counts, also in the interval.
 
-        Sem isto, o arquivo que termina depois de um Cancelar (ou de um disparo) some do
-        último andamento: `finish()` só força o aviso quando todos terminaram.
+        Without this, a file that ends after a Cancel (or after a stop) is not in the last progress:
+        `finish()` sends the message immediately only when all ended.
         """
         self.tick(force=True)
 
     def tick(self, force: bool = False) -> None:
-        """Avisa o painel e escreve no log, se já passou tempo suficiente."""
+        """Tell the panel and write to the log, if sufficient time passed."""
         now = time.monotonic()
         snap: dict[str, Any] | None = None
         log_line: str | None = None
@@ -443,8 +447,8 @@ class ProgressTracker:
             if self._logger is not None and self.total and self._done < self.total:
                 decile = self._done * 10 // self.total
                 since_last = now - self._last_log
-                # A cada 10% (sem repetir em menos de 10 s) ou a cada minuto.
-                # Execuções curtas não ganham linhas de andamento.
+                # At each 10% (not again in less than 10 s) or each minute.
+                # Short runs get no progress lines.
                 if (decile > self._last_log_decile and since_last >= MIN_LOG_GAP_S) or (
                     since_last >= self._log_interval
                 ):
@@ -452,16 +456,16 @@ class ProgressTracker:
                     self._last_log = now
                     log_line = self._log_line_locked(now)
         if snap is not None and self._sink is not None:
-            # O painel nunca derruba o step.
+            # The panel never stops the step.
             with contextlib.suppress(Exception):
                 self._sink(snap)
         if log_line is not None and self._logger is not None:
             self._logger.info(log_line)
 
-    # ── leitura ────────────────────────────────────────────────────────────
+    # ── read ────────────────────────────────────────────────────────────
 
     def snapshot(self) -> dict[str, Any]:
-        """Estado atual (o mesmo dicionário enviado ao painel)."""
+        """Current state (the same dictionary that goes to the panel)."""
         with self._lock:
             return self._snapshot_locked(time.monotonic())
 
@@ -488,7 +492,7 @@ class ProgressTracker:
 
     def _log_line_locked(self, now: float) -> str:
         pct = self._done * 100 // self.total if self.total else 100
-        parts = [f"Andamento: {self._done}/{self.total} ({pct}%)"]
+        parts = [f"Progress: {self._done}/{self.total} ({pct}%)"]
         counts = ", ".join(
             f"{v} {stat_label(k, self._labels)}" for k, v in sorted(self._counts.items())
         )
@@ -496,8 +500,8 @@ class ProgressTracker:
             parts.append(counts)
         eta = self._eta_locked(now)
         if eta is not None:
-            parts.append(f"faltam cerca de {human_duration(eta)}")
+            parts.append(f"approximately {human_duration(eta)} to go")
         if self._current:
             names = sorted(self._current.items(), key=lambda kv: kv[1])[:MAX_CURRENT]
-            parts.append("agora: " + ", ".join(PurePath(n).name for n, _ in names))
+            parts.append("now: " + ", ".join(PurePath(n).name for n, _ in names))
         return " · ".join(parts)

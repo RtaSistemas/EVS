@@ -19,7 +19,7 @@ flowchart LR
 
 ## Make the catalog
 
-In the Control Center, open **Catálogo e DATs**. Click **Importar DAT…**, then **Varrer uma pasta…**. In the terminal:
+In the Control Center, open **Catalog and DATs**. Click **Import a DAT…**, then **Scan a folder…**. In the terminal:
 
 1. Import your DAT files. Do this again when a DAT changes.
 
@@ -86,12 +86,12 @@ The second scan is fast, because it reads only the files that changed. It remove
 
 | Column | Meaning |
 |---|---|
-| Arquivos | Number of files |
-| Unidades | Each file inside a ZIP or 7z, and each loose file |
+| Files | Number of files |
+| Units | Each file inside a ZIP or 7z, and each loose file |
 | Identif. | Units that a DAT knows |
-| Não identif. | Units that no DAT knows: hacks, homebrew, or a DAT that you did not import |
-| Só rápido | Files that have only the quick fingerprint |
-| Erros | Files that the scan could not read |
+| Not identif. | Units that no DAT knows: hacks, homebrew, or a DAT that you did not import |
+| Quick only | Files that have only the quick fingerprint |
+| Errors | Files that the scan could not read |
 
 ## Read the comparison
 
@@ -99,10 +99,10 @@ Scan the two devices again first, if their files changed.
 
 | List | Meaning |
 |---|---|
-| Falta em … | Games that only the other device has, and the space that they need |
-| Iguais, com outro nome ou pasta | The same content. You do not need to copy it. |
-| Mesmo nome, mas outro formato ou versão | For example, `Game.iso` on one device and `Game.chd` on the other |
-| Mesmo nome, mas não deu para comparar | A file had an error, or its fingerprint is missing. Scan the two devices with `--rescan`. |
+| Missing on … | Games that only the other device has, and the space that they need |
+| The same, with a different name or folder | The same content. You do not need to copy it. |
+| The same name, but a different format or version | For example, `Game.iso` on one device and `Game.chd` on the other |
+| The same name, but it was not possible to compare | A file had an error, or its fingerprint is missing. Scan the two devices with `--rescan`. |
 
 A `.cue` or `.gdi` counts as one game with its tracks. The screen shows 20 games of each list. `--csv FILE` writes all of them.
 

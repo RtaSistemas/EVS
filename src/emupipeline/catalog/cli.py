@@ -1,16 +1,15 @@
 """
-Comando `emupipeline catalog`.
+Command `emupipeline catalog`.
 
     emupipeline catalog init
-    emupipeline catalog import-dat ARQUIVO.dat [...] [--system SIS]
-    emupipeline catalog scan PASTA --device NOME [--system SIS] [--full] [--dry-run]
+    emupipeline catalog import-dat FILE.dat [...] [--system SYS]
+    emupipeline catalog scan FOLDER --device NAME [--system SYS] [--full] [--dry-run]
     emupipeline catalog devices
-    emupipeline catalog status [--device NOME]
-    emupipeline catalog diff DISPOSITIVO OUTRO [--system SIS] [--csv ARQUIVO]
+    emupipeline catalog status [--device NAME]
+    emupipeline catalog diff DEVICE OTHER [--system SYS] [--csv FILE]
 
-O catálogo fica em `paths.catalog_db` da configuração, ou em
-`<base_dir>/output/catalog.db`. Use `--db` para outro arquivo.
-Sem configuração, `--db` é obrigatório.
+The catalog is in `paths.catalog_db` of the configuration, or in `<base_dir>/output/catalog.db`.
+Use `--db` for a different file. Without a configuration, `--db` is mandatory.
 """
 
 from __future__ import annotations
@@ -45,11 +44,11 @@ class _Settings:
 
 def _settings(db_arg: str | None) -> _Settings:
     """
-    Lê a configuração, se houver. Sem ela, usa os padrões.
+    Read the configuration, if there is one. Without it, use the defaults.
 
     Raises:
-        CatalogError: a configuração existe mas é inválida (ou EMUPIPELINE_CONFIG
-            aponta para um arquivo que não existe); não vale ignorar em silêncio.
+        CatalogError: the configuration exists but is incorrect (or EMUPIPELINE_CONFIG points to a
+            file that does not exist); it is not ignored without a message.
     """
     from emupipeline.catalog.db import CatalogError
     from emupipeline.core.config import NotConfigured, get_config
@@ -61,7 +60,7 @@ def _settings(db_arg: str | None) -> _Settings:
     except NotConfigured:
         return settings
     except ConfigError as exc:
-        raise CatalogError(f"Configuração inválida.{exc.code}") from None
+        raise CatalogError(f"The configuration is not valid.{exc.code}") from None
     except FileNotFoundError as exc:
         raise CatalogError(str(exc)) from None
     if settings.db is None:
@@ -80,7 +79,7 @@ def _settings(db_arg: str | None) -> _Settings:
 
 
 def _with_exceptions(defaults: frozenset[str], extra: list[str]) -> frozenset[str]:
-    """A lista padrão com as entradas do usuário; `!nome` tira um nome da lista."""
+    """The default list with the entries of the user; `!name` removes a name from the list."""
     names = [e.lower() for e in extra]
     kept = {n[1:] for n in names if n.startswith("!")}
     return (defaults | {n for n in names if not n.startswith("!")}) - kept
@@ -88,7 +87,7 @@ def _with_exceptions(defaults: frozenset[str], extra: list[str]) -> frozenset[st
 
 def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = None) -> str:
     right = right or set()
-    # Nome que não é UTF-8 sai escapado (\\xe9) antes de medir: a coluna fica alinhada.
+    # A name that is not UTF-8 is escaped (\\xe9) before the measure: the column stays aligned.
     cells = [[printable(str(c)) for c in row] for row in rows]
     widths = [
         max(len(h), *(len(r[i]) for r in cells)) if cells else len(h) for i, h in enumerate(headers)
@@ -106,7 +105,7 @@ def _table(headers: list[str], rows: list[list[Any]], right: set[int] | None = N
 
 
 # ---------------------------------------------------------------------------
-# Subcomandos
+# Subcommands
 # ---------------------------------------------------------------------------
 
 
@@ -114,15 +113,16 @@ def _open(settings: _Settings, *, create: bool = True) -> Any:
     from emupipeline.catalog.db import CatalogError, connect
 
     if settings.db is None:
-        # CatalogError: main() mostra a mensagem e sai com 2 (como os outros "nada configurado").
-        raise CatalogError("Nada configurado. Informe o arquivo do catálogo com --db.")
+        # CatalogError: main() shows the message and ends with 2 (as the others that are "not
+        # configured").
+        raise CatalogError("Nothing is configured. Give the catalog file with --db.")
     return connect(settings.db, create=create)
 
 
 def cmd_init(args: argparse.Namespace, settings: _Settings) -> int:
     conn = _open(settings)
     conn.close()
-    print(printable(f"Catálogo pronto: {settings.db}"))
+    print(printable(f"The catalog is ready: {settings.db}"))
     return 0
 
 
@@ -141,13 +141,12 @@ def cmd_import_dat(args: argparse.Namespace, settings: _Settings) -> int:
             failed += 1
             continue
         label = {
-            "imported": "importado",
-            "replaced": "substituiu a versão anterior",
-            "unchanged": "já importado, sem mudança",
+            "imported": "imported",
+            "replaced": "replaced the version before it",
+            "unchanged": "already imported, no change",
         }[result.status]
         print(
-            f"✓ {result.name} {result.version}: {result.games} jogos, "
-            f"{result.roms} arquivos ({label})"
+            f"✓ {result.name} {result.version}: {result.games} games, {result.roms} files ({label})"
         )
     conn.close()
     return 1 if failed else 0
@@ -157,34 +156,34 @@ _LINKS_SHOWN = 10
 
 
 def _counts(counter: Counter[str]) -> str:
-    """'.png 12, .txt 3', do mais comum para o menos."""
+    """'.png 12, .txt 3', from the most frequent to the least."""
     return ", ".join(f"{name} {n}" for name, n in counter.most_common())
 
 
 def _print_scan(report: ScanReport, elapsed: float) -> None:
-    title = "SIMULAÇÃO (nada foi gravado)" if report.dry_run else f"Varredura: {report.status}"
+    title = "SIMULATION (nothing was written)" if report.dry_run else f"Scan: {report.status}"
     print(f"\n{title}")
-    print(printable(f"  Dispositivo : {report.device}"))
-    print(printable(f"  Pasta       : {report.root}"))
+    print(printable(f"  Device      : {report.device}"))
+    print(printable(f"  Folder      : {report.root}"))
     if report.volume_key:
         print(printable(f"  Volume      : {report.volume_key}"))
     by = f" ({_counts(report.ignored_by)})" if report.ignored else ""
     print(
-        f"  Arquivos    : {report.seen} ({human_size(report.total_bytes)})"
-        f"  ignorados: {report.ignored}{by}"
+        f"  Files       : {report.seen} ({human_size(report.total_bytes)})  ignored: "
+        f"{report.ignored}{by}"
     )
     if not report.dry_run:
         print(
-            f"  Novos {report.new} · alterados {report.changed} · sem mudança "
-            f"{report.unchanged} · removidos {report.removed}"
-            + (f" · relidos por erro {report.retried}" if report.retried else "")
+            f"  New {report.new} · changed {report.changed} · no change {report.unchanged} · "
+            f"removed {report.removed}"
+            + (f" · read again after an error {report.retried}" if report.retried else "")
         )
-        print(f"  Lidos       : {human_size(report.hashed_bytes)} em {elapsed:.1f}s")
+        print(f"  Read        : {human_size(report.hashed_bytes)} in {elapsed:.1f}s")
     if report.by_system:
         print()
         print(
             _table(
-                ["Sistema", "Arquivos"],
+                ["System", "Files"],
                 [[s, n] for s, n in sorted(report.by_system.items())],
                 right={1},
             )
@@ -192,20 +191,20 @@ def _print_scan(report: ScanReport, elapsed: float) -> None:
 
 
 def _print_left_out(report: ScanReport) -> None:
-    """O que a varredura não leu, e por quê."""
+    """What the scan did not read, and why."""
     if report.skipped_dirs:
-        print(f"\n  Pastas puladas: {_counts(report.skipped_dirs)}")
+        print(f"\n  Skipped folders: {_counts(report.skipped_dirs)}")
         name = next((d for d in report.skipped_dirs if not d.startswith(".")), None)
         if name:
-            print(f'    Tem jogos numa delas? Ponha "!{name.lower()}" em catalog.ignore_dirs.')
+            print(f'    Does one of them have games? Put "!{name.lower()}" in catalog.ignore_dirs.')
     if report.unfollowed:
-        print(f"\n  {len(report.unfollowed)} link(s) não seguido(s):")
+        print(f"\n  {len(report.unfollowed)} link(s) not followed:")
         for rel, why in report.unfollowed[:_LINKS_SHOWN]:
             print(printable(f"    - {rel}: {why}"))
         if len(report.unfollowed) > _LINKS_SHOWN:
-            print(f"    … e mais {len(report.unfollowed) - _LINKS_SHOWN}")
+            print(f"    … and {len(report.unfollowed) - _LINKS_SHOWN} more")
     if report.errors:
-        print(f"\n  {report.errors} problema(s). Primeiros:")
+        print(f"\n  {report.errors} problem(s). The first ones:")
         for msg in report.error_samples[:10]:
             print(printable(f"    - {msg}"))
 
@@ -253,11 +252,11 @@ def cmd_devices(args: argparse.Namespace, settings: _Settings) -> int:
     rows = volumes(conn)
     conn.close()
     if not rows:
-        print("Nenhum dispositivo varrido ainda. Use: emupipeline catalog scan PASTA --device NOME")
+        print("No device is scanned yet. Use: emupipeline catalog scan FOLDER --device NAME")
         return 0
     print(
         _table(
-            ["Dispositivo", "Pasta", "Rótulo", "Arquivos", "Tamanho", "Última varredura"],
+            ["Device", "Folder", "Label", "Files", "Size", "Last scan"],
             [
                 [
                     r.device,
@@ -289,22 +288,24 @@ def cmd_status(args: argparse.Namespace, settings: _Settings) -> int:
     conn.close()
 
     if dat_rows:
-        print("DATs importados")
+        print("Imported DATs")
         print(
             _table(
-                ["Nome", "Versão", "Jogos", "Arquivos"],
+                ["Name", "Version", "Games", "Files"],
                 [[d.name, d.version or "—", d.games, d.roms] for d in dat_rows],
                 right={2, 3},
             )
         )
     else:
         print(
-            "Nenhum DAT importado. Sem DAT, nada é identificado: "
-            "emupipeline catalog import-dat ARQUIVO.dat"
+            "No DAT is imported. Without a DAT, nothing is identified: emupipeline catalog "
+            "import-dat FILE.dat"
         )
     print()
     if not summary:
-        print("Nenhum arquivo no catálogo" + (f" para {args.device}." if args.device else "."))
+        print(
+            "There are no files in the catalog" + (f" for {args.device}." if args.device else ".")
+        )
         return 0
     rows = []
     for s in summary:
@@ -326,24 +327,24 @@ def cmd_status(args: argparse.Namespace, settings: _Settings) -> int:
     print(
         _table(
             [
-                "Dispositivo",
-                "Sistema",
-                "Arquivos",
-                "Tamanho",
-                "Unidades",
+                "Device",
+                "System",
+                "Files",
+                "Size",
+                "Units",
                 "Identif.",
-                "Não identif.",
+                "Not identif.",
                 "%",
-                "Só rápido",
-                "Erros",
+                "Quick only",
+                "Errors",
             ],
             rows,
             right={2, 3, 4, 5, 6, 7, 8, 9},
         )
     )
     print(
-        "\nUnidade: arquivo dentro de zip/7z, ou arquivo solto. "
-        "'Só rápido': arquivos grandes com impressão digital rápida (use --full para hash completo)."
+        "\nUnit: a file in a zip/7z, or a loose file. 'Quick only': large files with a quick "
+        "fingerprint (use --full for the full hash)."
     )
     return 0
 
@@ -359,28 +360,28 @@ def cmd_diff(args: argparse.Namespace, settings: _Settings) -> int:
 
     for device in diff.incomplete:
         print(
-            f"⚠ A última varredura de {device} não terminou: o que falta pode só não ter "
-            "sido lido. Varra de novo antes de copiar."
+            f"⚠ The last scan of {device} is not complete. A missing game is possibly only "
+            "not read. Scan again before you copy."
         )
-    print(f"Iguais nos dois: {sum(diff.same.values())} jogo(s)")
+    print(f"The same on the two: {sum(diff.same.values())} game(s)")
     if not (diff.only_left or diff.only_right):
-        print("Nada falta em nenhum dos dois.")
+        print("Nothing is missing on the two devices.")
     _print_missing(diff.right, diff.only_left)
     _print_missing(diff.left, diff.only_right)
-    _print_pairs("Iguais, com outro nome ou pasta", "=", diff.moved)
-    _print_pairs("Mesmo nome, mas outro formato ou versão", "≠", diff.versions)
-    _print_pairs("Mesmo nome, mas não deu para comparar", "?", diff.unknown)
+    _print_pairs("The same, with a different name or folder", "=", diff.moved)
+    _print_pairs("The same name, but a different format or version", "≠", diff.versions)
+    _print_pairs("The same name, but it was not possible to compare", "?", diff.unknown)
     if diff.unknown:
         print(
-            "  Um dos dois não foi lido por inteiro (veja os erros da varredura) ou foi lido de "
-            "outro jeito. Varra os dois de novo com --rescan."
+            "  One of the two was not read fully (see the errors of the scan), or was read "
+            "in a different way. Scan the two again with --rescan."
         )
     if args.csv:
         return _write_diff_csv(Path(args.csv).expanduser(), diff)
     return 0
 
 
-_SHOWN = 20  # itens por lista na tela; o --csv tem todos
+_SHOWN = 20  # items for each list on the screen; --csv has all of them
 
 
 def _print_list(title: str, lines: list[str]) -> None:
@@ -390,123 +391,125 @@ def _print_list(title: str, lines: list[str]) -> None:
     for line in lines[:_SHOWN]:
         print(printable(f"  {line}"))
     if len(lines) > _SHOWN:
-        print(f"  … e mais {len(lines) - _SHOWN} (use --csv ARQUIVO para a lista inteira)")
+        print(f"  … and {len(lines) - _SHOWN} more (use --csv FILE for the full list)")
 
 
 def _print_missing(device: str, games: list[Game]) -> None:
     total = human_size(sum(g.bytes for g in games))
     _print_list(
-        f"Falta em {device}: {len(games)} jogo(s), {total}",
+        f"Missing on {device}: {len(games)} game(s), {total}",
         [f"{g.relpath}  ({human_size(g.bytes)})" for g in games],
     )
 
 
 def _print_pairs(title: str, sign: str, pairs: list[tuple[Game, Game]]) -> None:
     _print_list(
-        f"{title}: {len(pairs)} jogo(s)",
+        f"{title}: {len(pairs)} game(s)",
         [f"{a.relpath}  {sign}  {b.relpath}" for a, b in pairs],
     )
 
 
 def _write_diff_csv(target: Path, diff: DeviceDiff) -> int:
-    """A lista inteira em CSV; nunca escreve por cima de um arquivo que existe."""
+    """The full list as CSV; it never writes over a file that exists."""
     rows: list[tuple[str, str, str, str, int]] = []
-    rows += [(f"falta em {diff.right}", g.system, g.relpath, "", g.bytes) for g in diff.only_left]
-    rows += [(f"falta em {diff.left}", g.system, "", g.relpath, g.bytes) for g in diff.only_right]
+    rows += [(f"missing on {diff.right}", g.system, g.relpath, "", g.bytes) for g in diff.only_left]
+    rows += [(f"missing on {diff.left}", g.system, "", g.relpath, g.bytes) for g in diff.only_right]
     for status, pairs in (
-        ("outro nome ou pasta", diff.moved),
-        ("outro formato ou versao", diff.versions),
-        ("nao deu para comparar", diff.unknown),
+        ("different name or folder", diff.moved),
+        ("different format or version", diff.versions),
+        ("not possible to compare", diff.unknown),
     ):
         rows += [(status, a.system, a.relpath, b.relpath, a.bytes) for a, b in pairs]
     try:
         with target.open("x", encoding="utf-8", errors="surrogateescape", newline="") as fh:
             writer = csv.writer(fh)
-            writer.writerow(["situacao", "sistema", diff.left, diff.right, "bytes"])
+            writer.writerow(["status", "system", diff.left, diff.right, "bytes"])
             writer.writerows(rows)
     except FileExistsError:
-        print(printable(f"✗ {target} já existe; escolha outro nome."), file=sys.stderr)
+        print(printable(f"✗ {target} exists; select a different name."), file=sys.stderr)
         return 2
     except OSError as exc:
-        print(printable(f"✗ Não foi possível gravar {target}: {exc}"), file=sys.stderr)
+        print(printable(f"✗ Cannot write {target}: {exc}"), file=sys.stderr)
         return 2
-    print(printable(f"\nLista inteira: {target}"))
+    print(printable(f"\nFull list: {target}"))
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Entrada
+# Input
 # ---------------------------------------------------------------------------
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Parser do comando `emupipeline catalog`."""
+    """Parser of the command `emupipeline catalog`."""
     parser = argparse.ArgumentParser(
         prog="emupipeline catalog",
-        description="Catálogo de ROMs entre dispositivos (PC, Steam Deck, portáteis, HDs).",
+        description="Catalog of the ROMs on all your devices (PC, handhelds, disks).",
     )
-    parser.add_argument("--db", metavar="ARQUIVO", help="Arquivo do catálogo (catalog.db)")
-    sub = parser.add_subparsers(dest="command", required=True, metavar="COMANDO")
+    parser.add_argument("--db", metavar="FILE", help="The catalog file (catalog.db)")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
-    p = sub.add_parser("init", help="Cria o arquivo do catálogo")
+    p = sub.add_parser("init", help="Make the catalog file")
     p.set_defaults(func=cmd_init)
 
-    p = sub.add_parser("import-dat", help="Importa DATs (No-Intro, Redump, MAME, FBNeo)")
-    p.add_argument("files", nargs="+", metavar="ARQUIVO")
-    p.add_argument("--system", help="Sistema deste DAT (opcional)")
+    p = sub.add_parser("import-dat", help="Import DATs (No-Intro, Redump, MAME, FBNeo)")
+    p.add_argument("files", nargs="+", metavar="FILE")
+    p.add_argument("--system", help="The system of this DAT (optional)")
     p.set_defaults(func=cmd_import_dat)
 
-    p = sub.add_parser("scan", help="Varre uma pasta de ROMs de um dispositivo")
-    p.add_argument("path", metavar="PASTA")
-    p.add_argument("--device", required=True, help="Nome do dispositivo: pc, steamdeck, hd-1…")
-    p.add_argument("--system", help="Todos os arquivos são deste sistema (pasta de um sistema só)")
+    p = sub.add_parser("scan", help="Scan a folder of ROMs of a device")
+    p.add_argument("path", metavar="FOLDER")
+    p.add_argument("--device", required=True, help="Name of the device: pc, steamdeck, hd-1…")
     p.add_argument(
-        "--full", action="store_true", help="Hash completo também de arquivos grandes (lento)"
+        "--system", help=("All the files are of this system (a folder of one system only)")
     )
+    p.add_argument("--full", action="store_true", help="Full hash also for large files (slow)")
     p.add_argument(
-        "--rescan", action="store_true", help="Relê todos os arquivos, mesmo os sem mudança"
+        "--rescan",
+        action="store_true",
+        help=("Read all the files again, also those with no change"),
     )
     p.add_argument(
         "--threads",
         type=int,
         default=1,
-        help="Arquivos lidos ao mesmo tempo (padrão 1; use 4+ em SSD)",
+        help="Files to read at the same time (default 1; use 4 or more on an SSD)",
     )
     p.add_argument(
         "--no-detect-root",
         action="store_true",
-        help="Não procura Emulation/roms ou roms dentro da pasta",
+        help="Do not look for Emulation/roms or roms in the folder",
     )
     p.add_argument(
         "--dry-run",
         action="store_true",
-        help="Só conta os arquivos. Não lê conteúdo, não grava nada",
+        help="Only count the files. Do not read them and write nothing",
     )
     p.set_defaults(func=cmd_scan)
 
-    p = sub.add_parser("devices", help="Lista dispositivos e volumes varridos")
+    p = sub.add_parser("devices", help="List the devices and the scanned volumes")
     p.set_defaults(func=cmd_devices)
 
-    p = sub.add_parser("status", help="Resumo por dispositivo e sistema")
-    p.add_argument("--device", help="Só este dispositivo")
+    p = sub.add_parser("status", help="Summary for each device and system")
+    p.add_argument("--device", help="Only this device")
     p.set_defaults(func=cmd_status)
 
-    p = sub.add_parser("diff", help="Compara dois dispositivos: o que falta em cada um")
-    p.add_argument("left", metavar="DISPOSITIVO")
-    p.add_argument("right", metavar="OUTRO")
-    p.add_argument("--system", help="Só este sistema (ex.: snes)")
-    p.add_argument("--csv", metavar="ARQUIVO", help="Grava a lista inteira num arquivo novo")
+    p = sub.add_parser("diff", help="Compare two devices: what is missing on each one")
+    p.add_argument("left", metavar="DEVICE")
+    p.add_argument("right", metavar="OTHER")
+    p.add_argument("--system", help="Only this system (example: snes)")
+    p.add_argument("--csv", metavar="FILE", help="Write the full list to a new file")
     p.set_defaults(func=cmd_diff)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Executa `emupipeline catalog …`. Devolve o código de saída."""
+    """Run `emupipeline catalog …`. Return the exit code."""
     from emupipeline.catalog.db import CatalogError
 
     args = build_parser().parse_args(argv)
     if getattr(args, "threads", 1) < 1:
-        print("--threads deve ser 1 ou mais.", file=sys.stderr)
+        print("--threads must be 1 or more.", file=sys.stderr)
         return 2
     try:
         return int(args.func(args, _settings(args.db)))
@@ -514,5 +517,5 @@ def main(argv: list[str] | None = None) -> int:
         print(printable(f"✗ {exc}"), file=sys.stderr)
         return 2
     except KeyboardInterrupt:
-        print("\nInterrompido.", file=sys.stderr)
+        print("\nStopped.", file=sys.stderr)
         return 130

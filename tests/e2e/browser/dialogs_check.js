@@ -1,5 +1,5 @@
-// Diálogos pelo teclado e nomes acessíveis (rodada de qualidade 2).
-// Uso: node dialogs_check.js <url>
+// Dialogs with the keyboard, and accessible names (quality round 2).
+// Use: node dialogs_check.js <url>
 const { chromium } = require("playwright");
 
 (async () => {
@@ -16,7 +16,7 @@ const { chromium } = require("playwright");
   await page.waitForSelector(".step-list input");
   await page.waitForTimeout(800);
 
-  // Todo controle visível tem nome (texto, aria-label, title ou <label>); nenhum id repetido.
+  // Each visible control has a name (text, aria-label, title, or <label>); no id is there two times.
   out.unnamed = await page.evaluate(() => {
     const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
     const named = (e) => (e.getAttribute("aria-label") || e.getAttribute("title") || e.textContent || "").trim()
@@ -30,7 +30,7 @@ const { chromium } = require("playwright");
     return Object.keys(seen).filter((k) => seen[k] > 1);
   });
 
-  // Cada diálogo: o foco entra ao abrir, Esc fecha, o foco volta para quem abriu.
+  // Each dialog: it takes the focus when it opens, Esc closes it, and the focus goes back.
   for (const [opener, overlay, area] of [
     ["#btn-settings-open", "#settings-overlay", "run"],
     ["#btn-tools-open", "#tools-overlay", "system"],
@@ -49,30 +49,30 @@ const { chromium } = require("playwright");
     out.dialogs[opener] = r;
     if (!r.escCloses) await page.click(`${overlay} .modal-head .btn-ghost`);
   }
-  // Configurações: digitar num campo e apertar Tab leva ao próximo campo (o redesenho
-  // da tela não pode jogar o foco para o topo da página).
+  // Settings: type in a field and push Tab to go to the next field (when the screen
+  // is drawn again, the focus must not go to the top of the page).
   await page.click("#btn-settings-open");
-  await page.click('.nav-item:has-text("Pastas")');
+  await page.click('.nav-item:has-text("Folders")');
   const first = page.locator("#settings-body input.cfg-input").first();
   await first.click();
-  await first.fill("/tmp/qualquer");
+  await first.fill("/tmp/any");
   await page.keyboard.press("Tab");
   await page.waitForTimeout(100);
   out.tabStaysInSettings = await page.evaluate(() =>
     !!document.activeElement.closest("#settings-overlay") && document.activeElement.id !== "cfg-paths-dat_file");
-  page.once("dialog", (d) => d.accept());  // "descartar as mudanças?"
+  page.once("dialog", (d) => d.accept());  // "discard the changes?"
   await page.keyboard.press("Escape");
   await page.waitForSelector("#settings-overlay.hidden", { state: "attached" });
 
-  // A config muda depois que a página abriu (outra aba, terminal): a confirmação de
-  // "Executar" tem que avisar o que o step apaga AGORA, não o que apagava ao abrir.
+  // The config changes after the page is open (other tab, terminal): the confirmation of
+  // "Run" must tell what the step deletes NOW, not what it deleted when the page opened.
   await page.evaluate(async () => {
     const cur = await (await fetch("/api/settings")).json();
     const values = structuredClone(cur.values);
     values.compress = { ...(values.compress || {}), delete_original: true };
     const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ values, expected: cur.revision }) });
-    if (!r.ok) throw new Error(`gravar: ${r.status} ${await r.text()}`);
+    if (!r.ok) throw new Error(`save: ${r.status} ${await r.text()}`);
   });
   await page.click("#nav-run");
   await page.click("#btn-preset-none");

@@ -1,21 +1,21 @@
 """
-Identificação do conteúdo de um arquivo sem modificá-lo.
+Identification of the contents of a file, without a change to it.
 
-Cada tipo de arquivo tem o jeito mais barato de saber o que tem dentro:
+Each type of file has the quickest way to know its contents:
 
-| Tipo | Como | Custo |
+| Type | How | Cost |
 |---|---|---|
-| zip | diretório central: nome, tamanho e CRC32 de cada arquivo interno | só lê o índice |
-| 7z  | `7z l -slt`: nome, tamanho e CRC32 | só lê o índice (precisa do 7-Zip) |
-| CHD | cabeçalho: SHA1 do conteúdo (o mesmo que o DAT do MAME usa em <disk>) | 124 bytes |
-| cue, gdi | hash + lista dos arquivos que formam o jogo | lê um texto pequeno |
-| m3u | lista dos discos do jogo | lê um texto pequeno |
-| ROM crua | CRC32 + SHA1 do arquivo inteiro | lê o arquivo todo |
-| RVZ, CSO, WBFS… | impressão digital rápida (início + fim) | 2 MB |
+| zip | central directory: name, size, and CRC32 of each internal file | reads only the index |
+| 7z  | `7z l -slt`: name, size, and CRC32 | reads only the index (needs 7-Zip) |
+| CHD | header: SHA1 of the contents (the one that the DAT of MAME has in <disk>) | 124 bytes |
+| cue, gdi | hash + list of the files of the game | reads a small text |
+| m3u | list of the discs of the game | reads a small text |
+| raw ROM | CRC32 + SHA1 of the full file | reads the full file |
+| RVZ, CSO, WBFS… | quick fingerprint (start + end) | 2 MB |
 
-Arquivos grandes demais (acima de `full_hash_max_mb`) recebem só a impressão
-digital rápida, a menos que se peça hash completo. A impressão digital serve
-para achar o mesmo arquivo em dois lugares, mas não casa com um DAT.
+Files that are too large (above `full_hash_max_mb`) get only the quick fingerprint, unless the full
+hash is requested. The fingerprint finds the same file in two places, but it does not agree with a
+DAT.
 """
 
 from __future__ import annotations
@@ -35,10 +35,10 @@ if TYPE_CHECKING:
 QUICK_SPAN = 1024 * 1024
 
 ARCHIVE_EXTS = frozenset({".zip", ".7z"})
-INDEX_EXTS = frozenset({".cue", ".gdi"})  # aparecem nos DATs da Redump
-PLAYLIST_EXTS = frozenset({".m3u"})  # lista de discos; não aparece em DATs
+INDEX_EXTS = frozenset({".cue", ".gdi"})  # they are in the DATs of Redump
+PLAYLIST_EXTS = frozenset({".m3u"})  # list of discs; it is not in DATs
 CHD_EXTS = frozenset({".chd"})
-# Formatos comprimidos ou cifrados cujo hash não bate com o DAT original.
+# Compressed or encrypted formats: their hash does not agree with the original DAT.
 OPAQUE_EXTS = frozenset(
     {
         ".rvz",
@@ -62,7 +62,7 @@ OPAQUE_EXTS = frozenset(
     }
 )
 
-# Nunca são ROMs: imagens, vídeos, textos, saves, metadados de frontends.
+# Never ROMs: pictures, videos, texts, saves, metadata of frontends.
 DEFAULT_IGNORE_EXTS = frozenset(
     {
         ".png",
@@ -149,7 +149,7 @@ DEFAULT_IGNORE_DIRS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class Member:
-    """Um arquivo dentro de um zip ou 7z."""
+    """A file in a zip or 7z."""
 
     name: str
     size: int
@@ -159,26 +159,26 @@ class Member:
 
 @dataclass(slots=True)
 class FileReport:
-    """O que se descobriu sobre um arquivo."""
+    """What was found about a file."""
 
     kind: str  # archive | chd | index | playlist | opaque | raw
     crc32: str | None = None
     sha1: str | None = None
-    fingerprint: str | None = None  # impressão digital rápida (não casa com DAT)
+    fingerprint: str | None = None  # quick fingerprint (does not agree with a DAT)
     hash_quality: str = "none"  # full | header | quick | none
     hashed_bytes: int = 0
     members: list[Member] = field(default_factory=list)
-    refs: list[str] = field(default_factory=list)  # arquivos citados por cue/gdi/m3u
+    refs: list[str] = field(default_factory=list)  # files named by cue/gdi/m3u
     error: str | None = None
 
 
 def is_cartridge_image(name: str) -> bool:
-    """Cartucho do PICO-8: é um PNG, mas é o jogo."""
+    """PICO-8 cartridge: it is a PNG, but it is the game."""
     return name.lower().endswith(".p8.png")
 
 
 def kind_of(path: Path) -> str:
-    """Tipo do arquivo pela extensão."""
+    """Type of the file from its extension."""
     ext = path.suffix.lower()
     if ext in ARCHIVE_EXTS:
         return "archive"
@@ -193,13 +193,13 @@ def kind_of(path: Path) -> str:
     return "raw"
 
 
-def identify(path: Path, *, full_hash_max_bytes: int, force_full: bool = False) -> FileReport:  # noqa: PLR0911 — função longa já existente; dividir pede testes por ramo (pendente)
+def identify(path: Path, *, full_hash_max_bytes: int, force_full: bool = False) -> FileReport:  # noqa: PLR0911 — long function that existed; a split needs tests for each branch (pending)
     """
-    Identifica um arquivo. Nunca levanta exceção: erros vão em `FileReport.error`.
+    Identify a file. It never raises an exception: errors go to `FileReport.error`.
 
     Args:
-        full_hash_max_bytes: acima deste tamanho, usa a impressão digital rápida.
-        force_full: calcula o hash completo mesmo de arquivos grandes.
+        full_hash_max_bytes: above this size, use the quick fingerprint.
+        force_full: calculate the full hash also for large files.
     """
     kind = kind_of(path)
     try:
@@ -207,7 +207,7 @@ def identify(path: Path, *, full_hash_max_bytes: int, force_full: bool = False) 
             report = _read_zip(path) if path.suffix.lower() == ".zip" else _read_7z(path)
             if report.error is None:
                 return report
-            # Sem índice legível: identifica o arquivo como um todo.
+            # No readable index: identify the file as one unit.
             fallback = _hash_policy(path, full_hash_max_bytes, force_full)
             fallback.kind = "archive"
             fallback.error = report.error
@@ -228,7 +228,7 @@ def identify(path: Path, *, full_hash_max_bytes: int, force_full: bool = False) 
         report = _hash_policy(path, full_hash_max_bytes, force_full)
         report.kind = "raw"
         return report
-    except Exception as exc:  # noqa: BLE001 — contrato: nunca levanta; um zip com nome inválido derrubava a varredura inteira
+    except Exception as exc:  # noqa: BLE001 — contract: it never raises; a zip with an incorrect name stopped the full scan
         return FileReport(kind=kind, error=f"{type(exc).__name__}: {exc}")
 
 
@@ -238,12 +238,12 @@ def _hash_policy(path: Path, full_hash_max_bytes: int, force_full: bool) -> File
 
 
 # ---------------------------------------------------------------------------
-# Hash de arquivo
+# Hash of a file
 # ---------------------------------------------------------------------------
 
 
 def _hash_file(path: Path, *, quick: bool) -> FileReport:
-    """CRC32 + SHA1 do arquivo inteiro, ou impressão digital rápida."""
+    """CRC32 + SHA1 of the full file, or the quick fingerprint."""
     size = path.stat().st_size
     if quick and size > 2 * QUICK_SPAN:
         fingerprint, hashed = quick_fingerprint(path, span=QUICK_SPAN)
@@ -255,7 +255,7 @@ def _hash_file(path: Path, *, quick: bool) -> FileReport:
         )
 
     crc, sha1, read = crc32_sha1(path)
-    # A rápida também: noutro dispositivo o mesmo arquivo pode ter só ela (catalog diff).
+    # The quick one also: on a different device the same file can have only this one (catalog diff).
     both = size > 2 * QUICK_SPAN
     return FileReport(
         kind="raw",
@@ -268,7 +268,7 @@ def _hash_file(path: Path, *, quick: bool) -> FileReport:
 
 
 # ---------------------------------------------------------------------------
-# Contêineres
+# Containers
 # ---------------------------------------------------------------------------
 
 
@@ -281,12 +281,12 @@ def _read_zip(path: Path) -> FileReport:
                 if not info.is_dir()
             ]
     except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError) as exc:
-        return FileReport(kind="archive", error=f"zip ilegível: {exc}")
+        return FileReport(kind="archive", error=f"cannot read the zip: {exc}")
     return FileReport(kind="archive", members=members, hash_quality="header")
 
 
 def seven_zip_binary() -> str | None:
-    """Caminho do 7-Zip (7zz, 7z ou 7za), se instalado."""
+    """Path of 7-Zip (7zz, 7z, or 7za), if it is installed."""
     from emupipeline.tools.locate import binary_path
 
     return binary_path("7zz")
@@ -295,28 +295,28 @@ def seven_zip_binary() -> str | None:
 def _read_7z(path: Path) -> FileReport:
     binary = seven_zip_binary()
     if binary is None:
-        return FileReport(kind="archive", error="7-Zip não instalado (7z/7zz)")
+        return FileReport(kind="archive", error="7-Zip is not installed (7z/7zz)")
     try:
         result = run_program([binary, "l", "-slt", "-ba", str(path)], timeout=120)
     except subprocess.TimeoutExpired:
-        return FileReport(kind="archive", error="7z demorou demais para listar")
+        return FileReport(kind="archive", error="7z took too much time to list the files")
     if result.returncode != 0:
         tail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["?"]
-        return FileReport(kind="archive", error=f"7z falhou: {tail[0]}")
+        return FileReport(kind="archive", error=f"7z failed: {tail[0]}")
     return FileReport(
         kind="archive", members=parse_7z_listing(result.stdout), hash_quality="header"
     )
 
 
 def parse_7z_listing(text: str) -> list[Member]:
-    """Lê a saída de `7z l -slt -ba` (blocos `Chave = valor` separados por linha vazia)."""
+    """Read the output of `7z l -slt -ba` (blocks of `Key = value` with an empty line between them)."""
     members: list[Member] = []
     block: dict[str, str] = {}
 
     def flush() -> None:
         name = block.get("Path")
         is_dir = block.get("Folder") == "+" or block.get("Attributes", "").startswith("D")
-        is_archive_header = "Type" in block  # bloco que descreve o próprio .7z
+        is_archive_header = "Type" in block  # block that describes the .7z
         if name and not is_dir and not is_archive_header and block.get("Size", "").isdigit():
             crc = block.get("CRC", "").strip().lower()
             members.append(
@@ -335,8 +335,8 @@ def parse_7z_listing(text: str) -> list[Member]:
     return members
 
 
-# Posição do SHA1 "combinado" (dados + metadados) no cabeçalho de cada versão.
-# É o SHA1 que os DATs do MAME guardam em <disk sha1="…">.
+# Position of the "combined" SHA1 (data + metadata) in the header of each version.
+# It is the SHA1 that the DATs of MAME have in <disk sha1="…">.
 _CHD_SHA1_OFFSET = {3: 80, 4: 48, 5: 84}
 
 
@@ -344,28 +344,28 @@ def _read_chd(path: Path) -> FileReport:
     with path.open("rb") as fh:
         header = fh.read(124)
     if len(header) < 16 or header[:8] != b"MComprHD":
-        return FileReport(kind="chd", error="não é um CHD (cabeçalho inválido)")
+        return FileReport(kind="chd", error="not a CHD (the header is not valid)")
     length, version = struct.unpack(">II", header[8:16])
     offset = _CHD_SHA1_OFFSET.get(version)
     if offset is None or len(header) < offset + 20 or length < offset + 20:
-        return FileReport(kind="chd", error=f"versão de CHD não suportada: {version}")
+        return FileReport(kind="chd", error=f"this CHD version is not supported: {version}")
     digest = header[offset : offset + 20]
     sha1 = None if digest == b"\0" * 20 else digest.hex()
     return FileReport(kind="chd", sha1=sha1, hash_quality="header" if sha1 else "none")
 
 
 # ---------------------------------------------------------------------------
-# Jogos com vários arquivos
+# Games with more than one file
 # ---------------------------------------------------------------------------
 
 
 def read_index_refs(path: Path) -> list[str]:
     """
-    Arquivos citados por um .cue, .gdi ou .m3u, relativos à pasta do índice.
+    Files named by a .cue, .gdi, or .m3u, relative to the folder of the index.
 
-    Caminhos com barra invertida (Windows) são convertidos.
+    Paths with a backslash (Windows) are converted.
     """
-    # surrogateescape: nome de faixa em Latin-1 fica igual ao nome do arquivo no disco.
+    # surrogateescape: the name of a track in latin-1 is equal to the name of the file on the disk.
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
     ext = path.suffix.lower()
     refs: list[str] = []

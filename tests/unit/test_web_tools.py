@@ -1,4 +1,4 @@
-"""Testes dos endpoints de ferramentas do painel e de web/tools_jobs.py."""
+"""Tests of the tool endpoints of the panel and of web/tools_jobs.py."""
 
 from __future__ import annotations
 
@@ -11,15 +11,18 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-pytest.importorskip("fastapi", reason="extra [web] não instalado")
-pytest.importorskip("httpx", reason="httpx não instalado")
+pytest.importorskip("fastapi", reason="the extra [web] is not installed")
+pytest.importorskip("httpx", reason="httpx is not installed")
 
-from fastapi.testclient import TestClient  # noqa: E402 — importorskip antes do import
+from fastapi.testclient import TestClient  # noqa: E402 — importorskip before the import
 
-from emupipeline.tools.prefix import Prefix  # noqa: E402 — importorskip antes do import
-from emupipeline.web import tools_jobs as tj  # noqa: E402 — importorskip antes do import
-from emupipeline.web.runner import EventLog, JobManager  # noqa: E402 — importorskip antes do import
-from emupipeline.web.server import create_app  # noqa: E402 — importorskip antes do import
+from emupipeline.tools.prefix import Prefix  # noqa: E402 — importorskip before the import
+from emupipeline.web import tools_jobs as tj  # noqa: E402 — importorskip before the import
+from emupipeline.web.runner import (  # noqa: E402 — importorskip before the import
+    EventLog,
+    JobManager,
+)
+from emupipeline.web.server import create_app  # noqa: E402 — importorskip before the import
 
 
 def _proc(lines: list[str], code: int = 0) -> MagicMock:
@@ -35,8 +38,8 @@ def client(config_factory: Any) -> Any:
     config_factory()
     manager = JobManager()
     with TestClient(create_app(manager)) as c:
-        c.manager = manager  # type: ignore[attr-defined]  # — atributo extra no TestClient do teste
-        c.tool_jobs = c.app.state.tool_jobs  # type: ignore[attr-defined]  # — atributo extra no TestClient do teste
+        c.manager = manager  # type: ignore[attr-defined]  # — extra attribute on the TestClient of the test
+        c.tool_jobs = c.app.state.tool_jobs  # type: ignore[attr-defined]  # — extra attribute on the TestClient of the test
         yield c
     c.tool_jobs.wait(5)
 
@@ -64,7 +67,7 @@ class TestToolJobs:
         ):
             cmd, elevate = jobs.build_command("install", ["ffmpeg"], "system")
         assert elevate and cmd[0] == "/usr/bin/pkexec"
-        # O Python do root roda isolado: sem PYTHON*, sem a pasta atual, sem site do usuário.
+        # The Python of root runs isolated: no PYTHON*, no current folder, no site of the user.
         assert cmd[1:5] == [sys.executable, "-I", "-m", "emupipeline"]
 
     def test_system_prefix_without_pkexec_is_refused(self, tmp_path: Any) -> None:
@@ -80,7 +83,7 @@ class TestToolJobs:
             jobs.build_command("install", ["ffmpeg"], "system")
 
     def test_frozen_binary_runs_itself_without_dash_m(self, tmp_path: Any) -> None:
-        """No binário do PyInstaller, `<binário> -m emupipeline tools …` falhava."""
+        """In the PyInstaller binary, `<binary> -m emupipeline tools …` failed."""
         jobs = tj.ToolJobs(EventLog())
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
@@ -91,7 +94,7 @@ class TestToolJobs:
         assert cmd[:4] == [sys.executable, "tools", "install", "chdman"]
 
     def test_system_install_refused_when_the_user_can_change_the_code(self, tmp_path: Any) -> None:
-        """O pkexec rodaria como root um Python/pacote que este usuário pode alterar."""
+        """pkexec would run as root a Python/package that this user can change."""
         jobs = tj.ToolJobs(EventLog())
         locked = Prefix("system", tmp_path / "t", tmp_path / "b")
         with (
@@ -104,7 +107,7 @@ class TestToolJobs:
         ):
             jobs.build_command("install", ["ffmpeg"], "system")
         msg = str(refused.value)
-        assert str(tmp_path / "venv") in msg and '"Este usuário"' in msg
+        assert str(tmp_path / "venv") in msg and '"This user"' in msg
         assert "sudo emupipeline tools install ffmpeg --prefix system" in msg
 
     def test_user_install_does_not_look_at_the_code(self, tmp_path: Any) -> None:
@@ -130,7 +133,7 @@ class TestToolJobs:
         jobs = tj.ToolJobs(events)
         lines = [
             json.dumps({"type": "start", "tool": "chdman", "version": "1"}),
-            "linha solta",
+            "loose line",
             json.dumps({"type": "done", "tool": "chdman", "version": "1"}),
         ]
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
@@ -142,7 +145,7 @@ class TestToolJobs:
             jobs.wait(5)
         tool_events = [e["event"] for e in events.since(0) if e["type"] == "tool"]
         assert [e["type"] for e in tool_events] == ["start", "log", "done"]
-        assert tool_events[1]["msg"] == "linha solta"
+        assert tool_events[1]["msg"] == "loose line"
         assert jobs.last["status"] == "done"
 
     def test_pkexec_cancel_and_launch_failure(self, tmp_path: Any) -> None:
@@ -160,13 +163,13 @@ class TestToolJobs:
             jobs.start("install", ["ffmpeg"], "system")
             jobs.wait(5)
         msgs = [e["event"].get("msg", "") for e in events.since(0) if e["type"] == "tool"]
-        assert any("Senha cancelada" in m for m in msgs)
+        assert any("password was cancelled" in m for m in msgs)
         assert jobs.last["status"] == "failed"
 
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
-            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("no python")),
         ):
             jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
@@ -191,10 +194,10 @@ class TestToolJobs:
             jobs.wait(5)
         assert proc.terminated and jobs.last["status"] == "failed"
         msgs = [e["event"].get("msg", "") for e in events.since(0) if e["type"] == "tool"]
-        assert any(m.startswith("Parado:") for m in msgs)
+        assert any(m.startswith("Stopped:") for m in msgs)
 
     def test_cancel_a_stuck_install(self, tmp_path: Any) -> None:
-        """Janela de senha esquecida aberta não prende o painel: Cancelar encerra."""
+        """A password window that was left open does not block the panel: Cancel ends it."""
         from tests.unit.test_web_commands import _BlockingProc
 
         events = EventLog()
@@ -218,30 +221,30 @@ class TestToolJobs:
 
 class TestJobLifecycle:
     def test_running_is_published_before_the_job_can_end(self, tmp_path: Any) -> None:
-        """Uma falha rápida chegava antes do "running" e o painel ficava ocupado."""
+        """A quick failure arrived before the "running", and the panel stayed busy."""
         events = EventLog()
         jobs = tj.ToolJobs(events)
         publish = events.publish
 
         def main_thread_is_slow(kind: str, **data: Any) -> Any:
             if kind == "toolsjob" and data["job"]["status"] == "running":
-                jobs.wait(5)  # o agendador deixa a thread terminar primeiro
+                jobs.wait(5)  # the scheduler lets the thread end first
             return publish(kind, **data)
 
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
             patch.object(events, "publish", side_effect=main_thread_is_slow),
-            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("no python")),
         ):
             job = jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
         order = [e["job"]["status"] for e in events.since(0) if e["type"] == "toolsjob"]
         assert order == ["running", "failed"]
-        assert job["status"] == "running"  # a cópia publicada, não o job que a thread muda
+        assert job["status"] == "running"  # the published copy, not the job that the thread changes
 
     def test_cancel_before_the_process_exists_stops_it_once_it_starts(self, tmp_path: Any) -> None:
-        """Cancelar logo depois de iniciar (antes do Popen) não fazia nada."""
+        """A Cancel immediately after the start (before the Popen) did nothing."""
         import signal
 
         from tests.unit.test_web_commands import SlowLaunch
@@ -270,9 +273,9 @@ class TestJobLifecycle:
 
         def refuse(sig: int) -> None:
             launch.proc.stopped.set()
-            raise PermissionError("processo de root")
+            raise PermissionError("process of root")
 
-        launch.proc.send_signal = refuse  # type: ignore[method-assign]  # — processo de root
+        launch.proc.send_signal = refuse  # type: ignore[method-assign]  # — process of root
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
@@ -290,7 +293,7 @@ class TestJobLifecycle:
         free = Prefix("user", tmp_path / "t", tmp_path / "b")
         with (
             patch.object(tj, "resolve_prefix", return_value=free),
-            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("sem python")),
+            patch("emupipeline.core.exec.subprocess.Popen", side_effect=OSError("no python")),
         ):
             jobs.start("install", ["chdman"], "user")
             jobs.wait(5)
@@ -338,7 +341,7 @@ class TestEndpoints:
 
     def test_doctor(self, client: Any) -> None:
         items = client.get("/api/tools/doctor").json()["items"]
-        assert any(i["item"] == "Sistema" for i in items)
+        assert any(i["item"] == "System" for i in items)
 
     def test_steps_report_missing_tools(self, client: Any) -> None:
         with (
@@ -347,9 +350,9 @@ class TestEndpoints:
         ):
             steps = {s["id"]: s for s in client.get("/api/steps").json()["steps"]}
         assert [t["id"] for t in steps["optimize_videos"]["missing_tools"]] == ["ffmpeg"]
-        assert steps["rom_manager"]["missing_tools"] == []  # enable_igir = false no teste
+        assert steps["rom_manager"]["missing_tools"] == []  # enable_igir = false in the test
         assert steps["compare_folders"]["missing_tools"] == []
-        # D13: ImageMagick e upscayl são obrigatórios para os steps de imagem.
+        # D13: ImageMagick and upscayl are mandatory for the image steps.
         assert [t["id"] for t in steps["convert_webp"]["missing_tools"]] == ["imagemagick"]
         assert [t["id"] for t in steps["upscale_images"]["missing_tools"]] == [
             "imagemagick",
@@ -360,7 +363,7 @@ class TestEndpoints:
 
 
 class FakeFS:
-    """stat/access simulados: dono e permissão de gravação por caminho (o resto é do root)."""
+    """Simulated stat/access: owner and write permission for each path (the rest is of root)."""
 
     def __init__(
         self,
@@ -384,7 +387,7 @@ class FakeFS:
 
 @pytest.fixture
 def secure_path(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Instala um FakeFS e um Python/pacote de mentira; devolve uma função que configura."""
+    """Installs a FakeFS and a false Python/package; returns a function that configures it."""
     import emupipeline
 
     def setup(
@@ -408,15 +411,16 @@ def secure_path(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 class TestSecurePath:
-    """O que roda como root: cada pasta até a raiz é do root e não gravável por este usuário."""
+    """What runs as root: each folder up to the root is of root, and this user cannot write to it."""
 
     def test_root_owned_system_install_is_accepted(self, secure_path: Any) -> None:
         secure_path("/usr/bin/python3", writable={"/home/u/after"})
-        tj.sys.path.append("/home/u/after")  # depois do pacote: nunca consultado antes dele
+        tj.sys.path.append("/home/u/after")  # after the package: never read before it
         assert tj.user_writable_code() == []
 
     def test_root_owned_venv_inside_a_writable_home_is_refused(self, secure_path: Any) -> None:
-        """A pasta acima do venv é do usuário: renomeia o venv e põe outro no lugar."""
+        """The folder above the venv is of the user: they can rename the venv and put a different
+        one there."""
         secure_path(
             "/home/u/venv/bin/python",
             package="/home/u/venv/lib/site-packages/emupipeline",
@@ -433,13 +437,14 @@ class TestSecurePath:
         assert tj.user_writable_code() == [Path("/srv")]
 
     def test_sticky_world_writable_tmp_counts_as_unsafe(self, secure_path: Any) -> None:
-        """A pasta temporária é do root, mas qualquer um cria nela: um pacote ali não é seguro."""
-        tmp = "/tmp"  # noqa: S108 — só o nome (FakeFS): nada é criado
+        """The temporary folder is of root, but all users can write to it: a package there is not
+        safe."""
+        tmp = "/tmp"  # noqa: S108 — only the name (FakeFS): nothing is made
         secure_path("/usr/bin/python3", package=f"{tmp}/x/emupipeline", writable={tmp})
         assert tj.user_writable_code() == [Path(tmp)]
 
     def test_search_path_ahead_of_the_package_is_checked(self, secure_path: Any) -> None:
-        """Uma pasta gravável antes do pacote no sys.path troca qualquer import do root."""
+        """A writable folder before the package in sys.path can replace any import of root."""
         secure_path(
             "/usr/bin/python3",
             path=["/script", "/srv/evil", "/usr/lib/python3/dist-packages"],
@@ -448,7 +453,7 @@ class TestSecurePath:
         assert tj.user_writable_code() == [Path("/srv/evil")]
 
     def test_entries_the_root_python_never_reads_are_ignored(self, secure_path: Any) -> None:
-        """sys.path[0] (o comando roda com -I) e o site-packages deste usuário."""
+        """sys.path[0] (the command runs with -I) and the site-packages of this user."""
         secure_path(
             "/usr/bin/python3",
             path=["/home/u", "/home/u/.local/site", "/usr/lib/python3/dist-packages"],

@@ -1,15 +1,15 @@
 """
-Não gravar sem espaço (relatório de falhas, item 3).
+No write without space (failure report, item 3).
 
-Os steps que gravam no lugar (D22) guardam o arquivo anterior ao lado do novo, então
-cada arquivo ocupa espaço a mais até você apagar os originais. Antes de gravar, o
-`BaseProcessor.replace_in_place` chama `require()`: se depois da gravação não sobrar
-a reserva (`RESERVE`), levanta `NotEnoughSpace` e nada muda. O sistema nunca chega a
-zero byte livre (isso derruba o ES-DE, o Steam e o próprio painel).
+The steps that write in place (D22) keep the previous file next to the new one, thus each file uses
+more space until you delete the kept files. Before the write, `BaseProcessor.replace_in_place` calls
+`require()`. If the reserve (`RESERVE`) would not be left after the write, it raises
+`NotEnoughSpace` and nothing changes. The system never gets to zero free bytes (which stops ES-DE,
+Steam, and the panel itself).
 
-Com vários arquivos gravando ao mesmo tempo (`run_parallel`), cada um reserva o que
-vai gravar (`reserve`) e os outros descontam: oito vídeos de 4 GB com 10 GB livres
-não passam todos pela conferência e enchem o disco juntos.
+With more than one file in progress (`run_parallel`), each one reserves what it will write
+(`reserve`), and the others subtract it: eight videos of 4 GB with 10 GB free do not all pass the
+check and fill the disk together.
 """
 
 from __future__ import annotations
@@ -28,39 +28,39 @@ from emupipeline.core.progress import human_size
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-# Espaço que tem que sobrar depois de gravar. Fixo: é a margem do sistema, não do step.
+# Space that must be left after the write. Fixed: it is the margin of the system, not of the step.
 RESERVE = 1024**3
 
-# Gravações em andamento, por volume (st_dev): {ficha: (bytes previstos, temporário)}.
-# Só neste processo. O espaço livre já desconta o que o temporário gravou, então cada
-# gravação conta só o que ainda falta (previsto − já gravado).
+# Writes in progress, for each volume (st_dev): {token: (estimated bytes, temporary file)}. Only in
+# this process. The free space already subtracts what the temporary file has, thus each write counts
+# only what is left (estimated − written).
 _pending: dict[int, dict[int, tuple[int, Path | None]]] = {}
 _pending_lock = threading.Lock()
 _tokens = itertools.count()
 
 
 class NotEnoughSpace(OSError):
-    """Não há espaço para gravar com a reserva. Os steps tratam como erro do arquivo."""
+    """There is no space to write with the reserve. The steps treat it as an error of the file."""
 
 
 def disk_full(exc: BaseException) -> str | None:
-    """A frase para o usuário se `exc` é disco cheio (do sistema ou do SQLite); senão None."""
+    """The sentence for the user if `exc` is a full disk (from the system or SQLite); if not, None."""
     if isinstance(exc, sqlite3.Error):
-        # Sem espaço para os arquivos auxiliares, o SQLite diz só "disk I/O error" (10).
-        code = getattr(exc, "sqlite_errorcode", 0) & 0xFF  # pragma: no mutate — 0 ou 1: não é disco
+        # Without space for its auxiliary files, SQLite tells only "disk I/O error" (10).
+        code = getattr(exc, "sqlite_errorcode", 0) & 0xFF  # pragma: no mutate — 1: not the disk
         full = code in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR)
     else:
         full = isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
     if not full:
         return None
     return (
-        f"disco cheio (ou com defeito): {exc}. Libere espaço; os originais antigos saem com "
-        "emupipeline trash purge"
+        f"the disk is full (or defective): {exc}. Make disk space free; emupipeline trash "
+        "purge deletes the old kept files"
     )
 
 
 def _nearest_existing(path: Path) -> Path:
-    """`path`, ou a pasta acima dele mais próxima que existe."""
+    """`path`, or the nearest folder above it that exists."""
     folder = Path(path)
     while not folder.exists() and folder != folder.parent:
         folder = folder.parent
@@ -68,38 +68,38 @@ def _nearest_existing(path: Path) -> Path:
 
 
 def free_bytes(path: Path) -> int:
-    """Espaço livre do volume de `path` (da pasta mais próxima que existe)."""
+    """Free space of the volume of `path` (of the nearest folder that exists)."""
     return shutil.disk_usage(_nearest_existing(path)).free
 
 
 def require(folder: Path, need: int) -> None:
     """
-    Garante que `need` bytes cabem em `folder` com a reserva.
+    Make sure that `need` bytes fit in `folder` with the reserve.
 
     Raises:
-        NotEnoughSpace: com quanto precisa, a reserva, quanto há e onde.
+        NotEnoughSpace: with the necessary space, the reserve, the free space, and the place.
     """
     _check(folder, need, 0)
 
 
 def _check(folder: Path, need: int, others: int) -> None:
-    """Levanta NotEnoughSpace se `need` mais o reservado por `others` tira a reserva."""
+    """Raise NotEnoughSpace if `need` and what `others` reserved use the reserve."""
     free = free_bytes(folder)
     if free - others - need < RESERVE:
-        held = f" ({human_size(others)} já reservados por outras gravações)" if others else ""
+        held = f" ({human_size(others)} already reserved for other files)" if others else ""
         raise NotEnoughSpace(
-            f"sem espaço: precisa de {human_size(need)} (mais {human_size(RESERVE)} de "
-            f"reserva) e há {human_size(free)} livres em {folder}{held}"
+            f"no disk space: {human_size(need)} necessary (plus a reserve of "
+            f"{human_size(RESERVE)}) and {human_size(free)} free in {folder}{held}"
         )
 
 
 def _device(folder: Path) -> int:
-    """Volume (st_dev) da pasta mais próxima que existe."""
+    """Volume (st_dev) of the nearest folder that exists."""
     return _nearest_existing(folder).stat().st_dev
 
 
 def _still_to_write(need: int, writing: Path | None) -> int:
-    """O que falta gravar: o previsto menos o que o temporário já tem (nunca negativo)."""
+    """What is left to write: the estimate minus the size of the temporary file (never negative)."""
     if writing is None:
         return need
     try:
@@ -114,7 +114,7 @@ def _held(dev: int) -> int:
 
 
 def reserved_bytes(folder: Path) -> int:
-    """Quanto as gravações em andamento ainda vão gravar no volume de `folder`."""
+    """How much the writes in progress will still write to the volume of `folder`."""
     with _pending_lock:
         return _held(_device(folder))
 
@@ -122,14 +122,14 @@ def reserved_bytes(folder: Path) -> int:
 @contextmanager
 def reserve(folder: Path, need: int, *, writing: Path | None = None) -> Iterator[None]:
     """
-    Confere e reserva `need` bytes em `folder` enquanto o bloco grava.
+    Check and reserve `need` bytes in `folder` while the block writes.
 
-    `writing`: o temporário que está sendo gravado. O que ele já tem sai da reserva
-    (o espaço livre já desconta isso; contar de novo pararia o lote sem motivo).
+    `writing`: the temporary file of the write. What it has already goes out of the reservation (the
+    free space already subtracts it; to count it again would stop the batch without a reason).
 
     Raises:
-        NotEnoughSpace: não cabe com a reserva, contando o que as outras gravações deste
-            processo ainda vão gravar no mesmo volume.
+        NotEnoughSpace: it does not fit with the reserve, and with what the other writes of this
+            process will still write to the same volume.
     """
     dev = _device(folder)
     with _pending_lock:
@@ -146,7 +146,7 @@ def reserve(folder: Path, need: int, *, writing: Path | None = None) -> Iterator
 
 
 def estimate(files: Iterable[Path], factor: Callable[[Path], float]) -> dict[int, tuple[int, Path]]:
-    """Por volume (st_dev): o espaço que `files` pedem (tamanho × fator) e uma pasta dele."""
+    """For each volume (st_dev): the space that `files` need (size × factor) and a folder on it."""
     totals: dict[int, tuple[int, Path]] = {}
     for path in files:
         try:

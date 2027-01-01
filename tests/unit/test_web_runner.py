@@ -1,7 +1,7 @@
 """
-Testes para emupipeline.web.runner (executor de jobs do painel web).
+Tests for emupipeline.web.runner (executor of the jobs of the web panel).
 
-Não depende de FastAPI.
+It does not depend on FastAPI.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from emupipeline.web.runner import (
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
-# WebP de verdade (o Clean decodifica antes de descartar o original — WO-001 T3).
+# A real WebP (Clean decodes it before it discards the original — WO-001 T3).
 _VALID_WEBP = (_FIXTURES / "valid.webp").read_bytes()
 
 
@@ -65,12 +65,12 @@ class TestEventLog:
             log.publish("x")
         inst = log.instance
         assert log.resume_point(f"{inst}:3", 0, None) == 3
-        assert log.resume_point("outra:3", 0, None) == 0
-        assert log.resume_point(f"{inst}:lixo", 0, None) == 0
+        assert log.resume_point("other:3", 0, None) == 0
+        assert log.resume_point(f"{inst}:junk", 0, None) == 0
         assert log.resume_point(None, 2, None) == 2
         assert log.resume_point(None, 2, inst) == 2
-        assert log.resume_point(None, 2, "outra") == 0
-        # cursor maior que o último evento: veio de outro processo
+        assert log.resume_point(None, 2, "other") == 0
+        # cursor larger than the last event: it came from a different process
         assert log.resume_point(None, 50, None) == 0
         assert log.resume_point(f"{inst}:50", 0, None) == 0
 
@@ -79,24 +79,24 @@ class TestEventLog:
 
 
 # ---------------------------------------------------------------------------
-# Validação do pedido
+# Validation of the request
 # ---------------------------------------------------------------------------
 
 
 class TestStartValidation:
     def test_unknown_mode_rejected(self, config_factory) -> None:
         config_factory()
-        with pytest.raises(JobRequestError, match="Modo"):
+        with pytest.raises(JobRequestError, match="mode"):
             JobManager().start(["compare_folders"], "fast")
 
     def test_empty_step_list_rejected(self, config_factory) -> None:
         config_factory()
-        with pytest.raises(JobRequestError, match="pelo menos"):
+        with pytest.raises(JobRequestError, match="one step or more"):
             JobManager().start([], "dry-run")
 
     def test_unknown_step_rejected(self, config_factory) -> None:
         config_factory()
-        with pytest.raises(JobRequestError, match="desconhecido"):
+        with pytest.raises(JobRequestError, match="Unknown"):
             JobManager().start(["nope"], "dry-run")
 
     def test_threads_out_of_range_rejected(self, config_factory) -> None:
@@ -106,7 +106,7 @@ class TestStartValidation:
 
 
 # ---------------------------------------------------------------------------
-# Execução
+# Run
 # ---------------------------------------------------------------------------
 
 
@@ -143,11 +143,11 @@ class TestRun:
         assert (reports / "audit_report.html").exists()
 
     def test_step_needing_dat_is_skipped_when_dat_missing(self, config_factory) -> None:
-        config_factory()  # paths.dat_file aponta para um arquivo que não existe
+        config_factory()  # paths.dat_file points to a file that does not exist
         job = JobManager().start(["generate_metadata"], "dry-run", wait=True)
         assert job.steps[0].state == "skipped"
         assert "DAT" in (job.steps[0].error or "")
-        assert job.status == "failed"  # nada rodou: antes terminava com "Concluído" verde
+        assert job.status == "failed"  # nothing ran: before, it ended with a green "Completed"
 
     def test_a_skipped_step_does_not_fail_the_others(self, config_factory, tmp_project) -> None:
         for side in "ab":
@@ -204,7 +204,7 @@ class TestRun:
 
         with patch.object(cls, "run", spy):
             JobManager().start(["compare_folders"], "dry-run", threads=7, wait=True)
-        assert seen == [(7, 2)]  # o step vê 7; o config global continua 2
+        assert seen == [(7, 2)]  # the step sees 7; the global config is still 2
 
 
 def _step_class(step_id: str) -> Any:
@@ -214,7 +214,7 @@ def _step_class(step_id: str) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Erros, cancelamento e concorrência
+# Errors, cancel, and concurrency
 # ---------------------------------------------------------------------------
 
 
@@ -233,13 +233,13 @@ class TestErrorsAndCancel:
         config_factory()
 
         def logs_error(self: Any, **kwargs: Any) -> None:
-            self.logger.error("igir não encontrado no PATH.")
+            self.logger.error("Cannot find igir in the PATH.")
 
         with patch.object(_step_class("dat_split"), "run", logs_error):
             job = JobManager().start(["dat_split", "compare_folders"], "dry-run", wait=True)
 
         assert job.steps[0].state == "error"
-        assert job.steps[0].error == "igir não encontrado no PATH."
+        assert job.steps[0].error == "Cannot find igir in the PATH."
         assert job.steps[1].state == "cancelled"
         assert job.status == "failed"
 
@@ -346,11 +346,11 @@ class TestProgressEvents:
         assert events[-1]["step"] == "compare_folders"
         assert events[-1]["progress"]["done"] == 1
         last_step = [e for e in mgr.events.since(0) if e["type"] == "step"][-1]["step"]
-        assert last_step["savings"].startswith("Economia")
+        assert last_step["savings"].startswith("Decrease")
 
 
 class TestReverify:
-    """EVS-WO-007 T1: a opção --reverify também vale no painel."""
+    """EVS-WO-007 T1: the option --reverify is also valid in the panel."""
 
     @pytest.mark.parametrize("asked", [True, False])
     def test_flag_reaches_the_steps(self, config_factory: Any, asked: bool) -> None:
@@ -378,7 +378,7 @@ class TestRunLock:
         from emupipeline.core import runlock
 
         cfg = config_factory()
-        with runlock.hold(cfg.base_dir, "execução no terminal"):
+        with runlock.hold(cfg.base_dir, "run in the terminal"):
             job = JobManager().start(["compare_folders"], "normal", wait=True)
         assert job.status == "failed"
-        assert job.error is not None and "execução no terminal" in job.error
+        assert job.error is not None and "run in the terminal" in job.error

@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.cli (comando `emupipeline catalog`)."""
+"""Tests for emupipeline.catalog.cli (command `emupipeline catalog`)."""
 
 from __future__ import annotations
 
@@ -35,13 +35,13 @@ class TestCommands:
 
         assert run("--db", db, "init") == 0
         assert run("--db", db, "import-dat", str(dat)) == 0
-        assert "importado" in capsys.readouterr().out
+        assert "imported" in capsys.readouterr().out
         assert run("--db", db, "import-dat", str(dat)) == 0
-        assert "sem mudança" in capsys.readouterr().out
+        assert "no change" in capsys.readouterr().out
 
         assert run("--db", db, "scan", str(library), "--device", "steamdeck") == 0
         out = capsys.readouterr().out
-        assert "Novos 4" in out and "steamdeck" in out
+        assert "New 4" in out and "steamdeck" in out
 
         assert run("--db", db, "devices") == 0
         assert "steamdeck" in capsys.readouterr().out
@@ -53,7 +53,7 @@ class TestCommands:
     def test_dry_run_creates_no_catalog(self, tmp_path: Path, library: Path, capsys: Any) -> None:
         db = tmp_path / "c.db"
         assert run("--db", str(db), "scan", str(library), "--device", "d", "--dry-run") == 0
-        assert "SIMULAÇÃO" in capsys.readouterr().out
+        assert "SIMULATION" in capsys.readouterr().out
         assert not db.exists()
 
     def test_bad_dat_returns_error(self, tmp_path: Path, capsys: Any) -> None:
@@ -66,12 +66,12 @@ class TestCommands:
         assert (
             run("--db", str(tmp_path / "c.db"), "scan", str(tmp_path / "x"), "--device", "d") == 2
         )
-        assert "não encontrada" in capsys.readouterr().err
+        assert "Cannot find" in capsys.readouterr().err
 
     def test_scan_refused_while_another_scan_holds_the_catalog(
         self, tmp_path: Path, library: Path, capsys: Any
     ) -> None:
-        """O painel roda o mesmo comando: o lock do terminal vale para os dois."""
+        """The panel runs the same command: the lock of the terminal is valid for the two."""
         import fcntl
         import os
 
@@ -83,33 +83,33 @@ class TestCommands:
             assert run("--db", str(db), "scan", str(library), "--device", "d") == 2
         finally:
             os.close(fd)
-        assert "outra varredura" in capsys.readouterr().err
+        assert "different scan" in capsys.readouterr().err
 
     def test_non_utf8_paths_are_printed_escaped(
         self, tmp_path: Path, library: Path, strict_stdio: Any
     ) -> None:
-        """Antes: pasta ou DAT com nome latin-1 derrubava o comando no print."""
+        """Before: a folder or DAT with a latin-1 name stopped the command at the print."""
         import os
 
-        root = library.rename(library.with_name(os.fsdecode(b"jogos (c\xf3pia)")))
-        bad = tmp_path / os.fsdecode(b"ruim\xe9.dat")
+        root = library.rename(library.with_name(os.fsdecode(b"games (c\xf3py)")))
+        bad = tmp_path / os.fsdecode(b"bad\xe9.dat")
         bad.write_text("<datafile>", encoding="utf-8")
         with strict_stdio() as read:
             db = str(tmp_path / "c.db")
             assert run("--db", db, "scan", str(root), "--device", "d", "--dry-run") == 0
             assert run("--db", str(tmp_path / "c.db"), "import-dat", str(bad)) == 1
         out, err = read()
-        assert "jogos (c\\xf3pia)" in out
-        assert "ruim\\xe9.dat" in err
+        assert "games (c\\xf3py)" in out
+        assert "bad\\xe9.dat" in err
 
     def test_real_scan_of_non_utf8_names_and_listing(
         self, tmp_path: Path, library: Path, strict_stdio: Any
     ) -> None:
-        """Antes: a varredura real quebrava no SQLite (surrogates not allowed)."""
+        """Before: the real scan failed in SQLite (surrogates not allowed)."""
         import os
 
-        root = library.rename(library.with_name(os.fsdecode(b"jogos (c\xf3pia)")))
-        gb = root / "Emulation" / "roms" / os.fsdecode(b"gb-jap\xe3o")
+        root = library.rename(library.with_name(os.fsdecode(b"games (c\xf3py)")))
+        gb = root / "Emulation" / "roms" / os.fsdecode(b"gb-pok\xe9mon")
         gb.mkdir(parents=True)
         (gb / os.fsdecode(b"Pok\xe9mon.gb")).write_bytes(b"pk")
         db = str(tmp_path / "c.db")
@@ -119,12 +119,12 @@ class TestCommands:
             assert run("--db", db, "devices") == 0
             assert run("--db", db, "status") == 0
         out, _err = read()
-        assert "jogos (c\\xf3pia)" in out  # devices: a pasta, escapada
-        assert "gbjapão" in out  # status: o sistema (Latin-1 lido como texto)
+        assert "games (c\\xf3py)" in out  # devices: the folder, escaped
+        assert "gbpokémon" in out  # status: the system (latin-1 read as text)
 
     def test_status_without_catalog(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", str(tmp_path / "none.db"), "status") == 2
-        assert "não encontrado" in capsys.readouterr().err
+        assert "Cannot find" in capsys.readouterr().err
 
     def test_status_empty_and_without_dats(self, tmp_path: Path, capsys: Any) -> None:
         db = str(tmp_path / "c.db")
@@ -132,9 +132,9 @@ class TestCommands:
         capsys.readouterr()
         assert run("--db", db, "status") == 0
         out = capsys.readouterr().out
-        assert "Nenhum DAT" in out and "Nenhum arquivo" in out
+        assert "No DAT" in out and "There are no files" in out
         assert run("--db", db, "devices") == 0
-        assert "Nenhum dispositivo" in capsys.readouterr().out
+        assert "No device" in capsys.readouterr().out
 
     def test_invalid_threads(self, tmp_path: Path, capsys: Any) -> None:
         assert run("--db", "x.db", "scan", str(tmp_path), "--device", "d", "--threads", "0") == 2
@@ -147,7 +147,7 @@ class TestSettings:
                 "catalog": {
                     "full_hash_max_mb": 5,
                     "system_aliases": {"x": "psx"},
-                    "ignore_dirs": ["Lixo"],
+                    "ignore_dirs": ["Junk"],
                     "ignore_extensions": ["bak"],
                     "ignore_files": ["*(Beta)*"],
                 }
@@ -156,7 +156,7 @@ class TestSettings:
         s = catalog_cli._settings(None)
         assert s.db == tmp_project / "output" / "catalog.db"
         assert s.full_hash_max_mb == 5 and s.aliases == {"x": "psx"}
-        assert "lixo" in s.ignore_dirs and ".bak" in s.ignore_exts
+        assert "junk" in s.ignore_dirs and ".bak" in s.ignore_exts
         assert s.ignore_files == ("*(Beta)*",)
 
     def test_paths_catalog_db_from_config(self, config_factory: Any, tmp_project: Path) -> None:
@@ -167,21 +167,21 @@ class TestSettings:
     def test_without_config_needs_db(
         self, monkeypatch: Any, tmp_path: Path, capsys: Any, command: list[str]
     ) -> None:
-        """Nada configurado: código 2, como os outros casos (antes, SystemExit com texto = 1)."""
-        # Banco de configurações vazio: get_config() levanta NotConfigured (EVS-WO-006).
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        """Nothing configured: code 2, as in the other cases (before, SystemExit with a text = 1)."""
+        # Empty settings database: get_config() raises NotConfigured (EVS-WO-006).
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         assert catalog_cli._settings(None).db is None
         assert run(*command) == 2
         err = capsys.readouterr().err
-        assert "Nada configurado" in err and "--db" in err
+        assert "Nothing is configured" in err and "--db" in err
 
     def test_invalid_config_is_reported_not_ignored(
         self, monkeypatch: Any, tmp_path: Path, capsys: Any
     ) -> None:
-        """ConfigError é SystemExit: antes era engolido e o catálogo usava os padrões."""
+        """ConfigError is a SystemExit: before, it was hidden and the catalog used the defaults."""
         bad = tmp_path / "config.yaml"
-        bad.write_text("videos: {crf: muito}\n", encoding="utf-8")
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
+        bad.write_text("videos: {crf: much}\n", encoding="utf-8")
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
         monkeypatch.setenv("EMUPIPELINE_CONFIG", str(bad))
         assert run("--db", str(tmp_path / "c.db"), "init") == 2
         assert "crf" in capsys.readouterr().err
@@ -190,10 +190,10 @@ class TestSettings:
     def test_missing_legacy_config_file_is_reported(
         self, monkeypatch: Any, tmp_path: Path, capsys: Any
     ) -> None:
-        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "vazio.db"))
-        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "sumiu.yaml"))
+        monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(tmp_path / "empty.db"))
+        monkeypatch.setenv("EMUPIPELINE_CONFIG", str(tmp_path / "gone.yaml"))
         assert run("--db", str(tmp_path / "c.db"), "init") == 2
-        assert "sumiu.yaml" in capsys.readouterr().err
+        assert "gone.yaml" in capsys.readouterr().err
 
 
 class TestDispatch:
@@ -218,26 +218,26 @@ class TestNothingIsSkippedInSilence:
         (lib / "snes" / "a.png").write_bytes(b"p")
         (lib / "snes" / "volta").symlink_to(lib)
         for n in range(12):
-            (lib / "snes" / f"x{n}.sfc").symlink_to(tmp_path / f"nada{n}")
+            (lib / "snes" / f"x{n}.sfc").symlink_to(tmp_path / f"nothing{n}")
         assert (
             catalog_cli.main(["--db", str(tmp_path / "c.db"), "scan", str(lib), "--device", "pc"])
             == 0
         )
         out = capsys.readouterr().out
-        assert "ignorados: 1 (.png 1)" in out
-        assert "Pastas puladas: titles 1" in out and "!titles" in out
-        assert "snes/volta: " in out and "… e mais 3" in out
+        assert "ignored: 1 (.png 1)" in out
+        assert "Skipped folders: titles 1" in out and "!titles" in out
+        assert "snes/volta: " in out and "… and 3 more" in out
 
     def test_an_error_retried_is_shown(self, tmp_path: Path, capsys: Any) -> None:
         lib = tmp_path / "lib"
         (lib / "psx").mkdir(parents=True)
-        (lib / "psx" / "f.chd").write_bytes(b"ruim")
+        (lib / "psx" / "f.chd").write_bytes(b"bad")
         cmd = ["--db", str(tmp_path / "c.db"), "scan", str(lib), "--device", "pc"]
         catalog_cli.main(cmd)
         capsys.readouterr()
         catalog_cli.main(cmd)
         out = capsys.readouterr().out
-        assert "relidos por erro 1" in out and "não é um CHD" in out
+        assert "read again after an error 1" in out and "not a CHD" in out
 
     def test_zero_means_only_the_quick_fingerprint(self, config_factory: Any) -> None:
         config_factory({"catalog": {"full_hash_max_mb": 0}})
@@ -245,8 +245,8 @@ class TestNothingIsSkippedInSilence:
 
     def test_an_exclamation_mark_reads_a_default_ignored_name(self, config_factory: Any) -> None:
         config_factory(
-            {"catalog": {"ignore_dirs": ["!Titles", "lixo"], "ignore_extensions": ["!ogg", "bak"]}}
+            {"catalog": {"ignore_dirs": ["!Titles", "junk"], "ignore_extensions": ["!ogg", "bak"]}}
         )
         got = catalog_cli._settings(None)
-        assert "titles" not in got.ignore_dirs and {"lixo", "covers"} <= got.ignore_dirs
+        assert "titles" not in got.ignore_dirs and {"junk", "covers"} <= got.ignore_dirs
         assert ".ogg" not in got.ignore_exts and {".bak", ".png"} <= got.ignore_exts

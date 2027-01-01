@@ -1,5 +1,5 @@
-// Abre o painel, roda uma simulação e falha em erro de console ou violação de CSP.
-// Uso: node panel_check.js <url>   (precisa do pacote "playwright" do Node)
+// Open the panel, run a simulation, and fail on a console error or a CSP violation.
+// Use: node panel_check.js <url>   (needs the Node package "playwright")
 const { chromium } = require("playwright");
 
 (async () => {
@@ -19,9 +19,9 @@ const { chromium } = require("playwright");
   await page.click("#btn-preset-none");
   await page.check('.step-list input[value="compare_folders"]');
   await page.click("#btn-run");
-  await page.waitForFunction(() => /Conclu|erro/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Completed|error/.test(document.querySelector("#job-badge").textContent), null, { timeout: 30000 });
   const badge = await page.textContent("#job-badge");
-  // load() espera o arquivo chegar; devolve vazio se a fonte não está no style.css.
+  // load() waits for the file; it gives an empty list if the font is not in style.css.
   const fontsOk = await page.evaluate(async () => {
     const wanted = ["400 16px Inter", '700 25px "Barlow Condensed"', '16px "Share Tech Mono"'];
     const faces = await Promise.all(wanted.map((f) => document.fonts.load(f)));

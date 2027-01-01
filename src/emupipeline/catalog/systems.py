@@ -1,18 +1,17 @@
 """
-Nome de pasta → sistema.
+Name of a folder → system.
 
-Cada dispositivo chama a mesma plataforma de um jeito: `psx`, `ps1`, `PS1`,
-`sony-playstation`. Para comparar dispositivos, o catálogo guarda um nome
-único por sistema (o nome curto do ES-DE/EmuDeck). Os nomes de pasta do Batocera e do RetroBat
-(conferidos nos es_systems deles) também são reconhecidos.
+Each device has a different name for the same platform: `psx`, `ps1`, `PS1`, `sony-playstation`. To
+compare devices, the catalog keeps one name for each system (the short name of ES-DE/EmuDeck). The
+folder names of Batocera and RetroBat (checked in their es_systems) are also recognized.
 
-Regras:
-  - A comparação ignora maiúsculas, espaços, hífens, pontos e sublinhados.
-  - Pastas que não estão na tabela ficam com o próprio nome normalizado.
-  - `catalog.system_aliases` na configuração completa ou troca a tabela.
+Rules:
+  - The comparison ignores uppercase, spaces, hyphens, periods, and underscores.
+  - Folders that are not in the table keep their own normalized name.
+  - `catalog.system_aliases` in the configuration adds to the table or replaces its entries.
 
-Sets de arcade de versões diferentes (`mame`, `mame2003plus`, `fbneo`) não
-são juntados: um zip de uma versão não serve para a outra.
+Arcade sets of different versions (`mame`, `mame2003plus`, `fbneo`) are not joined: a zip of one
+version does not operate with the other.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pathlib import Path
 
-# sistema → nomes de pasta conhecidos (já na forma normalizada)
+# system → known folder names (already normalized)
 _SYSTEMS: dict[str, tuple[str, ...]] = {
     "nes": ("nes", "famicom", "fc", "nintendoentertainmentsystem"),
     "fds": ("fds", "famicomdisksystem"),
@@ -94,13 +93,13 @@ _STRIP = re.compile(r"[\s\-_.]+")
 
 def readable(name: str) -> str:
     """
-    Nome de pasta com bytes que não são UTF-8 (surrogateescape, como o os.listdir dá) →
-    texto: cp1252, ou Latin-1 se algum byte não existe no cp1252. UTF-8 não muda.
+    Name of a folder with bytes that are not UTF-8 (surrogateescape, as os.listdir gives) → text:
+    cp1252, or latin-1 if a byte does not exist in cp1252. UTF-8 does not change.
     """
     try:
         raw = name.encode("utf-8", "surrogateescape")
     except UnicodeEncodeError:
-        return name  # surrogate que não veio de um byte: fica como está
+        return name  # a surrogate that did not come from a byte: it stays as it is
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -112,17 +111,17 @@ def readable(name: str) -> str:
 
 
 def normalize_key(name: str) -> str:
-    """'Sony - PlayStation' → 'sonyplaystation'; 'Jogos Pok\\xe9mon' (Latin-1) → 'jogospokémon'."""
+    """'Sony - PlayStation' → 'sonyplaystation'; 'Pok\\xe9mon Games' (latin-1) → 'pokémongames'."""
     return _STRIP.sub("", readable(name).strip().lower())
 
 
 def system_for_folder(folder: str, extra_aliases: dict[str, str] | None = None) -> str:
     """
-    Nome único do sistema para uma pasta.
+    The one name of the system for a folder.
 
     Args:
-        folder: nome da pasta (ex.: "PS1", "sony-playstation").
-        extra_aliases: apelidos do config, com prioridade sobre a tabela interna.
+        folder: name of the folder (example: "PS1", "sony-playstation").
+        extra_aliases: aliases of the config, with priority over the internal table.
     """
     key = normalize_key(folder)
     if extra_aliases:
@@ -133,18 +132,18 @@ def system_for_folder(folder: str, extra_aliases: dict[str, str] | None = None) 
 
 
 def known_systems() -> list[str]:
-    """Todos os nomes de sistema da tabela interna."""
+    """All the names of systems of the internal table."""
     return sorted(_SYSTEMS)
 
 
 def detect_roms_root(path: Path) -> Path:
     """
-    Acha a pasta de ROMs dentro de `path`.
+    Find the folder of ROMs in `path`.
 
-    Se `path` for a raiz de um cartão ou HD com a estrutura do EmuDeck/ES-DE,
-    devolve `Emulation/roms` ou `roms`. Se `path` já tiver pastas de sistemas
-    conhecidos, devolve `path` sem mudança. `bios` não conta: no EmuDeck ela fica ao
-    lado de `roms`, e a pasta `Emulation` inteira virava um sistema só.
+    If `path` is the root of a card or a disk with the structure of EmuDeck/ES-DE, return
+    `Emulation/roms` or `roms`. If `path` has folders of known systems, return `path` without a
+    change. `bios` does not count: in EmuDeck it is next to `roms`, and the full `Emulation` folder
+    became one system.
     """
     if _has_system_folders(path):
         return path
@@ -152,7 +151,7 @@ def detect_roms_root(path: Path) -> Path:
 
 
 def roms_folder_inside(path: Path) -> Path | None:
-    """`Emulation/roms` ou `roms` com pastas de sistemas dentro de `path`, se houver."""
+    """`Emulation/roms` or `roms` with system folders in `path`, if it exists."""
     for candidate in (path / "Emulation" / "roms", path / "roms", path / "ROMs"):
         if candidate.is_dir() and _has_system_folders(candidate):
             return candidate

@@ -1,7 +1,7 @@
 """
-Testes para MetricsCollector e StepMetrics.
+Tests for MetricsCollector and StepMetrics.
 
-Cobertura: start_step, register, export_json, summary_text,
+Coverage: start_step, register, export_json, summary_text,
 StepMetrics properties (duration_s, throughput_fps, compression_ratio).
 """
 
@@ -27,9 +27,9 @@ class TestStepMetrics:
         assert m.duration_s >= 0.0
 
     def test_duration_fallback_before_finish(self):
-        """Antes de finish(), duration_s usa time.monotonic() internamente."""
+        """Before finish(), duration_s uses time.monotonic() internally."""
         m = StepMetrics(step_name="test")
-        # end_time == 0.0 → duration usa monotonic() como fallback
+        # end_time == 0.0 → duration uses monotonic()
         assert m.duration_s >= 0.0
 
     def test_throughput_fps_zero_when_no_files(self):
@@ -147,8 +147,8 @@ class TestMetricsCollector:
         m.bytes_in = 300
         m.bytes_out = 150
         m.finish()
-        out = collector.summary_text()  # o cli.py imprime (sem print em core/)
-        assert "MÉTRICAS" in out
+        out = collector.summary_text()  # cli.py prints it (no print in core/)
+        assert "METRICS" in out
         assert "step1" in out
 
     def test_summary_shows_dash_when_no_bytes(self):

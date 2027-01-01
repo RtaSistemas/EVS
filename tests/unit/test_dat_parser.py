@@ -1,5 +1,5 @@
 """
-Testes para emupipeline.core.dat_parser (leitura de DATs em streaming).
+Tests for emupipeline.core.dat_parser (streaming read of DATs).
 """
 
 from __future__ import annotations
@@ -121,8 +121,8 @@ class TestLogiqx:
 
     def test_invalid_values_become_none(self, tmp_path: Path) -> None:
         broken = list(iter_dat(_write(tmp_path, "gb.dat", LOGIQX)))[2]
-        assert broken.description == "Broken"  # sem <description>: usa o nome
-        assert len(broken.roms) == 1  # <rom> sem nome é ignorado
+        assert broken.description == "Broken"  # without <description>: uses the name
+        assert len(broken.roms) == 1  # a <rom> without a name is ignored
         rom = broken.roms[0]
         assert (rom.size, rom.crc32, rom.sha1) == (None, None, None)
 

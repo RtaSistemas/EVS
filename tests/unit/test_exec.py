@@ -1,4 +1,4 @@
-"""core/exec.py: o único lugar que inicia programas externos (EVS-WO-003 D14)."""
+"""core/exec.py: the only place that starts external programs (EVS-WO-003 D14)."""
 
 from __future__ import annotations
 
@@ -21,9 +21,10 @@ PY = sys.executable
 class TestRun:
     def test_captures_text_and_code(self) -> None:
         r = ex.run(
-            [PY, "-c", "import sys; print('oi'); sys.stderr.write('erro'); sys.exit(3)"], timeout=30
+            [PY, "-c", "import sys; print('hi'); sys.stderr.write('error'); sys.exit(3)"],
+            timeout=30,
         )
-        assert (r.returncode, r.stdout.strip(), r.stderr) == (3, "oi", "erro")
+        assert (r.returncode, r.stdout.strip(), r.stderr) == (3, "hi", "error")
 
     def test_bytes_mode(self) -> None:
         r = ex.run(
@@ -42,11 +43,11 @@ class TestRun:
         assert (cwd, value) == (str(tmp_path), "42")
 
     def test_env_is_added_to_the_current_environment(self, monkeypatch) -> None:
-        monkeypatch.setenv("EVS_KEEP", "sim")
+        monkeypatch.setenv("EVS_KEEP", "yes")
         r = ex.run(
             [PY, "-c", "import os; print(os.environ['EVS_KEEP'])"], timeout=30, env={"EVS_X": "1"}
         )
-        assert r.stdout.strip() == "sim"
+        assert r.stdout.strip() == "yes"
 
     def test_timeout_raises_and_kills(self) -> None:
         with pytest.raises(subprocess.TimeoutExpired):
@@ -54,7 +55,7 @@ class TestRun:
 
     def test_missing_program_raises_oserror(self) -> None:
         with pytest.raises(OSError):
-            ex.run(["/nao/existe/programa"], timeout=5)
+            ex.run(["/does/not/exist/program"], timeout=5)
 
     def test_command_is_logged_at_debug(self, caplog) -> None:
         logger = logging.getLogger("emupipeline.exec")
@@ -85,11 +86,12 @@ class TestLines:
 
 
 class TestNoStdin:
-    """O programa não herda o stdin: um pedido de senha escondido (7z) não espera para sempre."""
+    """The program does not inherit the stdin: a hidden password question (7z) does not wait
+    forever."""
 
     @pytest.fixture
     def open_stdin(self) -> Any:
-        """O fd 0 deste processo vira um pipe aberto e vazio (como um terminal calado)."""
+        """The fd 0 of this process becomes an open and empty pipe (such as a silent terminal)."""
         import os
 
         read_end, write_end = os.pipe()
@@ -128,7 +130,7 @@ def test_stopped_by_the_user(code: int, yes: bool) -> None:
 class TestSpawn:
     def test_detached_and_not_waited(self) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen") as popen:
-            ex.spawn(["xdg-open", "pasta"])
+            ex.spawn(["xdg-open", "folder"])
         kwargs = popen.call_args.kwargs
         assert kwargs["start_new_session"] is True
         assert kwargs["stdin"] is subprocess.DEVNULL
@@ -136,7 +138,7 @@ class TestSpawn:
 
 
 class TestMutationGaps:
-    """Lacunas achadas pelo teste de mutação (EVS-WO-003 T15)."""
+    """Gaps that the mutation test found (EVS-WO-003 T15)."""
 
     def test_invalid_utf8_output_is_replaced_not_raised(self) -> None:
         code = "import sys; sys.stdout.buffer.write(b'ok\\xff')"
@@ -146,7 +148,7 @@ class TestMutationGaps:
         ("call", "expected"),
         [
             (lambda: ex.run([PY, "-c", "pass"], timeout=30), f"exec: {PY} -c pass"),
-            (lambda: ex.spawn([PY, "-c", "pass"]), f"exec (solto): {PY} -c pass"),
+            (lambda: ex.spawn([PY, "-c", "pass"]), f"exec (spawn): {PY} -c pass"),
         ],
     )
     def test_log_line(self, caplog: pytest.LogCaptureFixture, call: Any, expected: str) -> None:
@@ -158,5 +160,5 @@ class TestMutationGaps:
 
     def test_spawn_silences_stderr(self) -> None:
         with patch("emupipeline.core.exec.subprocess.Popen") as popen:
-            ex.spawn(["xdg-open", "pasta"])
+            ex.spawn(["xdg-open", "folder"])
         assert popen.call_args.kwargs["stderr"] is subprocess.DEVNULL

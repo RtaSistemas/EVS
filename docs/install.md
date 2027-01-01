@@ -25,13 +25,13 @@ pip install -e ".[full]"
 | `[full]` | All of the above | Normal use (recommended) |
 | `[dev]` | Test and lint tools | Development |
 
-Each release also has a wheel file. Install it with `pip install "emupipeline-5.1.1-py3-none-any.whl[full]"`.
+Each release also has a wheel file. Install it with `pip install "emupipeline-5.2.0-py3-none-any.whl[full]"`.
 
 ## Install the external programs
 
 Some steps use other programs. EmuPipeline finds them, checks their version, and installs them.
 
-**In the Control Center:** open **Ferramentas e pastas** and click **Instalar ou atualizar…**.
+**In the Control Center:** open **Tools and folders** and click **Install or update…**.
 
 ![The area with the programs, the folders, and the settings](images/tools-and-folders.webp)
 
@@ -67,7 +67,7 @@ emupipeline tools doctor             # check FUSE, Vulkan, PATH, permissions, fr
 | Option | Meaning |
 |---|---|
 | *(none)* | Install the tested version. |
-| `--latest` | Install the newest version. We did not test it. In the Control Center, this is the box **Versão mais nova, não testada**. |
+| `--latest` | Install the newest version. We did not test it. In the Control Center, this is the box **Newest version, not tested**. |
 | `--allow-unverified` | Install a file that has no checksum. Terminal only. Use it only if you trust the source. |
 
 `ffmpeg` and `igir` do not have a tested version. Use `--latest` for them. If the source has no checksum, add `--allow-unverified`. For `igir`, you can also use `npm install -g igir`.

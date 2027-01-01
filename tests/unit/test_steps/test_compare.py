@@ -1,7 +1,7 @@
 """
-Testes para FolderComparator (step_compare.py).
+Tests for FolderComparator (step_compare.py).
 
-Foco em: comparação correta de diretórios, stats, e o step só lê (D34).
+Focus on: correct comparison of folders, stats, and the step only reads (D34).
 """
 
 from __future__ import annotations
@@ -13,16 +13,17 @@ from emupipeline.core.execution_mode import ExecutionMode
 
 class TestFolderComparatorBasic:
     def test_no_dirs_returns_early(self, config_factory, tmp_project):
-        """Sem dir_a/dir_b e sem config, retorna sem crash."""
+        """Without dir_a/dir_b and without a config, it returns without a crash."""
         config_factory({"compare": {"source_a": "", "source_b": ""}})
         from emupipeline.steps.step_compare import FolderComparator
 
         comparator = FolderComparator()
-        comparator.run()  # não deve levantar exceção
+        comparator.run()  # it must not raise an exception
         assert comparator.get_stats() == {}
 
     def test_no_dirs_says_where_to_configure(self, config_factory, tmp_project):
-        """Só o config passa as pastas (painel e terminal): a mensagem não fala em parâmetros."""
+        """Only the config gives the folders (panel and terminal): the message does not name
+        parameters."""
         from unittest.mock import patch
 
         config_factory({"compare": {"source_a": "", "source_b": ""}})
@@ -32,12 +33,12 @@ class TestFolderComparatorBasic:
         with patch.object(comparator.logger, "error") as error:
             comparator.run()
         msg = error.call_args.args[0]
-        assert "dir_a" not in msg and "parâmetro" not in msg
+        assert "dir_a" not in msg and "parameter" not in msg
         assert "compare.source_a" in msg and "compare.source_b" in msg
-        assert "Configurações" in msg and "emupipeline config set compare.source_a=" in msg
+        assert "Settings" in msg and "emupipeline config set compare.source_a=" in msg
 
     def test_nonexistent_dirs_returns_early(self, config_factory, tmp_project):
-        """Diretórios inexistentes retornam sem crash."""
+        """Folders that do not exist return without a crash."""
         config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
@@ -46,7 +47,7 @@ class TestFolderComparatorBasic:
         assert comparator.get_stats() == {}
 
     def test_identical_dirs_all_common(self, config_factory, tmp_project):
-        """Dois diretórios com os mesmos arquivos → tudo em common."""
+        """Two folders with the same files → all in common."""
         config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
@@ -66,7 +67,7 @@ class TestFolderComparatorBasic:
         assert stats["only_b"] == 0
 
     def test_exclusive_files_counted(self, config_factory, tmp_project):
-        """Arquivos exclusivos de cada diretório são contados corretamente."""
+        """Files that are only in one folder are counted correctly."""
         config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
@@ -84,12 +85,12 @@ class TestFolderComparatorBasic:
 
         stats = comparator.get_stats()
         assert stats["common"] == 0
-        assert stats["different"] == 1  # sf2.png: mesmo nome, conteúdo diferente
+        assert stats["different"] == 1  # sf2.png: same name, different contents
         assert stats["only_a"] == 1  # kof97.png
         assert stats["only_b"] == 1  # tekken.png
 
     def test_stats_reset_on_each_run(self, config_factory, tmp_project):
-        """Cada chamada a run() produz stats independentes."""
+        """Each call to run() gives independent stats."""
         config_factory()
         from emupipeline.steps.step_compare import FolderComparator
 
@@ -107,7 +108,7 @@ class TestFolderComparatorBasic:
 
 
 class TestOnlyReads:
-    """D34: o step só compara. Não copia, não cria pasta e não apaga nada, em nenhum modo."""
+    """D34: the step only compares. It copies, makes, and deletes nothing, in any mode."""
 
     @pytest.mark.parametrize("mode", list(ExecutionMode))
     def test_nothing_is_written_but_the_report_and_the_log(self, config_factory, tmp_project, mode):
@@ -149,12 +150,12 @@ class TestOnlyReads:
 
 
 def test_kept_originals_are_not_compared(config_factory, tmp_project):
-    """EVS-WO-004 T0: arquivos em .emupipeline-original não entram na comparação."""
+    """EVS-WO-004 T0: files in .emupipeline-original do not go into the comparison."""
     config_factory()
     a, b = tmp_project / "a", tmp_project / "b"
     for root in (a, b):
         (root / ".emupipeline-original" / "r1").mkdir(parents=True)
-        (root / ".emupipeline-original" / "r1" / "velho.zip").write_bytes(b"x")
+        (root / ".emupipeline-original" / "r1" / "old.zip").write_bytes(b"x")
     (a / "sf2.zip").write_bytes(b"x")
     (b / "sf2.zip").write_bytes(b"x")
     from emupipeline.steps.step_compare import FolderComparator
@@ -165,7 +166,7 @@ def test_kept_originals_are_not_compared(config_factory, tmp_project):
 
 
 class TestContent:
-    """O nome igual não basta: o conteúdo decide."""
+    """An equal name is not sufficient: the contents decide."""
 
     def _tree(self, root, files):
         for name, data in files.items():
@@ -191,20 +192,20 @@ class TestContent:
         said += [str(c.args[1]) for c in log.call_args_list]
         return step, "\n".join(said)
 
-    @pytest.mark.parametrize("other", [b"AB", b"outro tamanho"])
+    @pytest.mark.parametrize("other", [b"AB", b"other size"])
     def test_same_name_other_content_is_not_common(self, config_factory, tmp_project, other):
         step, said = self._run(config_factory, tmp_project, {"j.rom": b"AA"}, {"j.rom": other})
         stats = step.get_stats()
         assert (stats["common"], stats["different"]) == (0, 1)
-        assert "conteúdo diferente" in said and "j.rom" in said
+        assert "different contents" in said and "j.rom" in said
 
     def test_repeated_names_are_all_compared(self, config_factory, tmp_project):
-        """Antes: só o primeiro j.rom de A contava."""
+        """Before: only the first j.rom of A counted."""
         step, _ = self._run(
             config_factory,
             tmp_project,
-            {"1/j.rom": b"velho", "2/j.rom": b"igual", "3/j.rom": b"mais1"},
-            {"j.rom": b"igual", "x/j.rom": b"mais1", "y/j.rom": b"nada!"},
+            {"1/j.rom": b"old", "2/j.rom": b"same", "3/j.rom": b"more1"},
+            {"j.rom": b"same", "x/j.rom": b"more1", "y/j.rom": b"none!"},
         )
         stats = step.get_stats()
         assert (stats["common"], stats["different"]) == (2, 1)
@@ -225,10 +226,10 @@ class TestContent:
     def test_exclusive_files_are_named(self, config_factory, tmp_project):
         a = {f"a{n:02}.rom": b"1" for n in range(17)}
         step, said = self._run(config_factory, tmp_project, a, {"b.rom": b"2"})
-        assert "a00.rom" in said and "a14.rom" in said and "e mais 2" in said and "b.rom" in said
+        assert "a00.rom" in said and "a14.rom" in said and "and 2 more" in said and "b.rom" in said
         assert "a15.rom" not in said
         text = step.last_file_report.read_text(encoding="utf-8-sig")
-        assert "a16.rom" in text and "b.rom" in text  # todos no relatório
+        assert "a16.rom" in text and "b.rom" in text  # all in the report
 
     def test_unreadable_file_is_an_error_not_a_difference(
         self, config_factory, tmp_project, monkeypatch
@@ -236,7 +237,7 @@ class TestContent:
         from emupipeline.steps import step_compare
 
         def fail(path):
-            raise OSError("disco")
+            raise OSError("disk")
 
         monkeypatch.setattr(step_compare, "file_sha256", fail)
         step, _ = self._run(config_factory, tmp_project, {"j.rom": b"x"}, {"j.rom": b"y"})
@@ -244,42 +245,43 @@ class TestContent:
         assert stats["error"] == 1 and stats["different"] == 0
 
     def test_same_content_with_another_name(self, config_factory, tmp_project):
-        """Aparecia como "só em A" e "só em B": quem apagasse B achava que perdia o jogo."""
-        nfc, nfd = "a\u00e7\u00e3o.zip", "ac\u0327a\u0303o.zip"  # o mesmo texto na tela
+        """It was shown as "only in A" and "only in B": a user who deleted B thought that the game
+        was lost."""
+        nfc, nfd = "a\u00e7\u00e3o.zip", "ac\u0327a\u0303o.zip"  # the same text on the screen
         step, said = self._run(
             config_factory,
             tmp_project,
-            {"um.zip": b"jogo", nfc: b"acento", "igual.zip": b"igual", "so.zip": b"aaaa"},
-            {"dois.zip": b"jogo", nfd: b"acento", "igual.zip": b"igual", "copia.zip": b"igual"},
+            {"one.zip": b"game", nfc: b"accent", "same.zip": b"same", "so.zip": b"aaaa"},
+            {"two.zip": b"game", nfd: b"accent", "same.zip": b"same", "copy.zip": b"same"},
         )
         stats = step.get_stats()
         assert (stats["common"], stats["renamed"]) == (1, 3)
         assert (stats["only_a"], stats["only_b"]) == (1, 0)
-        assert "Mesmo conteúdo, outro nome (3)" in said and "um.zip = dois.zip" in said
-        assert "copia.zip = igual.zip" in said
+        assert "Same contents, different name (3)" in said and "one.zip = two.zip" in said
+        assert "copy.zip = same.zip" in said
         text = step.last_file_report.read_text(encoding="utf-8-sig")
-        assert f"em B: {tmp_project / 'b' / 'dois.zip'}" in text
+        assert f"in B: {tmp_project / 'b' / 'two.zip'}" in text
 
     def test_the_different_one_says_where_the_other_is(self, config_factory, tmp_project):
         step, _ = self._run(
             config_factory,
             tmp_project,
-            {"1/j.rom": b"velho", "2/j.rom": b"igual"},
-            {"j.rom": b"igual"},
+            {"1/j.rom": b"old", "2/j.rom": b"same"},
+            {"j.rom": b"same"},
         )
         text = step.last_file_report.read_text(encoding="utf-8-sig")
-        assert f"em B, com outro conteúdo: {tmp_project / 'b' / 'j.rom'}" in text
+        assert f"in B, with different contents: {tmp_project / 'b' / 'j.rom'}" in text
 
     def test_verdict_when_nothing_differs(self, config_factory, tmp_project):
         _, said = self._run(config_factory, tmp_project, {"j.rom": b"x"}, {"2/j.rom": b"x"})
-        assert "As duas pastas têm os mesmos arquivos." in said
+        assert "The two folders have the same files." in said
 
     def test_what_is_not_read_is_told(self, config_factory, tmp_project):
         (tmp_project / "a").mkdir()
-        (tmp_project / "a" / "quebrado.zip").symlink_to("nada")
-        _, said = self._run(config_factory, tmp_project, {".oculta/x": b"1"}, {"j.rom": b"x"})
-        assert "Pastas não lidas: .oculta (oculta)" in said
-        assert "Links quebrados, não comparados: quebrado.zip" in said
+        (tmp_project / "a" / "broken.zip").symlink_to("nothing")
+        _, said = self._run(config_factory, tmp_project, {".hidden/x": b"1"}, {"j.rom": b"x"})
+        assert "Folders that were not read: .hidden (hidden)" in said
+        assert "Broken links, not compared: broken.zip" in said
 
     def test_unreadable_when_looking_for_another_name(
         self, config_factory, tmp_project, monkeypatch
@@ -287,7 +289,7 @@ class TestContent:
         from emupipeline.steps import step_compare
 
         def fail(path):
-            raise OSError("disco")
+            raise OSError("disk")
 
         monkeypatch.setattr(step_compare, "file_sha256", fail)
         step, _ = self._run(config_factory, tmp_project, {"a.rom": b"x"}, {"b.rom": b"y"})
@@ -295,7 +297,7 @@ class TestContent:
 
 
 class TestWrongFolders:
-    """Terminavam com ✓ e uma conta sem sentido."""
+    """They ended with ✓ and a count without a meaning."""
 
     def _error(self, config_factory, a, b):
         from unittest.mock import patch
@@ -312,19 +314,19 @@ class TestWrongFolders:
     def test_same_folder(self, config_factory, tmp_path):
         (tmp_path / "a").mkdir()
         (tmp_path / "link").symlink_to(tmp_path / "a")
-        assert "a mesma pasta" in self._error(config_factory, tmp_path / "a", tmp_path / "link")
+        assert "the same folder" in self._error(config_factory, tmp_path / "a", tmp_path / "link")
 
     def test_one_inside_the_other(self, config_factory, tmp_path):
         (tmp_path / "a").mkdir()
-        assert "dentro da outra" in self._error(config_factory, tmp_path, tmp_path / "a")
-        assert "dentro da outra" in self._error(config_factory, tmp_path / "a", tmp_path)
+        assert "is in the other" in self._error(config_factory, tmp_path, tmp_path / "a")
+        assert "is in the other" in self._error(config_factory, tmp_path / "a", tmp_path)
 
     def test_says_which_is_not_a_folder(self, config_factory, tmp_path):
         (tmp_path / "f").write_text("x")
         told = self._error(config_factory, tmp_path / "f", tmp_path)
         assert str(tmp_path / "f") in told and "compare.source_a" in told
-        told = self._error(config_factory, tmp_path, tmp_path / "nada")
-        assert str(tmp_path / "nada") in told and "compare.source_b" in told
+        told = self._error(config_factory, tmp_path, tmp_path / "nothing")
+        assert str(tmp_path / "nothing") in told and "compare.source_b" in told
 
     def test_both_empty(self, config_factory, tmp_path, caplog):
         from unittest.mock import patch
@@ -337,7 +339,7 @@ class TestWrongFolders:
         step = FolderComparator()
         with patch.object(step.logger, "warning") as warning:
             step.run(str(tmp_path / "a"), str(tmp_path / "b"))
-        assert "As duas pastas estão vazias." in warning.call_args.args[0]
+        assert "The two folders are empty." in warning.call_args.args[0]
 
     def test_cancelled_says_nothing_about_the_rest(self, config_factory, tmp_path, monkeypatch):
         from emupipeline.steps.step_compare import FolderComparator

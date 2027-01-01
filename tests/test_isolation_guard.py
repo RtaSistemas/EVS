@@ -1,12 +1,12 @@
 """
-A suíte de testes não lê nem grava as pastas da configuração real (WO-001 T6).
+The test suite does not read or write the folders of the real configuration (WO-001 T6).
 
-Roda a suíte inteira num subprocesso, a partir de uma pasta que tem um
-config.yaml "real" e com um banco de configurações "real" (WO-006), ambos com
-as pastas numa sentinela. No fim, a sentinela tem que estar vazia e o banco igual.
+Runs the full suite in a subprocess, from a folder that has a "real" config.yaml, and with a "real"
+settings database (WO-006), the two with their folders in a sentinel. At the end, the sentinel must
+be empty and the database must be the same.
 
-A raiz do repositório também recebe esse config.yaml, mas só quando não existe
-nenhum lá (como no CI). Nunca substituímos o config.yaml de quem desenvolve.
+The root of the repository also gets this config.yaml, but only when there is none there (as in the
+CI). We never replace the config.yaml of a developer.
 """
 
 from __future__ import annotations
@@ -40,14 +40,14 @@ paths:
 
 def _parts() -> list[list[str]]:
     """
-    O mesmo conjunto do job de testes do CI, em partes que não dependem uma da outra.
+    The same set as the test job of the CI, in parts that do not depend on each other.
 
-    A integração (ferramentas reais: ImageMagick, upscayl, ffmpeg…) roda no job dela.
+    The integration (real tools: ImageMagick, upscayl, ffmpeg…) runs in its own job.
     """
     tests = ROOT / "tests"
     files = sorted(str(p) for p in (tests / "unit").rglob("test_*.py"))
     e2e = tests / "e2e"
-    browser = str(e2e / "test_panel_browser.py")  # o mais demorado: em duas metades, e primeiro
+    browser = str(e2e / "test_panel_browser.py")  # the slowest one: in two halves, and first
     slow = "events_closed or wcag"
     parts = [[browser, "-k", slow], [browser, "-k", f"not ({slow})"]]
     parts += [files[i::3] for i in range(3)]
@@ -68,7 +68,7 @@ def _pytest(part: list[str], cwd: Path, env: dict[str, str]) -> subprocess.Compl
 
 
 def test_the_parts_cover_every_test_file() -> None:
-    """Dividir a suíte não pode deixar um arquivo de fora."""
+    """The division of the suite must not leave a file out."""
     covered = {Path(f) for part in _parts() for f in part if f.endswith(".py")}
     for folder in ("unit", "e2e"):
         missing = set((ROOT / "tests" / folder).rglob("test_*.py")) - covered
@@ -80,9 +80,9 @@ def test_suite_never_touches_the_real_config_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if os.environ.get(INNER):
-        pytest.skip("execução interna do próprio guarda")
+        pytest.skip("internal run of the guard")
 
-    sentinel = tmp_path / "sentinela"
+    sentinel = tmp_path / "sentinel"
     sentinel.mkdir()
     fake_cwd = tmp_path / "cwd"
     fake_cwd.mkdir()
@@ -94,21 +94,21 @@ def test_suite_never_touches_the_real_config_paths(
     if wrote_repo_config:
         repo_config.write_text(config_text, encoding="utf-8")
 
-    # O banco de configurações "real" (EVS-WO-006), com as mesmas pastas sentinela.
+    # The "real" settings database (EVS-WO-006), with the same sentinel folders.
     import yaml
 
     from emupipeline.core import settings
 
     real_db = tmp_path / "xdg" / "emupipeline" / "settings.db"
     monkeypatch.setenv("EMUPIPELINE_SETTINGS", str(real_db))
-    settings.save({**yaml.safe_load(config_text), "schema_version": 4}, source="máquina real")
+    settings.save({**yaml.safe_load(config_text), "schema_version": 4}, source="real computer")
     db_before = real_db.read_bytes()
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("EMUPIPELINE_")}
     env["XDG_CONFIG_HOME"] = str(tmp_path / "xdg")
     env[INNER] = "1"
     try:
-        # Em partes simultâneas: rodar tudo em fila levava 3 min e meio.
+        # In parts at the same time: one after the other needed 3 and a half minutes.
         with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
             results = list(pool.map(lambda part: _pytest(part, fake_cwd, env), _parts()))
     finally:
@@ -118,12 +118,14 @@ def test_suite_never_touches_the_real_config_paths(
     failed = [r.stdout[-3000:] + r.stderr[-2000:] for r in results if r.returncode]
     assert not failed, "\n".join(failed)
     touched = sorted(str(p.relative_to(sentinel)) for p in sentinel.rglob("*"))
-    assert touched == [], f"a suíte gravou nas pastas do config real: {touched}"
-    assert real_db.read_bytes() == db_before, "a suíte mexeu no banco de configurações real"
+    assert touched == [], f"the test suite wrote to the folders of the real config: {touched}"
+    assert real_db.read_bytes() == db_before, (
+        "the test suite changed the real configuration database"
+    )
 
 
 def test_the_system_tools_folder_is_not_the_real_one() -> None:
-    """Como root, um teste sobrescreveria o registro das ferramentas em /opt."""
+    """As root, a test would overwrite the record of the tools in /opt."""
     from emupipeline.tools import locate
     from emupipeline.tools.prefix import resolve_prefix
 

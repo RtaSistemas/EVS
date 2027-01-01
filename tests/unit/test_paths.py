@@ -1,4 +1,4 @@
-"""Testes de core/paths.py e da validação de caminhos no config (WO-001 T1)."""
+"""Tests of core/paths.py and of the validation of paths in the config (WO-001 T1)."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class TestGuards:
     def test_within(self, tmp_path: Path) -> None:
         inner = tmp_path / "a" / "b"
         assert ensure_within(tmp_path, inner) == inner.resolve()
-        for bad in (tmp_path, tmp_path.parent, Path("/tmp/elsewhere-x")):  # noqa: S108 — caminho usado só como texto; nunca é criado
+        for bad in (tmp_path, tmp_path.parent, Path("/tmp/elsewhere-x")):  # noqa: S108 — path used only as text; it is never made
             with pytest.raises(UnsafePathError):
                 ensure_within(tmp_path, bad)
 
@@ -49,27 +49,27 @@ class TestGuards:
         outside = tmp_path / "outside"
         outside.mkdir()
         (base / "out").symlink_to(outside)
-        with pytest.raises(UnsafePathError, match="fora da pasta base"):
+        with pytest.raises(UnsafePathError, match="not in the base folder"):
             ensure_within(base, base / "out")
 
 
 # ---------------------------------------------------------------------------
-# Validação ao carregar o config
+# Validation at the load of the config
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
 def sentinel(tmp_project: Path) -> Path:
-    """Arquivo ao lado do base_dir que nenhum caso recusado pode tocar."""
-    s = tmp_project.parent / "SENTINELA.txt"
-    s.write_text("não me apague", encoding="utf-8")
+    """File next to the base_dir that no refused case can change."""
+    s = tmp_project.parent / "SENTINEL.txt"
+    s.write_text("do not delete me", encoding="utf-8")
     return s
 
 
 class TestConfigValidation:
     def test_input_outside_base_is_allowed(self, config_factory, tmp_path_factory) -> None:
-        """Vídeos ou ROMs fora do base_dir continuam válidos (E18)."""
-        outside = tmp_path_factory.mktemp("hd-externo")
+        """Videos or ROMs outside the base_dir are still valid (E18)."""
+        outside = tmp_path_factory.mktemp("external-disk")
         cfg = config_factory({"paths": {"videos": str(outside)}})
         assert cfg.get("paths", "videos") == outside.resolve()
 
@@ -80,9 +80,9 @@ class TestConfigValidation:
 
 
 class TestMasterDatOutsideOutputDats:
-    """O DAT mestre não mora na pasta que o step dat_split regrava (paths.output_dats)."""
+    """The master DAT is not in the folder that the step dat_split writes again (paths.output_dats)."""
 
-    @pytest.mark.parametrize("where", ["output/dats/mestre.dat", "output/dats/sub/mestre.dat"])
+    @pytest.mark.parametrize("where", ["output/dats/master.dat", "output/dats/sub/master.dat"])
     def test_master_dat_inside_output_dats_is_refused(
         self, config_factory, tmp_project: Path, where: str
     ) -> None:
@@ -94,7 +94,7 @@ class TestMasterDatOutsideOutputDats:
         assert [(e.field, e.message) for e in info.value.errors] == [
             (
                 "paths.dat_file",
-                f"fica dentro de paths.output_dats ({out}); “Dividir o DAT” regrava essa pasta",
+                f"is in paths.output_dats ({out}); “Split DAT” writes that folder again",
             )
         ]
 
@@ -104,12 +104,12 @@ class TestMasterDatOutsideOutputDats:
 
 
 class TestRefusalMessage:
-    """A recusa diz qual chave, qual caminho e por quê (mutantes de T15 sobreviviam)."""
+    """The refusal tells the key, the path, and the reason (mutants of T15 survived)."""
 
     @staticmethod
     def _refusal(call: object) -> UnsafePathError:
         with pytest.raises(UnsafePathError) as info:
-            call()  # type: ignore[operator]  # — recebe um lambda
+            call()  # type: ignore[operator]  # — it gets a lambda
         return info.value
 
     def test_root(self) -> None:
@@ -117,9 +117,9 @@ class TestRefusalMessage:
         assert (err.key, err.value, err.reason) == (
             "paths.x",
             "/",
-            "é a raiz do sistema de arquivos",
+            "is the root of the file system",
         )
-        assert str(err) == "paths.x = '/': é a raiz do sistema de arquivos"
+        assert str(err) == "paths.x = '/': is the root of the file system"
         inside = self._refusal(lambda: ensure_within(Path("/srv"), Path("/"), key="paths.y"))
         assert inside.key == "paths.y"
 
@@ -127,30 +127,30 @@ class TestRefusalMessage:
         monkeypatch.setenv("HOME", str(tmp_path))
         err = self._refusal(lambda: ensure_not_root(tmp_path, key="paths.y"))
         assert (err.key, err.value, err.reason) == ("paths.y", str(tmp_path),
-                                                    "é a sua pasta home inteira")  # fmt: skip
+                                                    "is your full home folder")  # fmt: skip
 
     def test_base_itself(self, tmp_path: Path) -> None:
         err = self._refusal(lambda: ensure_within(tmp_path, tmp_path, key="paths.z"))
         assert (err.key, err.value) == ("paths.z", str(tmp_path))
-        assert err.reason == f"é a própria pasta base ({tmp_path.resolve()})"
+        assert err.reason == f"is the base folder ({tmp_path.resolve()})"
 
     def test_outside_base(self, tmp_path: Path) -> None:
-        base, other = tmp_path / "base", tmp_path / "fora"
+        base, other = tmp_path / "base", tmp_path / "outside"
         base.mkdir()
         other.mkdir()
         err = self._refusal(lambda: ensure_within(base, other, key="paths.w"))
         assert (err.key, err.value) == ("paths.w", str(other))
         assert err.reason == (
-            f"fica fora da pasta base ({base.resolve()}); o step apaga esta pasta"
+            f"is not in the base folder ({base.resolve()}); the step deletes this folder"
         )
 
     def test_default_key_is_caminho(self, tmp_path: Path) -> None:
-        assert self._refusal(lambda: ensure_not_root(Path("/"))).key == "caminho"
-        assert self._refusal(lambda: ensure_within(tmp_path, tmp_path)).key == "caminho"
+        assert self._refusal(lambda: ensure_not_root(Path("/"))).key == "path"
+        assert self._refusal(lambda: ensure_within(tmp_path, tmp_path)).key == "path"
 
 
 class TestEmptyPath:
-    """Caminho vazio no config virava a pasta atual (achado no T16)."""
+    """An empty path in the config became the current folder (found in T16)."""
 
     @pytest.mark.parametrize(
         "override",
@@ -161,7 +161,7 @@ class TestEmptyPath:
         ],
     )
     def test_empty_path_is_refused(self, config_factory, override: dict) -> None:
-        with pytest.raises(SystemExit, match="caminho vazio"):
+        with pytest.raises(SystemExit, match="empty path"):
             config_factory(override)
 
     def test_null_means_the_default(self, config_factory) -> None:
@@ -170,10 +170,10 @@ class TestEmptyPath:
 
 
 class TestWalkFiles:
-    """core.paths.walk_files: o varredor único das pastas do usuário (EVS-WO-004 T0)."""
+    """core.paths.walk_files: the only scanner of the folders of the user (EVS-WO-004 T0)."""
 
     def _tree(self, root: Path) -> None:
-        for rel in ("a.png", "sub/b.png", "sub/.oculto.png", ".emupipeline-original/r1/c.png",
+        for rel in ("a.png", "sub/b.png", "sub/.hidden.png", ".emupipeline-original/r1/c.png",
                     "sub/.git/d.png"):  # fmt: skip
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(b"x")
@@ -188,7 +188,7 @@ class TestWalkFiles:
         ]
 
     def test_root_inside_a_hidden_folder_is_walked(self, tmp_path: Path) -> None:
-        """Ex.: ~/.var/app/… (Flatpak): o caminho da raiz não conta."""
+        """Example: ~/.var/app/… (Flatpak): the path of the root does not count."""
         from emupipeline.core.paths import walk_files
 
         root = tmp_path / ".var" / "roms"
@@ -212,21 +212,21 @@ class TestWalkFiles:
     def test_missing_root_gives_nothing(self, tmp_path: Path) -> None:
         from emupipeline.core.paths import walk_files
 
-        assert list(walk_files(tmp_path / "nao_existe")) == []
+        assert list(walk_files(tmp_path / "does_not_exist")) == []
 
 
 class TestWalkEverything:
-    """walk_files(include_hidden=, include_links=): conferir uma pasta inteira (pacote)."""
+    """walk_files(include_hidden=, include_links=): check a full folder (pack)."""
 
     def _tree(self, root: Path, outside: Path) -> None:
-        for rel in ("a.png", "sub/.oculto.png", ".h/c.png"):
+        for rel in ("a.png", "sub/.hidden.png", ".h/c.png"):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(b"x")
         outside.mkdir()
         (outside / "f").write_bytes(b"y")
         (root / "to_file").symlink_to(outside / "f")
         (root / "to_dir").symlink_to(outside, target_is_directory=True)
-        (root / "broken").symlink_to(outside / "nao_existe")
+        (root / "broken").symlink_to(outside / "does_not_exist")
         (root / ".h" / "hidden_link").symlink_to(outside / "f")
 
     def _walk(self, root: Path, **kw: bool) -> list[str]:
@@ -245,7 +245,7 @@ class TestWalkEverything:
             "to_file",
             ".h/c.png",
             ".h/hidden_link",
-            "sub/.oculto.png",
+            "sub/.hidden.png",
         ]
 
     def test_include_links_yields_every_link_without_following(self, tmp_path: Path) -> None:
@@ -266,7 +266,7 @@ class TestWalkEverything:
             "to_file",
             ".h/c.png",
             ".h/hidden_link",
-            "sub/.oculto.png",
+            "sub/.hidden.png",
         ]
 
     def test_a_linked_folder_at_the_depth_limit_is_still_listed(self, tmp_path: Path) -> None:
@@ -287,7 +287,7 @@ class TestWalkEverything:
 
 
 class TestWalkDepth:
-    """scan.max_depth (EVS-WO-005 T0): 0 = só a pasta, 1 = subpastas diretas…"""
+    """scan.max_depth (EVS-WO-005 T0): 0 = only the folder, 1 = direct subfolders…"""
 
     def _tree(self, root: Path) -> None:
         for rel in ("a.png", "psx/b.png", "psx/covers/c.png", "psx/covers/x/d.png"):
@@ -313,7 +313,7 @@ class TestWalkDepth:
 
 
 class TestWalkSkipped:
-    """walk_files(on_skip=): quem varre pode dizer que pastas ficaram de fora."""
+    """walk_files(on_skip=): the caller can tell which folders were left out."""
 
     def _skipped(self, root: Path, **kw: Any) -> list[str]:
         from emupipeline.core.paths import walk_files
@@ -325,8 +325,8 @@ class TestWalkSkipped:
     def test_hidden_and_linked_folders(self, tmp_path: Path) -> None:
         root = tmp_path / "r"
         (root / "a" / ".h" / "x").mkdir(parents=True)
-        (tmp_path / "fora").mkdir()
-        (root / "link").symlink_to(tmp_path / "fora", target_is_directory=True)
+        (tmp_path / "outside").mkdir()
+        (root / "link").symlink_to(tmp_path / "outside", target_is_directory=True)
         assert self._skipped(root) == ["link", "a/.h"]
         assert self._skipped(root, include_hidden=True) == ["link"]
 
@@ -339,23 +339,23 @@ class TestWalkSkipped:
 
 class TestWalkUnreadable:
     def test_a_folder_that_cannot_be_read_is_told(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """Antes: uma pasta sem permissão sumia da varredura, sem aviso."""
+        """Before: a folder without permission went out of the scan, without a warning."""
         import os
 
         from emupipeline.core.paths import walk_files
 
         (tmp_path / "ok").mkdir()
         (tmp_path / "ok" / "a").write_bytes(b"x")
-        (tmp_path / "trancada").mkdir()
+        (tmp_path / "locked").mkdir()
         real = os.scandir
 
         def scandir(path: Any) -> Any:
-            if Path(path).name == "trancada":
+            if Path(path).name == "locked":
                 raise PermissionError(13, "Permission denied", str(path))
             return real(path)
 
         monkeypatch.setattr(os, "scandir", scandir)
         skipped: list[Path] = []
         assert [p.name for p in walk_files(tmp_path, on_skip=skipped.append)] == ["a"]
-        assert skipped == [tmp_path / "trancada"]
-        assert [p.name for p in walk_files(tmp_path)] == ["a"]  # sem on_skip: segue
+        assert skipped == [tmp_path / "locked"]
+        assert [p.name for p in walk_files(tmp_path)] == ["a"]  # without on_skip: continue

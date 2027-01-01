@@ -1,4 +1,4 @@
-"""core/hashing.py: o único lugar que calcula hash de arquivo (EVS-WO-003 D14)."""
+"""core/hashing.py: the only place that calculates the hash of a file (EVS-WO-003 D14)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def blob(tmp_path: Path) -> Path:
     p = tmp_path / "blob.bin"
-    # Maior que um bloco de leitura, para exercitar o laço.
+    # Larger than one read block, to use the loop.
     p.write_bytes(bytes(range(256)) * 9000)
     return p
 
@@ -32,11 +32,11 @@ class TestDigests:
         assert hashing.file_sha256(blob) == hashlib.sha256(blob.read_bytes()).hexdigest()
 
     def test_unknown_algorithm(self, blob: Path) -> None:
-        with pytest.raises(ValueError, match="algoritmo"):
-            hashing.file_digest(blob, "nao-existe")
+        with pytest.raises(ValueError, match="algorithm"):
+            hashing.file_digest(blob, "does-not-exist")
 
     def test_empty_file(self, tmp_path: Path) -> None:
-        empty = tmp_path / "vazio"
+        empty = tmp_path / "empty"
         empty.write_bytes(b"")
         assert hashing.file_sha256(empty) == hashlib.sha256(b"").hexdigest()
 
@@ -58,7 +58,7 @@ class TestQuickFingerprint:
         assert hashing.quick_fingerprint(blob, span=1000) == (expected, 2000)
 
     def test_change_in_the_middle_is_not_seen(self, blob: Path) -> None:
-        """Limite documentado: a impressão rápida só olha começo, fim e tamanho."""
+        """Documented limit: the quick fingerprint only reads the start, the end, and the size."""
         before = hashing.quick_fingerprint(blob, span=1000)
         data = bytearray(blob.read_bytes())
         data[len(data) // 2] ^= 0xFF
@@ -71,7 +71,7 @@ def test_text_sha256() -> None:
 
 
 class _Recorder:
-    """Arquivo falso que anota o tamanho pedido em cada leitura."""
+    """False file that records the requested size of each read."""
 
     def __init__(self, data: bytes) -> None:
         import io
@@ -94,7 +94,7 @@ class _Recorder:
 
 
 class TestReadsInBlocks:
-    """Nunca carrega o arquivo inteiro: lê de CHUNK em CHUNK (mutantes de T15 sobreviviam)."""
+    """It never loads the full file: it reads CHUNK by CHUNK (mutants of T15 survived)."""
 
     def test_default_algorithm_is_sha256(self, blob: Path) -> None:
         assert hashing.file_digest(blob) == hashlib.sha256(blob.read_bytes()).hexdigest()
@@ -102,12 +102,12 @@ class TestReadsInBlocks:
     @pytest.mark.parametrize("func", [hashing.file_digest, hashing.crc32_sha1])
     def test_every_read_is_one_block(self, func: object) -> None:
         rec = _Recorder(b"x" * (hashing.CHUNK * 2 + 10))
-        func(rec)  # type: ignore[operator]  # — o falso imita Path.open
-        assert rec.reads == [hashing.CHUNK] * 4  # 2 cheios, 1 parcial, 1 vazio (fim)
+        func(rec)  # type: ignore[operator]  # — the false one acts as Path.open
+        assert rec.reads == [hashing.CHUNK] * 4  # 2 full, 1 partial, 1 empty (end)
 
 
 class TestRemember:
-    """Durante um arquivo do lote, o mesmo conteúdo é lido uma vez só (era 3–4 vezes)."""
+    """During a file of the batch, the same contents are read only one time (it was 3–4 times)."""
 
     @pytest.fixture
     def reads(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -123,10 +123,10 @@ class TestRemember:
 
     def test_inside_remember_a_file_is_read_once(self, tmp_path: Path, reads: list[str]) -> None:
         f = tmp_path / "a.png"
-        f.write_bytes(b"conteudo")
+        f.write_bytes(b"contents")
         with hashing.remember():
             first = hashing.file_sha256(f)
-            assert hashing.file_sha256(f) == first == hashlib.sha256(b"conteudo").hexdigest()
+            assert hashing.file_sha256(f) == first == hashlib.sha256(b"contents").hexdigest()
         assert reads == ["a.png"]
 
     def test_outside_remember_every_call_reads(self, tmp_path: Path, reads: list[str]) -> None:
@@ -138,18 +138,18 @@ class TestRemember:
 
     def test_a_changed_file_is_read_again(self, tmp_path: Path, reads: list[str]) -> None:
         f = tmp_path / "a.png"
-        f.write_bytes(b"antes")
+        f.write_bytes(b"before")
         with hashing.remember():
             old = hashing.file_sha256(f)
-            f.write_bytes(b"depois, maior")  # tamanho e mtime mudam
+            f.write_bytes(b"after, larger")  # size and mtime change
             new = hashing.file_sha256(f)
-        assert old != new == hashlib.sha256(b"depois, maior").hexdigest()
+        assert old != new == hashlib.sha256(b"after, larger").hexdigest()
         assert reads == ["a.png", "a.png"]
 
     def test_a_replaced_file_with_the_same_size_is_read_again(
         self, tmp_path: Path, reads: list[str]
     ) -> None:
-        """Gravar no lugar troca o arquivo (outro inode), mesmo com o mesmo tamanho."""
+        """A write in place replaces the file (different inode), also with the same size."""
         import os
 
         f = tmp_path / "a.png"
@@ -199,5 +199,5 @@ class TestRemember:
         f.write_bytes(b"x")
         with hashing.remember():
             hashing.file_sha256(f)
-            assert hashing.file_digest(f, "md5") == hashlib.md5(b"x").hexdigest()  # noqa: S324 — só comparação no teste
+            assert hashing.file_digest(f, "md5") == hashlib.md5(b"x").hexdigest()  # noqa: S324 — only a comparison in the test
         assert reads == ["a.png", "a.png"]

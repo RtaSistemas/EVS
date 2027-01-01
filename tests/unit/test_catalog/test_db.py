@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.db."""
+"""Tests for emupipeline.catalog.db."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class TestConnect:
         conn.close()
 
     def test_missing_file_without_create(self, tmp_path: Path) -> None:
-        with pytest.raises(CatalogError, match="não encontrado"):
+        with pytest.raises(CatalogError, match="Cannot find"):
             connect(tmp_path / "nope.db", create=False)
 
     def test_foreign_sqlite_is_refused(self, tmp_path: Path) -> None:
@@ -42,7 +42,7 @@ class TestConnect:
         other.execute("CREATE TABLE x (a)")
         other.commit()
         other.close()
-        with pytest.raises(CatalogError, match="não é um catálogo"):
+        with pytest.raises(CatalogError, match="not an EmuPipeline catalog"):
             connect(path)
 
     def test_newer_schema_is_refused(self, tmp_path: Path) -> None:
@@ -51,11 +51,11 @@ class TestConnect:
         raw = sqlite3.connect(path)
         raw.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
         raw.close()
-        with pytest.raises(CatalogError, match="mais nova"):
+        with pytest.raises(CatalogError, match="newer"):
             connect(path)
 
     def test_group_links_use_an_index(self, conn) -> None:
-        """Sem índice em file_ref.ref_relpath, cada varredura era quadrática (10 mil: 10 s)."""
+        """Without an index on file_ref.ref_relpath, each scan was quadratic (10 thousand: 10 s)."""
         plan = conn.execute(
             "EXPLAIN QUERY PLAN SELECT owner.relpath FROM file_ref r"
             " JOIN file owner ON owner.id = r.file_id WHERE r.ref_relpath = ?",
@@ -79,7 +79,7 @@ class TestConnect:
 
     def test_not_sqlite(self, tmp_path: Path) -> None:
         path = tmp_path / "text.db"
-        path.write_text("isto não é um banco " * 50, encoding="utf-8")
+        path.write_text("this is not a database " * 50, encoding="utf-8")
         with pytest.raises(CatalogError, match="SQLite"):
             connect(path)
 
@@ -96,7 +96,7 @@ class TestConnect:
 
 
 class TestPathsInTheDb:
-    """Nome que não é UTF-8 (Latin-1) vai como BLOB com os bytes originais, sem perda."""
+    """A name that is not UTF-8 (latin-1) goes as a BLOB with the original bytes, without loss."""
 
     def test_utf8_stays_text(self) -> None:
         from emupipeline.catalog.db import path_from_db, path_to_db
@@ -112,7 +112,7 @@ class TestPathsInTheDb:
         name = os.fsdecode(b"psx/Pok\xe9mon.bin")
         assert path_to_db(name) == b"psx/Pok\xe9mon.bin"
         assert path_from_db(path_to_db(name)) == name
-        # Um nome que tem "\xe9" escrito (texto) não se confunde com ele.
+        # A name that contains "\xe9" as text is not confused with it.
         assert path_to_db("psx/Pok\\xe9mon.bin") == "psx/Pok\\xe9mon.bin"
         conn = connect(tmp_path / "c.db")
         conn.execute("CREATE TEMP TABLE t (p TEXT UNIQUE)")

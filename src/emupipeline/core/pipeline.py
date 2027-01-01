@@ -1,22 +1,22 @@
 """
-Executor único de steps.
+The only executor of steps.
 
-O terminal (`--pipeline`, `--step N`, menu) e o painel web usam esta classe.
-Antes havia três cópias deste laço, e elas já se comportavam diferente.
+The terminal (`--pipeline`, `--step NAME`, menu) and the web panel use this class. Before, there
+were three copies of this loop, with different behavior.
 
-Regras, iguais em todo lugar:
-  - Steps rodam na ordem recomendada (StepMeta.place), ou na ordem dada com
-    `keep_order=True` (painel, favoritos). Uma ordem que estraga o resultado gera aviso.
-  - Um step termina com "error" se levantar exceção, se contar `error` nas
-    estatísticas, ou se gravar uma linha ERROR no log.
-  - Depois de um erro, `decide_continue(step)` decide se segue (o menu pergunta
-    ao usuário). Sem essa função, vale `stop_on_error`.
-  - Cancelamento (`cancel.set()`): o step em andamento recebe o pedido (RunContext.cancel),
-    não começa arquivos novos e termina como "cancelled"; os seguintes não começam.
-  - Steps que precisam do DAT recebem o mesmo DatMaster (carregado uma vez).
-  - No fim, grava metrics.json (e o relatório de auditoria) em paths.output_reports.
-  - Andamento por arquivo: `on_progress(step)` recebe o step com `progress`
-    preenchido (no máximo ~1 vez por segundo).
+Rules, the same in each place:
+  - Steps run in the recommended sequence (StepMeta.place), or in the given one with
+    `keep_order=True` (panel, favorites). A sequence that gives a worse result causes a warning.
+  - A step ends with "error" if it raises an exception, counts `error` in the statistics, or writes
+    an ERROR line to the log.
+  - After an error, `decide_continue(step)` decides if the run continues (the menu asks the user).
+    Without this function, `stop_on_error` decides.
+  - Cancel (`cancel.set()`): the current step gets the request (RunContext.cancel), starts no new
+    files, and ends as "cancelled"; the next ones do not start.
+  - Steps that need the DAT get the same DatMaster (loaded one time).
+  - At the end, it writes metrics.json (and the audit report) to paths.output_reports.
+  - Progress for each file: `on_progress(step)` gets the step with its `progress` (approximately one
+    time each second at most).
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class StepRun:
-    """Estado de um step dentro de uma execução."""
+    """Status of a step in a run."""
 
     id: str
     label: str
@@ -54,17 +54,17 @@ class StepRun:
     started: float | None = None
     finished: float | None = None
     error: str | None = None
-    # Último andamento por arquivo (ver core.progress.ProgressTracker.snapshot).
+    # Last progress of the files (see core.progress.ProgressTracker.snapshot).
     progress: dict[str, Any] | None = None
-    # Nome legível de cada chave de `stats`.
+    # Readable name of each key of `stats`.
     labels: dict[str, str] = field(default_factory=dict)
-    # Linha de economia de espaço ("Economia: 3.2 GB — …"), se o step mediu.
+    # Line with the saved space ("Decrease: 3.2 GB — …"), if the step measured it.
     savings: str | None = None
-    # CSV com uma linha por arquivo, se o step gravou.
+    # CSV with one line for each file, if the step wrote one.
     file_report: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        """Representação para JSON (painel web)."""
+        """Representation for JSON (web panel)."""
         duration = None
         if self.started is not None:
             duration = round((self.finished or time.time()) - self.started, 2)
@@ -84,30 +84,29 @@ class StepRun:
 
 @dataclass
 class PipelineResult:
-    """Resultado de uma execução."""
+    """Result of a run."""
 
     status: str  # done | failed | cancelled
     steps: list[StepRun]
     reports: list[str] = field(default_factory=list)
     run_id: str = ""
-    # Totais dos originais guardados nesta execução (core.trash.TrashSummary.to_dict()).
+    # Totals of the files that this run kept (core.trash.TrashSummary.to_dict()).
     trash: dict[str, Any] = field(default_factory=dict)
 
 
 def trash_summary_line(files: int, size: int, run_id: str) -> str | None:
-    """Uma linha para o fim da execução; None se nada foi descartado."""
+    """One line for the end of the run; None if nothing was discarded."""
     if not files:
         return None
     return (
-        f"{files} arquivo(s) na pasta de originais ({human_size(size)}), em "
-        f".emupipeline-original ao lado de cada arquivo. O espaço só é liberado com "
-        f"emupipeline trash purge. Para desfazer: emupipeline trash restore {run_id} "
-        "--replace-existing"
+        f"{files} file(s) in the folder of kept files ({human_size(size)}), in "
+        ".emupipeline-original next to each file. Only emupipeline trash purge makes the "
+        f"disk space free. To undo: emupipeline trash restore {run_id} --replace-existing"
     )
 
 
 class _ErrorCounter(logging.Handler):
-    """Conta linhas ERROR do log; guarda a última mensagem."""
+    """Count the ERROR lines of the log; keep the last message."""
 
     def __init__(self) -> None:
         super().__init__(level=logging.ERROR)
@@ -122,21 +121,21 @@ class _ErrorCounter(logging.Handler):
 
 
 def sort_steps(classes: Sequence[type]) -> list[type]:
-    """Ordem recomendada: o lugar de cada step, depois o nome. Remove repetidos."""
+    """Recommended sequence: the place of each step, then the name. Remove repeated ones."""
     unique = list(dict.fromkeys(classes))
-    return sorted(unique, key=lambda c: (c.meta.place, c.meta.id))  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+    return sorted(unique, key=lambda c: (c.meta.place, c.meta.id))  # type: ignore[attr-defined]  # — meta comes from @register (StepProtocol)
 
 
 def order_warnings(classes: Sequence[type]) -> list[str]:
-    """Uma linha para cada step que está antes de outro de que depende (StepMeta.after)."""
-    metas: list[StepMeta] = [c.meta for c in classes]  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+    """One line for each step that is before a different one that it depends on (StepMeta.after)."""
+    metas: list[StepMeta] = [c.meta for c in classes]  # type: ignore[attr-defined]  # — meta comes from @register (StepProtocol)
     found = []
     for index, meta in enumerate(metas):
         later = {m.id: m for m in metas[index + 1 :]}
         for hint in meta.after:
             first = later.get(hint.step)
             if first is not None:
-                found.append(f"“{first.label}” deve vir antes de “{meta.label}”: {hint.why}")
+                found.append(f"“{first.label}” must be before “{meta.label}”: {hint.why}")
     return found
 
 
@@ -146,7 +145,7 @@ def make_step(
     audit: AuditReport | None,
     context: RunContext | None = None,
 ) -> Any:
-    """Instancia o step passando só os argumentos que o construtor aceita."""
+    """Make the step with only the arguments that the constructor accepts."""
     params = inspect.signature(cls).parameters
     kwargs: dict[str, Any] = {}
     if "mode" in params:
@@ -160,10 +159,10 @@ def make_step(
 
 
 def load_dat(log: logging.Logger, cfg: AppConfig | None = None) -> Any:
-    """DatMaster de paths.dat_file, ou None (com aviso) se o arquivo não existir.
+    """DatMaster of paths.dat_file, or None (with a warning) if the file does not exist.
 
-    `cfg`: o config da execução (sem ele, o do processo). Recarregar o config no meio
-    de uma execução não troca o DAT que ela usa.
+    `cfg`: the config of the run (without it, the one of the process). A new load of the config in
+    the middle of a run does not change its DAT.
     """
     if cfg is None:
         from emupipeline.core.config import get_config
@@ -173,15 +172,15 @@ def load_dat(log: logging.Logger, cfg: AppConfig | None = None) -> Any:
 
     dat_path = cfg.get("paths", "dat_file")
     if not dat_path or not Path(str(dat_path)).exists():
-        log.warning(f"DAT não encontrado: {dat_path}. Steps que precisam dele serão pulados.")
+        log.warning(f"Cannot find the DAT: {dat_path}. The steps that need it will be skipped.")
         return None
     return DatMaster(dat_path, cache_dir=Path(cfg.base_dir) / ".cache")
 
 
 class Pipeline:
-    """Uma execução de um ou mais steps."""
+    """A run of one or more steps."""
 
-    def __init__(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
+    def __init__(  # noqa: PLR0913 — named options; an object of options would not be clearer
         self,
         classes: Sequence[type],
         mode: ExecutionMode = ExecutionMode.NORMAL,
@@ -206,14 +205,14 @@ class Pipeline:
         self.stop_on_error = stop_on_error
         self.threads = threads
         self.reverify = reverify
-        # Config desta execução; None = o do processo no momento do run().
+        # Config of this run; None = the one of the process at the moment of run().
         self.app_config = config
         self.dat = dat
         self.cancel = cancel or threading.Event()
         self.on_step = on_step
         self.on_progress = on_progress
         self._file_reports: list[str] = []
-        # Criado no início de run(): um run_id e um config por execução.
+        # Made at the start of run(): one run_id and one config for each run.
         self.context: RunContext | None = None
         self.decide_continue = decide_continue
         self.export_reports = export_reports
@@ -223,7 +222,7 @@ class Pipeline:
             logger = setup_logger("Pipeline")
         self.log = logger
         self.steps = [
-            StepRun(c.meta.id, c.meta.label)  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+            StepRun(c.meta.id, c.meta.label)  # type: ignore[attr-defined]  # — meta comes from @register (StepProtocol)
             for c in self.classes
         ]
 
@@ -233,29 +232,30 @@ class Pipeline:
 
     def run(self) -> PipelineResult:
         """
-        Executa os steps. Nunca levanta exceção de step: elas viram estado "error".
+        Run the steps. It never raises an exception of a step: they become the status "error".
 
         Raises:
-            RunInProgress: modo normal, e outra execução já muda os arquivos desta biblioteca.
+            RunInProgress: normal mode, and a different run already changes the files of this
+                library.
         """
         self.context = RunContext.from_current_config(app=self.app_config, cancel=self.cancel)
         if self.mode != ExecutionMode.NORMAL:
-            return self._run_locked()  # simular e auditar não mudam arquivos
-        with runlock.hold(self.context.base_dir, "execução de steps"):
+            return self._run_locked()  # simulate and audit do not change files
+        with runlock.hold(self.context.base_dir, "a run of steps"):
             return self._run_locked()
 
     def _run_locked(self) -> PipelineResult:
         from emupipeline.core.logger import add_global_handler, remove_global_handler, set_run_id
         from emupipeline.core.metrics import MetricsCollector
 
-        assert self.context is not None  # noqa: S101 — run() criou o contexto antes
+        assert self.context is not None  # noqa: S101 — run() made the context before
         set_run_id(self.context.run_id)
         counter = _ErrorCounter()
         add_global_handler(counter)
         collector = MetricsCollector(run_id=self.context.run_id)
-        stopped = False  # parou por erro (não pelo usuário)
+        stopped = False  # stopped by an error (not by the user)
         for warning in order_warnings(self.classes):
-            self.log.warning(f"Ordem: {warning}")
+            self.log.warning(f"Sequence: {warning}")
         try:
             with (
                 run_overrides(threads=self.threads, reverify=self.reverify),
@@ -306,12 +306,12 @@ class Pipeline:
         errors_before = counter.count
         try:
             instance = make_step(cls, self.mode, self.audit, self.context)
-            if cls.meta.requires_dat:  # type: ignore[attr-defined]  # — meta vem do @register (StepProtocol)
+            if cls.meta.requires_dat:  # type: ignore[attr-defined]  # — meta comes from @register (StepProtocol)
                 if self.dat is None:
                     self.dat = load_dat(self.log, self.context.app if self.context else None)
                 if self.dat is None:
                     step.state = "skipped"
-                    step.error = "DAT não encontrado (paths.dat_file)."
+                    step.error = "Cannot find the DAT (paths.dat_file)."
                     return
                 with progress_sink(lambda snap: self._progress(step, snap)):
                     instance.run(dat=self.dat)
@@ -326,16 +326,16 @@ class Pipeline:
                 if logged_error:
                     step.error = counter.last
             elif getattr(instance, "stopped_by_cancel", False) is True:
-                step.state = "cancelled"  # parou no meio, a pedido (o que terminou fica)
+                step.state = "cancelled"  # stopped in the middle, on request (what ended stays)
             else:
                 step.state = "done"
             metrics = getattr(instance, "last_metrics", None)
             if metrics is not None:
                 collector.register(metrics)
-        except Exception as exc:  # noqa: BLE001 — o erro vira estado do step
+        except Exception as exc:  # noqa: BLE001 — the error becomes the status of the step
             step.state = "error"
             step.error = disk_full(exc) or f"{type(exc).__name__}: {exc}"
-            self.log.error(f"Erro em '{step.label}': {step.error}")
+            self.log.error(f"Error in '{step.label}': {step.error}")
         finally:
             step.finished = time.time()
             self._emit(step)
@@ -346,22 +346,24 @@ class Pipeline:
             self.on_progress(step)
 
     def _describe(self, instance: Any, step: StepRun) -> None:
-        """Nomes legíveis, economia de espaço e relatório por arquivo do step."""
+        """Readable names, saved space, and report of the files of the step."""
         label = getattr(instance, "stat_label", None)
         step.labels = {k: (label(k) if callable(label) else stat_label(k)) for k in step.stats}
         step.savings = savings_line(step.stats)
         trashed = int(getattr(instance, "trashed_bytes", 0) or 0)
         if step.savings and trashed:
-            step.savings += f" · originais guardados ({human_size(trashed)}) até o purge"
+            step.savings += f" · kept files use {human_size(trashed)} until you delete them"
         report = getattr(instance, "last_file_report", None)
         if isinstance(report, Path):
             step.file_report = report.name
             self._file_reports.append(report.name)
 
     def _export(self, collector: Any) -> list[str]:
-        """Grava metrics.json (e o relatório de auditoria) em paths.output_reports."""
+        """Write metrics.json (and the audit report) to paths.output_reports."""
         if self.context is not None:
-            cfg = self.context.app  # o config desta execução, mesmo se recarregaram no meio
+            cfg = (
+                self.context.app
+            )  # the config of this run, also if a new one was loaded in the middle
         else:
             from emupipeline.core.config import get_config
 
@@ -373,7 +375,7 @@ class Pipeline:
         reports = Path(str(reports_raw))
         written: list[str] = []
         identity = getattr(self.dat, "identity", None)
-        if identity:  # qual DAT foi usado (T10)
+        if identity:  # which DAT was used (T10)
             collector.meta["dat"] = identity
             if self.audit is not None:
                 self.audit.meta["dat"] = identity
@@ -384,6 +386,6 @@ class Pipeline:
                 self.audit.export_json(reports / "audit_report.json")
                 self.audit.export_html(reports / "audit_report.html")
                 written += ["audit_report.json", "audit_report.html"]
-        except (OSError, ValueError) as exc:  # ValueError: texto que não codifica
-            self.log.warning(f"Não foi possível gravar relatórios em {reports}: {exc}")
+        except (OSError, ValueError) as exc:  # ValueError: text that cannot be encoded
+            self.log.warning(f"Cannot write the reports to {reports}: {exc}")
         return written

@@ -1,4 +1,4 @@
-"""Testes para emupipeline.tools.locate e emupipeline.tools.manifest."""
+"""Tests for emupipeline.tools.locate and emupipeline.tools.manifest."""
 
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ class TestLocate:
     def test_config_path_missing_is_reported_not_replaced(
         self, config_factory: Any, root: Path
     ) -> None:
-        """Sem fallback (D13): o caminho escolhido não existe → erro, não outro binário."""
+        """No fallback (D13): the selected path does not exist → error, not a different program."""
         config_factory({"tools": {"upscayl": {"path": "/nonexistent/upscayl"}}})
         with patch("shutil.which", return_value="/usr/bin/upscayl-bin"):
             found = loc.locate(get_tool("upscayl").primary, get_tool("upscayl"))
@@ -149,7 +149,7 @@ class TestVersionAndStatus:
         assert run.call_count == 1
 
     def test_a_new_version_behind_the_same_link_is_read_again(self, tmp_path: Path) -> None:
-        """npm dá a todos os arquivos a mesma data; `current` muda, o caminho não."""
+        """npm gives the same date to all the files; `current` changes, the path does not."""
         import os
 
         old = _exe(tmp_path / "1.0" / "ffmpeg")
@@ -179,7 +179,7 @@ class TestVersionAndStatus:
         tool = get_tool("ffmpeg")
         with patch("emupipeline.core.exec.subprocess.run", run):
             assert loc.read_version(tool, exe) == "7.1"
-            exe.write_text("#!/bin/sh\necho ok, mas maior\n", encoding="utf-8")
+            exe.write_text("#!/bin/sh\necho ok, but larger\n", encoding="utf-8")
             os.utime(exe, ns=(stamp, stamp))
             assert loc.read_version(tool, exe) == "8.1"
 
@@ -209,7 +209,7 @@ class TestVersionAndStatus:
         assert st.version_ok is False  # 6.9 < 7.0
 
     def test_all_status_lists_every_tool(self, root: Path) -> None:
-        # Sem config: nenhum tools.<id>.path de outro teste influencia a busca.
+        # No config: no tools.<id>.path of a different test has an effect on the search.
         with (
             patch("shutil.which", return_value=None),
             patch.object(loc, "_config_value", return_value=None),
@@ -220,7 +220,7 @@ class TestVersionAndStatus:
 
 
 class TestInstalledDataDir:
-    """Pasta de dados de uma ferramenta instalada (ex.: modelos do upscayl)."""
+    """Data folder of an installed tool (example: models of upscayl)."""
 
     def test_found_in_current_version(self, root: Path) -> None:
         _managed(root, "upscayl", {"upscayl-bin": "u/upscayl-bin"})
@@ -238,7 +238,7 @@ class TestInstalledDataDir:
 
 
 class TestMissingTool:
-    """A mensagem de ferramenta que falta: o que falta, o motivo e como instalar (D13)."""
+    """The message of a missing tool: what is missing, the reason, and how to install it (D13)."""
 
     def test_found_tool_has_no_message(self, root: Path) -> None:
         with patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}"):
@@ -248,30 +248,30 @@ class TestMissingTool:
         with patch("shutil.which", return_value=None):
             msg = loc.missing_tool("imagemagick")
         assert msg == (
-            "ImageMagick 7 (magick) não encontrado. "
-            "Instale com: emupipeline tools install imagemagick"
+            "Cannot find ImageMagick 7 (magick). Install it with: emupipeline tools install "
+            "imagemagick"
         )
 
     def test_label_equal_to_the_binary_is_not_repeated(self, root: Path) -> None:
-        """Antes: "chdman (chdman) não encontrado"."""
+        """Before: "chdman (chdman) not found"."""
         with patch("shutil.which", return_value=None):
             msg = loc.missing_tool("chdman")
-        assert msg is not None and msg.startswith("chdman não encontrado. ")
+        assert msg is not None and msg.startswith("Cannot find chdman. ")
 
     def test_only_the_missing_binaries_are_named(self, root: Path) -> None:
         with patch(
             "shutil.which", side_effect=lambda n: "/usr/bin/ffmpeg" if n == "ffmpeg" else None
         ):
             msg = loc.missing_tool("ffmpeg")
-        assert msg is not None and msg.startswith("FFmpeg (ffprobe) não encontrado. ")
+        assert msg is not None and msg.startswith("Cannot find FFmpeg (ffprobe). ")
 
     def test_config_note_comes_before_the_hint(self, config_factory: Any, root: Path) -> None:
-        config_factory({"tools": {"upscayl": {"path": "/nao/existe/upscayl-bin"}}})
+        config_factory({"tools": {"upscayl": {"path": "/does/not/exist/upscayl-bin"}}})
         msg = loc.missing_tool("upscayl")
         assert msg is not None
         assert "  " not in msg
         assert msg.index("tools.upscayl.path") < msg.index("emupipeline tools install upscayl")
-        assert "executável. Instale com" in msg
+        assert "executed. Install it with" in msg
 
     def test_tool_the_program_cannot_install_names_the_system_package(self, root: Path) -> None:
         with patch("shutil.which", return_value=None):
@@ -282,18 +282,18 @@ class TestMissingTool:
 
 
 class TestConfiguredName:
-    """tools.<id>.path com um nome: só ele serve (D13)."""
+    """tools.<id>.path with a name: only this one is good (D13)."""
 
     def test_missing_name_is_reported_not_replaced(self, config_factory: Any, root: Path) -> None:
-        """Antes: um nome errado era ignorado e outro chdman era usado, sem aviso."""
+        """Before: an incorrect name was ignored and a different chdman was used, without a warning."""
         _managed(root, "chdman", {"chdman": "chdman"})
-        config_factory({"tools": {"chdman": {"path": "chdman-errado"}}})
+        config_factory({"tools": {"chdman": {"path": "chdman-bad"}}})
         with patch(
             "shutil.which", side_effect=lambda n: "/usr/bin/chdman" if n == "chdman" else None
         ):
             found = loc.locate(get_tool("chdman").primary, get_tool("chdman"))
         assert (found.path, found.origin) == (None, "config")
-        assert "tools.chdman.path" in found.note and "chdman-errado" in found.note
+        assert "tools.chdman.path" in found.note and "chdman-bad" in found.note
 
     def test_the_name_wins_over_the_managed_one(self, config_factory: Any, root: Path) -> None:
         _managed(root, "chdman", {"chdman": "chdman"})
@@ -306,7 +306,8 @@ class TestConfiguredName:
     def test_the_second_program_is_not_the_first(
         self, config_factory: Any, root: Path, tmp_path: Path, folder: str
     ) -> None:
-        """tools.ffmpeg.path vale para o ffmpeg; o ffprobe é o do lado (ou o do sistema)."""
+        """tools.ffmpeg.path is for ffmpeg; ffprobe is the one next to it (or the one of the
+        system)."""
         value = "ffmpeg7"
         if folder:
             value = str(_exe(tmp_path / "x" / "ffmpeg"))

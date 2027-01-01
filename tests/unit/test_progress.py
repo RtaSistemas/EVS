@@ -1,4 +1,4 @@
-"""Testes de core/progress.py: nomes legíveis, formatação, andamento e relatório."""
+"""Tests of core/progress.py: readable names, format, progress, and report."""
 
 from __future__ import annotations
 
@@ -27,13 +27,13 @@ if TYPE_CHECKING:
 
 class TestLabels:
     def test_known_key(self) -> None:
-        assert stat_label("skipped_codec") == "pulados — já estão no codec alvo"
+        assert stat_label("skipped_codec") == "skipped — already in the target codec"
 
     def test_override_wins(self) -> None:
         assert stat_label("skipped_codec", {"skipped_codec": "x"}) == "x"
 
     def test_unknown_skip_key(self) -> None:
-        assert stat_label("skipped_too_big") == "pulados — too big"
+        assert stat_label("skipped_too_big") == "skipped — too big"
 
     def test_unknown_key(self) -> None:
         assert stat_label("foo_bar") == "foo bar"
@@ -62,14 +62,14 @@ class TestFormatting:
         assert savings_line({}) is None
         line = savings_line({"bytes_before": 2048, "bytes_after": 1024})
         assert line is not None
-        assert line.startswith("Economia: 1.0 KB")
+        assert line.startswith("Decrease: 1.0 KB")
         grew = savings_line({"bytes_before": 1024, "bytes_after": 2048})
         assert grew is not None
-        assert grew.startswith("Aumento: 1.0 KB")
+        assert grew.startswith("Increase: 1.0 KB")
 
 
 class TestFreedSize:
-    """O "antes" da economia: bytes que saem do disco quando o arquivo é trocado."""
+    """The "before" of the savings: bytes that go out of the disk when the file is replaced."""
 
     def test_real_file_is_its_size(self, tmp_path) -> None:
         from emupipeline.core.progress import freed_size
@@ -89,14 +89,14 @@ class TestTracker:
     def test_close_publishes_the_last_counts_even_inside_the_interval(self) -> None:
         snaps: list[dict] = []
         t = ProgressTracker("S", 5, sink=snaps.append, sink_interval=3600)
-        t.finish("/a/x.mp4", "ok")  # o primeiro sai na hora
-        t.finish("/a/y.mp4", "ok")  # dentro do intervalo: não sai
+        t.finish("/a/x.mp4", "ok")  # the first one goes at once
+        t.finish("/a/y.mp4", "ok")  # in the interval: it does not go
         assert snaps[-1]["counts"] == {"ok": 1}
         t.close()
         assert snaps[-1]["counts"] == {"ok": 2} and len(snaps) == 2
 
     def test_snapshot_counts_and_current(self) -> None:
-        t = ProgressTracker("S", 3, labels={"ok": "feitos"})
+        t = ProgressTracker("S", 3, labels={"ok": "done"})
         t.start("/a/x.mp4")
         t.start("/a/y.mp4")
         t.finish("/a/x.mp4", "ok")
@@ -104,7 +104,7 @@ class TestTracker:
         assert snap["done"] == 1
         assert snap["total"] == 3
         assert snap["counts"] == {"ok": 1}
-        assert snap["labels"] == {"ok": "feitos"}
+        assert snap["labels"] == {"ok": "done"}
         assert snap["current"] == ["y.mp4"]
         assert snap["eta_s"] is not None
 
@@ -113,7 +113,7 @@ class TestTracker:
         t = ProgressTracker("S", 50, sink=got.append, sink_interval=3600)
         for i in range(50):
             t.finish(f"f{i}", "ok")
-        # o primeiro aviso passa (nenhum antes), os do meio são cortados, o último é forçado
+        # the first message passes (none before), the middle ones are cut, the last one is forced
         assert len(got) == 2
         assert got[-1]["done"] == 50
         assert got[-1]["eta_s"] is None
@@ -136,14 +136,14 @@ class TestTracker:
         log = logging.getLogger("test.progress")
         log.propagate = True
         with caplog.at_level(logging.INFO, logger="test.progress"):
-            t = ProgressTracker("S", 10, logger=log, labels={"ok": "feitos"})
-            t.start("/x/atual.mkv")
+            t = ProgressTracker("S", 10, logger=log, labels={"ok": "done"})
+            t.start("/x/current.mkv")
             for i in range(10):
                 t.finish(f"f{i}", "ok")
         lines = [r.getMessage() for r in caplog.records]
-        assert len(lines) == 9  # 10%..90%; o fim fica com o resumo do step
-        assert lines[0].startswith("Andamento: 1/10 (10%) · 1 feitos")
-        assert "agora: atual.mkv" in lines[0]
+        assert len(lines) == 9  # 10%..90%; the end is in the summary of the step
+        assert lines[0].startswith("Progress: 1/10 (10%) · 1 done")
+        assert "now: current.mkv" in lines[0]
 
     def test_short_runs_do_not_log(self, caplog) -> None:
         log = logging.getLogger("test.progress.short")
@@ -167,12 +167,12 @@ class TestPrintable:
     )
     def test_shown_in_a_strict_utf8_terminal(self, text: str, shown: str) -> None:
         assert pg.printable(text) == shown
-        shown.encode("utf-8")  # não levanta
+        shown.encode("utf-8")  # it does not raise
 
 
 class TestFileReport:
     def test_non_utf8_name_keeps_its_bytes(self, tmp_path: Path) -> None:
-        """Antes: nome latin-1 (surrogate) derrubava o relatório e o fim do step."""
+        """Before: a latin-1 name (surrogate) stopped the report and the end of the step."""
         import os
 
         dest = tmp_path / "r.csv"
@@ -187,21 +187,21 @@ class TestFileReport:
             dest,
             [
                 FileRecord("/v/a.mkv", "optimized", 1.5, 1000, 400, "h264 → H.265"),
-                FileRecord("/v/b.mp4", "skipped_codec", detail="codec atual: hevc"),
+                FileRecord("/v/b.mp4", "skipped_codec", detail="current codec: hevc"),
             ],
-            {"optimized": "reencodados"},
+            {"optimized": "encoded"},
         )
         rows = list(csv.reader(dest.read_text(encoding="utf-8").splitlines()))
         assert rows[0] == pg.CSV_COLUMNS
         assert rows[1] == [
             "/v/a.mkv",
             "optimized",
-            "reencodados",
+            "encoded",
             "1000",
             "400",
             "-60.0",
             "1.50",
             "h264 → H.265",
         ]
-        assert rows[2][1:3] == ["skipped_codec", "pulados — já estão no codec alvo"]
+        assert rows[2][1:3] == ["skipped_codec", "skipped — already in the target codec"]
         assert rows[2][3:6] == ["", "", ""]

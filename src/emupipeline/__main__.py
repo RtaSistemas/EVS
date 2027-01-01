@@ -1,4 +1,4 @@
-"""`python -m emupipeline` — o mesmo que o comando `emupipeline`."""
+"""`python -m emupipeline` — the same as the command `emupipeline`."""
 
 from emupipeline.cli import main
 

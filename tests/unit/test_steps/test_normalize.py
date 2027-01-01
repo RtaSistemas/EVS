@@ -1,4 +1,4 @@
-"""Step image_normalize (EVS-WO-003 T12; no lugar pela EVS-WO-005): perfil por pasta de mídia."""
+"""Step image_normalize (EVS-WO-003 T12; in place by EVS-WO-005): a profile for each media folder."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def norm_env(tmp_project: Path, config_factory: Any, fake_magick: Any, programs:
     png = (FIXTURES / "valid.png").read_bytes()
     for rel in FILES:
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
-        (src / rel).write_bytes(png + rel.encode())  # conteúdos diferentes (core.done)
+        (src / rel).write_bytes(png + rel.encode())  # different contents (core.done)
 
     def make(**normalize: Any) -> Any:
         config_factory({"imaging": {"normalize": normalize}})
@@ -32,7 +32,7 @@ def norm_env(tmp_project: Path, config_factory: Any, fake_magick: Any, programs:
         pass
 
     e = Env()
-    e.make, e.src, e.programs, e.magick = make, src, programs, fake_magick  # type: ignore[attr-defined]  # — atributos do objeto de teste
+    e.make, e.src, e.programs, e.magick = make, src, programs, fake_magick  # type: ignore[attr-defined]  # — attributes of the test object
     return e
 
 
@@ -58,10 +58,10 @@ class TestProfiles:
         step = norm_env.make()()
         step.run()
         after = _visible(norm_env)
-        # Logo vira PNG (transparência): o JPEG vai para os originais.
+        # A logo becomes PNG (transparency): the JPEG goes to the kept files.
         assert sorted(after) == ["snes/covers/mario.png", "snes/fanart/x.png",
                                  "snes/marquees/mario.png", "snes/screenshots/a.png"]  # fmt: skip
-        assert after["snes/fanart/x.png"] == before["snes/fanart/x.png"]  # sem perfil
+        assert after["snes/fanart/x.png"] == before["snes/fanart/x.png"]  # no profile
         assert _kept(norm_env) == ["a.png", "mario.jpg", "mario.png"]
         assert step.get_stats()["normalized"] == 3
         assert step.get_stats()["no_profile"] == 1
@@ -82,29 +82,30 @@ class TestProfiles:
         assert cmd[cmd.index("-resize") + 1] == box
 
     def test_every_es_de_image_folder_has_a_default_profile(self, config_factory: Any) -> None:
-        """Pastas de imagem do ES-DE (D16), menos miximages (o ES-DE gera) e fanart/custom."""
+        """Picture folders of ES-DE (D16), without miximages (ES-DE makes them) and fanart/custom."""
         cfg = config_factory()
         profiles = cfg.get("imaging").normalize.profiles
         assert set(profiles) == {"3dboxes", "backcovers", "covers", "marquees", "physicalmedia",
                                  "screenshots", "titlescreens"}  # fmt: skip
 
     def test_user_profile_overrides_the_folder_map(self, norm_env: Any) -> None:
-        step = norm_env.make(profiles={"fanart": "nitidez_suave"})()
+        step = norm_env.make(profiles={"fanart": "sharpen_light"})()
         step.run()
         assert step.get_stats()["normalized"] == 1
         assert _kept(norm_env) == ["x.png"]
 
     def test_unknown_preset_in_profiles_is_refused_at_load(self, norm_env: Any) -> None:
-        with pytest.raises(SystemExit, match="fantasma"):
-            norm_env.make(profiles={"covers": "fantasma"})
+        with pytest.raises(SystemExit, match="ghost"):
+            norm_env.make(profiles={"covers": "ghost"})
 
 
 class TestSameDestination:
     def test_jpg_and_png_of_the_same_logo_do_not_overwrite_each_other(self, norm_env: Any) -> None:
-        """Logo com fundo transparente vira PNG: mario.jpg → mario.png, que já existe."""
+        """A logo with a transparent background becomes PNG: mario.jpg → mario.png, which exists
+        already."""
         from unittest.mock import patch
 
-        (norm_env.src / "snes" / "marquees" / "mario.png").write_bytes(b"outro logo")
+        (norm_env.src / "snes" / "marquees" / "mario.png").write_bytes(b"other logo")
         step = norm_env.make()()
         with patch.object(type(step), "run_parallel") as batch:
             step.run()
@@ -114,7 +115,7 @@ class TestSameDestination:
 
 
 class TestNotTwice:
-    """EVS-WO-005 T2: o que já foi normalizado não é normalizado de novo."""
+    """EVS-WO-005 T2: what was normalized is not normalized again."""
 
     def test_second_run_does_nothing(self, norm_env: Any) -> None:
         norm_env.make()().run()
@@ -125,9 +126,9 @@ class TestNotTwice:
         assert len(norm_env.programs.called("magick")) == calls
 
     def test_convert_to_webp_does_not_make_the_logo_new(self, norm_env: Any) -> None:
-        """normalize grava PNG (transparência), convert faz WebP: o próximo normalize pula.
+        """normalize writes PNG (transparency), convert makes WebP: the next normalize skips it.
 
-        Antes, o WebP era um arquivo "novo" e voltava a PNG a cada execução (perda sem fim).
+        Before, the WebP was a "new" file and became PNG again in each run (a loss without end).
         """
         from emupipeline.steps.step_convert import WebPConverter
 
@@ -145,26 +146,26 @@ class TestNotTwice:
 
     def test_other_preset_runs_again(self, norm_env: Any) -> None:
         norm_env.make()().run()
-        step = norm_env.make(profiles={"covers": "nitidez_suave"})()
+        step = norm_env.make(profiles={"covers": "sharpen_light"})()
         step.run()
         assert step.get_stats()["normalized"] == 1
 
 
 class TestAlreadyRight:
-    """Uma imagem que já cabe não é regravada: só perderia qualidade."""
+    """A picture that already fits is not written again: it would only lose quality."""
 
     @pytest.mark.parametrize("mode", list(ExecutionMode))
     def test_every_mode_says_so(self, norm_env: Any, mode: ExecutionMode) -> None:
         norm_env.magick.seen = "1280 320 TopLeft sRGB"
         before = _visible(norm_env)
         report = AuditReport()
-        step = norm_env.make(profiles={"covers": "normalizar_tela"})(mode=mode, audit=report)
+        step = norm_env.make(profiles={"covers": "normalize_screen"})(mode=mode, audit=report)
         step.run()
         assert step.get_stats()["already_right"] == 1
         assert _visible(norm_env) == before and _kept(norm_env) == [] and not report.entries()
-        again = norm_env.make(profiles={"covers": "normalizar_tela"})()
+        again = norm_env.make(profiles={"covers": "normalize_screen"})()
         again.run()
-        # Só a execução real lembra; simular não grava nada.
+        # Only the real run remembers; simulate writes nothing.
         known = "up_to_date" if mode == ExecutionMode.NORMAL else "already_right"
         assert again.get_stats()[known] == 1
 
@@ -194,7 +195,7 @@ class TestModes:
         before = _visible(norm_env)
         report = AuditReport()
         norm_env.make()(mode=mode, audit=report).run()
-        assert all(c[1] == "identify" for c in norm_env.programs.called("magick"))  # só lê
+        assert all(c[1] == "identify" for c in norm_env.programs.called("magick"))  # only reads
         assert _visible(norm_env) == before and _kept(norm_env) == []
         if mode == ExecutionMode.AUDIT:
             assert len(report.entries()) == 3
@@ -205,7 +206,8 @@ class TestModes:
 
 
 class TestSymlinkedPictures:
-    """O step organize_images (images.mode=symlink) deixa links em paths.images: o caminho não é seguido."""
+    """The step organize_images (images.mode=symlink) leaves links in paths.images: the path is not
+    followed."""
 
     @pytest.fixture
     def linked(self, norm_env: Any, tmp_project: Path) -> Any:
@@ -237,5 +239,5 @@ class TestSymlinkedPictures:
             assert len(report.entries()) == 3
         else:
             assert stats["dry_run"] == 3
-        # O alvo do link (fora de paths.images) nunca é alterado.
+        # The target of the link (outside paths.images) never changes.
         assert {p.name: p.read_bytes() for p in linked.store.iterdir()} == store

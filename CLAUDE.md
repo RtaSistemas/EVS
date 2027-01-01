@@ -1,240 +1,248 @@
 # CLAUDE.md — EmuPipeline v5
 
-Guia rápido para sessões do Claude Code neste repositório.
+Quick guide for Claude Code sessions in this repository.
 
-## Comandos essenciais
+## Language: all in English, with no exception (D41)
+
+The code, the comments, the docstrings, the tests, the screen, the terminal, the log, the documents,
+and the commits are in English, in the style of ASD-STE100: short sentences (25 words at most), one
+instruction in each sentence, no contractions, the same word for the same thing. A test refuses new
+Portuguese (`tests/conventions/test_rules.py::test_the_project_is_in_english`). The conversation
+with the owner is in Portuguese; it does not go into the repository.
+
+## Essential commands
 
 ```bash
-# Roda todos os testes (unit + integration + e2e)
+# Run all the tests (unit + integration + e2e)
 pytest
 
-# Só unit tests (rápido)
+# Only the unit tests (quick)
 pytest tests/unit/ -v
 
-# Um arquivo específico
+# One file
 pytest tests/unit/test_processor.py -v
 
-# Com cobertura mínima (75% — falha o build se abaixo)
+# With the minimum coverage (75%; the build fails below it)
 pytest --cov-fail-under=75
 
 # Linter
 ruff check src/ tests/
 
-# Metas de cobertura por módulo (depois do pytest com --cov)
+# Coverage targets for each module (after pytest with --cov)
 .github/scripts/coverage_gates.sh
 
-# Type checker (só src/, não tests/)
+# Type checker (only src/, not tests/)
 mypy src/emupipeline/
 
-# Teste de mutação dos módulos de segurança (~2 min; meta: zero sobreviventes)
+# Mutation test of the safety modules (~2 min; target: zero survivors)
 .github/scripts/mutation_gate.sh
 ```
 
-## Arquitetura
+## Architecture
 
 ```
 src/emupipeline/
-├── core/           biblioteca interna — não editar sem testes
-│   ├── config.py           parse() valida; load_config() → AppConfig imutável (do banco)
-│   ├── config_schema.py    schema pydantic: cada campo com descrição (a tela é gerada daqui)
-│   ├── config_labels.py    nome em português de cada campo (a tela mostra; campo novo entra aqui)
-│   ├── settings.py         banco de configurações com histórico (~/.config/emupipeline, D23)
-│   ├── dat_manager.py      DatMaster: busca exata/fuzzy (search_scored) + identity
-│   ├── titles.py           título de capa × DAT: subtítulo, outro nome, número (D36)
-│   ├── needs.py            o que falta para um step rodar (painel e --pipeline)
-│   ├── dat_cache.py        cache de DAT em SQLite (.cache/dat-cache.db)
-│   ├── dat_parser.py       Leitor de DAT em streaming (rom/disk com size/crc/sha1/md5)
-│   ├── execution_mode.py   ExecutionMode enum + AuditReport thread-safe
-│   ├── processor.py        BaseProcessor — herdar para novos steps
-│   ├── pipeline.py         Pipeline — executor ÚNICO de steps (CLI, menu e painel web)
-│   ├── favorites.py        favoritos: steps, ordem e opções com nome (tabela no settings.db, D37)
-│   ├── context.py          run_overrides(threads=…) — valores só desta execução
-│   ├── run_context.py      RunContext (run_id, config, lixeira) + activate()
-│   ├── paths.py            guarda de caminhos + walk_files (único varredor de pastas)
-│   ├── trash.py            pasta de originais ao lado do arquivo + restore/purge (D21)
-│   ├── state.py            estado local em SQLite (.emupipeline/state.db)
-│   ├── done.py             o que cada step já produziu (não processa duas vezes, D22)
-│   ├── runlock.py          lock da biblioteca entre processos (execução real, restaurar, apagar)
-│   ├── space.py            não grava sem espaço: reserva de 1 GB (replace_in_place)
-│   ├── archives.py         zips de ROMs: CRCs do índice e leitura do conteúdo, uma vez por arquivo
-│   ├── verify.py           verifica a saída lendo o conteúdo (imagem, vídeo, CHD…)
-│   ├── media.py            faixas e duração de um vídeo (ffprobe)
-│   ├── imaging.py          ImageMagick: único motor de imagem (política + limites)
-│   ├── magick/policy.xml   política do ImageMagick (formatos permitidos, sem URL/script)
-│   ├── presets.py          registro fechado de operações + presets embutidos (D8, D20)
-│   ├── triage.py           classes (small/blank/blurry/pixel_art) e duplicatas (D10–D12)
-│   ├── hashing.py          hash de arquivo (único lugar); remember() = um hash por conteúdo por arquivo do lote
-│   ├── exec.py             programa externo (único lugar): run, lines, spawn
-│   ├── limits.py           limites de tempo do config em minutos (0 = sem limite) e a mensagem (D32)
-│   ├── progress.py         ProgressTracker, nomes legíveis (stat_label), CSV por arquivo
-│   ├── romcheck.py         pasta de ROMs × DAT pelo conteúdo (validate_roms)
-│   ├── romset.py           quais jogos do DAT vão (BIOS, clones, nodump) + relatório do igir (D30)
-│   ├── registry.py         @register + autodiscover() via entry-points
+├── core/           internal library: do not edit it without tests
+│   ├── config.py           parse() validates; load_config() → immutable AppConfig (from the database)
+│   ├── config_schema.py    pydantic schema: each field has a description (the screen comes from it)
+│   ├── config_labels.py    readable name of each field (the screen shows it; add new fields here)
+│   ├── settings.py         settings database with a history (~/.config/emupipeline, D23)
+│   ├── dat_manager.py      DatMaster: exact/close search (search_scored) + identity
+│   ├── titles.py           title of a cover × DAT: subtitle, other name, number (D36)
+│   ├── needs.py            what is missing for a step to run (panel and --pipeline)
+│   ├── dat_cache.py        DAT cache in SQLite (.cache/dat-cache.db)
+│   ├── dat_parser.py       streaming reader of DATs (rom/disk with size/crc/sha1/md5)
+│   ├── execution_mode.py   ExecutionMode enum + thread-safe AuditReport
+│   ├── processor.py        BaseProcessor: new steps inherit from it
+│   ├── pipeline.py         Pipeline: the ONLY executor of steps (CLI, menu, and web panel)
+│   ├── favorites.py        favorites: steps, sequence, and options with a name (table in settings.db, D37)
+│   ├── context.py          run_overrides(threads=…): values only for this run
+│   ├── run_context.py      RunContext (run_id, config, trash) + activate()
+│   ├── paths.py            path guard + walk_files (the only folder scanner)
+│   ├── trash.py            folder of kept files next to the file + restore/purge (D21)
+│   ├── state.py            local state in SQLite (.emupipeline/state.db)
+│   ├── done.py             what each step already made (does not process two times, D22)
+│   ├── runlock.py          lock of the library between processes (real run, restore, delete)
+│   ├── space.py            no write without space: reserve of 1 GB (replace_in_place)
+│   ├── archives.py         zips of ROMs: CRCs of the index and read of the contents, one time for each file
+│   ├── verify.py           checks the output: reads the contents (picture, video, CHD…)
+│   ├── media.py            tracks and duration of a video (ffprobe)
+│   ├── imaging.py          ImageMagick: the only image engine (policy + limits)
+│   ├── magick/policy.xml   policy of ImageMagick (permitted formats, no URL/script)
+│   ├── presets.py          closed register of operations + presets of the program (D8, D20)
+│   ├── triage.py           classes (small/blank/blurry/pixel_art) and duplicates (D10–D12)
+│   ├── hashing.py          hash of a file (only here); remember() = one hash for each contents for each file of the batch
+│   ├── exec.py             external program (only here): run, lines, spawn
+│   ├── limits.py           time limits of the config in minutes (0 = no limit) and the message (D32)
+│   ├── progress.py         ProgressTracker, readable names (stat_label), CSV for each file
+│   ├── romcheck.py         folder of ROMs × DAT by the contents (validate_roms)
+│   ├── romset.py           which games of the DAT go (BIOS, clones, nodump) + report of igir (D30)
+│   ├── registry.py         @register + autodiscover() with entry points
 │   ├── transaction.py      StagingTransaction + atomic_write(discard_existing=…)
-│   └── env_checker.py      Verificação de dependências externas
-├── tools/          ferramentas externas (emupipeline tools)
-│   ├── manifest.py         ToolSpec de cada ferramenta: binários, versão, fonte, pacotes
-│   ├── locate.py           binary_path(): config → gerenciada → /opt/<x> → PATH
-│   ├── sources.py          versão mais nova: GitHub releases, npm, página HTML (só HTTPS)
-│   ├── installer.py        baixa, confere checksum, extrai, troca `current`, cria links
-│   ├── prefix.py           destino system (/opt) ou user (~/.local); auto = user no SteamOS
-│   └── cli.py              emupipeline tools …  (--json: um evento por linha, usado pelo painel)
-├── catalog/        catálogo de ROMs entre dispositivos (emupipeline catalog)
-│   ├── db.py               schema SQLite + connect() (PRAGMA user_version)
-│   ├── dats.py             import_dat(): DAT → tabelas dat/dat_game/dat_rom
-│   ├── identify.py         zip/7z/CHD/raw/cue → FileReport (só lê, nunca levanta)
-│   ├── scanner.py          varredura incremental; só grava no catalog.db
-│   ├── systems.py          nome de pasta → sistema (PS1 → psx)
-│   ├── status.py           consultas de resumo
-│   ├── diff.py             compare(): o que falta em cada dispositivo (pelo conteúdo)
-│   └── cli.py              subcomandos (despachado por cli.main quando argv[1] == "catalog")
-├── dats/           DATs da internet: manifest.py (fontes), store.py (baixar, versões, lock), cli.py (emupipeline dats)
-├── archive/        pack.py (pacote com manifesto e SHA256SUMS), cli.py (emupipeline archive pack|verify); só empacota, não envia
+│   └── env_checker.py      check of the external dependencies
+├── tools/          external tools (emupipeline tools)
+│   ├── manifest.py         ToolSpec of each tool: programs, version, source, packages
+│   ├── locate.py           binary_path(): config → managed → /opt/<x> → PATH
+│   ├── sources.py          newest version: GitHub releases, npm, HTML page (only HTTPS)
+│   ├── installer.py        downloads, checks the checksum, extracts, changes `current`, makes links
+│   ├── prefix.py           destination system (/opt) or user (~/.local); auto = user on SteamOS
+│   └── cli.py              emupipeline tools …  (--json: one event in each line, used by the panel)
+├── catalog/        catalog of ROMs between devices (emupipeline catalog)
+│   ├── db.py               SQLite schema + connect() (PRAGMA user_version)
+│   ├── dats.py             import_dat(): DAT → tables dat/dat_game/dat_rom
+│   ├── identify.py         zip/7z/CHD/raw/cue → FileReport (only reads, never raises)
+│   ├── scanner.py          incremental scan; writes only to catalog.db
+│   ├── systems.py          name of a folder → system (PS1 → psx)
+│   ├── status.py           queries for the summary
+│   ├── diff.py             compare(): what is missing on each device (by the contents)
+│   └── cli.py              subcommands (called by cli.main when argv[1] == "catalog")
+├── dats/           DATs from the internet: manifest.py (sources), store.py (download, versions, lock), cli.py (emupipeline dats)
+├── archive/        pack.py (pack with a manifest and SHA256SUMS), cli.py (emupipeline archive pack|verify); it only packs, it does not upload
 ├── config/cli.py   emupipeline config show|get|set|unset|history|restore|import|export
 ├── favorites/cli.py  emupipeline favorites list | save | delete
 ├── trash/cli.py    emupipeline trash list | restore | purge
 ├── steps/
-│   ├── step_*.py           Cada step herda BaseProcessor + usa @register
-│   ├── step_upscale.py     upscayl-bin (único upscaler) + rota pela triagem (D18, D19)
-│   ├── preset_step.py      base comum de image_presets e image_normalize (aplica um preset, no lugar)
-│   ├── step_presets.py     aplica um preset em paths.images, no lugar (D22)
-│   ├── step_triage.py      triagem: só relata (CSV + HTML, D11)
-│   └── step_normalize.py   capas/logos/telas para uma tela de 1920x1080 (D16, D34)
-├── upscale_bench.py  emupipeline upscale-bench: tempo e erro de cada modelo
-└── web/            painel web (emupipeline --web), extra [web]
-    ├── runner.py           JobManager: roda steps em thread, publica eventos (sem FastAPI)
-    ├── server.py           FastAPI: /api/* + SSE em /api/events + arquivos de ui/
-    ├── tools_jobs.py       roda `python -m emupipeline tools … --json` (com pkexec p/ /opt)
-    ├── security.py         checagem de Origin + CSP e cabeçalhos em toda resposta
-    ├── preview.py          prévia antes/depois de um preset (só pastas do config, cache limitado)
-    ├── settings_api.py     tela Configurações: ler, gravar (422/409), histórico, seletor de pasta
-    ├── originals_api.py    originais: listar, restaurar, apagar (o mesmo core.trash do terminal)
-    ├── command_jobs.py     upscale-bench, catalog scan/import-dat, dats fetch, archive pack como subprocesso (5 comandos fixos)
-    ├── idle.py             encerra comando/instalação calados por tempo demais (IdleGuard)
-    ├── triage_view.py      triagem: CSV mais novo + miniaturas (ImageMagick) em cache limitado
-    └── ui/                 index.html, app.js, theme.js, areas.js (áreas e tema, D38), sequence.js,
+│   ├── step_*.py           each step inherits from BaseProcessor + uses @register
+│   ├── step_upscale.py     upscayl-bin (the only upscaler) + route from the triage (D18, D19)
+│   ├── preset_step.py      common base of image_presets and image_normalize (applies a preset, in place)
+│   ├── step_presets.py     applies a preset in paths.images, in place (D22)
+│   ├── step_triage.py      triage: only a report (CSV + HTML, D11)
+│   └── step_normalize.py   covers/logos/screens for a 1920x1080 screen (D16, D34)
+├── upscale_bench.py  emupipeline upscale-bench: time and error of each model
+└── web/            web panel (emupipeline --web), extra [web]
+    ├── runner.py           JobManager: runs steps in a thread, publishes events (without FastAPI)
+    ├── server.py           FastAPI: /api/* + SSE on /api/events + files of ui/
+    ├── tools_jobs.py       runs `python -m emupipeline tools … --json` (with pkexec for /opt)
+    ├── security.py         check of the Origin + CSP and headers in each response
+    ├── preview.py          before/after preview of a preset (only folders of the config, limited cache)
+    ├── settings_api.py     Settings screen: read, save (422/409), history, folder selector
+    ├── originals_api.py    kept files: list, restore, delete (the same core.trash as the terminal)
+    ├── command_jobs.py     upscale-bench, catalog scan/import-dat, dats fetch, archive pack as a subprocess (5 fixed commands)
+    ├── idle.py             stops a command/installation without output for too long (IdleGuard)
+    ├── triage_view.py      triage: newest CSV + thumbnails (ImageMagick) in a limited cache
+    └── ui/                 index.html, app.js, theme.js, areas.js (areas and theme, D38), sequence.js,
                             settings.js, originals.js, commands.js, triage.js,
-                            style.css (sem framework, sem build)
+                            style.css (no framework, no build)
 tests/
-├── unit/           isolados, sem I/O real de subprocess
-├── integration/    steps reais se comunicando (DAT + imagens + filesystem)
-├── e2e/            filesystem real, sem ferramentas externas (ffmpeg/igir mockados)
-├── conventions/    regras deste arquivo checadas por AST (test_rules.py, test_single_source.py)
-│                   e os guias (test_docs.py)
-└── test_isolation_guard.py   a suíte não toca a configuração real (config.yaml e settings.db)
+├── unit/           isolated, without real subprocess I/O
+├── integration/    real steps together (DAT + pictures + file system)
+├── e2e/            real file system, without external tools (ffmpeg/igir simulated)
+├── conventions/    rules of this file checked with the AST (test_rules.py, test_single_source.py)
+│                   and the guides (test_docs.py)
+└── test_isolation_guard.py   the suite does not touch the real configuration (config.yaml and settings.db)
 scripts/bench_fuzzy.py  benchmark difflib × rapidfuzz (D17)
 ```
 
-Guias do usuário: `README.md` (curto) e `docs/*.md`, em inglês no estilo ASD-STE100. Mudou um
-step, uma opção ou uma tela: mude o guia (`tests/conventions/test_docs.py` confere frases, links,
-imagens, chaves e a tabela de steps).
+Guides for the user: `README.md` (short) and `docs/*.md`. If you change a step, an option, or a
+screen, change the guide (`tests/conventions/test_docs.py` checks sentences, links, pictures, keys,
+and the table of steps).
 
-Decisões de projeto (lixeira, verificação, pins, configuração no banco…): `docs/DECISIONS.md`.
+Design decisions (trash, verification, fixed versions, configuration in the database…): `docs/DECISIONS.md`.
 
-## Princípios (EVS-WO-003)
+## Principles (EVS-WO-003)
 
-| Princípio | Teste |
+| Principle | Test |
 |---|---|
-| **Uma ferramenta por função, sem fallback (D13).** Cada função tem um especialista (imagem: ImageMagick; upscale: upscayl-bin; vídeo: ffmpeg; CHD: chdman…). Faltou o especialista: o step para com a instrução de instalação; nunca faz uma versão pior do trabalho. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
-| **Uma implementação por função (D14).** Hash de arquivo só em `core/hashing.py`; programa externo só por `core/exec.py`; tamanho legível só em `core/progress.human_size`; `which` só em `tools/locate.py`; percorrer pasta do usuário só por `core.paths.walk_files` (pula pastas ocultas, como a de originais). | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate`, `::test_recursive_walk_only_in_core_paths` |
-| **Todo teste nasce vermelho (D15).** Rode o teste novo antes da mudança e veja falhar pelo motivo que ele descreve; só então implemente. No commit, registre `Vermelho: <teste> — <falha>`. Ao reescrever um teste, plante o defeito no código e confirme que ele pega. Mutante equivalente: `# pragma: no mutate — motivo`. | `.github/scripts/mutation_gate.sh` (zero sobreviventes em trash, paths, archives, presets, verify, imaging, hashing, exec, run_context, done, settings, space, runlock e os módulos web originals_api, command_jobs, triage_view, settings_api, e dats/store, archive/pack); `test_rules.py::test_suppressions_have_a_reason` |
+| **One tool for each function, no fallback (D13).** Each function has a specialist (picture: ImageMagick; upscale: upscayl-bin; video: ffmpeg; CHD: chdman…). If the specialist is missing, the step stops with the installation instruction. It never does a worse version of the work. | `tests/conventions/test_single_source.py::test_no_optional_fallbacks`, `::test_open_folder_uses_only_xdg_open` |
+| **One implementation for each function (D14).** Hash of a file only in `core/hashing.py`; external program only with `core/exec.py`; readable size only in `core/progress.human_size`; `which` only in `tools/locate.py`; walk a folder of the user only with `core.paths.walk_files` (it skips hidden folders, such as the one of kept files). | `test_single_source.py::test_file_hashes_only_in_core_hashing`, `::test_external_programs_only_through_core_exec`, `::test_human_size_only_in_core_progress`, `::test_which_only_in_tools_locate`, `::test_recursive_walk_only_in_core_paths` |
+| **Each test starts red (D15).** Run the new test before the change and see it fail for the reason that it describes. Only then write the code. In the commit, record `Red: <test> — <failure>`. When you write a test again, put the defect in the code and make sure that the test finds it. Equivalent mutant: `# pragma: no mutate — reason`. | `.github/scripts/mutation_gate.sh` (zero survivors in trash, paths, archives, presets, verify, imaging, hashing, exec, run_context, done, settings, space, runlock, the web modules originals_api, command_jobs, triage_view, settings_api, and dats/store, archive/pack); `test_rules.py::test_suppressions_have_a_reason` |
 
-Nos testes, programas externos são simulados num ponto só: o fixture `programs`
-(`tests/conftest.py::FakePrograms`) substitui `core.exec.subprocess.run`.
+In the tests, external programs are simulated in one place only: the fixture `programs`
+(`tests/conftest.py::FakePrograms`) replaces `core.exec.subprocess.run`.
 
-## Plataforma: só PC (D27)
+## Platform: PC only (D27)
 
-O programa e o painel rodam no PC (Linux desktop). Não teste, não otimize e não escreva
-código para Steam Deck nem para celular. Checagem de layout: tamanhos de janela de PC.
+The program and the panel run on a PC (desktop Linux). Do not test, optimize, or write code for a
+Steam Deck or a phone. Layout checks: PC window sizes.
 
-## Eficiência: trabalhar com memória, sem desperdício (regra do dono)
+## Efficiency: work with memory, without waste (rule of the owner)
 
-Ineficiência não é aceitável. Paralelismo não ganha tempo: os tokens acabam e o trabalho
-para. Um agente sem memória relê o projeto do zero e repete o que já se sabe.
+Inefficiency is not acceptable. Parallel work does not save time: the tokens end and the work stops.
+An agent without memory reads the project again from zero and repeats what is already known.
 
-- Faça o trabalho na própria sessão, com o que já está no contexto. Não delegue a
-  subagentes o que dá para fazer direto (correção, teste, revisão de um arquivo).
-- Subagente só quando for indispensável, com escopo estreito e um alvo conhecido; nunca
-  vários em paralelo "para cobrir tudo", nem auditorias amplas repetidas.
-- Antes de um trabalho grande, estime o custo e avise o dono; ele decide.
-- Foque no risco: perda de arquivo do usuário e segurança primeiro. Pare quando o retorno
-  cair (achados só moderados/pequenos) e entregue.
-- Leia só o trecho necessário (`grep`, `offset`/`limit`), não arquivos inteiros sem motivo.
+- Do the work in the session, with what is already in the context. Do not give subagents what you
+  can do directly (correction, test, review of a file).
+- Use a subagent only when it is indispensable, with a narrow scope and a known target. Never use
+  more than one in parallel "to cover all", and do not repeat wide audits.
+- Before large work, estimate the cost and tell the owner, who decides.
+- Look at the risk: loss of a file of the user and security come first. Stop when the return
+  decreases (only moderate/small findings) and deliver.
+- Read only the necessary part (`grep`, `offset`/`limit`), not full files without a reason.
 
-## Regras de arquitetura (fase A)
+## Architecture rules (phase A)
 
-- **Programas externos:** nunca `shutil.which("x")` nem `"ffmpeg"` fixo num step.
+- **External programs:** never `shutil.which("x")` or a fixed `"ffmpeg"` in a step.
   Use `from emupipeline.tools.locate import binary_path, binary_or_name`.
-  Ferramenta nova: declare em `tools/manifest.py` (binários, versão, fonte, pacotes).
-- **Executar steps:** sempre por `core.pipeline.Pipeline`. Não escreva outro laço
-  de execução. Um step termina com erro se levantar exceção, contar `error` nas
-  stats ou gravar uma linha ERROR no log.
-- **Threads:** leia `self.threads` (respeita `--threads` via `core.context`). Nunca
-  altere `cfg` durante uma execução.
+  New tool: declare it in `tools/manifest.py` (programs, version, source, packages).
+- **Run steps:** always with `core.pipeline.Pipeline`. Do not write a different loop. A step ends
+  with an error if it raises an exception, counts `error` in the stats, or writes an ERROR line to
+  the log.
+- **Threads:** read `self.threads` (it obeys `--threads` with `core.context`). Never change `cfg`
+  during a run.
 
-## Regras de segurança dos arquivos do usuário (EVS-WO-001)
+## Safety rules for the files of the user (EVS-WO-001)
 
-Cada regra tem o teste que a faz valer. Quebrou o teste: a regra foi quebrada.
+Each rule has the test that enforces it. If the test breaks, the rule is broken.
 
-| Regra | Teste |
+| Rule | Test |
 |---|---|
-| Descartar arquivo do usuário só por `self.discard(path, reason=...)` (vai para `.emupipeline-original/` na pasta do arquivo, com `noload.txt`); nunca `unlink`/`os.remove`/`rmtree` direto num step | `tests/conventions/test_rules.py::test_user_files_are_discarded_only_through_trash`, `tests/unit/test_trash.py` |
-| `atomic_write` sobre arquivo do usuário passa `discard_existing=` (o antigo vai para a lixeira) | `test_rules.py::test_atomic_write_over_user_files_passes_discard_existing` |
-| Verificar a saída **lendo o conteúdo** (`core.verify`) antes de descartar o original; nunca só "código 0" ou tamanho | `tests/unit/test_verify.py`, `tests/unit/test_steps/test_convert.py::TestInPlace` |
-| Caminho vindo do config passa por `core.paths` (`resolve_user_path`, `ensure_within`); pasta que um step apaga fica dentro do `base_dir`; `/` e a home são recusados | `tests/unit/test_paths.py` |
-| Organize: planejar → decidir → colocar; exato vence aproximado; aproximado nunca sobrescreve arquivo que não colocamos | `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace` |
-| Uma execução que muda arquivos por vez, entre processos (`core.runlock`); gravar no lugar confere o espaço antes (`core.space`, reserva de 1 GB) | `tests/unit/test_runlock.py`, `tests/unit/test_pipeline.py::TestRunLock`, `tests/unit/test_space.py`, `tests/unit/test_steps/test_convert.py::TestNoSpace` |
-| Nada se perde, em nenhum step e em nenhum momento (D33): step novo ou que muda arquivos entra na simulação com um arquivo do usuário em cada pasta que ele toca | `tests/integration/test_no_file_loss.py` |
-| Step de imagem: animação fica de fora, a rotação é aplicada, o perfil de cor fica; o upscale confere que é a mesma imagem | `tests/integration/test_image_safety_real.py`, `tests/unit/test_imaging.py::TestSamePicture` |
-| Lote em que tudo falha para sozinho (disjuntor, `safety.breaker`); mensagem começa com `aborted_by_breaker:` | `tests/unit/test_processor.py::TestBreaker`, `tests/unit/test_steps/test_compress.py::TestBreaker` |
-| Ferramenta externa: versão e SHA-256 fixados em `tools/manifest.py`; sem checksum, recusa (a não ser `--allow-unverified` no terminal) | `tests/unit/test_tools/test_installer.py::TestPinnedVersions` |
-| Programa externo só por `tools.locate` | `test_rules.py::test_external_programs_only_through_locate` |
-| Painel: pedido que muda algo com `Origin` de fora → 403; CSP sem nada inline | `tests/unit/test_web_server.py::TestOriginAndHeaders` |
-| Um step lê o config da execução (`self.config` / `self.context`); recarregar no meio não muda a execução | `tests/unit/test_pipeline.py::TestRunContext`, `::TestStepConfigComesFromRun` |
-| Nada de `pickle` (cache e estado em SQLite; ver D6) | `test_rules.py::test_no_pickle_in_the_package` |
-| A suíte nunca lê a configuração real (`config.yaml` nem `settings.db`) nem acessa a rede | `tests/test_isolation_guard.py` |
-| Configuração só pelo `core.settings` (painel e `emupipeline config`): nada inválido é gravado, recusa campo a campo | `tests/unit/test_settings.py`, `tests/unit/test_web_server.py::TestSettings` |
+| Discard a file of the user only with `self.discard(path, reason=...)` (it goes to `.emupipeline-original/` in the folder of the file, with `noload.txt`); never a direct `unlink`/`os.remove`/`rmtree` in a step | `tests/conventions/test_rules.py::test_user_files_are_discarded_only_through_trash`, `tests/unit/test_trash.py` |
+| `atomic_write` over a file of the user gives `discard_existing=` (the old one goes to the kept files) | `test_rules.py::test_atomic_write_over_user_files_passes_discard_existing` |
+| Check the output **with a read of its contents** (`core.verify`) before you discard the original; never only "code 0" or the size | `tests/unit/test_verify.py`, `tests/unit/test_steps/test_convert.py::TestInPlace` |
+| A path from the config goes through `core.paths` (`resolve_user_path`, `ensure_within`); a folder that a step deletes is in the `base_dir`; `/` and the home folder are refused | `tests/unit/test_paths.py` |
+| Organize: plan → decide → place; exact wins over close; a close match never replaces a file that we did not place | `tests/unit/test_steps/test_organize.py::TestPlanDecidePlace` |
+| One run that changes files at a time, between processes (`core.runlock`); a write in place checks the space first (`core.space`, reserve of 1 GB) | `tests/unit/test_runlock.py`, `tests/unit/test_pipeline.py::TestRunLock`, `tests/unit/test_space.py`, `tests/unit/test_steps/test_convert.py::TestNoSpace` |
+| Nothing is lost, in any step and at any moment (D33): a new step, or a step that changes files, goes into the simulation with a file of the user in each folder that it touches | `tests/integration/test_no_file_loss.py` |
+| Image step: an animation is left out, the rotation is applied, the color profile stays; the upscale checks that it is the same picture | `tests/integration/test_image_safety_real.py`, `tests/unit/test_imaging.py::TestSamePicture` |
+| A batch in which all the files fail stops automatically (breaker, `safety.breaker`); the message starts with `aborted_by_breaker:` | `tests/unit/test_processor.py::TestBreaker`, `tests/unit/test_steps/test_compress.py::TestBreaker` |
+| External tool: version and SHA-256 fixed in `tools/manifest.py`; without a checksum it is refused (unless `--allow-unverified` in the terminal) | `tests/unit/test_tools/test_installer.py::TestPinnedVersions` |
+| External program only with `tools.locate` | `test_rules.py::test_external_programs_only_through_locate` |
+| Panel: a request that changes something with an `Origin` from outside → 403; CSP without inline code | `tests/unit/test_web_server.py::TestOriginAndHeaders` |
+| A step reads the config of its run (`self.config` / `self.context`); a new load in the middle does not change the run | `tests/unit/test_pipeline.py::TestRunContext`, `::TestStepConfigComesFromRun` |
+| No `pickle` (cache and state in SQLite; see D6) | `test_rules.py::test_no_pickle_in_the_package` |
+| The suite never reads the real configuration (`config.yaml` or `settings.db`) and never uses the network | `tests/test_isolation_guard.py` |
+| Configuration only with `core.settings` (panel and `emupipeline config`): nothing incorrect is saved, refusal field by field | `tests/unit/test_settings.py`, `tests/unit/test_web_server.py::TestSettings` |
 
-## Regras de código
+## Code rules
 
-- **Type hints obrigatórios** em todos os métodos públicos e privados
-- **Docstrings** em módulos, classes públicas e métodos públicos
-- **Sem `print()`** em steps/core — usar `self.logger`; exceção: `cli.py`
+- **Type hints are mandatory** in all the public and private methods
+- **Docstrings** in modules, public classes, and public methods
+- **No `print()`** in steps/core: use `self.logger`; exception: `cli.py`
   (`test_rules.py::test_no_print_outside_cli`)
-- **Supressão com motivo**: `# noqa: X — motivo`, `# type: ignore[x]  # — motivo`
+- **Suppression with a reason**: `# noqa: X — reason`, `# type: ignore[x]  # — reason`
   (`test_rules.py::test_suppressions_have_a_reason`)
-- **Operações destrutivas** (delete, overwrite) devem usar `atomic_write` ou
-  `StagingTransaction`, e respeitar `ExecutionMode` antes de qualquer I/O
-- **Linha máxima**: 100 caracteres (ruff)
-- **Aspas**: duplas (ruff format)
+- **Destructive operations** (delete, overwrite) use `atomic_write` or `StagingTransaction`, and
+  obey the `ExecutionMode` before any I/O
+- **Maximum line**: 100 characters (ruff)
+- **Quotation marks**: double (ruff format)
 
-## Regras de testes
+## Test rules
 
-- Um arquivo de teste por módulo: `step_convert.py` → `test_convert.py`
-- Classes agrupadas por comportamento: `TestSmartSkip`, `TestDryRun`, `TestAuditMode`
-- Usar fixtures do `conftest.py`: `tmp_project`, `sample_dat`, `config_factory`
-- **Sempre mockar subprocess** — nunca chamar ffmpeg/igir/upscayl/magick em testes unitários
-  (fixtures `programs` e `fake_magick`; o real fica em `tests/integration/`)
-- Todo step destrutivo (`StepMeta(destructive=True)`) deve ter testes para os 3 modos:
+- One test file for each module: `step_convert.py` → `test_convert.py`
+- Classes by behavior: `TestSmartSkip`, `TestDryRun`, `TestAuditMode`
+- Use the fixtures of `conftest.py`: `tmp_project`, `sample_dat`, `config_factory`
+- **Always simulate subprocess**: never call ffmpeg/igir/upscayl/magick in unit tests
+  (fixtures `programs` and `fake_magick`; the real ones are in `tests/integration/`)
+- Each destructive step (`StepMeta(destructive=True)`) has tests for the 3 modes:
   NORMAL, DRY_RUN, AUDIT (`test_rules.py::test_destructive_step_tested_in_three_modes`)
-- Cobertura: meta geral no `pyproject.toml`; metas por arquivo em
-  `.github/scripts/coverage_gates.sh` (lixeira, verificação e caminhos: todo ramo)
+- Coverage: general target in `pyproject.toml`; targets for each file in
+  `.github/scripts/coverage_gates.sh` (trash, verification, and paths: each branch)
 
-### Fixtures disponíveis (`conftest.py`)
+### Available fixtures (`conftest.py`)
 
 ```python
-def test_exemplo(config_factory, tmp_project, sample_dat):
-    cfg = config_factory()                        # config padrão
-    cfg = config_factory({"videos": {"crf": 23}}) # com override de seção
+def test_example(config_factory, tmp_project, sample_dat):
+    cfg = config_factory()                        # default config
+    cfg = config_factory({"videos": {"crf": 23}}) # with different values for a section
 
-    # tmp_project: Path com estrutura source/roms, output/images, etc.
-    # sample_dat:  DAT XML com 4 jogos: sf2 (parent), sf2ce (clone),
-    #              kof97, mahjong_game (blacklistado)
+    # tmp_project: Path with the structure source/roms, output/images, and so on
+    # sample_dat:  XML DAT with 4 games: sf2 (parent), sf2ce (clone),
+    #              kof97, mahjong_game (in the blacklist)
 ```
 
-## Padrões obrigatórios por step
+## Mandatory patterns for a step
 
-### Herdar BaseProcessor — todos os steps devem seguir este padrão
+### Inherit from BaseProcessor: all the steps follow this pattern
 
 ```python
 from emupipeline.core.processor import BaseProcessor
@@ -242,15 +250,15 @@ from emupipeline.core.registry import register
 from emupipeline.core.step_interface import After, StepMeta
 
 @register
-class MeuStep(BaseProcessor):
+class MyStep(BaseProcessor):
     meta = StepMeta(
-        id="meu_step",
-        label="Meu Step",
-        group="Grupo",
+        id="my_step",
+        label="My step",
+        group="Group",
         pipeline_order=120,
-        position=65,  # lugar na sequência recomendada (sem ele: pipeline_order)
-        after=(After("organize_images", "por que a ordem importa"),),  # só avisa (D37)
-        needs=("paths.images",),  # entradas: sem elas o painel mostra "falta: …" (D35)
+        position=65,  # place in the recommended sequence (without it: pipeline_order)
+        after=(After("organize_images", "why the sequence is important"),),  # only a warning (D37)
+        needs=("paths.images",),  # inputs: without them the panel shows "missing: …" (D35)
     )
 
     def __init__(
@@ -258,228 +266,232 @@ class MeuStep(BaseProcessor):
         mode: ExecutionMode = ExecutionMode.NORMAL,
         audit: Optional[AuditReport] = None,
     ) -> None:
-        super().__init__("MeuStep", mode=mode, audit=audit)
-        # self.config, self.logger, self._mode, self._audit, self.name disponíveis
+        super().__init__("MyStep", mode=mode, audit=audit)
+        # self.config, self.logger, self._mode, self._audit, self.name are available
 
     def process_file(self, file_path: Path) -> str:
-        # Stub obrigatório quando o step não usa scan()+run_parallel()
+        # Mandatory stub when the step does not use scan()+run_parallel()
         return "not_applicable"
 ```
 
-### ExecutionMode — verificar ANTES de qualquer I/O
+### ExecutionMode: check it BEFORE any I/O
 
 ```python
 def process_file(self, file_path: Path) -> str:
     if self._mode == ExecutionMode.AUDIT:
         if self._audit is None:
-            self.logger.error("AUDIT mode requer AuditReport injetado no construtor.")
+            self.logger.error("The AUDIT mode needs an AuditReport in the constructor.")
             return "error"
-        self._audit.record(step=self.name, action="minha_acao", source=str(file_path))
+        self._audit.record(step=self.name, action="my_action", source=str(file_path))
         return "audit_recorded"
     if self._mode == ExecutionMode.DRY_RUN:
-        self.logger.info(f"[DRY] Processaria: {file_path.name}")
+        self.logger.info(f"[DRY] Would process: {file_path.name}")
         return "dry_run"
-    # NORMAL: I/O acontece aqui
-    dest_dir.mkdir(parents=True, exist_ok=True)  # mkdir DEPOIS dos guards de modo
+    # NORMAL: the I/O is here
+    dest_dir.mkdir(parents=True, exist_ok=True)  # mkdir AFTER the guards of the mode
     ...
 ```
 
-### Contagem de estatísticas — usar update_stat(), não _stats diretamente
+### Count of the statistics: use update_stat(), not _stats directly
 
 ```python
-# ✅ Correto: thread-safe via update_stat()
-self.update_stat("processed")        # incrementa em 1
-self.update_stat("processed", 10)    # incrementa em 10
-stats = self.get_stats()             # retorna cópia do dict
+# ✅ Correct: thread-safe with update_stat()
+self.update_stat("processed")        # adds 1
+self.update_stat("processed", 10)    # adds 10
+stats = self.get_stats()             # gives a copy of the dict
 
-# ❌ Nunca: acesso direto não é thread-safe em run_parallel()
-self._stats["processed"] = 1        # pode causar race condition
+# ❌ Never: direct access is not thread-safe in run_parallel()
+self._stats["processed"] = 1        # can cause a race condition
 ```
 
-### Métricas e relatórios — feitos pelo Pipeline
+### Metrics and reports: the Pipeline makes them
 
-Não registre métricas à mão no cli.py nem no painel. `core.pipeline.Pipeline` coleta
-`step.last_metrics`, grava `metrics.json` (e o relatório de auditoria) e junta os
-CSVs por arquivo em `PipelineResult.reports`. O step só precisa usar
-`run_parallel()` ou `begin_files()/record_file()/end_files()`.
+Do not record metrics in cli.py or in the panel. `core.pipeline.Pipeline` collects
+`step.last_metrics`, writes `metrics.json` (and the audit report), and puts the CSVs in
+`PipelineResult.reports`. The step only uses `run_parallel()` or
+`begin_files()/record_file()/end_files()`.
 
-### Andamento, tamanhos e relatório por arquivo
+### Progress, sizes, and the report for each file
 
-`run_parallel()` já publica o andamento (painel + linha no log a cada 10%), soma
-tamanhos e grava `<step_id>-<data>.csv` em `paths.output_reports` (só modo NORMAL).
+`run_parallel()` already publishes the progress (panel + a log line at each 10%), adds the sizes, and
+writes `<step_id>-<date>.csv` in `paths.output_reports` (only in the NORMAL mode).
 
 ```python
 def process_file(self, file_path: Path) -> str:
     ...
-    self.note(before=antes, after=depois, detail="h264 → H.265")  # tamanhos em bytes
+    self.note(before=before, after=after, detail="h264 → H.265")  # sizes in bytes
     return "optimized"
 
-# Step com laço próprio (ex.: step_compress): mesmo resultado
+# Step with its own loop (example: step_compress): the same result
 tracker = self.begin_files(len(work))
 for item in work:
-    tracker.start(str(item))                        # opcional: "agora: …" no painel
+    tracker.start(str(item))                        # optional: "now: …" in the panel
     self.record_file(item, "compressed", seconds=s, before=a, after=d)
-self.end_files()                                    # resumo + métricas + CSV
+self.end_files()                                    # summary + metrics + CSV
 ```
 
-- Nomes legíveis: chaves gerais em `core/progress.STAT_LABELS`; próprias do step em
-  `default_stat_labels` (classe) ou `self.stat_labels.update(...)` no `__init__`.
-- Ação real = uma linha INFO por arquivo; pulados não ganham linha (vão no resumo).
-- `bytes_before`/`bytes_after` nas stats são bytes, não contagem.
+- Readable names: general keys in `core/progress.STAT_LABELS`; keys of the step in
+  `default_stat_labels` (class) or `self.stat_labels.update(...)` in `__init__`.
+- Real action = one INFO line for each file; skipped files get no line (they are in the summary).
+- `bytes_before`/`bytes_after` in the stats are bytes, not a count.
 
-### Escrita atômica
+### Atomic write
 
 ```python
 from emupipeline.core.transaction import atomic_write, StagingTransaction
 
-# Um arquivo (se dest_path já existe e é do usuário, o antigo vai para a lixeira):
+# One file (if dest_path exists and is of the user, the old one goes to the kept files):
 with atomic_write(dest_path, discard_existing=lambda old: self.discard(old, reason="…")) as tmp:
     tmp.write_bytes(data)
 
-# Múltiplos arquivos (ou substituição de diretório inteiro):
+# More than one file (or a full folder):
 with StagingTransaction(dest_dir) as txn:
     txn.stage_path("output.dat").write_text(content)
     txn.commit()
 ```
 
-## Armadilhas conhecidas
+## Known traps
 
-### Config: `get_config()` nos pontos de entrada, `self.config` nos steps
+### Config: `get_config()` at the entry points, `self.config` in the steps
 
 ```python
-# ❌ NUNCA no topo de um módulo (leria o banco de configurações na importação)
-from emupipeline.core.config import cfg          # nome antigo: DeprecationWarning
+# ❌ NEVER at the top of a module (it would read the settings database at the import)
+from emupipeline.core.config import cfg          # old name: DeprecationWarning
 
-# ✅ Step: o Pipeline ativa o RunContext; self.config é o config DESTA execução
-class MeuStep(BaseProcessor):
+# ✅ Step: the Pipeline activates the RunContext; self.config is the config of THIS run
+class MyStep(BaseProcessor):
     def __init__(self, ...):
-        super().__init__("MeuStep")
+        super().__init__("MyStep")
         self._quality = self.config.get("webp", "quality", 85)
 
-# ✅ Ponto de entrada (cli, painel, catálogo): dentro da função
+# ✅ Entry point (cli, panel, catalog): in the function
 from emupipeline.core.config import get_config, reload_config
 ```
 
-A configuração mora em `settings.db` (`core/settings.py`, D23): cada gravação é uma
-versão. `parse(raw, origin)` é a validação única (migra `schema_version`, resolve,
-valida, guarda de caminhos) e recusa com `ConfigError` (um `FieldError` por campo).
-`load_config()` lê a versão atual; `load_config(path)` lê um arquivo (importação,
-testes). `reload_config()` vale só para as próximas execuções.
+The configuration is in `settings.db` (`core/settings.py`, D23): each save is a version.
+`parse(raw, origin)` is the only validation (migrates `schema_version`, resolves, validates, path
+guard). It refuses with `ConfigError` (one `FieldError` for each field). `load_config()` reads the
+current version; `load_config(path)` reads a file (import, tests). `reload_config()` is only for the
+next runs.
 
-Campo novo no schema: escreva a descrição embaixo dele (docstring do atributo); a
-tela Configurações mostra (`test_config.py::TestDescriptions`).
+New field in the schema: write its description below it (docstring of the attribute). The Settings
+screen shows it (`test_config.py::TestDescriptions`).
 
-Testes: use o fixture `config_factory` (grava uma versão no banco do teste;
-`EMUPIPELINE_SETTINGS` aponta para um banco por teste, já com um config mínimo); o
-conftest chama `reset_config()` entre testes.
-(`test_rules.py::test_no_module_level_cfg_import`)
+Tests: use the fixture `config_factory` (it saves a version in the database of the test;
+`EMUPIPELINE_SETTINGS` points to one database for each test, with a minimum config). The conftest
+calls `reset_config()` between tests. (`test_rules.py::test_no_module_level_cfg_import`)
 
-### Imagem: só pelo `core/imaging.py` (ImageMagick)
+### A saved name is a contract
+
+The name of a preset, a step, or a stat is in the settings, the favorites, the record of finished
+files, and the CSV reports of the user. To change one, write a migration, and make sure that no file
+is processed again (`presets.done_name`, D41).
+
+### Picture: only with `core/imaging.py` (ImageMagick)
 
 ```python
 from emupipeline.core import imaging
 
 imaging.to_webp(src.absolute(), tmp.absolute(), quality=85, parallel=True)
-checked = imaging.decode_check(path)        # Verified/Failed; aviso também reprova
+checked = imaging.decode_check(path)        # Verified/Failed; a warning is also a failure
 info = imaging.identify(path)               # ImageInfo(format, width, height)
 ```
 
-- `run_magick` aplica `core/magick/policy.xml` (só PNG/JPEG/GIF/BMP/WebP/AVIF;
-  nada de URL, MSL, PS, PDF, SVG) e os limites de `imaging.limits`.
-- Caminho de arquivo sempre absoluto (`file_arg`); saída com formato explícito
-  (`webp:/caminho`). Nenhum texto do usuário vira argumento sem validação.
-- Testes de unidade: fixture `fake_magick` (conftest). Real: `tests/integration/
-  test_imaging_real.py` (o CI instala a versão fixada).
-- Nunca `import PIL` (`test_single_source.py::test_no_pillow_anywhere`); `magick`
-  só por `core.imaging` (`::test_magick_only_in_core_imaging`).
+- `run_magick` applies `core/magick/policy.xml` (only PNG/JPEG/GIF/BMP/WebP/AVIF; no URL, MSL, PS,
+  PDF, SVG) and the limits of `imaging.limits`.
+- The path of a file is always absolute (`file_arg`); the output has an explicit format
+  (`webp:/path`). No text of the user becomes an argument without a validation.
+- Unit tests: fixture `fake_magick` (conftest). Real: `tests/integration/test_imaging_real.py` (the
+  CI installs the fixed version).
+- Never `import PIL` (`test_single_source.py::test_no_pillow_anywhere`); `magick` only with
+  `core.imaging` (`::test_magick_only_in_core_imaging`).
 
-### ExecutorType.PROCESS: o step atravessa processos por pickle
+### ExecutorType.PROCESS: the step goes between processes with pickle
 
-`BaseProcessor.__getstate__` deixa de fora travas, tracker, contexto e auditoria;
-o `AppConfig` é serializável. PROCESS só é usado no modo NORMAL. Atributo novo que
-não serializa (lock, conexão, arquivo aberto) entra em `_NOT_PICKLED`.
+`BaseProcessor.__getstate__` leaves out locks, tracker, context, and audit; `AppConfig` can be
+serialized. PROCESS is used only in the NORMAL mode. A new attribute that cannot be serialized (lock,
+connection, open file) goes into `_NOT_PICKLED`.
 (`tests/unit/test_steps/test_convert.py::TestProcessExecutor`)
 
-### Uma pasta por mídia: gravar no lugar (D22)
+### One folder for each type of media: write in place (D22)
 
-Imagens (`paths.images`) e vídeos (`paths.videos`) mudam no lugar. Nunca grave numa
-pasta de saída nem apague o anterior à mão:
+Pictures (`paths.images`) and videos (`paths.videos`) change in place. Never write to an output
+folder, and never delete the previous file directly:
 
 ```python
-key = done.settings_key({"model": m, "scale": s})       # o que muda o resultado
-if self.already_done(file_path, key):                    # não processa duas vezes
+key = done.settings_key({"model": m, "scale": s})       # what changes the result
+if self.already_done(file_path, key):                    # does not process two times
     return "already_done"
-self.replace_in_place(file_path, dest, write, reason="…")  # grava, guarda o anterior
+self.replace_in_place(file_path, dest, write, reason="…")  # writes, keeps the previous file
 self.mark_done(dest, key)
 ```
 
-Nos testes, conteúdos iguais contam como o mesmo arquivo (a chave é o SHA-256):
-dê bytes diferentes a cada imagem (`PNG + b"nome"`). `paths.images` no
-`config_factory` é `tmp_project/output/images`; a caixa de entrada do step organize_images é
-`source/images`.
+In the tests, equal contents count as the same file (the key is the SHA-256): give different bytes
+to each picture (`PNG + b"name"`). `paths.images` in `config_factory` is
+`tmp_project/output/images`; the inbox of the step organize_images is `source/images`.
 
-### Painel web: comandos longos rodam como subprocesso
+### Web panel: long commands run as a subprocess
 
-O painel não faz o trabalho de `upscale-bench` nem de `catalog scan` no próprio
-processo: `web/command_jobs.py` roda o mesmo comando do terminal e repassa a saída.
-Comando novo no painel = um `kind` com os parâmetros validados em `build_command`
-(nada do navegador vira argumento sem regra). Imagem na tela: nunca `file://` (a
-CSP bloqueia); sirva pelo servidor, dentro de `paths.images` (`triage_view.thumbnail`).
+The panel does not do the work of `upscale-bench` or `catalog scan` in its own process:
+`web/command_jobs.py` runs the same command as the terminal and gives its output. A new command in
+the panel = one `kind` with its parameters validated in `build_command` (nothing from the browser
+becomes an argument without a rule). Picture on the screen: never `file://` (the CSP blocks it);
+serve it from the server, from `paths.images` (`triage_view.thumbnail`).
 
-### Painel web: steps não podem pedir input()
+### Web panel: a step cannot use input()
 
-O painel roda os steps numa thread, sem terminal. Nenhum step pede confirmação: o que
-um step substitui fica em `.emupipeline-original/` (restaurável). Os loggers usam
-`propagate=False`; para capturar o log, use `add_global_handler()` de `core/logger.py`.
+The panel runs the steps in a thread, without a terminal. No step asks for a confirmation: what a
+step replaces stays in `.emupipeline-original/` (you can restore it). The loggers use
+`propagate=False`; to get the log, use `add_global_handler()` of `core/logger.py`.
 
-### Catálogo: nunca escreve nos arquivos do usuário
+### Catalog: it never writes to the files of the user
 
-`emupipeline catalog` só lê ROMs e só grava no `catalog.db`. Ele não usa
-`ExecutionMode`; `scan --dry-run` só conta arquivos (sem ler conteúdo nem abrir
-o banco). Mudança de schema: aumente `SCHEMA_VERSION` em `catalog/db.py` e
-escreva a migração; um banco mais novo que o código é recusado.
+`emupipeline catalog` only reads ROMs and only writes to `catalog.db`. It does not use
+`ExecutionMode`; `scan --dry-run` only counts files (it does not read contents or open the
+database). Change of the schema: increase `SCHEMA_VERSION` in `catalog/db.py` and write the
+migration. A database newer than the code is refused.
 
-### mkdir deve vir DEPOIS dos guards de ExecutionMode
+### mkdir comes AFTER the guards of ExecutionMode
 
-Se `mkdir` for chamado antes do bloco `if AUDIT / DRY_RUN`, ele criará diretórios
-vazios no disco mesmo em modos não-destrutivos — violando o contrato do AUDIT mode.
+If `mkdir` is called before the block `if AUDIT / DRY_RUN`, it makes empty folders on the disk also
+in the modes that must not write. This breaks the contract of the AUDIT mode.
 
-## Ordens de serviço (`docs/work-orders/`)
+## Work orders (`docs/work-orders/`)
 
-A OS é escrita em inglês; a primeira seção de cada uma é `## Resumo (pt-BR)`: é o que o
-dono lê e aprova (`test_rules.py::test_every_work_order_has_a_portuguese_summary`).
+A work order is in English. The owner gets its summary in the conversation, in Portuguese, and
+approves it there.
 
-## Adicionando um novo step
+## Add a new step
 
-1. Crie `src/emupipeline/steps/step_meu_step.py` herdando `BaseProcessor` com `@register`
-2. Declare `meta = StepMeta(id=..., pipeline_order=...)` na classe
-3. Implemente `process_file(path) -> str` com guards de ExecutionMode
-4. Implemente `run(**kwargs)` chamando `self.scan()` + `self.run_parallel()`
-5. Crie `tests/unit/test_steps/test_meu_step.py` com classes por comportamento
-6. Verifique o registro: `python -c "from emupipeline.core.registry import autodiscover, get_all_steps; autodiscover(); print(get_all_steps())"`
+1. Make `src/emupipeline/steps/step_my_step.py`, which inherits from `BaseProcessor`, with `@register`
+2. Declare `meta = StepMeta(id=..., pipeline_order=...)` in the class
+3. Write `process_file(path) -> str` with the guards of ExecutionMode
+4. Write `run(**kwargs)`, which calls `self.scan()` + `self.run_parallel()`
+5. Make `tests/unit/test_steps/test_my_step.py` with classes by behavior
+6. Check the register: `python -c "from emupipeline.core.registry import autodiscover, get_all_steps; autodiscover(); print(get_all_steps())"`
 
 ## Commits (Conventional Commits)
 
 ```
-feat(step_optimize): adiciona controle de oversubscription de CPU
-fix(dat_manager): exclui BIOS de driver DATs quando generate_bios_file=false
-test(step_organize): cobre AUDIT mode no _match_and_place
-refactor(processor): remove import de cfg no nível de módulo
+feat(step_optimize): limit the workers to prevent CPU oversubscription
+fix(dat_manager): leave out the BIOS of driver DATs when generate_bios_file=false
+test(step_organize): cover the AUDIT mode in _match_and_place
+refactor(processor): remove the import of cfg at module level
 ```
 
-Tipos válidos: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`
+Accepted types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`
 
-## Fluxo: branch → PR → `main` (D26)
+## Flow: branch → pull request → `main` (D26)
 
-- `main` é o ponto estável. Nunca envie direto para ela; trabalhe na branch de
-  trabalho e abra um pull request para a `main`. O merge é do dono.
-- Tag `v*` cria um GitHub Release público: só por ordem do dono.
+- `main` is the stable point. Never push directly to it. Work on the work branch and open a pull
+  request to `main`. The owner merges.
+- A `v*` tag makes a public GitHub Release: only by order of the owner.
 
-## Checklist antes de fazer push
+## Checklist before a push
 
-- [ ] `pytest tests/unit/` — zero falhas
-- [ ] `pytest --cov-fail-under=75` — cobertura ≥ 75%
-- [ ] `.github/scripts/coverage_gates.sh` — metas por arquivo
-- [ ] `ruff check src/ tests/` — sem erros
-- [ ] `mypy src/emupipeline/` — sem erros de tipo
-- [ ] Mudou um módulo de segurança? `.github/scripts/mutation_gate.sh` — zero sobreviventes
+- [ ] `pytest tests/unit/` — zero failures
+- [ ] `pytest --cov-fail-under=75` — coverage ≥ 75%
+- [ ] `.github/scripts/coverage_gates.sh` — targets for each file
+- [ ] `ruff check src/ tests/` — no errors
+- [ ] `mypy src/emupipeline/` — no type errors
+- [ ] You changed a safety module? `.github/scripts/mutation_gate.sh` — zero survivors

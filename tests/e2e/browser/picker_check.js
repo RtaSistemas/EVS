@@ -1,5 +1,5 @@
-// Seletor de pasta e de arquivo nas Configurações (relatório de UX): arquivo, nova pasta, ocultos.
-// Uso: node picker_check.js <url> <pasta com a.dat e .oculta>
+// Folder and file picker in the settings (UX report): file, new folder, hidden items.
+// Use: node picker_check.js <url> <folder with a.dat and .hidden>
 const { chromium } = require("playwright");
 
 (async () => {
@@ -14,9 +14,9 @@ const { chromium } = require("playwright");
     document.addEventListener("securitypolicyviolation", (e) =>
       console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   });
-  page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Nova pasta" : undefined));
-  // A primeira listagem (a home, ao abrir) responde devagar: chega DEPOIS da que o
-  // usuário pediu ao digitar o caminho. A tela tem que ficar na pasta pedida.
+  page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "New folder" : undefined));
+  // The first list (the home folder, when it opens) is slow: it comes AFTER the list that
+  // the user asked for with a typed path. The screen must stay on the typed folder.
   let firstListing = true;
   let slow = 0;
   await page.route("**/api/fs/dirs**", async (route) => {
@@ -27,30 +27,30 @@ const { chromium } = require("playwright");
   await page.goto(url);
   await page.waitForSelector(".step-list input");
   await page.click("#btn-settings-open");
-  await page.click('.nav-item:has-text("Pastas")');
+  await page.click('.nav-item:has-text("Folders")');
 
-  // Arquivo: o campo dat_file abre o seletor de arquivo e escolhe clicando no arquivo.
-  await page.click('button[aria-label="Escolher arquivo para paths.dat_file"]');
+  // File: the field dat_file opens the file picker, and a click on the file selects it.
+  await page.click('button[aria-label="Select a file for paths.dat_file"]');
   await page.waitForSelector("#picker-overlay:not(.hidden)");
   out.title = await page.textContent("#picker-title");
   out.chooseHidden = await page.locator("#btn-picker-choose").evaluate((b) => b.classList.contains("hidden"));
   await page.fill("#picker-goto", root);
   await page.press("#picker-goto", "Enter");
   await page.waitForSelector(".picker-file");
-  await page.waitForTimeout(2000);  // a resposta atrasada chega aqui
+  await page.waitForTimeout(2000);  // the late answer comes here
   out.stayed = (await page.textContent("#picker-path")) === root && (await page.locator(".picker-file").count()) === 1;
-  out.hiddenBefore = await page.locator(".picker-dir", { hasText: ".oculta" }).count();
+  out.hiddenBefore = await page.locator(".picker-dir", { hasText: ".hidden" }).count();
   await page.check("#picker-hidden");
-  await page.waitForSelector('.picker-dir:has-text(".oculta")');
-  out.hiddenAfter = await page.locator(".picker-dir", { hasText: ".oculta" }).count();
+  await page.waitForSelector('.picker-dir:has-text(".hidden")');
+  out.hiddenAfter = await page.locator(".picker-dir", { hasText: ".hidden" }).count();
   await page.uncheck("#picker-hidden");
   await page.click('.picker-file:has-text("a.dat")');
   out.datValue = await page.inputValue("#cfg-paths-dat_file");
 
-  // Pasta: o campo images abre o seletor de pasta, cria uma pasta nova e escolhe.
-  // A lista da abertura chega entre o digitar e o Enter: o que foi digitado tem que ficar.
+  // Folder: the field images opens the folder picker, makes a new folder, and selects it.
+  // The first list comes between the text and Enter: the typed text must stay.
   slow = 700;
-  await page.click('button[aria-label="Escolher pasta para paths.images"]');
+  await page.click('button[aria-label="Select a folder for paths.images"]');
   await page.waitForSelector("#picker-overlay:not(.hidden)");
   out.folderTitle = await page.textContent("#picker-title");
   out.mkdirVisible = await page.isVisible("#btn-picker-mkdir");
@@ -60,13 +60,13 @@ const { chromium } = require("playwright");
   await listed;
   await page.waitForSelector("#btn-picker-choose:not([disabled])");
   out.typedKept = (await page.inputValue("#picker-goto")) === root;
-  // Lista lenta e clique logo em seguida: a pasta nova tem que nascer na pasta pedida.
+  // Slow list and an immediate click: the new folder must be made in the typed folder.
   slow = 700;
   await page.fill("#picker-goto", root);
   await page.press("#picker-goto", "Enter");
   await page.click("#btn-picker-mkdir");
   slow = 0;
-  await page.waitForFunction((r) => document.querySelector("#picker-path").textContent === `${r}/Nova pasta`, root);
+  await page.waitForFunction((r) => document.querySelector("#picker-path").textContent === `${r}/New folder`, root);
   await page.click("#btn-picker-choose");
   out.imagesValue = await page.inputValue("#cfg-paths-images");
   await browser.close();

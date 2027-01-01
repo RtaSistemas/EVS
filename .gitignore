@@ -11,7 +11,7 @@ __pycache__/
 *.so
 *.pyd
 
-# Distribuição / packaging
+# Distribution / packaging
 .eggs/
 *.egg-info/
 dist/
@@ -28,7 +28,7 @@ ENV/
 .env
 
 # ---------------------------------------------------------------------------
-# Ferramentas de desenvolvimento
+# Development tools
 # ---------------------------------------------------------------------------
 .mypy_cache/
 .ruff_cache/
@@ -40,25 +40,25 @@ coverage.xml
 *.cover
 
 # ---------------------------------------------------------------------------
-# Dados do projeto (NÃO versionar dados do usuário)
+# Project data (do NOT commit the data of the user)
 # ---------------------------------------------------------------------------
 
-# DATs e caches
+# DATs and caches
 dats/*.pickle
 dats/*.dat
 !dats/.gitkeep
 
-# ROMs (nunca versionar)
+# ROMs (never commit them)
 source/roms/
 output/roms/
 
-# Imagens (podem ser grandes, use Git LFS se necessário)
+# Pictures (they can be large; use Git LFS if necessary)
 source/images/
 output/images/
 source/videos/
 output/videos/
 
-# Relatórios gerados
+# Reports that the program makes
 output/reports/
 output/logs/
 output/dats_generated/
@@ -69,13 +69,13 @@ output/*.html
 output/*.json
 
 # ---------------------------------------------------------------------------
-# Config do usuário (template versionado, config real não)
+# Config of the user (the template is in git, the real config is not)
 # ---------------------------------------------------------------------------
 config.yaml
 !config.yaml.example
 
 # ---------------------------------------------------------------------------
-# IDEs e editores
+# IDEs and editors
 # ---------------------------------------------------------------------------
 .idea/
 .vscode/
@@ -86,7 +86,7 @@ config.yaml
 Thumbs.db
 
 # ---------------------------------------------------------------------------
-# Temporários
+# Temporary files
 # ---------------------------------------------------------------------------
 *.tmp
 *.bak

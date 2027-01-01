@@ -1,8 +1,8 @@
 """
-Testes para StagingTransaction e atomic_write.
+Tests for StagingTransaction and atomic_write.
 
-Garantem que operações destrutivas são atômicas
-e que falhas não corrompem o destino.
+They make sure that destructive operations are atomic, and that failures do not damage the
+destination.
 """
 
 from __future__ import annotations
@@ -37,9 +37,9 @@ class TestStagingTransaction:
         with pytest.raises(ValueError), StagingTransaction(dest) as txn:
             p = txn.stage_path("output.txt")
             p.write_text("partial")
-            raise ValueError("Erro simulado")
+            raise ValueError("Simulated error")
 
-        # Destino não deve conter o arquivo parcial
+        # The destination must not contain the partial file
         assert not (dest / "output.txt").exists()
 
     def test_staging_dir_cleaned_after_commit(self, tmp_path):
@@ -51,7 +51,7 @@ class TestStagingTransaction:
             txn.stage_path("f.txt").write_text("x")
             txn.commit()
 
-        # Diretório de staging deve ter sido removido
+        # The staging folder must be removed
         assert staging_dir is None or not staging_dir.exists()
 
     def test_staging_dir_cleaned_after_rollback(self, tmp_path):
@@ -61,7 +61,7 @@ class TestStagingTransaction:
         with pytest.raises(RuntimeError), StagingTransaction(dest) as txn:
             staging_dir = txn._staging
             txn.stage_path("f.txt").write_text("x")
-            raise RuntimeError("forçado")
+            raise RuntimeError("forced")
 
         assert staging_dir is None or not staging_dir.exists()
 
@@ -80,18 +80,18 @@ class TestStagingTransaction:
         dest = tmp_path / "dest"
         dest.mkdir()
 
-        with pytest.raises(ValueError, match="vazio"), StagingTransaction(dest) as txn:
+        with pytest.raises(ValueError, match="empty"), StagingTransaction(dest) as txn:
             p = txn.stage_path("empty.txt")
-            p.write_bytes(b"")  # arquivo vazio
+            p.write_bytes(b"")  # empty file
             txn.commit()
 
     def test_missing_staged_file_skipped_silently(self, tmp_path):
-        """Se o arquivo staged não existir, commit pula sem erro."""
+        """If the staged file does not exist, commit skips it without an error."""
         dest = tmp_path / "dest"
         dest.mkdir()
 
         with StagingTransaction(dest) as txn:
-            txn.stage_path("ghost.txt")  # registra mas não cria
+            txn.stage_path("ghost.txt")  # it records, but does not make it
             txn.commit()
 
         assert not (dest / "ghost.txt").exists()
@@ -122,7 +122,7 @@ class TestAtomicWrite:
 
         with pytest.raises(RuntimeError), atomic_write(dest) as tmp:
             tmp.write_text("partial")
-            raise RuntimeError("Erro no meio")
+            raise RuntimeError("Error in the middle")
 
         assert not dest.exists()
 
@@ -132,7 +132,7 @@ class TestAtomicWrite:
 
         with pytest.raises(RuntimeError), atomic_write(dest) as tmp:
             captured_tmp.append(tmp)
-            raise RuntimeError("falha")
+            raise RuntimeError("failure")
 
         assert not captured_tmp[0].exists()
 
@@ -148,7 +148,7 @@ class TestAtomicWrite:
 
 class TestDurability:
     def test_the_new_content_is_on_disk_before_the_rename(self, tmp_path, monkeypatch):
-        """Queda de energia logo depois: nada de arquivo de 0 byte no lugar do jogo."""
+        """Loss of power immediately after: no file of 0 bytes in the place of the game."""
         import os
 
         events: list[str] = []
@@ -166,7 +166,7 @@ class TestDurability:
         monkeypatch.setattr(os, "fsync", fsync)
         monkeypatch.setattr(type(tmp_path), "replace", replace)
         with atomic_write(tmp_path / "a.bin") as tmp:
-            tmp.write_bytes(b"conteudo")
+            tmp.write_bytes(b"contents")
         assert events == ["fsync", "replace"]
 
 
@@ -184,12 +184,12 @@ class TestStalePartials:
     def test_removes_only_old_leftovers_of_this_program(self, tmp_path):
         from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
 
-        jogos = tmp_path / "jogos"
-        stale = self._old(jogos / f"{PARTIAL_PREFIX}sf2-1a2b3c4d.chd")
-        stale2 = self._old(jogos / f"{PARTIAL_PREFIX}kof.chd")
-        fresh = self._old(jogos / f"{PARTIAL_PREFIX}mk.chd", age=10)
-        game = self._old(jogos / "sf2.chd")
-        assert remove_stale_partials(jogos) == 2
+        games = tmp_path / "games"
+        stale = self._old(games / f"{PARTIAL_PREFIX}sf2-1a2b3c4d.chd")
+        stale2 = self._old(games / f"{PARTIAL_PREFIX}kof.chd")
+        fresh = self._old(games / f"{PARTIAL_PREFIX}mk.chd", age=10)
+        game = self._old(games / "sf2.chd")
+        assert remove_stale_partials(games) == 2
         assert not stale.exists() and not stale2.exists()
         assert fresh.exists() and game.exists()
 
@@ -198,14 +198,14 @@ class TestStalePartials:
         [
             "Game (Disc 1).partial.iso",
             "sf2.partial.chd",
-            ".tmp_notas.txt",
+            ".tmp_notes.txt",
             ".tmp_sf2_abc123.chd",
-            "emupipeline-partial-sem-ponto.chd",
+            "emupipeline-partial-no-period.chd",
             "x.emupipeline-partial-y.chd",
         ],
     )
     def test_user_files_with_similar_names_are_kept(self, tmp_path, name):
-        """Antes, `*.partial.*` e `.tmp_*` com mais de 1 h eram apagados para sempre."""
+        """Before, `*.partial.*` and `.tmp_*` older than 1 h were deleted forever."""
         from emupipeline.core.transaction import remove_stale_partials
 
         kept = self._old(tmp_path / name)
@@ -213,7 +213,7 @@ class TestStalePartials:
         assert kept.exists()
 
     def test_subfolders_are_not_entered(self, tmp_path):
-        """Só a pasta em que o step grava: nada de varrer a árvore inteira."""
+        """Only the folder that the step writes to: no scan of the full tree."""
         from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
 
         deep = self._old(tmp_path / "sub" / f"{PARTIAL_PREFIX}a.chd")
@@ -227,12 +227,12 @@ class TestStalePartials:
 
         from emupipeline.core.transaction import PARTIAL_PREFIX, remove_stale_partials
 
-        target = self._old(tmp_path / "jogo.iso")
+        target = self._old(tmp_path / "game.iso")
         link = tmp_path / f"{PARTIAL_PREFIX}link.iso"
         link.symlink_to(target)
         then = time.time() - 7200
         os.utime(link, (then, then), follow_symlinks=False)
-        folder = tmp_path / f"{PARTIAL_PREFIX}pasta"
+        folder = tmp_path / f"{PARTIAL_PREFIX}folder"
         folder.mkdir()
         os.utime(folder, (then, then))
         assert remove_stale_partials(tmp_path) == 0
@@ -241,11 +241,11 @@ class TestStalePartials:
     def test_missing_folder_is_zero(self, tmp_path):
         from emupipeline.core.transaction import remove_stale_partials
 
-        assert remove_stale_partials(tmp_path / "nao-existe") == 0
+        assert remove_stale_partials(tmp_path / "does-not-exist") == 0
 
     @pytest.mark.parametrize("name", ["game.partial.chd", ".tmp_game_a1_b2c3d.chd"])
     def test_previous_version_leftovers_of_a_known_dest_are_removed(self, tmp_path, name):
-        """Antes: só o prefixo novo saía; os da versão anterior ficavam para sempre."""
+        """Before: only the new prefix was removed; the ones of the previous version stayed forever."""
         from emupipeline.core.transaction import remove_stale_partials
 
         stale = self._old(tmp_path / name)
@@ -257,7 +257,7 @@ class TestStalePartials:
     @pytest.mark.parametrize(
         "name",
         [
-            "outro.partial.chd",
+            "other.partial.chd",
             "game.partial.rvz",
             "game.partial.chd.bak",
             ".tmp_game_abc123.chd",
@@ -265,7 +265,7 @@ class TestStalePartials:
             ".tmp_game_ABCDEFGH.chd",
             ".tmp_game_abc-efgh.chd",
             ".tmp_game_abcdefgh.png",
-            ".tmp_outro_abcdefgh.chd",
+            ".tmp_other_abcdefgh.chd",
             "x.tmp_game_abcdefgh.chd",
         ],
     )
@@ -280,14 +280,14 @@ class TestStalePartials:
         from emupipeline.core.transaction import remove_stale_partials
 
         kept = self._old(tmp_path / "game.partial.chd")
-        dests = [tmp_path / "outra" / "game.chd"]
+        dests = [tmp_path / "other" / "game.chd"]
         assert remove_stale_partials(tmp_path, legacy_dests=dests) == 0
         assert kept.exists()
 
     def test_atomic_write_temp_uses_the_prefix(self, tmp_path):
         from emupipeline.core.transaction import PARTIAL_PREFIX
 
-        with atomic_write(tmp_path / "capa.png") as tmp:
+        with atomic_write(tmp_path / "cover.png") as tmp:
             assert tmp.name.startswith(PARTIAL_PREFIX)
             assert tmp.name.endswith(".png")
             assert tmp.parent == tmp_path
@@ -302,7 +302,7 @@ class TestStalePartials:
 
 
 class TestFileMode:
-    """Gravar no lugar não muda as permissões: antes, todo arquivo saía 0600 (mkstemp)."""
+    """A write in place does not change the permissions: before, each file became 0600 (mkstemp)."""
 
     @staticmethod
     def _mode(path) -> int:
@@ -340,7 +340,7 @@ class TestFileMode:
     @pytest.mark.parametrize(("mask", "expected"), [(0o022, 0o644), (0o077, 0o600), (0, 0o666)])
     def test_a_new_file_follows_the_umask(self, tmp_path, umask, mask, expected):
         umask(mask)
-        dest = tmp_path / "novo.png"
+        dest = tmp_path / "new.png"
         with atomic_write(dest) as tmp:
             assert self._mode(tmp) == expected
             tmp.write_bytes(b"new")
@@ -348,7 +348,7 @@ class TestFileMode:
 
 
 class TestLongNames:
-    """Um nome válido de até 255 bytes também grava: o temporário cabe no limite."""
+    """A correct name of up to 255 bytes is also written: the temporary name fits in the limit."""
 
     @pytest.mark.parametrize(
         "name",
@@ -356,7 +356,7 @@ class TestLongNames:
             "A" * 236 + ".png",
             "A" * 251 + ".png",
             "é" * 125 + ".png",
-            "Jogo " + "ç" * 120 + ".webp",
+            "Game " + "ç" * 120 + ".webp",
             "B" * 255,
             "x." + "y" * 253,
         ],
@@ -366,12 +366,12 @@ class TestLongNames:
 
         dest = tmp_path / name
         assert len(os.fsencode(dest.name)) <= 255
-        dest.write_bytes(b"velho")
+        dest.write_bytes(b"old")
         with atomic_write(dest) as tmp:
             assert len(os.fsencode(tmp.name)) <= 255
-            tmp.name.encode("utf-8")  # cortado no limite de um caractere
-            tmp.write_bytes(b"novo")
-        assert dest.read_bytes() == b"novo"
+            tmp.name.encode("utf-8")  # cut at the limit of a character
+            tmp.write_bytes(b"new")
+        assert dest.read_bytes() == b"new"
         assert sorted(p.name for p in tmp_path.iterdir()) == [name]
 
     def test_long_name_keeps_the_extension(self, tmp_path):
@@ -408,7 +408,7 @@ class TestLongNames:
 
 
 class TestPercentInPartialNames:
-    """O magick expande `%d` no nome: o parcial de `50%d off.png` ia para `500 off`."""
+    """magick expands `%d` in the name: the partial file of `50%d off.png` went to `500 off`."""
 
     def test_partial_name_has_no_percent(self, tmp_path):
         from emupipeline.core.transaction import PARTIAL_PREFIX, partial_path
@@ -435,12 +435,12 @@ class TestPercentInPartialNames:
 
 class TestLeftoversOfAKill:
     def test_the_next_transaction_cleans_them(self, tmp_path: Path) -> None:
-        """24 mortes no meio do step dat_split deixavam 24 pastas ocultas (233 MB)."""
+        """24 kills in the middle of the step dat_split left 24 hidden folders (233 MB)."""
         for name in (".txn_ad5h_osd", ".emupipeline-txn-ad5h_osd"):
             (tmp_path / name).mkdir()
             (tmp_path / name / "capcom.dat").write_text("x")
-        (tmp_path / ".txn_minha_pasta").mkdir()  # não é nome nosso
+        (tmp_path / ".txn_my_folder").mkdir()  # it is not a name of ours
         with StagingTransaction(tmp_path) as txn:
             txn.stage_path("a.dat").write_text("a")
             txn.commit()
-        assert sorted(p.name for p in tmp_path.iterdir()) == [".txn_minha_pasta", "a.dat"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == [".txn_my_folder", "a.dat"]

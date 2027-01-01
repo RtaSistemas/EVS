@@ -1,15 +1,15 @@
 """
-Modos de execução e relatório de auditoria.
+Execution modes and the audit report.
 
-Três modos distintos — não confundir dry-run com audit:
+Three different modes — do not mix dry-run and audit:
 
-  NORMAL   → execução real, escreve em disco
-  DRY_RUN  → simula, imprime o que faria, zero I/O
-  AUDIT    → executa toda lógica de decisão, registra operações
-             em AuditReport exportável, zero escrita em disco
+  NORMAL   → real run, writes to the disk
+  DRY_RUN  → simulates, prints what it would do, zero I/O
+  AUDIT    → does all the logic of the decision, records the operations in an AuditReport that you
+             can export, writes nothing to the disk
 
-O modo é injetado nos steps via construtor. Na v4 era monkey-patch
-de variável de classe — thread-unsafe e não reversível.
+The steps get the mode in the constructor. In v4 it was a monkey-patch of a class variable: not
+thread-safe and not reversible.
 """
 
 from __future__ import annotations
@@ -39,13 +39,13 @@ class AuditEntry:
     reason: str = ""
     would_delete: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
-    # Organize: tipo de match ("exact_rom", "exact_title", "fuzzy") e nota (0–1).
+    # Organize: type of match ("exact_rom", "exact_title", "fuzzy") and score (0–1).
     match_type: str | None = None
     score: float | None = None
 
 
 def _printable_tree(value: Any) -> Any:
-    """`value` com todo texto (chaves também) passado por `printable` (nome latin-1)."""
+    """`value` with all its texts (keys also) through `printable` (latin-1 name)."""
     if isinstance(value, str):
         return printable(value)
     if isinstance(value, dict):
@@ -57,17 +57,17 @@ def _printable_tree(value: Any) -> Any:
 
 class AuditReport:
     """
-    Coleta operações planejadas em modo AUDIT.
-    Thread-safe — steps paralelos podem registrar simultaneamente.
+    Collect the planned operations in the AUDIT mode.
+    Thread-safe: parallel steps can record at the same time.
     """
 
     def __init__(self) -> None:
         self._entries: list[AuditEntry] = []
         self._lock = threading.Lock()
-        # Dados da execução no topo do audit_report.json (ex.: {"dat": {...}}).
+        # Data of the run at the top of audit_report.json (example: {"dat": {...}}).
         self.meta: dict[str, Any] = {}
 
-    def record(  # noqa: PLR0913 — opções nomeadas; um objeto de opções não deixaria mais claro
+    def record(  # noqa: PLR0913 — named options; an object of options would not be clearer
         self,
         step: str,
         action: str,
@@ -107,7 +107,7 @@ class AuditReport:
         return sum(1 for e in self.entries() if e.would_delete)
 
     # ------------------------------------------------------------------
-    # Exportação
+    # Export
     # ------------------------------------------------------------------
 
     def export_json(self, path: Path) -> None:
@@ -132,7 +132,7 @@ class AuditReport:
             ],
         }
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Nome que não é UTF-8 aparece como `\xe9` (o arquivo continua UTF-8 válido).
+        # A name that is not UTF-8 is shown as `\xe9` (the file stays correct UTF-8).
         text = json.dumps(_printable_tree(data), indent=2, ensure_ascii=False)
         path.write_text(text, encoding="utf-8")
 
@@ -140,7 +140,7 @@ class AuditReport:
         from html import escape as esc
 
         def cell(text: object) -> str:
-            return esc(printable(str(text)), quote=True)  # nome latin-1 aparece como \xe9
+            return esc(printable(str(text)), quote=True)  # a latin-1 name is shown as \xe9
 
         rows = "\n".join(
             f'<tr class="{"destructive" if e.would_delete else ""}">'
@@ -165,17 +165,15 @@ class AuditReport:
 
         match_section = ""
         if matches:
-            head = (
-                "<tr><th>Imagem</th><th>Destino</th><th>Match</th><th>Nota</th><th>Ação</th></tr>"
-            )
+            head = "<tr><th>Picture</th><th>Destination</th><th>Match</th><th>Score</th><th>Action</th></tr>"
             match_section = f"""
-<h2>Matches por nome ({len(exact)} exatos, {len(fuzzy)} aproximados)</h2>
-<h3>Aproximados (fuzzy) — confira estes, do menor para o maior</h3>
+<h2>Matches by name ({len(exact)} exact, {len(fuzzy)} close)</h2>
+<h3>Close matches (fuzzy) — examine these, from the lowest to the highest score</h3>
 <table>{head}{match_rows(fuzzy)}</table>
-<h3>Exatos</h3>
+<h3>Exact</h3>
 <table>{head}{match_rows(exact)}</table>"""
         html = f"""<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8">
+<html lang="en"><head><meta charset="UTF-8">
 <title>EmuPipeline — Audit Report</title>
 <style>
   body{{font-family:monospace;padding:20px;background:#1a1a1a;color:#e0e0e0}}
@@ -189,21 +187,21 @@ class AuditReport:
 </style></head><body>
 <h1>🔍 EmuPipeline — Audit Report</h1>
 <div class="summary">
-  <strong>Total:</strong> {self.total} operações &nbsp;|&nbsp;
-  <strong>Destrutivas:</strong> <span class="badge">{self.destructive_count}</span>
+  <strong>Total:</strong> {self.total} operations &nbsp;|&nbsp;
+  <strong>Destructive:</strong> <span class="badge">{self.destructive_count}</span>
 </div>
 <table>
-  <tr><th>Step</th><th>Ação</th><th>Fonte</th><th>Destino</th><th>Motivo</th></tr>
+  <tr><th>Step</th><th>Action</th><th>Source</th><th>Destination</th><th>Reason</th></tr>
   {rows}
 </table>{match_section}</body></html>"""
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(html, encoding="utf-8")
 
     def summary_text(self) -> str:
-        """Resumo da auditoria para o terminal (quem imprime é o cli.py)."""
-        lines = [f"\n{'=' * 60}", f"AUDIT REPORT — {self.total} operações planejadas"]
+        """Summary of the audit for the terminal (cli.py prints it)."""
+        lines = [f"\n{'=' * 60}", f"AUDIT REPORT — {self.total} planned operations"]
         if self.destructive_count:
-            lines.append(f"⚠️  {self.destructive_count} operações DESTRUTIVAS (deleção)")
+            lines.append(f"⚠️  {self.destructive_count} DESTRUCTIVE operations (deletion)")
         lines.append(f"{'=' * 60}")
         by_step: dict[str, dict[str, int]] = {}
         for e in self.entries():

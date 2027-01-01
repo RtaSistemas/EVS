@@ -1,9 +1,9 @@
 """
-Uma pasta de ROMs confrontada com o DAT, pelo conteúdo (step validate_roms).
+A folder of ROMs compared with the DAT, by the contents (step validate_roms).
 
-O nome do zip não prova nada: um zip com o nome certo pode estar estragado, incompleto ou
-ser de outra versão, e uma ROM boa pode ter outro nome. Aqui cada zip é comparado pelos
-CRCs do que há dentro dele. Nada é gravado nem copiado.
+The name of the zip proves nothing. A zip with the correct name can be damaged, incomplete, or from
+a different version, and a good ROM can have a different name. Here each zip is compared by the CRCs
+of its contents. Nothing is written or copied.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ if TYPE_CHECKING:
     from emupipeline.core.romset import Game
 
 GOOD = frozenset({"rom_ok", "rom_renamed", "rom_split", "rom_inner_names", "rom_unchecked"})
-_SHOWN = 5  # ROMs que faltam citadas por jogo
+_SHOWN = 5  # missing ROMs named for each game
 
 
 @dataclass(frozen=True)
 class Found:
-    """O que um arquivo da pasta é."""
+    """What a file of the folder is."""
 
     path: Path
     status: str
@@ -36,16 +36,16 @@ class Found:
 
 @dataclass
 class Check:
-    """O resultado: um `Found` por arquivo, e os jogos do DAT que não apareceram."""
+    """The result: one `Found` for each file, and the games of the DAT that were not found."""
 
     files: list[Found] = field(default_factory=list)
-    have: set[Game] = field(default_factory=set)  # jogos que abrem
+    have: set[Game] = field(default_factory=set)  # games that start
     missing: list[Game] = field(default_factory=list)
-    bios_missing: dict[str, int] = field(default_factory=dict)  # BIOS → jogos que precisam dela
+    bios_missing: dict[str, int] = field(default_factory=dict)  # BIOS → games that need it
 
 
 class _Dat:
-    """O DAT com os índices que a comparação usa."""
+    """The DAT with the indexes that the comparison uses."""
 
     def __init__(self, games: Iterable[Game]) -> None:
         self.by_name: dict[str, Game] = {}
@@ -53,13 +53,13 @@ class _Dat:
             self.by_name.setdefault(g.name, g)
         self.by_stem = {name.lower(): g for name, g in self.by_name.items()}
         self.needs = {g: romset.needed_crcs(g, self.by_name) for g in self.by_name.values()}
-        self.users: dict[str, list[Game]] = defaultdict(list)  # CRC → jogos que o usam
+        self.users: dict[str, list[Game]] = defaultdict(list)  # CRC → games that use it
         for g, need in self.needs.items():
             for crc in need:
                 self.users[crc].append(g)
 
     def whole_in(self, inside: Collection[str]) -> list[Game]:
-        """Jogos inteiros dentro deste zip, do maior para o menor."""
+        """Complete games in this zip, from the largest to the smallest."""
         near = {g for crc in inside for g in self.users.get(crc, ())}
         whole = [g for g in near if self.needs[g] <= set(inside)]
         return sorted(whole, key=lambda g: (-len(self.needs[g]), bool(g.parent), g.name))
@@ -73,16 +73,17 @@ def compare(
     disks: Collection[str] = (),
 ) -> Check:
     """
-    Compara os zips com o DAT.
+    Compare the zips with the DAT.
 
-    `bad`: os que não abrem inteiros, com o motivo (`archives.problems`). `disks`: nomes dos
-    CHDs da pasta, em minúsculas e sem extensão (o conteúdo deles não é lido).
+    `bad`: the ones that are not fully readable, with the reason (`archives.problems`). `disks`:
+    names of the CHDs of the folder, in lowercase and without the extension (their contents are not
+    read).
     """
     dat = _Dat(games)
     result = Check()
     contents: dict[Path, frozenset[tuple[str, str]]] = {}
     rest: list[Path] = []
-    # Primeiro quem tem o nome do jogo: a cópia com outro nome é que é a repetida.
+    # First the one with the name of the game: the copy with a different name is the repeated one.
     for path in sorted(files):
         game = dat.by_stem.get(path.stem.lower())
         if path in bad:
@@ -112,7 +113,7 @@ def compare(
     return result
 
 
-def _accept(  # noqa: PLR0913 — o que se sabe do arquivo
+def _accept(  # noqa: PLR0913 — what is known about the file
     result: Check,
     dat: _Dat,
     path: Path,
@@ -121,10 +122,10 @@ def _accept(  # noqa: PLR0913 — o que se sabe do arquivo
     status: str,
     disks: Collection[str],
 ) -> None:
-    """O zip tem tudo do jogo: falta ver o disco (CHD) e os nomes dentro dele."""
+    """The zip has all of the game: what is left is the disk (CHD) and the names in it."""
     lost = [d for d in romset.disks_of(game) if d.lower() not in disks]
     if lost:
-        detail = f"falta o CHD: {', '.join(lost)}"
+        detail = f"the CHD is missing: {', '.join(lost)}"
         result.files.append(Found(path, "rom_no_disk", game, detail))
         return
     need = dat.needs[game]
@@ -135,7 +136,7 @@ def _accept(  # noqa: PLR0913 — o que se sabe do arquivo
     result.files.append(Found(path, status, game))
 
 
-def _other(  # noqa: PLR0913 — o que se sabe do arquivo
+def _other(  # noqa: PLR0913 — what is known about the file
     result: Check,
     dat: _Dat,
     path: Path,
@@ -143,7 +144,7 @@ def _other(  # noqa: PLR0913 — o que se sabe do arquivo
     by_game: Mapping[str, Path],
     disks: Collection[str],
 ) -> None:
-    """Um zip que não é o jogo inteiro do nome dele: o que é, então?"""
+    """A zip that is not the complete game of its name: what is it, then?"""
     crcs = {crc for _, crc in contents[path]}
     game = dat.by_stem.get(path.stem.lower())
     whole = dat.whole_in(crcs)
@@ -159,13 +160,15 @@ def _other(  # noqa: PLR0913 — o que se sabe do arquivo
             return
         names = sorted({n for n, c in romset.named_crcs(game) if c in lost})
         more = "…" if len(names) > _SHOWN else ""
-        detail = f"faltam {len(lost)} de {len(dat.needs[game])}: {', '.join(names[:_SHOWN])}{more}"
+        detail = (
+            f"{len(lost)} of {len(dat.needs[game])} are missing: {', '.join(names[:_SHOWN])}{more}"
+        )
         result.files.append(Found(path, "rom_incomplete", game, detail))
     elif whole:
-        result.files.append(Found(path, "rom_duplicate", whole[0], f"igual a {whole[0].name}"))
+        result.files.append(Found(path, "rom_duplicate", whole[0], f"same as {whole[0].name}"))
     elif crcs & dat.users.keys():
         owner = dat.users[sorted(crcs & dat.users.keys())[0]][0]
-        result.files.append(Found(path, "rom_piece", None, f"pedaço de {owner.name}"))
+        result.files.append(Found(path, "rom_piece", None, f"part of {owner.name}"))
     else:
         result.files.append(Found(path, "rom_not_in_dat"))
 
@@ -179,7 +182,7 @@ def _missing_bios(
         bios = romset.bios_of(found.game, dat.by_name)
         if bios is None or bios in result.have:
             continue
-        # Um zip que traz as próprias ROMs da BIOS abre sem ela.
+        # A zip that contains the ROMs of the BIOS starts without the BIOS.
         own = {crc for _, crc in contents.get(found.path, ())}
         from_bios = romset.crcs_of(found.game) & romset.crcs_of(bios)
         if not from_bios or not from_bios <= own:

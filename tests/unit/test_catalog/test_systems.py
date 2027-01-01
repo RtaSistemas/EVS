@@ -1,4 +1,4 @@
-"""Testes para emupipeline.catalog.systems."""
+"""Tests for emupipeline.catalog.systems."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class TestSystemForFolder:
     @pytest.mark.parametrize(
         ("folder", "system"),
         [
-            # Batocera (es_systems.yml) e RetroBat (es_systems.cfg) usam estes nomes.
+            # Batocera (es_systems.yml) and RetroBat (es_systems.cfg) use these names.
             ("wswan", "wonderswan"),
             ("wswanc", "wonderswancolor"),
             ("amiga500", "amiga"),
@@ -56,8 +56,8 @@ class TestSystemForFolder:
         assert system_for_folder("mame2003plus") == "mame2003plus"
 
     def test_config_aliases_win(self) -> None:
-        aliases = {"Jogos PS1": "psx", "psx": "ps1-custom"}
-        assert system_for_folder("jogos ps1", aliases) == "psx"
+        aliases = {"PS1 games": "psx", "psx": "ps1-custom"}
+        assert system_for_folder("ps1 games", aliases) == "psx"
         assert system_for_folder("PSX", aliases) == "ps1custom"
 
     def test_normalize_key_and_list(self) -> None:
@@ -66,14 +66,14 @@ class TestSystemForFolder:
 
 
 class TestNonUtf8FolderNames:
-    """Pasta com nome Latin-1/cp1252 (bytes que não são UTF-8): o sistema é texto legível."""
+    """Folder with a latin-1/cp1252 name (bytes that are not UTF-8): the system is readable text."""
 
     def test_latin1_bytes_become_the_letter(self) -> None:
-        folder = b"Jogos Pok\xe9mon".decode("utf-8", "surrogateescape")  # como o os.listdir dá
-        assert system_for_folder(folder) == "jogospokémon"
+        folder = b"Games Pok\xe9mon".decode("utf-8", "surrogateescape")  # as os.listdir gives it
+        assert system_for_folder(folder) == "gamespokémon"
 
     def test_cp1252_only_bytes_too(self) -> None:
-        folder = b"Rock\x92n Roll".decode("utf-8", "surrogateescape")  # 0x92 = ’ no cp1252
+        folder = b"Rock\x92n Roll".decode("utf-8", "surrogateescape")  # 0x92 = ’ in cp1252
         assert normalize_key(folder) == "rock’nroll"
 
     def test_byte_undefined_in_cp1252_falls_back_to_latin1(self) -> None:
@@ -81,14 +81,14 @@ class TestNonUtf8FolderNames:
         assert normalize_key(folder) == "x\x81y"
 
     def test_utf8_names_are_unchanged(self) -> None:
-        assert system_for_folder("Jogos Pokémon") == "jogospokémon"
+        assert system_for_folder("Games Pokémon") == "gamespokémon"
 
     def test_lone_surrogate_that_is_not_a_byte_is_kept(self) -> None:
         assert normalize_key("a\ud800b") == "a\ud800b"
 
     def test_config_alias_matches_the_latin1_folder(self) -> None:
-        folder = b"Jogos Pok\xe9mon".decode("utf-8", "surrogateescape")
-        assert system_for_folder(folder, {"Jogos Pokémon": "gb"}) == "gb"
+        folder = b"Games Pok\xe9mon".decode("utf-8", "surrogateescape")
+        assert system_for_folder(folder, {"Games Pokémon": "gb"}) == "gb"
 
 
 class TestDetectRomsRoot:
@@ -106,7 +106,7 @@ class TestDetectRomsRoot:
         assert detect_roms_root(tmp_path) == tmp_path
 
     def test_a_bios_folder_does_not_hide_the_roms(self, tmp_path: Path) -> None:
-        """A pasta Emulation do EmuDeck tem `bios` ao lado de `roms`."""
+        """The folder Emulation of EmuDeck has `bios` next to `roms`."""
         (tmp_path / "bios").mkdir()
         (tmp_path / "roms" / "snes").mkdir(parents=True)
         assert detect_roms_root(tmp_path) == tmp_path / "roms"

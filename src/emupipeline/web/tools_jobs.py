@@ -1,14 +1,14 @@
 """
-Instalação de ferramentas a partir do painel web.
+Installation of tools from the web panel.
 
-O painel não instala no próprio processo. Ele roda o mesmo comando do terminal
-(`python -m emupipeline tools install … --json`) como subprocesso e repassa
-cada linha JSON ao navegador como evento "tool". Assim:
+The panel does not install in its own process. It runs the same command as the terminal (`python -m
+emupipeline tools install … --json`) as a subprocess, and gives each JSON line to the browser as a
+"tool" event. Thus:
 
-  - o comportamento é idêntico ao do terminal;
-  - para o destino do sistema (/opt), o subprocesso roda com `pkexec`, que
-    mostra a janela de senha do sistema. Só a instalação ganha root; o
-    servidor continua rodando como usuário.
+  - the behavior is identical to the terminal;
+  - for the destination of the system (/opt), the subprocess runs with `pkexec`, which shows the
+    password window of the system. Only the installation gets root; the server continues as the
+    user.
 """
 
 from __future__ import annotations
@@ -32,23 +32,23 @@ if TYPE_CHECKING:
     from emupipeline.web.runner import EventLog
 
 ACTIONS = ("install", "update", "remove")
-PKEXEC_CANCELLED = (126, 127)  # usuário fechou a janela de senha ou não autorizou
+PKEXEC_CANCELLED = (126, 127)  # the user closed the password window or did not authorize
 
 
 class ToolJobError(ValueError):
-    """Pedido inválido ou impossível (ex.: precisa de root e não há pkexec)."""
+    """Incorrect or impossible request (example: it needs root and there is no pkexec)."""
 
 
 def _unsafe_dir(path: Path) -> bool:
     """
-    True se `path` existe e este usuário (ou outro que não o root) pode trocá-lo.
+    True if `path` exists and this user (or a user that is not root) can replace it.
 
-    Gravável por este usuário (inclui pastas como /tmp, mesmo com sticky bit) ou com dono
-    que não é o root. Um caminho que não existe não conta: quem pode criá-lo é a pasta acima,
-    que também é examinada.
+    Writable by this user (also folders such as /tmp, with a sticky bit), or with an owner that is
+    not root. A path that does not exist does not count: the folder above, which is also examined,
+    decides who can make it.
     """
     try:
-        owner = os.stat(path).st_uid  # noqa: PTH116 — os.stat, simulado nos testes junto com os.access
+        owner = os.stat(path).st_uid  # noqa: PTH116 — os.stat, simulated in the tests together with os.access
     except OSError:
         return False
     return owner != 0 or os.access(path, os.W_OK)
@@ -56,12 +56,12 @@ def _unsafe_dir(path: Path) -> bool:
 
 def _search_path_ahead(package_parent: Path) -> list[Path]:
     """
-    Entradas do sys.path que o Python do root consultaria antes da pasta do pacote.
+    Entries of sys.path that the Python of root would read before the folder of the package.
 
-    Ficam de fora a do script ou pasta atual (`sys.path[0]`: o comando elevado roda com
-    `-I`, que não a põe) e o site-packages deste usuário (o root usa o dele, e `-I` desliga
-    também esse). Sem a pasta do pacote no sys.path (instalação editável), vale o sys.path
-    inteiro.
+    The one of the script or current folder is left out (`sys.path[0]`: the command with root runs
+    with `-I`, which does not add it). The site-packages of this user is also left out (root uses
+    its own, and `-I` also disables this one). Without the folder of the package in the sys.path
+    (editable installation), the full sys.path is used.
     """
     import site
 
@@ -81,13 +81,14 @@ def _search_path_ahead(package_parent: Path) -> list[Path]:
 
 def user_writable_code() -> list[Path]:
     """
-    O que o pkexec rodaria como root e este usuário pode alterar.
+    What pkexec would run as root and this user can change.
 
-    Regra do caminho seguro: o programa (binário congelado ou interpretador, o link e o
-    destino), a pasta do pacote `emupipeline` e cada entrada do sys.path consultada antes
-    dela, e TODAS as pastas acima de cada um até `/`, precisam ser do root e não graváveis
-    por este usuário. Basta uma pasta acima gravável (um venv do root dentro da home) para
-    renomear e trocar o código que vai receber a senha de administrador.
+    Rule of the safe path: these must belong to root and not be writable by this user:
+    - the program (frozen binary or interpreter, the link and the destination);
+    - the folder of the package `emupipeline`, and each entry of sys.path that is read before it;
+    - ALL the folders above each one, up to `/`.
+    One writable folder above is sufficient (a venv of root in the home) to rename and replace the
+    code that will get the administrator password.
     """
     exe = Path(sys.executable)
     roots = [exe, exe.resolve()]
@@ -103,59 +104,60 @@ def user_writable_code() -> list[Path]:
 
 def _root_helper(root: Path, action: str, tools: list[str]) -> str:
     """
-    O pkexec para rodar a instalação como root, ou a recusa com o caminho pelo terminal.
+    The pkexec to run the installation as root, or the refusal with the way to do it in the
+    terminal.
 
     Raises:
-        ToolJobError: sem pkexec, ou o código que rodaria como root é gravável por este usuário.
+        ToolJobError: no pkexec, or this user can write the code that would run as root.
     """
     terminal = f"sudo emupipeline tools {action} {' '.join(tools)} --prefix system"
     helper = privilege_helper()
     if helper is None:
         raise ToolJobError(
-            f"Instalar em {root} precisa de senha de administrador, mas o pkexec "
-            f'não está disponível. Escolha "Este usuário" ou rode no terminal: {terminal}'
+            f"To install in {root}, the administrator password is necessary, but pkexec is "
+            f'not available. Select "This user" or run in the terminal: {terminal}'
         )
     writable = user_writable_code()
     if writable:
         raise ToolJobError(
-            f"O painel não instala em {root} como administrador: o código que rodaria como "
-            f"root pode ser alterado por este usuário ({', '.join(map(str, writable))}). "
-            f'Escolha "Este usuário" ou rode no terminal: {terminal}'
+            f"The panel does not install in {root} as administrator: this user can change the "
+            f'code that would run as root ({", ".join(map(str, writable))}). Select "This '
+            f'user" or run in the terminal: {terminal}'
         )
     return helper
 
 
 class ToolJobs:
-    """Uma instalação (ou remoção) por vez, com eventos no EventLog do painel."""
+    """One installation (or removal) at a time, with events in the EventLog of the panel."""
 
     def __init__(self, events: EventLog) -> None:
         self.events = events
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
-        self._proc: Any = None  # subprocess.Popen do comando atual (para cancelar)
-        # Entre o start() e o Popen: um Cancelar aqui é cumprido logo que o processo existir.
+        self._proc: Any = None  # subprocess.Popen of the current command (to cancel it)
+        # Between start() and the Popen: a Cancel here is done when the process exists.
         self._launching = False
         self._cancelled = False
         self.last: dict[str, Any] | None = None
 
     @property
     def running(self) -> bool:
-        """True enquanto o subprocesso de instalação roda."""
+        """True while the subprocess of the installation runs."""
         return self._thread is not None and self._thread.is_alive()
 
     def build_command(
         self, action: str, tools: list[str], prefix: str, force: bool = False, latest: bool = False
     ) -> tuple[list[str], bool]:
         """
-        Comando a executar e se ele vai pedir senha.
+        Command to run, and if it will ask for a password.
 
         Raises:
-            ToolJobError: ação ou ferramenta desconhecida, ou root necessário sem pkexec.
+            ToolJobError: unknown action or tool, or root is necessary and there is no pkexec.
         """
         if action not in ACTIONS:
-            raise ToolJobError(f"Ação desconhecida: {action}")
+            raise ToolJobError(f"Unknown action: {action}")
         if not tools and action != "update":
-            raise ToolJobError("Escolha pelo menos uma ferramenta.")
+            raise ToolJobError("Select one tool or more.")
         try:
             for tool_id in tools:
                 get_tool(tool_id)
@@ -168,14 +170,17 @@ class ToolJobs:
             cmd.append("--yes")
         if force and action != "remove":
             cmd.append("--force")
-        # O painel pode pedir a versão mais nova, mas nunca --allow-unverified (só terminal).
+        # The panel can ask for the newest version, but never for --allow-unverified (only
+        # terminal).
         if latest and action != "remove":
             cmd.append("--latest")
 
         elevate = target.needs_root and os.geteuid() != 0
         if elevate:
             if not getattr(sys, "frozen", False):
-                cmd.insert(1, "-I")  # o root ignora PYTHON*, a pasta atual e o site do usuário
+                cmd.insert(
+                    1, "-I"
+                )  # root ignores PYTHON*, the current folder, and the site of the user
             cmd = [_root_helper(target.root, action, tools), *cmd]
         return cmd, elevate
 
@@ -188,16 +193,16 @@ class ToolJobs:
         latest: bool = False,
     ) -> dict[str, Any]:
         """
-        Inicia a instalação em segundo plano.
+        Start the installation in the background.
 
         Raises:
-            ToolJobError: pedido inválido.
-            RuntimeError: já existe uma instalação em andamento.
+            ToolJobError: incorrect request.
+            RuntimeError: an installation is in progress already.
         """
         cmd, elevate = self.build_command(action, tools, prefix, force, latest)
         with self._lock:
             if self.running:
-                raise RuntimeError("Já existe uma instalação em andamento.")
+                raise RuntimeError("An installation is in progress already.")
             job = {
                 "id": f"tools-{int(time.time() * 1000)}",
                 "action": action,
@@ -210,7 +215,7 @@ class ToolJobs:
                 "returncode": None,
             }
             self.last = job
-            started = dict(job)  # antes da thread: ela pode terminar e mudar o job
+            started = dict(job)  # before the thread: it can end and change the job
             self.events.publish("toolsjob", job=started)
             self._launching = True
             self._thread = threading.Thread(
@@ -221,15 +226,15 @@ class ToolJobs:
 
     def cancel(self) -> bool:
         """
-        Encerra o instalação em andamento (senha esquecida, download parado).
+        Stop the installation in progress (forgotten password, stopped download).
 
         Returns:
-            True se havia um processo e ele foi avisado para terminar (ou, se ele ainda
-            está nascendo, se vai ser parado assim que existir).
+            True if there was a process and it got the request to end (or, if it is still at its
+            start, if it will be stopped when it exists).
         """
         with self._lock:
             if self._launching:
-                self._cancelled = True  # o processo ainda não existe: _run para ele ao nascer
+                self._cancelled = True  # the process does not exist yet: _run stops it at its start
                 return True
             proc = self._proc
             if proc is None or proc.poll() is not None:
@@ -240,13 +245,13 @@ class ToolJobs:
     def _stop(self, proc: Any) -> bool:
         if stop_gently(proc):
             return True
-        # Não deu para mandar o sinal (instalação em /opt já roda como root).
+        # The signal could not be sent (an installation in /opt already runs as root).
         with self._lock:
             self._cancelled = False
         return False
 
     def wait(self, timeout: float | None = None) -> None:
-        """Espera a instalação atual terminar (usado em testes)."""
+        """Wait for the end of the current installation (used in tests)."""
         if self._thread is not None:
             self._thread.join(timeout)
 
@@ -258,7 +263,7 @@ class ToolJobs:
                     "type": "log",
                     "tool": "",
                     "level": "INFO",
-                    "msg": "Pedindo a senha de administrador…",
+                    "msg": "Waiting for the administrator password…",
                 },
             )
         code = -1
@@ -271,7 +276,7 @@ class ToolJobs:
                 if stop_now:
                     self._stop(proc)
                 if proc.stdout is None:
-                    raise RuntimeError("estado interno inválido: proc.stdout é None")
+                    raise RuntimeError("invalid internal state: proc.stdout is None")
                 for line in proc.stdout:
                     guard.touch()
                     self._relay(line)
@@ -283,12 +288,16 @@ class ToolJobs:
         except OSError as exc:
             self.events.publish(
                 "tool",
-                event={"type": "error", "tool": "", "msg": f"Não foi possível iniciar: {exc}"},
+                event={"type": "error", "tool": "", "msg": f"Cannot start: {exc}"},
             )
         if job["elevate"] and code in PKEXEC_CANCELLED:
             self.events.publish(
                 "tool",
-                event={"type": "error", "tool": "", "msg": "Senha cancelada ou não autorizada."},
+                event={
+                    "type": "error",
+                    "tool": "",
+                    "msg": ("The password was cancelled or was not accepted."),
+                },
             )
         with self._lock:
             self._proc = None

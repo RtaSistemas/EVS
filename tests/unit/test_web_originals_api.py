@@ -1,4 +1,4 @@
-"""web/originals_api.py: o que o painel mostra e responde sobre os originais (mutação, WO-007)."""
+"""web/originals_api.py: what the panel shows and answers about the kept files (mutation, WO-007)."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ class TestListing:
         assert (body["total_files"], body["total_bytes"]) == (2, 350)
 
     def test_run_with_only_permanent_entries_is_listed(self, tmp_path: Path) -> None:
-        """Uma versão antiga podia apagar de vez: a execução ainda aparece."""
+        """An old version could delete permanently: the run is still shown."""
         _keep(tmp_path)
         run_dir = tmp_path / "media" / ".emupipeline-original" / RUN
         (held,) = (run_dir / "files").iterdir()
@@ -78,7 +78,7 @@ class TestListing:
     def test_run_with_a_disconnected_disk_is_listed(self, tmp_path: Path) -> None:
         _keep(tmp_path)
         folder = tmp_path / "media" / ".emupipeline-original"
-        shutil.rmtree(folder)  # o disco "sumiu"
+        shutil.rmtree(folder)  # the disk "went away"
         (run,) = originals_api.listing(tmp_path)["runs"]
         assert run["files"] == 0 and run["folders"] == []
         assert run["missing"] == [str(folder / RUN)]
@@ -108,73 +108,73 @@ class TestRestore:
 
     def test_unknown_run_is_404_with_the_message(self, tmp_path: Path) -> None:
         status, body = originals_api.restore(
-            tmp_path, "nao-existe", dry_run=False, replace_existing=False
+            tmp_path, "does-not-exist", dry_run=False, replace_existing=False
         )
         assert status == 404
         assert body == {
-            "detail": "Execução nao-existe não encontrada nos originais guardados desta máquina."
+            "detail": "Cannot find the run does-not-exist in the kept files of this computer."
         }
 
     def test_other_trash_error_is_400(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         def boom(*a: Any, **k: Any) -> None:
-            raise trash.TrashError("outro problema")
+            raise trash.TrashError("other problem")
 
         monkeypatch.setattr(originals_api.trash, "restore", boom)
         assert originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=False) == (
             400,
-            {"detail": "outro problema"},
+            {"detail": "other problem"},
         )
 
     def test_state_error_is_500(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         def boom(*a: Any, **k: Any) -> None:
-            raise state.StateError("banco de estado ruim")
+            raise state.StateError("bad state database")
 
         monkeypatch.setattr(originals_api.trash, "restore", boom)
         assert originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=False) == (
             500,
-            {"detail": "banco de estado ruim"},
+            {"detail": "bad state database"},
         )
 
     def test_os_error_is_500_with_the_message(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         def boom(*a: Any, **k: Any) -> None:
-            raise PermissionError(13, "Permissão negada", "/x/state.db")
+            raise PermissionError(13, "Permission denied", "/x/state.db")
 
         monkeypatch.setattr(originals_api.trash, "restore", boom)
         assert originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=False) == (
             500,
-            {"detail": "Erro de disco ao restaurar: [Errno 13] Permissão negada: '/x/state.db'"},
+            {"detail": "Disk error in the restore: [Errno 13] Permission denied: '/x/state.db'"},
         )
 
     def test_a_file_that_fails_is_in_the_body_and_the_rest_comes_back(self, tmp_path: Path) -> None:
         bad = _keep(tmp_path, "a.png", b"a" * 10)
         good = _keep(tmp_path, "b.png", b"b" * 10)
-        bad.mkdir()  # uma pasta no lugar: não dá para guardá-la e trocar
+        bad.mkdir()  # a folder in its place: it cannot be kept and replaced
         status, body = originals_api.restore(tmp_path, RUN, dry_run=False, replace_existing=True)
         assert status == 200
         assert body["restored"] == [str(good)]
-        assert body["failed"] == [{"source": str(bad), "reason": f"Não é um arquivo: {bad}"}]
+        assert body["failed"] == [{"source": str(bad), "reason": f"Not a file: {bad}"}]
 
     def test_damaged_lines_are_counted_in_the_listing(self, tmp_path: Path) -> None:
         _keep(tmp_path)
         manifest = tmp_path / "media" / ".emupipeline-original" / RUN / "manifest.jsonl"
         with manifest.open("a", encoding="utf-8") as fh:
-            fh.write("{quebrada\n")
+            fh.write("{broken\n")
         (run,) = originals_api.listing(tmp_path)["runs"]
         assert (run["files"], run["damaged_lines"]) == (1, 1)
 
     def test_lock_is_409(self, tmp_path: Path) -> None:
         _keep(tmp_path)
-        with runlock.hold(tmp_path, "execução no terminal"):
+        with runlock.hold(tmp_path, "run in the terminal"):
             status, body = originals_api.restore(
                 tmp_path, RUN, dry_run=False, replace_existing=False
             )
         assert status == 409
-        assert body["detail"].startswith("outra execução está mudando os arquivos desta biblioteca")
-        assert "execução no terminal" in body["detail"]
+        assert body["detail"].startswith("a different run is changing the files of this library")
+        assert "run in the terminal" in body["detail"]
 
 
 class TestPurge:
@@ -182,10 +182,10 @@ class TestPurge:
         _keep(tmp_path)
         assert originals_api.purge(tmp_path, 0, dry_run=False, everything=False) == (
             422,
-            {"detail": "Para apagar tudo, confirme (everything)."},
+            {"detail": "To delete all of them, confirm (everything)."},
         )
         assert originals_api.purge(tmp_path, -1, dry_run=False, everything=False)[0] == 422
-        assert originals_api.listing(tmp_path)["runs"]  # nada apagado
+        assert originals_api.listing(tmp_path)["runs"]  # nothing deleted
 
     def test_positive_days_do_not_need_it(self, tmp_path: Path) -> None:
         status, body = originals_api.purge(tmp_path, 0.5, dry_run=True, everything=False)
@@ -201,26 +201,26 @@ class TestPurge:
 
     def test_trash_error_is_400(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         def boom(*a: Any, **k: Any) -> None:
-            raise trash.TrashError("Recusei apagar x")
+            raise trash.TrashError("x was not deleted")
 
         monkeypatch.setattr(originals_api.trash, "purge", boom)
         assert originals_api.purge(tmp_path, 1, dry_run=False, everything=False) == (
             400,
-            {"detail": "Recusei apagar x"},
+            {"detail": "x was not deleted"},
         )
 
     def test_state_error_is_500(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         def boom(*a: Any, **k: Any) -> None:
-            raise state.StateError("banco de estado ruim")
+            raise state.StateError("bad state database")
 
         monkeypatch.setattr(originals_api.trash, "purge", boom)
         assert originals_api.purge(tmp_path, 1, dry_run=False, everything=False) == (
             500,
-            {"detail": "banco de estado ruim"},
+            {"detail": "bad state database"},
         )
 
     def test_lock_is_409(self, tmp_path: Path) -> None:
         _keep(tmp_path)
-        with runlock.hold(tmp_path, "execução no terminal"):
+        with runlock.hold(tmp_path, "run in the terminal"):
             status, body = originals_api.purge(tmp_path, 0, dry_run=False, everything=True)
-        assert status == 409 and "execução no terminal" in body["detail"]
+        assert status == 409 and "run in the terminal" in body["detail"]

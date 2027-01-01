@@ -1,19 +1,17 @@
 """
-Painel web do EmuPipeline (Control Center).
+Web panel of EmuPipeline (Control Center).
 
-Servidor FastAPI local que substitui a antiga TUI. Ele não tem lógica de
-pipeline: lê a configuração, lista os steps e entrega a execução ao
-`JobManager` (web/runner.py). O andamento chega ao navegador por
-Server-Sent Events em /api/events.
+Local FastAPI server that replaces the old TUI. It has no pipeline logic: it reads the
+configuration, lists the steps, and gives the run to the `JobManager` (web/runner.py). The progress
+gets to the browser with Server-Sent Events in /api/events.
 
-Instale os extras e rode::
+Install the extras and run::
 
     pip install "emupipeline[web]"
     emupipeline --web
 
-Segurança: o servidor é feito para uso local. Por padrão escuta só em
-127.0.0.1 e recusa pedidos com cabeçalho Host diferente de localhost
-(proteção contra DNS rebinding). Não existe login.
+Security: the server is for local use. By default it listens only on 127.0.0.1 and refuses requests
+with a Host header that is not localhost (protection against DNS rebinding). There is no login.
 """
 
 from __future__ import annotations
@@ -65,24 +63,24 @@ if TYPE_CHECKING:
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 
-# Pastas do config mostradas no painel. (chave, rótulo, tipo)
+# Folders of the config that the panel shows. (key, label, type)
 PATH_FIELDS: list[tuple[str, str, str]] = [
-    ("dat_file", "DAT mestre", "file"),
+    ("dat_file", "Master DAT", "file"),
     ("catver_ini", "catver.ini", "file"),
-    ("input_roms", "ROMs (entrada)", "dir"),
-    ("images", "Imagens", "dir"),
-    ("images_inbox", "Imagens (caixa de entrada)", "dir"),
-    ("videos", "Vídeos", "dir"),
-    ("output_roms", "ROMs (saída)", "dir"),
-    ("output_dats", "DATs gerados", "dir"),
+    ("input_roms", "ROMs (input)", "dir"),
+    ("images", "Pictures", "dir"),
+    ("images_inbox", "Pictures (inbox)", "dir"),
+    ("videos", "Videos", "dir"),
+    ("output_roms", "ROMs (output)", "dir"),
+    ("output_dats", "Generated DATs", "dir"),
     ("output_xml", "gamelist.xml", "file"),
-    ("output_reports", "Relatórios", "dir"),
+    ("output_reports", "Reports", "dir"),
     ("output_logs", "Logs", "dir"),
 ]
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
-# Tipos que a pasta de relatórios serve (o resto dá 404): extensão → Content-Type.
+# Types that the folder of reports serves (all others give 404): extension → Content-Type.
 REPORT_TYPES = {
     ".csv": "text/csv; charset=utf-8",
     ".json": "application/json",
@@ -99,7 +97,7 @@ def _app_version() -> str:
 
 
 def _load_cfg() -> tuple[Any, str | None]:
-    """Devolve (cfg, erro). Nunca levanta: o painel precisa abrir mesmo sem config."""
+    """Return (cfg, error). It never raises: the panel must open also without a config."""
     from emupipeline.core.settings import SettingsError
 
     try:
@@ -113,7 +111,7 @@ def _load_cfg() -> tuple[Any, str | None]:
 
 
 def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[str, str]]:
-    """Ferramentas sem as quais o step não funciona e que não foram achadas."""
+    """Tools that the step needs and that were not found."""
     from emupipeline.tools.manifest import TOOLS
 
     needed = [t for t in TOOLS if step_id in t.needed_by]
@@ -123,71 +121,72 @@ def _missing_tools(step_id: str, cfg: Any, found: dict[str, bool]) -> list[dict[
 
 
 def _missing_paths(needs: tuple[str, ...], cfg: Any) -> list[dict[str, str]]:
-    """Entradas do step que não existem (core.needs), para a etiqueta "falta: …"."""
+    """Inputs of the step that do not exist (core.needs), for the tag "missing: …"."""
     if cfg is None:
         return []
     return [{"key": m.key, "label": m.label} for m in missing_inputs(needs, cfg)]
 
 
-# /api/open-folder sem o xdg-open: o que instalar, e a pasta para abrir à mão.
+# /api/open-folder without xdg-open: what to install, and the folder to open by hand.
 _NO_XDG_OPEN = (
-    "Não achei o xdg-open, que abre a pasta no gerenciador de arquivos. Ele vem no pacote "
+    "Cannot find xdg-open, which opens the folder in the file manager. It is in the package "
     "xdg-utils: sudo dnf install xdg-utils (Fedora), sudo apt install xdg-utils "
-    "(Debian/Ubuntu) ou sudo pacman -S xdg-utils (Arch). A pasta é: {path}"
+    "(Debian/Ubuntu), or sudo pacman -S xdg-utils (Arch). The folder is: {path}"
 )
 
 
-# Steps que trabalham no lugar (EVS-WO-005): o anterior vai para a pasta de originais.
+# Steps that work in place (EVS-WO-005): the previous file goes to the folder of kept files.
 IN_PLACE_STEPS = {
     "convert_webp", "upscale_images", "image_presets", "image_normalize", "optimize_videos",
 }  # fmt: skip
 
 
 def _step_warnings(step_id: str, cfg: Any) -> list[str]:
-    """Avisos de risco de um step, de acordo com a configuração atual."""
+    """Risk warnings of a step, from the current configuration."""
     warnings: list[str] = []
     if step_id in IN_PLACE_STEPS:
         warnings.append(
-            "Grava no lugar; o arquivo anterior fica em .emupipeline-original (restaurável)."
+            "Writes in place; the old file stays in .emupipeline-original (you can restore it)."
         )
     if step_id == "dat_split":
         warnings.append(
-            "Grava os DATs de novo. Os que mudarem ficam em .emupipeline-original (restaurável); "
-            "o DAT mestre não muda."
+            "Writes the DATs again. Those that change stay in .emupipeline-original (you can "
+            "restore them); the master DAT does not change."
         )
     if step_id == "rom_manager":
         warnings.append(
-            "Copia para ROMs (saída); a pasta de entrada é só lida. Uma ROM errada ou estragada "
-            "na saída é trocada, e a anterior fica em .emupipeline-original (restaurável)."
+            "Copies to ROMs (output); the input folder is only read. An incorrect or damaged "
+            "ROM in the output is replaced, and the old one stays in .emupipeline-original "
+            "(you can restore it)."
         )
     if cfg is None:
         return warnings
     if step_id == "compress_roms" and cfg.get("compress", "delete_original", False):
         warnings.append(
-            "Depois de conferir, tira a imagem de disco original; ela fica em "
-            ".emupipeline-original (restaurável)."
+            "After the check, moves the original disc image; it stays in "
+            ".emupipeline-original (you can restore it)."
         )
     return warnings
 
 
 # ---------------------------------------------------------------------------
-# Modelos dos pedidos
+# Models of the requests
 # ---------------------------------------------------------------------------
 
 
 class RunRequest(BaseModel):
-    """Pedido de execução vindo do painel."""
+    """Request for a run from the panel."""
 
-    steps: list[str] = Field(..., min_length=1, description="IDs dos steps")
+    steps: list[str] = Field(..., min_length=1, description="IDs of the steps")
     mode: Literal["normal", "dry-run", "audit"] = "dry-run"
     stop_on_error: bool = True
     threads: int | None = Field(None, ge=1, le=64)
-    reverify: bool = False  # confere o que já existe e refaz o que falhar (--reverify)
-    keep_order: bool = False  # na ordem de `steps`, e não na recomendada
+    reverify: bool = False  # checks what exists and makes again what fails (--reverify)
+    keep_order: bool = False  # in the sequence of `steps`, and not in the recommended one
 
 
 class FavoriteRequest(BaseModel):
-    """Favorito a gravar; core.favorites confere e diz o que recusou."""
+    """Favorite to save; core.favorites checks it and tells what it refused."""
 
     name: str = Field(max_length=200)
     steps: list[str] = Field(max_length=100)
@@ -195,27 +194,27 @@ class FavoriteRequest(BaseModel):
     threads: int | None = None
     stop_on_error: bool = True
     reverify: bool = False
-    replace: bool = False  # troca o que já tem este nome
+    replace: bool = False  # replaces the one that has this name
 
 
 class FavoriteName(BaseModel):
-    """Favorito a apagar."""
+    """Favorite to delete."""
 
     name: str = Field(max_length=200)
 
 
 class ToolsRequest(BaseModel):
-    """Pedido de plano ou de instalação de ferramentas."""
+    """Request for a plan or for an installation of tools."""
 
     action: Literal["install", "update", "remove"] = "install"
     tools: list[str] = Field(default_factory=list, max_length=20)
     prefix: Literal["auto", "user", "system"] = "auto"
     force: bool = False
-    latest: bool = False  # versão mais nova, não testada (o padrão é a testada)
+    latest: bool = False  # newest version, not tested (the default is the tested one)
 
 
 class PreviewRequest(BaseModel):
-    """Prévia de preset: pasta conhecida, imagem relativa a ela, nome do preset."""
+    """Preview of a preset: known folder, picture relative to it, name of the preset."""
 
     folder: str = Field(max_length=40)
     image: str = Field(max_length=1000)
@@ -223,20 +222,20 @@ class PreviewRequest(BaseModel):
 
 
 class SettingsRequest(BaseModel):
-    """Gravar a configuração: os valores e a versão que o painel leu (0 = nenhuma)."""
+    """Save the configuration: the values and the version that the panel read (0 = none)."""
 
     values: dict[str, Any]
     expected: int | None = None
 
 
 class RestoreRequest(BaseModel):
-    """Voltar a uma versão antiga da configuração."""
+    """Go back to an old version of the configuration."""
 
     revision: int
 
 
 class RestoreOriginalsRequest(BaseModel):
-    """Restaurar os originais de uma execução."""
+    """Restore the kept files of a run."""
 
     run_id: str = Field(max_length=80)
     dry_run: bool = False
@@ -244,7 +243,7 @@ class RestoreOriginalsRequest(BaseModel):
 
 
 class PurgeOriginalsRequest(BaseModel):
-    """Apagar de vez as execuções mais velhas que N dias (0 = tudo, com `everything`)."""
+    """Delete permanently the runs older than N days (0 = all, with `everything`)."""
 
     older_than_days: float = Field(ge=0, le=36500)
     dry_run: bool = False
@@ -252,7 +251,7 @@ class PurgeOriginalsRequest(BaseModel):
 
 
 class BenchRequest(BaseModel):
-    """Benchmark de upscale (as mesmas opções de `emupipeline upscale-bench`)."""
+    """Upscale benchmark (the same options as `emupipeline upscale-bench`)."""
 
     models: list[str] = Field(default_factory=list, max_length=20)
     tiles: list[int] = Field(default_factory=list, max_length=10)
@@ -261,7 +260,7 @@ class BenchRequest(BaseModel):
 
 
 class CatalogScanRequest(BaseModel):
-    """Varredura do catálogo (as mesmas opções de `emupipeline catalog scan`)."""
+    """Catalog scan (the same options as `emupipeline catalog scan`)."""
 
     path: str = Field(max_length=1000)
     device: str = Field(max_length=40)
@@ -273,13 +272,13 @@ class CatalogScanRequest(BaseModel):
 
 
 class CatalogImportRequest(BaseModel):
-    """Importar DATs no catálogo."""
+    """Import DATs into the catalog."""
 
     files: list[str] = Field(max_length=10)
 
 
 class DatsFetchRequest(BaseModel):
-    """Baixar DATs (as mesmas opções de `emupipeline dats fetch`)."""
+    """Download DATs (the same options as `emupipeline dats fetch`)."""
 
     source: str = Field(max_length=40)
     names: list[str] = Field(default_factory=list, max_length=10)
@@ -287,55 +286,56 @@ class DatsFetchRequest(BaseModel):
 
 
 class ArchivePackRequest(BaseModel):
-    """Empacotar o que foi baixado (`emupipeline archive pack`); nada é enviado."""
+    """Pack what was downloaded (`emupipeline archive pack`); nothing is sent."""
 
     dry_run: bool = False
 
 
 class MakeDirRequest(BaseModel):
-    """Criar uma pasta nova dentro de outra, no seletor de pasta."""
+    """Make a new folder in another one, in the folder selector."""
 
     parent: str = Field(max_length=1000)
     name: str = Field(max_length=300)
 
 
 class OpenFolderRequest(BaseModel):
-    """Pedido para abrir uma pasta conhecida do config no gerenciador de arquivos."""
+    """Request to open a known folder of the config in the file manager."""
 
-    key: str = Field(..., description="Chave em paths (ex.: output_reports)")
+    key: str = Field(..., description="Key in paths (example: output_reports)")
 
 
 # ---------------------------------------------------------------------------
-# Fábrica da aplicação
+# Factory of the application
 # ---------------------------------------------------------------------------
 
 
 class JSONResponse(_JSONResponse):
-    """JSON em ASCII: um nome de arquivo que não é UTF-8 vira escape (a padrão levantava)."""
+    """JSON in ASCII: a file name that is not UTF-8 becomes an escape (the default one raised an
+    exception)."""
 
     def render(self, content: Any) -> bytes:
-        """O corpo da resposta."""
+        """The body of the response."""
         return json.dumps(content, ensure_ascii=True, allow_nan=False).encode("ascii")
 
 
-def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir pede testes por ramo (pendente)
+def create_app(  # noqa: C901, PLR0915 — long function that existed; a split needs tests for each branch (pending)
     manager: JobManager | None = None,
     allowed_hosts: list[str] | None = None,
     token: str | None = None,
 ) -> FastAPI:
     """
-    Cria a aplicação FastAPI.
+    Make the FastAPI application.
 
     Args:
-        manager: JobManager a usar (injetável em testes).
-        allowed_hosts: valores aceitos no cabeçalho Host. Padrão: só loopback.
-        token: segredo desta execução, exigido em /api (só na rede; None = loopback).
+        manager: JobManager to use (tests can give their own).
+        allowed_hosts: accepted values in the Host header. Default: only loopback.
+        token: secret of this run, necessary in /api (only on the network; None = loopback).
     """
     app = FastAPI(
         default_response_class=JSONResponse,
         title="EmuPipeline Control Center",
         version=_app_version(),
-        # Sem Swagger UI: ele carrega scripts de uma CDN, o que a CSP proíbe (T15).
+        # No Swagger UI: it loads scripts from a CDN, which the CSP prohibits (T15).
         docs_url=None,
         openapi_url="/api/openapi.json",
         redoc_url=None,
@@ -343,10 +343,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
-        """422 como o do FastAPI; um texto que não é UTF-8 ganha uma frase que se entende."""
+        """422 as the one of FastAPI; a text that is not UTF-8 gets a sentence that a person can
+        understand."""
         errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
         if any(e["type"] == "string_unicode" for e in errors):
-            told = "O nome do arquivo não é UTF-8 (veio de um disco antigo). Renomeie-o."
+            told = "The name of the file is not UTF-8 (it is from an old disk). Change its name."
             return JSONResponse({"detail": told}, status_code=422)
         return JSONResponse({"detail": errors}, status_code=422)
 
@@ -354,46 +355,46 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         TrustedHostMiddleware,
         allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost", "[::1]", "testserver"],
     )
-    # Por fora de tudo: Origin (CSRF) e CSP/nosniff em toda resposta (WO-001 T15).
+    # Outside all the others: Origin (CSRF) and CSP/nosniff in each response (WO-001 T15).
     app.add_middleware(SecurityMiddleware, token=token)
     jobs = manager or JobManager()
     app.state.jobs = jobs
-    # Ligado quando o servidor vai parar: fecha os fluxos SSE, que senão
-    # prenderiam o uvicorn esperando conexões que nunca terminam.
+    # Set when the server is about to stop: it closes the SSE streams. If not, uvicorn would wait
+    # for connections that never end.
     stopping = threading.Event()
     app.state.stopping = stopping
     tool_jobs = ToolJobs(jobs.events)
     app.state.tool_jobs = tool_jobs
     command_jobs = CommandJobs(jobs.events)
     app.state.command_jobs = command_jobs
-    # Uma tarefa por vez (steps, ferramentas, comando): conferir e iniciar sob a mesma
-    # trava, senão duas abas podem passar pela conferência ao mesmo tempo.
+    # One task at a time (steps, tools, command): the check and the start are under the same lock.
+    # If not, two tabs can pass the check at the same time.
     start_lock = threading.Lock()
     app.state.start_lock = start_lock
-    # Restaurar ou apagar originais em andamento ("restore"/"purge"); muda sob start_lock.
+    # Restore or delete of kept files in progress ("restore"/"purge"); changes under start_lock.
     originals_task: dict[str, str | None] = {"running": None}
 
     def _busy() -> JSONResponse | None:
-        """409 se alguma tarefa está rodando; None se o painel está livre."""
+        """409 if a task is in progress; None if the panel is free."""
         if jobs.running:
-            detail = "Espere a execução de steps terminar."
+            detail = "Wait until the run of steps stops."
         elif tool_jobs.running:
-            detail = "Espere a instalação de ferramentas terminar."
+            detail = "Wait until the installation of tools stops."
         elif command_jobs.running:
-            detail = "Espere o comando em andamento terminar."
+            detail = "Wait until the current command stops."
         elif originals_task["running"] == "restore":
-            detail = "Espere a restauração dos originais terminar."
+            detail = "Wait until the restore of kept files stops."
         elif originals_task["running"] == "purge":
-            detail = "Espere a limpeza dos originais terminar."
+            detail = "Wait until the deletion of kept files stops."
         else:
             return None
         return JSONResponse({"detail": detail}, status_code=409)
 
-    # ── informação ─────────────────────────────────────────────────────────
+    # ── information ───────────────────────────────────────────────────────
 
     @app.get("/api/info")
     def info() -> dict[str, Any]:
-        """Versão, arquivo de config e situação de cada pasta configurada."""
+        """Version, config file, and status of each configured folder."""
         cfg, error = _load_cfg()
         data: dict[str, Any] = {
             "version": _app_version(),
@@ -416,7 +417,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
                 status = "unset"
             elif path.is_dir() if kind == "dir" else path.is_file():
                 status = "ok"
-            else:  # a saída é criada pelo step
+            else:  # the step makes the output
                 status = "pending" if key.startswith("output_") else "missing"
             data["paths"].append(
                 {
@@ -431,38 +432,39 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/config/reload")
     def reload_config() -> JSONResponse:
-        """Relê a configuração do banco (gravada por outro lugar: terminal, outra aba)."""
-        # Sob start_lock: uma tarefa que começasse agora teria os handlers de log fechados.
+        """Read the configuration of the database again (saved by the terminal or a different tab)."""
+        # Under start_lock: a task that starts now would have its log handlers closed.
         with start_lock:
             if jobs.running:
-                return JSONResponse({"detail": "Espere a execução terminar."}, status_code=409)
+                return JSONResponse({"detail": "Wait until the run stops."}, status_code=409)
             cfg, error = _load_cfg()
             if cfg is None:
                 return JSONResponse({"detail": error}, status_code=500)
             try:
                 from emupipeline.core.config import reload_config
 
-                # Config novo para as próximas execuções; uma execução em andamento
-                # (não há: 409 acima) continuaria com o dela.
+                # New config for the next runs; a run in progress (there is none: 409 above) would
+                # continue with its own.
                 cfg = reload_config()
             except (FileNotFoundError, SystemExit, OSError, ValueError) as exc:
                 return JSONResponse({"detail": str(exc).strip()}, status_code=500)
-            # O log passa a ir para a pasta do config novo (paths.output_logs).
+            # The log now goes to the folder of the new config (paths.output_logs).
             from emupipeline.core.logger import reset_loggers
 
             reset_loggers()
         return JSONResponse({"reloaded": True, "config_origin": cfg.origin})
 
-    # ── configurações (EVS-WO-006) ─────────────────────────────────────
+    # ── settings (EVS-WO-006) ──────────────────────────────────────────
 
     @app.get("/api/settings")
     def settings_read() -> dict[str, Any]:
-        """Versão atual: o que está gravado, o que vale (com padrões) e o schema da tela."""
+        """Current version: what is saved, what is valid (with defaults), and the schema of the
+        screen."""
         return settings_api.read()
 
     @app.post("/api/settings")
     def settings_save(payload: SettingsRequest) -> JSONResponse:
-        """Grava uma versão nova. Nada inválido é gravado (422, campo a campo)."""
+        """Save a new version. Nothing incorrect is saved (422, field by field)."""
         status, body = settings_api.save(payload.values, payload.expected)
         if status == 200:
             body["applied"] = _apply_new_config()
@@ -470,24 +472,24 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/settings/history")
     def settings_history() -> dict[str, Any]:
-        """Versões gravadas, da mais nova para a mais antiga."""
+        """Saved versions, from the newest to the oldest."""
         return settings_api.history()
 
     @app.get("/api/settings/revision/{revision}")
     def settings_revision(revision: int) -> JSONResponse:
-        """Os valores de uma versão (para mostrar o que mudou)."""
+        """The values of a version (to show what changed)."""
         status, body = settings_api.revision(revision)
         return JSONResponse(body, status_code=status)
 
     @app.post("/api/settings/restore")
     def settings_restore(payload: RestoreRequest) -> JSONResponse:
-        """Volta a uma versão antiga (vira uma versão nova)."""
+        """Go back to an old version (it becomes a new version)."""
         status, body = settings_api.restore(payload.revision)
         if status == 200:
             body["applied"] = _apply_new_config()
         return JSONResponse(body, status_code=status)
 
-    # ── benchmark e catálogo (EVS-WO-007 T2/T4) ───────────────────────
+    # ── benchmark and catalog (EVS-WO-007 T2/T4) ──────────────────────
 
     def _start_command(kind: str, params: dict[str, Any]) -> JSONResponse:
         try:
@@ -503,32 +505,32 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/bench")
     def bench(payload: BenchRequest) -> JSONResponse:
-        """Mede tempo e erro de cada modelo de upscale nesta máquina."""
+        """Measure the time and the error of each upscale model on this computer."""
         return _start_command("upscale-bench", payload.model_dump(exclude_none=True))
 
     @app.post("/api/catalog/scan")
     def catalog_scan(payload: CatalogScanRequest) -> JSONResponse:
-        """Varre uma pasta de ROMs de um dispositivo (só lê; grava no catalog.db)."""
+        """Scan a folder of ROMs of a device (only reads; writes to catalog.db)."""
         return _start_command("catalog-scan", payload.model_dump(exclude_none=True))
 
     @app.post("/api/catalog/import-dat")
     def catalog_import(payload: CatalogImportRequest) -> JSONResponse:
-        """Importa DATs no catálogo."""
+        """Import DATs into the catalog."""
         return _start_command("catalog-import-dat", payload.model_dump())
 
     @app.post("/api/dats/fetch")
     def dats_fetch(payload: DatsFetchRequest) -> JSONResponse:
-        """Baixa DATs de uma fonte (FBNeo, libretro, MAME)."""
+        """Download DATs from a source (FBNeo, libretro, MAME)."""
         return _start_command("dats-fetch", payload.model_dump(exclude_none=True))
 
     @app.post("/api/archive/pack")
     def archive_pack(payload: ArchivePackRequest) -> JSONResponse:
-        """Empacota ferramentas e DATs baixados numa pasta de backup. Não envia nada."""
+        """Pack the downloaded tools and DATs in a backup folder. It sends nothing."""
         return _start_command("archive-pack", payload.model_dump())
 
     @app.get("/api/dats", response_model=None)
     def dats_view() -> dict[str, Any] | JSONResponse:
-        """As fontes de DAT e o que já foi baixado, com o estado de cada arquivo."""
+        """The sources of DATs and what was downloaded, with the status of each file."""
         from emupipeline.dats.manifest import SOURCES
         from emupipeline.dats.store import DatStore, dats_root
 
@@ -553,12 +555,12 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/commands")
     def commands() -> dict[str, Any]:
-        """O último comando (benchmark ou catálogo) e se há um rodando."""
+        """The last command (benchmark or catalog), and if one is in progress."""
         return {"running": command_jobs.running, "last": command_jobs.last}
 
     @app.get("/api/catalog", response_model=None)
     def catalog_view() -> dict[str, Any] | JSONResponse:
-        """Resumo do catálogo: DATs, volumes e identificação por sistema."""
+        """Summary of the catalog: DATs, volumes, and identification for each system."""
         from emupipeline.catalog import status as catalog_status
         from emupipeline.catalog.db import CatalogError, configured_db_path, connect
 
@@ -590,7 +592,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             conn.close()
         return body
 
-    # ── originais guardados (EVS-WO-007 T0) ───────────────────────────
+    # ── kept files (EVS-WO-007 T0) ───────────────────────────
 
     def _base_or_error() -> tuple[Path | None, JSONResponse | None]:
         cfg, error = _load_cfg()
@@ -601,13 +603,14 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
     def _originals_change(
         task: str, change: Callable[[Path], tuple[int, dict[str, Any]]]
     ) -> JSONResponse:
-        """Restaura ou apaga originais com o painel marcado ocupado (nada começa no meio)."""
+        """Restore or delete kept files with the panel marked as busy (nothing starts in the
+        middle)."""
         with start_lock:
             if (busy := _busy()) is not None:
                 return busy
             base, error = _base_or_error()
             if base is None:
-                return error  # type: ignore[return-value]  # — error existe quando base é None
+                return error  # type: ignore[return-value]  # — error exists when base is None
             originals_task["running"] = task
         try:
             status, body = change(base)
@@ -618,15 +621,15 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/originals", response_model=None)
     def originals() -> dict[str, Any] | JSONResponse:
-        """Execuções com originais guardados (em `.emupipeline-original`) e os totais."""
+        """Runs with kept files (in `.emupipeline-original`) and the totals."""
         base, error = _base_or_error()
         if base is None:
-            return error  # type: ignore[return-value]  # — error existe quando base é None
+            return error  # type: ignore[return-value]  # — error exists when base is None
         return originals_api.listing(base)
 
     @app.post("/api/originals/restore")
     def originals_restore(payload: RestoreOriginalsRequest) -> JSONResponse:
-        """Devolve os arquivos de uma execução (nunca sobrescreve sem `replace_existing`)."""
+        """Put the files of a run back (it never overwrites without `replace_existing`)."""
         return _originals_change(
             "restore",
             lambda base: originals_api.restore(
@@ -639,7 +642,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/originals/purge")
     def originals_purge(payload: PurgeOriginalsRequest) -> JSONResponse:
-        """Apaga de vez as execuções com mais de N dias (libera o espaço)."""
+        """Delete permanently the runs older than N days (frees the space)."""
         return _originals_change(
             "purge",
             lambda base: originals_api.purge(
@@ -652,42 +655,42 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/fs/dirs")
     def fs_dirs(path: str = "", files: bool = False, hidden: bool = False) -> JSONResponse:
-        """Subpastas (e arquivos, com `files`) para escolher um caminho nas Configurações."""
+        """Subfolders (and files, with `files`) to select a path in the Settings."""
         status, body = settings_api.list_dirs(path, files=files, hidden=hidden)
         return JSONResponse(body, status_code=status)
 
     @app.post("/api/fs/mkdir")
     def fs_mkdir(payload: MakeDirRequest) -> JSONResponse:
-        """Cria uma pasta nova no seletor (só criar)."""
+        """Make a new folder in the selector (only make)."""
         status, body = settings_api.make_dir(payload.parent, payload.name)
         return JSONResponse(body, status_code=status)
 
     @app.get("/api/fs/shortcuts")
     def fs_shortcuts() -> dict[str, Any]:
-        """A home e os discos ou cartões montados."""
+        """The home and the mounted disks or cards."""
         return {"shortcuts": settings_api.shortcuts()}
 
     def _apply_new_config() -> str:
-        """Config novo para as próximas execuções. "now" ou "next_run" (há uma rodando)."""
+        """New config for the next runs. "now" or "next_run" (one is in progress)."""
         from emupipeline.core.config import reset_config
 
-        # Sob start_lock: uma tarefa que começasse entre a conferência e o reset_loggers()
-        # teria os handlers de log fechados no meio.
+        # Under start_lock: a task that starts between the check and the reset_loggers() would have
+        # its log handlers closed in the middle.
         with start_lock:
             if jobs.running:
-                reset_config()  # a execução atual continua com o config dela (RunContext)
+                reset_config()  # the current run continues with its own config (RunContext)
                 return "next_run"
             reset_config()
             cfg, _error = _load_cfg()
             if cfg is not None:
                 from emupipeline.core.logger import reset_loggers
 
-                reset_loggers()  # o log passa a ir para a pasta do config novo
+                reset_loggers()  # the log now goes to the folder of the new config
             return "now"
 
     @app.get("/api/steps")
     def steps() -> dict[str, Any]:
-        """Todos os steps registrados, com grupo, ordem e avisos de risco."""
+        """All the registered steps, with group, sequence, and risk warnings."""
         from emupipeline.core.registry import autodiscover, steps_by_group
         from emupipeline.tools.locate import all_status
 
@@ -717,7 +720,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/env")
     def env() -> JSONResponse:
-        """Verifica as ferramentas externas (ffmpeg, igir, upscalers…)."""
+        """Checks the external tools (ffmpeg, igir, upscalers…)."""
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": error}, status_code=500)
@@ -744,14 +747,16 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             }
         )
 
-    # ── execução ───────────────────────────────────────────────────────────
+    # ── run ───────────────────────────────────────────────────────────────
 
     @app.post("/api/run")
     def run(payload: RunRequest) -> JSONResponse:
-        """Inicia uma execução. Responde 409 se já existe uma em andamento."""
+        """Start a run. Answers 409 if one is in progress already."""
         cfg, error = _load_cfg()
         if cfg is None:
-            return JSONResponse({"detail": f"Config não carregado: {error}"}, status_code=400)
+            return JSONResponse(
+                {"detail": f"The configuration is not loaded: {error}"}, status_code=400
+            )
         try:
             with start_lock:
                 if (busy := _busy()) is not None:
@@ -770,10 +775,10 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             return JSONResponse({"detail": str(exc)}, status_code=400)
         return JSONResponse({"started": True, "job": job.to_dict()}, status_code=202)
 
-    # ── favoritos ──────────────────────────────────────────────────────────
+    # ── favorites ─────────────────────────────────────────────────────────
 
     def _favorites(action: Callable[[], dict[str, Any]], *, refused: int = 400) -> JSONResponse:
-        """Roda `action`; recusa vira 409 (nome repetido) ou `refused`, com o motivo."""
+        """Run `action`; a refusal becomes 409 (repeated name) or `refused`, with the reason."""
         try:
             return JSONResponse(action())
         except favorites.FavoriteExists as exc:
@@ -785,12 +790,12 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/favorites")
     def favorites_list() -> JSONResponse:
-        """Os favoritos, por nome."""
+        """The favorites, by name."""
         return _favorites(lambda: {"favorites": [f.to_dict() for f in favorites.all_favorites()]})
 
     @app.post("/api/favorites")
     def favorites_save(payload: FavoriteRequest) -> JSONResponse:
-        """Grava um favorito. 409: o nome existe e `replace` não veio."""
+        """Save a favorite. 409: the name exists and there is no `replace`."""
         fav = favorites.Favorite(
             payload.name,
             tuple(payload.steps),
@@ -805,7 +810,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/favorites/delete")
     def favorites_delete(payload: FavoriteName) -> JSONResponse:
-        """Apaga um favorito."""
+        """Delete a favorite."""
 
         def drop() -> dict[str, Any]:
             favorites.delete(payload.name)
@@ -813,11 +818,11 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
         return _favorites(drop, refused=404)
 
-    # ── ferramentas ────────────────────────────────────────────────────────
+    # ── tools ────────────────────────────────────────────────────────
 
     @app.get("/api/tools")
     def tools() -> dict[str, Any]:
-        """Situação de cada ferramenta, destinos possíveis e se a senha pode ser pedida."""
+        """Status of each tool, possible destinations, and if the password can be requested."""
         from emupipeline.tools.cli import status_dict
         from emupipeline.tools.locate import all_status
         from emupipeline.tools.prefix import default_kind, os_info, privilege_helper, resolve_prefix
@@ -838,7 +843,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/tools/plan")
     def tools_plan(payload: ToolsRequest) -> JSONResponse:
-        """Versão, URL, tamanho e destino de cada ferramenta pedida, sem baixar nada."""
+        """Version, URL, size, and destination of each requested tool, without a download."""
         from emupipeline.tools.installer import Installer
         from emupipeline.tools.manifest import get_tool
         from emupipeline.tools.prefix import resolve_prefix
@@ -850,7 +855,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         for tool_id in payload.tools:
             try:
                 if not get_tool(tool_id).installable:
-                    raise SourceError("sem download automático; instale pelo sistema.")
+                    raise SourceError("no automatic download; install it with the system.")
                 plans.append(installer.plan(tool_id).to_dict())
             except (KeyError, SourceError) as exc:
                 errors.append({"tool": tool_id, "msg": str(exc.args[0] if exc.args else exc)})
@@ -858,7 +863,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/tools/run")
     def tools_run(payload: ToolsRequest) -> JSONResponse:
-        """Instala, atualiza ou remove ferramentas (em segundo plano)."""
+        """Install, update, or remove tools (in the background)."""
         try:
             with start_lock:
                 if (busy := _busy()) is not None:
@@ -874,14 +879,14 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/tools/doctor")
     def tools_doctor() -> dict[str, Any]:
-        """FUSE, Vulkan, PATH, permissões e espaço livre."""
+        """FUSE, Vulkan, PATH, permissions, and free space."""
         from emupipeline.tools.cli import doctor_report
 
         return {"items": [{"item": i, "state": s, "detail": d} for i, s, d in doctor_report()]}
 
     @app.post("/api/cancel")
     def cancel() -> dict[str, Any]:
-        """Cancela o que estiver rodando: steps, instalação ou comando."""
+        """Cancel what is in progress: steps, installation, or command."""
         stopped = jobs.cancel()
         stopped = tool_jobs.cancel() or stopped
         stopped = command_jobs.cancel() or stopped
@@ -889,7 +894,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/status")
     def status() -> dict[str, Any]:
-        """Estado da execução atual ou da última."""
+        """Status of the current run or of the last one."""
         return jobs.snapshot()
 
     @app.get("/api/events")
@@ -897,12 +902,12 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         request: Request, since: int = 0, follow: bool = True, instance: str = ""
     ) -> StreamingResponse:
         """
-        Server-Sent Events com log e andamento.
+        Server-Sent Events with the log and the progress.
 
-        `since` (ou o cabeçalho Last-Event-ID) evita repetir eventos já recebidos.
-        O primeiro evento (`hello`) traz o `instance` do servidor: se ele mudou,
-        o servidor reiniciou e o cliente deve recarregar o estado.
-        `follow=false` devolve os eventos atuais e fecha (útil em testes).
+        `since` (or the header Last-Event-ID) prevents events that the client already has. The first
+        event (`hello`) has the `instance` of the server: if it changed, the server started again
+        and the client must load the state again. `follow=false` returns the current events and
+        closes (for tests).
         """
         log = jobs.events
         start = log.resume_point(request.headers.get("last-event-id"), since, instance or None)
@@ -935,7 +940,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    # ── relatórios e pastas ────────────────────────────────────────────────
+    # ── reports and folders ───────────────────────────────────────────────
 
     def _reports_dir() -> Path | None:
         cfg, _ = _load_cfg()
@@ -944,7 +949,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/reports")
     def reports() -> dict[str, Any]:
-        """Arquivos na pasta de relatórios, do mais novo para o mais velho."""
+        """Files in the folder of reports, from the newest to the oldest."""
         folder = _reports_dir()
         if folder is None or not folder.is_dir():
             return {"folder": str(folder) if folder else None, "files": []}
@@ -964,29 +969,29 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/reports/{name}", response_model=None)
     def report_file(name: str) -> FileResponse | JSONResponse:
-        """Entrega um arquivo da pasta de relatórios. Só aceita o nome, sem caminho."""
+        """Give a file of the folder of reports. Only the name is accepted, without a path."""
         folder = _reports_dir()
         safe = Path(name).name
         if folder is None or safe != name or safe.startswith("."):
-            return JSONResponse({"detail": "Arquivo inválido."}, status_code=404)
+            return JSONResponse({"detail": "The file is not valid."}, status_code=404)
         media = REPORT_TYPES.get(Path(safe).suffix.lower())
-        if media is None:  # um .js ou .svg ao lado não vira recurso do painel
-            return JSONResponse({"detail": "Tipo de arquivo não servido."}, status_code=404)
+        if media is None:  # a .js or .svg next to it does not become a resource of the panel
+            return JSONResponse({"detail": "This type of file is not available."}, status_code=404)
         target = folder / safe
         if not target.is_file():
-            return JSONResponse({"detail": "Arquivo não encontrado."}, status_code=404)
+            return JSONResponse({"detail": "Cannot find the file."}, status_code=404)
         return FileResponse(target, media_type=media)
 
     @app.get("/api/imaging/presets")
     def imaging_presets() -> dict[str, Any]:
-        """Presets disponíveis (embutidos e do config)."""
+        """Available presets (of the program and of the config)."""
         cfg, error = _load_cfg()
         user = cfg.schema.imaging.presets if cfg is not None else {}
         return {"presets": sorted({*preset_mod.BUILTIN, *user}), "error": error}
 
     @app.get("/api/imaging/images", response_model=None)
     def imaging_images(folder: str, q: str = "") -> dict[str, Any] | JSONResponse:
-        """Imagens de uma pasta conhecida do config (caminhos relativos)."""
+        """Pictures of a known folder of the config (relative paths)."""
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": error}, status_code=400)
@@ -998,7 +1003,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.post("/api/imaging/preview", response_model=None)
     def imaging_preview(payload: PreviewRequest) -> dict[str, str] | JSONResponse:
-        """Gera antes/depois de um preset numa imagem; os arquivos ficam só no cache."""
+        """Make before/after of a preset on a picture; the files stay only in the cache."""
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": error}, status_code=400)
@@ -1009,7 +1014,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/triage", response_model=None)
     def triage() -> dict[str, Any] | JSONResponse:
-        """O relatório de triagem mais novo (classes, duplicadas) para a tela."""
+        """The newest triage report (classes, duplicates) for the screen."""
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": error}, status_code=500)
@@ -1017,7 +1022,7 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/triage/thumb", response_model=None)
     def triage_thumb(path: str = "") -> FileResponse | JSONResponse:
-        """Miniatura de uma imagem de paths.images (gerada pelo ImageMagick, em cache)."""
+        """Thumbnail of a picture of paths.images (made by ImageMagick, in a cache)."""
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"detail": error}, status_code=500)
@@ -1028,19 +1033,19 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
     @app.get("/api/imaging/preview/{name}", response_model=None)
     def imaging_preview_file(name: str) -> FileResponse | JSONResponse:
-        """Entrega um arquivo do cache de prévias, só pelo nome gerado."""
+        """Give a file of the cache of previews, only by the generated name."""
         cfg, _ = _load_cfg()
         path = preview.cached_file(cfg, name) if cfg is not None else None
         if path is None:
-            return JSONResponse({"detail": "Prévia não encontrada."}, status_code=404)
+            return JSONResponse({"detail": "Cannot find the preview."}, status_code=404)
         return FileResponse(path)
 
     @app.post("/api/open-folder")
     def open_folder(payload: OpenFolderRequest) -> JSONResponse:
-        """Abre no gerenciador de arquivos uma pasta conhecida do config (não um caminho livre)."""
+        """Open a known folder of the config in the file manager (not any path)."""
         known = {key for key, _, _ in PATH_FIELDS}
         if payload.key not in known:
-            return JSONResponse({"opened": False, "detail": "Pasta desconhecida."}, status_code=400)
+            return JSONResponse({"opened": False, "detail": "Unknown folder."}, status_code=400)
         cfg, error = _load_cfg()
         if cfg is None:
             return JSONResponse({"opened": False, "detail": error}, status_code=400)
@@ -1049,18 +1054,18 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
         if target is not None and not target.is_dir():
             target = target.parent
         if target is None or not target.is_dir():
-            return JSONResponse({"opened": False, "detail": "A pasta não existe."})
+            return JSONResponse({"opened": False, "detail": "The folder does not exist."})
         try:
-            # Só Linux (escopo do projeto): xdg-open, sem alternativa (D13).
+            # Linux only (scope of the project): xdg-open, without an alternative (D13).
             spawn([binary_or_name("xdg-open"), str(target)])
         except FileNotFoundError:
             return JSONResponse({"opened": False, "detail": _NO_XDG_OPEN.format(path=target)})
         except OSError as exc:
-            detail = f"Não foi possível abrir a pasta {target}: {exc.strerror or exc}"
+            detail = f"Cannot open the folder {target}: {exc.strerror or exc}"
             return JSONResponse({"opened": False, "detail": detail})
         return JSONResponse({"opened": True, "path": str(target)})
 
-    # Interface: montada por último para as rotas /api/* terem prioridade.
+    # Interface: mounted last, thus the routes /api/* come first.
     if UI_DIR.is_dir():
         app.mount("/", StaticFiles(directory=str(UI_DIR), html=True), name="ui")
 
@@ -1068,25 +1073,25 @@ def create_app(  # noqa: C901, PLR0915 — função longa já existente; dividir
 
 
 def _primary_address() -> str | None:
-    """O IPv4 de saída desta máquina (UDP sem enviar nada), ou None sem rede."""
+    """The output IPv4 of this computer (UDP that sends nothing), or None without a network."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect(("192.0.2.1", 9))  # TEST-NET: connect() em UDP não manda pacote
+            probe.connect(("192.0.2.1", 9))  # TEST-NET: connect() in UDP sends no packet
             return str(probe.getsockname()[0])
     except OSError:
         return None
 
 
-SIOCGIFADDR = 0x8915  # ioctl do Linux: endereço IPv4 de uma interface
-IF_INET6 = Path("/proc/net/if_inet6")  # Linux: um IPv6 por linha, de todas as interfaces
+SIOCGIFADDR = 0x8915  # ioctl of Linux: IPv4 address of an interface
+IF_INET6 = Path("/proc/net/if_inet6")  # Linux: one IPv6 in each line, of all the interfaces
 
 
 def _interface_addresses() -> list[str]:
     """
-    Os endereços de todas as interfaces (cabo, Wi-Fi, VPN…), não só o da rota padrão.
+    The addresses of all the interfaces (cable, Wi-Fi, VPN…), not only the one of the default route.
 
-    IPv4 pelo ioctl SIOCGIFADDR de cada nome de `socket.if_nameindex()`; IPv6 de
-    /proc/net/if_inet6, entre colchetes como no cabeçalho Host. Só biblioteca padrão.
+    IPv4 from the ioctl SIOCGIFADDR of each name of `socket.if_nameindex()`; IPv6 from
+    /proc/net/if_inet6, in brackets as in the Host header. Only the standard library.
     """
     found: list[str] = []
     try:
@@ -1099,7 +1104,7 @@ def _interface_addresses() -> list[str]:
             try:
                 answer = fcntl.ioctl(probe.fileno(), SIOCGIFADDR, request)
             except OSError:
-                continue  # interface sem IPv4
+                continue  # interface without an IPv4
             found.append(socket.inet_ntoa(answer[20:24]))
     try:
         table = IF_INET6.read_text(encoding="ascii")
@@ -1111,14 +1116,14 @@ def _interface_addresses() -> list[str]:
 
 
 def machine_addresses() -> list[str]:
-    """Os endereços desta máquina (como aparecem no cabeçalho Host; IPv6 entre colchetes)."""
+    """The addresses of this computer (as they are in the Host header; IPv6 in brackets)."""
     found: list[str] = []
     try:
         infos = socket.getaddrinfo(socket.gethostname(), None)
     except OSError:
         infos = []
     for family, *_rest, sockaddr in infos:
-        addr = str(sockaddr[0]).split("%")[0]  # sem a zona (fe80::1%eth0)
+        addr = str(sockaddr[0]).split("%")[0]  # without the zone (fe80::1%eth0)
         found.append(f"[{addr}]" if family == socket.AF_INET6 else addr)
     found += _interface_addresses()
     primary = _primary_address()
@@ -1129,34 +1134,35 @@ def machine_addresses() -> list[str]:
 
 def network_hosts(bind: str) -> list[str]:
     """
-    Hosts aceitos quando o painel escuta na rede: loopback, o endereço pedido e os desta máquina.
+    Accepted hosts when the panel listens on the network: loopback, the given address, this
+    computer.
 
-    Tudo em minúsculas (o navegador manda o Host assim e o Starlette compara o texto exato),
-    com o nome da máquina também em `<nome>.local` (mDNS). Nunca "*": um site que reaponta o
-    próprio nome para esta máquina (DNS rebinding) manda o nome dele no Host e é recusado.
+    All in lowercase (the browser sends the Host in this way, and Starlette compares the exact
+    text), with the name of the computer also as `<name>.local` (mDNS). Never "*": a site that
+    points its own name to this computer (DNS rebinding) sends its name in the Host and is refused.
     """
     name = socket.gethostname().lower()
     names = [name] if name.endswith(".local") else [name, f"{name}.local"]
     hosts = ["127.0.0.1", "localhost", "[::1]", *names, *machine_addresses()]
-    if bind not in ("0.0.0.0", "::"):  # noqa: S104 — só compara o texto do host; não abre socket
+    if bind not in ("0.0.0.0", "::"):  # noqa: S104 — it only compares the text of the host; it opens no socket
         hosts.append(f"[{bind}]" if ":" in bind else bind)
     return list(dict.fromkeys(h.lower() for h in hosts))
 
 
 def _bind(host: str, port: int) -> socket.socket:
     """
-    Abre a porta do painel (como o uvicorn faria), antes de mostrar o endereço.
+    Open the port of the panel (as uvicorn would), before the address is shown.
 
-    O socket vai pronto para o uvicorn: entre conferir e escutar não há janela para
-    outro programa pegar a porta.
+    The socket goes ready to uvicorn: between the check and the listen no other program can take the
+    port.
     """
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     sock = socket.socket(family, socket.SOCK_STREAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((host, port))
-        # Escutar já: com SO_REUSEADDR, dois binds sem listen passam (dois painéis
-        # juntos). O uvicorn chamar listen de novo não faz mal.
+        # Listen now: with SO_REUSEADDR, two binds without a listen pass (two panels together). A
+        # second listen by uvicorn has no effect.
         sock.listen(socket.SOMAXCONN)
     except OSError:
         sock.close()
@@ -1166,14 +1172,14 @@ def _bind(host: str, port: int) -> socket.socket:
 
 
 def _bind_or_exit(host: str, port: int, announce: Callable[[str], object] | None) -> socket.socket:
-    """`_bind`, ou sai com 2 e uma frase (sem endereço, sem token, sem abrir o navegador)."""
+    """`_bind`, or end with 2 and a sentence (no address, no token, and the browser does not open)."""
     try:
         return _bind(host, port)
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE:
-            message = f"porta {port} em uso; use --port {port + 1} (ou outra porta livre)"
+            message = f"the port {port} is in use; use --port {port + 1} (or a different free port)"
         else:
-            message = f"não foi possível abrir a porta {port} em {host}: {exc.strerror or exc}"
+            message = f"cannot open the port {port} on {host}: {exc.strerror or exc}"
         if announce is not None:
             announce(f"❌  {message}")
         raise SystemExit(2) from None
@@ -1185,19 +1191,19 @@ def serve(
     open_browser: bool = True,
     announce: Callable[[str], object] | None = None,
 ) -> None:
-    """Inicia o servidor (bloqueia até Ctrl+C). `announce` mostra o endereço (o cli passa print)."""
+    """Start the server (blocks until Ctrl+C). `announce` shows the address (the cli gives print)."""
     import uvicorn
 
     sock = _bind_or_exit(host, port, announce)
-    port = sock.getsockname()[1]  # a porta de verdade (0 = o sistema escolhe)
-    wildcard = host in ("0.0.0.0", "::")  # noqa: S104 — só compara o texto do host; não abre socket
+    port = sock.getsockname()[1]  # the real port (0 = the system selects)
+    wildcard = host in ("0.0.0.0", "::")  # noqa: S104 — it only compares the text of the host; it opens no socket
     shown = "127.0.0.1" if wildcard else host
     url = f"http://{shown}:{port}/"
     if host in LOOPBACK_HOSTS:
         app = create_app(allowed_hosts=["127.0.0.1", "localhost", "[::1]"], token=None)
         urls = [url]
     else:
-        # Na rede: Host só desta máquina e um token novo a cada execução (WO-001 T15).
+        # On the network: Host only of this computer, and a new token for each run (WO-001 T15).
         token = secrets.token_urlsafe(32)
         app = create_app(allowed_hosts=network_hosts(host), token=token)
         lan = [a for a in machine_addresses() if not a.startswith(("127.", "["))] if wildcard else []  # fmt: skip
@@ -1206,12 +1212,13 @@ def serve(
     if announce is not None:
         announce(f"\n  EmuPipeline Control Center: {urls[0]}")
         for other in urls[1:]:
-            announce(f"                    na rede: {other}")
-        announce("  Pare com Ctrl+C.\n")
+            announce(f"                    on the network: {other}")
+        announce("  Press Ctrl+C to stop.\n")
         if host not in LOOPBACK_HOSTS:
             announce(
-                "  ATENÇÃO: quem tiver o endereço com o token usa o painel (sem outra senha). "
-                "Não o compartilhe; o token muda a cada execução.\n"
+                "  CAUTION: a person who has the address with the token can use the panel "
+                "(there is no other password). Do not share it; the token changes in each "
+                "run.\n"
             )
     if open_browser:
         import threading
@@ -1224,7 +1231,7 @@ def serve(
 
 
 def _make_server(config: Any, stopping: threading.Event) -> Any:
-    """uvicorn.Server que avisa os fluxos SSE quando recebe Ctrl+C ou SIGTERM."""
+    """uvicorn.Server that tells the SSE streams when it gets Ctrl+C or SIGTERM."""
     import uvicorn
 
     class _Server(uvicorn.Server):
